@@ -80,7 +80,7 @@ Assumptions: 100 characters per line including tags, 2.5 takes per finished line
 
 Against [plans](https://elevenlabs.io/pricing/api), 2.5 million characters is about two months of Pro ($99 a month, 1,238,000 v4 characters each), or one month of Scale ($299, 3,738,000). Creator ($22, 275,000) covers about 1,100 finished lines a month. The first village slice, at perhaps 300 lines, needs about 75,000 characters: the whole monthly allowance of Starter ($6). Some library voices carry a [credit multiplier](https://elevenlabs.io/docs/help-center/product/voices/voice-library/what-are-custom-rates-and-credit-multipliers); none of the twelve above does. An actor's fee is extra.
 
-**Size matters more than price.** 10,000 lines is about 17 hours, or 250 MB at 32 kbps Opus. The plan allows 25 to 40 MB before play, so voices must stream by scene.
+**Size matters more than price.** 10,000 lines is about 17 hours, or 250 MB at 32 kbps Opus. The plan allows 20 to 40 MB before play, so voices must stream by scene.
 
 ## Terms
 
