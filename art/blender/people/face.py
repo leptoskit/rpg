@@ -215,6 +215,8 @@ def warp(head, target, cameras):
 
     shift *= smooth(-45, -12, mm[:21451, 2])[:, None]
     mm[:21451] += shift
+    if hasattr(target, "contour"):
+        target.contour(mm)
     for cam, obs in zip(cameras, views):
         diff = project(mm[np.array(L + target.EXTRA)[list(obs)]], cam) - np.array(
             list(obs.values())
