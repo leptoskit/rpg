@@ -1,0 +1,3490 @@
+# Openly licensed assets worth using, and what each one is for.
+# Why these were chosen, and what is missing: docs/research/assets.md
+# How to add one: .agents/skills/asset-sourcing/SKILL.md
+#
+# Nothing here has been downloaded into the game yet. This is a shopping list, not
+# the shipping manifest, so there are no file hashes.
+#
+# licence           SPDX identifier. Only CC0 and CC BY are allowed.
+# licence_evidence  Where the licence was read:
+#                     asset-page     on the page at source_url
+#                     source-record  in the host's own API record for that asset (Sketchfab, Wikimedia)
+#                     site-page      on the site's licence or index page
+# credit            The line to show in the credits. CC0 does not require one; we give it anyway.
+#                   For CC BY, add what we changed when the asset ships.
+# use               ship         fit to appear in the game after the restyling noted
+#                   base         raw material for our own model, clip or texture
+#                   placeholder  for blocking out only
+#                   reference    look at it, do not ship it. Always used for sacred, royal or looted objects
+# restyle           none, light or heavy
+# priority          village-slice, later or maybe
+# triangles         As the source states it (Poly Haven calls it polycount)
+# size_mb           Download size; size_note says of what
+# needs_account     The download asks for a free account
+#
+# A missing field means the source did not say. Fill it in when you know; never guess.
+
+schema = 1
+checked_on = 2026-12-29
+
+# ---- Characters and hair ---------------------------------------------------
+
+[[asset]]
+id = "quaternius-universal-base-characters"
+name = "Universal Base Characters"
+author = "Quaternius"
+source_url = "https://quaternius.com/packs/universalbasecharacters.html"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Universal Base Characters\" by Quaternius, CC0 1.0, https://quaternius.com/packs/universalbasecharacters.html"
+format = ["FBX", "OBJ", "Blend", "glTF"]
+category = "characters"
+style = "Clean stylised adults, hand-painted-leaning textures, UE-style skeleton. The anchor for how adults are built."
+restyle = "heavy"
+use = "base"
+priority = "village-slice"
+size_mb = 122
+size_note = "free \"Standard\" zip"
+rigged = true
+animated = false
+notes = "The free zip has only the superhero man (14,318 triangles) and woman (15,060), with light and dark skin and a few hairstyles. Regular and teen bodies are in the paid Source version. No child, no jaw or face bones, no morph targets. 65 joints."
+
+[[asset]]
+id = "quaternius-modular-outfits-fantasy"
+name = "Modular Character Outfits - Fantasy"
+author = "Quaternius"
+source_url = "https://quaternius.com/packs/modularcharacteroutfitsfantasy.html"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Modular Character Outfits - Fantasy\" by Quaternius, CC0 1.0, https://quaternius.com/packs/modularcharacteroutfitsfantasy.html"
+format = ["FBX", "OBJ", "Blend", "glTF"]
+category = "clothing"
+style = "Same family as the base characters. European fantasy peasants and rangers."
+restyle = "heavy"
+use = "base"
+priority = "later"
+size_mb = 256
+size_note = "free \"Standard\" zip"
+rigged = true
+notes = "For sailors and Lisbon townspeople after recolouring and new hats, collars and aprons. The free zip has Peasant and Ranger only. Not for the village."
+
+[[asset]]
+id = "makehuman-system-assets"
+name = "MakeHuman system assets"
+author = "MakeHuman Community"
+source_url = "https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"MakeHuman system assets\" by MakeHuman Community, CC0 1.0, https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html"
+category = "characters"
+style = "Realistic and slightly uncanny. A sculpting base, never a finished character here."
+restyle = "heavy"
+use = "base"
+priority = "village-slice"
+size_mb = 267
+notes = "With MPFB in Blender this gives child, adult and elder bodies with African features, plus teeth, tongue, afro and braid hair. MPFB is GPL but its exported output is CC0. Needs new proportions, painted skin and fewer triangles."
+
+[[asset]]
+id = "makehuman-faceunits01"
+name = "Faceunits 01"
+author = "MakeHuman Community"
+source_url = "https://static.makehumancommunity.org/assets/assetpacks/faceunits01.html"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "site-page"
+credit = "\"Faceunits 01\" by MakeHuman Community, CC0 1.0, https://static.makehumancommunity.org/assets/assetpacks/faceunits01.html"
+category = "facial-animation"
+style = "ARKit-style face units as MakeHuman targets. Transfers to a restyled face if the topology is kept."
+restyle = "light"
+use = "base"
+priority = "village-slice"
+size_mb = 0.2
+notes = "Its own page names no licence; https://static.makehumancommunity.org/assets/assetpacks.html lists it under packs shared under CC0. Faceunits author: Mika Suominen."
+
+[[asset]]
+id = "makehuman-visemes01"
+name = "Visemes 01"
+author = "MakeHuman Community"
+source_url = "https://static.makehumancommunity.org/assets/assetpacks/visemes01.html"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "site-page"
+credit = "\"Visemes 01\" by MakeHuman Community, CC0 1.0, https://static.makehumancommunity.org/assets/assetpacks/visemes01.html"
+category = "facial-animation"
+style = "Microsoft-style visemes as MakeHuman targets. Transfers to a restyled face if the topology is kept."
+restyle = "light"
+use = "base"
+priority = "maybe"
+size_mb = 0.2
+notes = "Its own page names no licence; https://static.makehumancommunity.org/assets/assetpacks.html lists it under packs shared under CC0."
+
+[[asset]]
+id = "makehuman-visemes02"
+name = "Visemes 02"
+author = "MakeHuman Community"
+source_url = "https://static.makehumancommunity.org/assets/assetpacks/visemes02.html"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "site-page"
+credit = "\"Visemes 02\" by MakeHuman Community, CC0 1.0, https://static.makehumancommunity.org/assets/assetpacks/visemes02.html"
+category = "facial-animation"
+style = "Meta/Oculus-style visemes as MakeHuman targets. Transfers to a restyled face if the topology is kept."
+restyle = "light"
+use = "base"
+priority = "village-slice"
+size_mb = 0.1
+notes = "Its own page names no licence; https://static.makehumancommunity.org/assets/assetpacks.html lists it under packs shared under CC0."
+
+[[asset]]
+id = "makehuman-hair02"
+name = "hair02 (MakeHuman asset pack)"
+author = "Elvaerwyn"
+source_url = "https://static.makehumancommunity.org/assets/assetpacks/hair02.html"
+licence = "CC-BY"
+licence_evidence = "asset-page"
+credit = "\"hair02 (MakeHuman asset pack)\" by Elvaerwyn, CC BY, https://static.makehumancommunity.org/assets/assetpacks/hair02.html"
+category = "hair"
+style = "Realistic hair. Useful for the shape and flow of braids and puffs."
+restyle = "heavy"
+use = "base"
+priority = "village-slice"
+size_mb = 68
+notes = "Use elvs_braided_rows (cornrows with beads), elvs_micky_afro (afro puffs) and elvs_braid_bun. Neither the page nor the files give a CC BY version, so there is no licence_url: ask the author or the MakeHuman community before shipping. Other items in the pack are not wanted."
+
+[[asset]]
+id = "sketchfab-cornrow-braids"
+name = "Cornrow Braids Hairstyle"
+author = "OCBacon"
+source_url = "https://sketchfab.com/3d-models/cornrow-braids-hairstyle-c8052613e7894027a272e5af04ca8da4"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "asset-page"
+credit = "\"Cornrow Braids Hairstyle\" by OCBacon, CC BY 4.0, https://sketchfab.com/3d-models/cornrow-braids-hairstyle-c8052613e7894027a272e5af04ca8da4"
+format = ["glTF", "GLB"]
+category = "hair"
+style = "Cornrows into a high ponytail, clean topology."
+restyle = "light"
+use = "base"
+priority = "village-slice"
+triangles = 11758
+size_mb = 1.2
+size_note = "GLB download"
+animated = false
+needs_account = true
+
+[[asset]]
+id = "sketchfab-short-dreadlocks"
+name = "Short Dreadlocks (Toon/Low Poly Style)"
+author = "Tiko"
+source_url = "https://sketchfab.com/3d-models/short-dreadlocks-toonlow-poly-style-3a7499eae78f4b58b1c7798f1cbc125a"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "asset-page"
+credit = "\"Short Dreadlocks (Toon/Low Poly Style)\" by Tiko, CC BY 4.0, https://sketchfab.com/3d-models/short-dreadlocks-toonlow-poly-style-3a7499eae78f4b58b1c7798f1cbc125a"
+format = ["glTF", "GLB"]
+category = "hair"
+style = "Toon short locs."
+restyle = "light"
+use = "base"
+priority = "village-slice"
+triangles = 46139
+size_mb = 1.2
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "The description says CC0 but the licence field says CC BY, so credit it. Decimate: 46k triangles is more than a whole character."
+
+[[asset]]
+id = "sketchfab-bantu-knots"
+name = "Bantu Knot Hairstyle (Game Ready)"
+author = "marvibun"
+source_url = "https://sketchfab.com/3d-models/bantu-knot-hairstyle-game-ready-cb0690a6891d4d528dc1a6b49702dbd3"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "asset-page"
+credit = "\"Bantu Knot Hairstyle (Game Ready)\" by marvibun, CC BY 4.0, https://sketchfab.com/3d-models/bantu-knot-hairstyle-game-ready-cb0690a6891d4d528dc1a6b49702dbd3"
+format = ["glTF", "GLB"]
+category = "hair"
+style = "Bantu knots, semi-realistic."
+restyle = "heavy"
+use = "base"
+priority = "later"
+triangles = 86592
+size_mb = 3.8
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "Rebuild at a tenth of the triangles."
+
+[[asset]]
+id = "sketchfab-child-base"
+name = "Child"
+author = "Frank Buster Law"
+source_url = "https://sketchfab.com/3d-models/child-00dde7f19454463498821f97c4a2867a"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "asset-page"
+credit = "\"Child\" by Frank Buster Law, CC BY 4.0, https://sketchfab.com/3d-models/child-00dde7f19454463498821f97c4a2867a"
+format = ["glTF", "GLB"]
+category = "characters"
+style = "Simple stylised child, useful for proportions."
+restyle = "heavy"
+use = "reference"
+priority = "village-slice"
+triangles = 12160
+size_mb = 0.6
+size_note = "GLB download"
+rigged = false
+animated = false
+needs_account = true
+notes = "No rig, no face shapes."
+
+[[asset]]
+id = "sketchfab-head-expressions"
+name = "Head Expressions"
+author = "Phil McClenaghan"
+source_url = "https://sketchfab.com/3d-models/head-expressions-86e58ee1bda5406480e30c796e1a2df4"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "asset-page"
+credit = "\"Head Expressions\" by Phil McClenaghan, CC BY 4.0, https://sketchfab.com/3d-models/head-expressions-86e58ee1bda5406480e30c796e1a2df4"
+format = ["glTF", "GLB"]
+category = "facial-animation"
+style = "One head sculpted in several expressions."
+restyle = "heavy"
+use = "reference"
+priority = "maybe"
+triangles = 6120
+size_mb = 0.4
+size_note = "GLB download"
+animated = false
+needs_account = true
+
+# ---- Animation -------------------------------------------------------------
+
+[[asset]]
+id = "quaternius-universal-animation-library"
+name = "Universal Animation Library"
+author = "Quaternius"
+source_url = "https://quaternius.com/packs/universalanimationlibrary.html"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Universal Animation Library\" by Quaternius, CC0 1.0, https://quaternius.com/packs/universalanimationlibrary.html"
+category = "animation"
+style = "Medium-weight game animation that reads well on stylised bodies."
+restyle = "none"
+use = "ship"
+priority = "village-slice"
+size_mb = 15
+size_note = "free \"Standard\" zip"
+rigged = true
+animated = true
+notes = "43 clips in the free zip: idle, talk, walk, jog, sprint, crouch, jump, interact, pick up, kneel, push, sit, swim, dance, torch. Combat in the same free zip: jab, cross, roll, sword attack, pistol aim, shoot and reload, two hit reactions, one death. 65-joint UE-style skeleton."
+
+[[asset]]
+id = "quaternius-universal-animation-library-2"
+name = "Universal Animation Library 2"
+author = "Quaternius"
+source_url = "https://quaternius.com/packs/universalanimationlibrary2.html"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Universal Animation Library 2\" by Quaternius, CC0 1.0, https://quaternius.com/packs/universalanimationlibrary2.html"
+category = "animation"
+style = "Medium-weight game animation that reads well on stylised bodies."
+restyle = "none"
+use = "ship"
+priority = "village-slice"
+size_mb = 17
+size_note = "free \"Standard\" zip"
+rigged = true
+animated = true
+notes = "43 clips in the free zip: harvest, plant, water, walk carrying, fold arms, lantern idle, lean on a rail, call from a rail, eat, yes, no, chop, throw, climb, get up. Combat in the same free zip: three-hit sword combo with recoveries, heavy combo, sword block and dash, shield raise, bash and break, hook, knockback, get up. KinemIQ credits its nock, aim, aim up, aim down and shoot bow clips to this library; they are not in the free zip, so they should be in the $14.99 Source version. Ask before buying. Same skeleton as the first library."
+
+[[asset]]
+id = "mesh2motion-human-clips"
+name = "Mesh2Motion human animations"
+author = "Mesh2Motion"
+source_url = "https://github.com/Mesh2Motion/mesh2motion-app"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Mesh2Motion human animations\" by Mesh2Motion, CC0 1.0, https://github.com/Mesh2Motion/mesh2motion-app"
+format = ["GLB"]
+category = "animation"
+style = "Mixed: Quaternius clips plus motion capture, so check weight and timing clip by clip."
+restyle = "light"
+use = "ship"
+priority = "village-slice"
+rigged = true
+animated = true
+notes = "More than 200 clips, about 55-75 KB each, in static/assets/human/animations. Take greeting, idle-listening, head-nod, drumming, sit-ground-idle, walk-happy, rope-pull, climb-ladder, sleeping, fishing. 66-joint UE-style skeleton with slightly different names. Do not use the bunny, jay, sintel or sophia models: they sit in a CC-SA folder of the sister repository."
+
+[[asset]]
+id = "100style"
+name = "The 100STYLE Dataset"
+author = "Ian Mason"
+source_url = "https://www.ianxmason.com/100style/"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "asset-page"
+credit = "\"The 100STYLE Dataset\" by Ian Mason, CC BY 4.0, https://www.ianxmason.com/100style/"
+format = ["BVH"]
+category = "animation"
+style = "Raw motion capture of 100 walking and running styles, including an old person."
+restyle = "light"
+use = "base"
+priority = "later"
+rigged = true
+animated = true
+notes = "Use a retargeted copy (https://github.com/orangeduck/100style-retarget, CC BY 4.0) and take single clips: the full set at https://zenodo.org/records/8127870 is 16.2 GB. Clean up in Blender."
+
+[[asset]]
+id = "kaykit-character-animations"
+name = "KayKit Character Animations"
+author = "Kay Lousberg"
+source_url = "https://kaylousberg.itch.io/kaykit-character-animations"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"KayKit Character Animations\" by Kay Lousberg, CC0 1.0, https://kaylousberg.itch.io/kaykit-character-animations"
+format = ["FBX", "glTF"]
+category = "animation"
+style = "Snappy, toy-like timing on chunky bodies."
+restyle = "heavy"
+use = "base"
+priority = "maybe"
+rigged = true
+animated = true
+notes = "161 clips on KayKit's own skeletons, including bows and two-handed ranged weapons with aiming and reloading. Second choice if a clip is missing elsewhere."
+
+# ---- Nigerian coast: plants ------------------------------------------------
+
+[[asset]]
+id = "sketchfab-tall-mangrove"
+name = "Tall Mangrove Tree"
+author = "Matt Bodner"
+source_url = "https://sketchfab.com/3d-models/tall-mangrove-tree-b722ee2895e84fd3b02a467cd1ba1cbe"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Tall Mangrove Tree\" by Matt Bodner, CC BY 4.0, https://sketchfab.com/3d-models/tall-mangrove-tree-b722ee2895e84fd3b02a467cd1ba1cbe"
+format = ["glTF", "GLB"]
+category = "tree"
+style = "Sculpted mangrove with a clear root arch, light and slightly stylised. The best mangrove found."
+restyle = "light"
+use = "ship"
+priority = "village-slice"
+triangles = 3096
+size_mb = 11.2
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "Make three or four variants in height and lean, and shrink the textures."
+
+[[asset]]
+id = "sketchfab-oil-palm"
+name = "Elaeis Guineensis"
+author = "Hervé Rey"
+source_url = "https://sketchfab.com/3d-models/none-478c1fb4eda6477ca9a93f9e7050b81c"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Elaeis Guineensis\" by Hervé Rey, CC BY 4.0, https://sketchfab.com/3d-models/none-478c1fb4eda6477ca9a93f9e7050b81c"
+format = ["glTF", "GLB"]
+category = "tree"
+style = "Botanically shaped Elaeis guineensis, the only openly licensed oil palm found that is any use."
+restyle = "heavy"
+use = "reference"
+priority = "village-slice"
+triangles = 1123848
+size_mb = 39.4
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "1.1 million triangles. Use it for the crown, the frond angle and the trunk while modelling our own."
+
+[[asset]]
+id = "sketchfab-stylized-jungle-tree"
+name = "Stylized Tree"
+author = "Coco Jinjo"
+source_url = "https://sketchfab.com/3d-models/stylized-tree-843278c62cb9494bafda67e7c14c5707"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Stylized Tree\" by Coco Jinjo, CC BY 4.0, https://sketchfab.com/3d-models/stylized-tree-843278c62cb9494bafda67e7c14c5707"
+format = ["glTF", "GLB"]
+category = "tree"
+style = "Soft storybook broadleaf with clumped leaves, close to the MegaKit look."
+restyle = "light"
+use = "base"
+priority = "village-slice"
+triangles = 3808
+size_mb = 1.8
+size_note = "GLB download"
+animated = true
+needs_account = true
+notes = "Base for iroko and other forest giants: a much taller, straighter bare trunk, with the crown on top. The record lists one animation."
+
+[[asset]]
+id = "sketchfab-tropical-forest-pack"
+name = "Tropical Forest"
+author = "Aki"
+source_url = "https://sketchfab.com/3d-models/tropical-forest-18c03d71230d47d8906fd907a352cac5"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Tropical Forest\" by Aki, CC BY 4.0, https://sketchfab.com/3d-models/tropical-forest-18c03d71230d47d8906fd907a352cac5"
+format = ["glTF", "GLB"]
+category = "tree"
+style = "Stylised kapok, banyan, bamboo, ferns and vines."
+restyle = "light"
+use = "base"
+priority = "village-slice"
+triangles = 10606
+size_mb = 27.7
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "The kapok gives buttress roots. The preview shows some parts untextured: open it before planning on it."
+
+[[asset]]
+id = "sketchfab-painted-vines"
+name = "Stylized Plants Vines & Flowers – Hand Painted"
+author = "Eduardo Vinicius"
+source_url = "https://sketchfab.com/3d-models/stylized-plants-vines-flowers-hand-painted-3988738c33094165aa6b9d0d885ad084"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Stylized Plants Vines & Flowers – Hand Painted\" by Eduardo Vinicius, CC BY 4.0, https://sketchfab.com/3d-models/stylized-plants-vines-flowers-hand-painted-3988738c33094165aa6b9d0d885ad084"
+format = ["glTF", "GLB"]
+category = "plant"
+style = "Hand-painted plants, vines and flowers on flat cards. Almost no weight."
+restyle = "none"
+use = "ship"
+priority = "village-slice"
+triangles = 71
+size_mb = 0.3
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "Good filler for the forest edge. Choose the plain green ones."
+
+[[asset]]
+id = "sketchfab-coconut-low-poly"
+name = "Coconut Tree Low poly"
+author = "Nodeaxis Interactive"
+source_url = "https://sketchfab.com/3d-models/coconut-tree-low-poly-8c5d6b661b2f4c37834d87cd187eb907"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Coconut Tree Low poly\" by Nodeaxis Interactive, CC BY 4.0, https://sketchfab.com/3d-models/coconut-tree-low-poly-8c5d6b661b2f4c37834d87cd187eb907"
+format = ["glTF", "GLB"]
+category = "tree"
+style = "Tall, thin, slightly realistic coconut palm."
+restyle = "light"
+use = "ship"
+priority = "village-slice"
+triangles = 1562
+size_mb = 2.0
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "A light palm for the middle distance and the beach skyline."
+
+[[asset]]
+id = "sketchfab-mangrove-diorama"
+name = "Mangrove Forest Cutaway – 3D Ecosystem Diorama"
+author = "ilhamsbi"
+source_url = "https://sketchfab.com/3d-models/mangrove-forest-cutaway-3d-ecosystem-diorama-b66685a37201449a879dd1137749591c"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Mangrove Forest Cutaway – 3D Ecosystem Diorama\" by ilhamsbi, CC BY 4.0, https://sketchfab.com/3d-models/mangrove-forest-cutaway-3d-ecosystem-diorama-b66685a37201449a879dd1137749591c"
+format = ["glTF", "GLB"]
+category = "reference"
+style = "Stylised slice of mangrove shore: roots, mud bank, clear water, boardwalk."
+restyle = "heavy"
+use = "reference"
+priority = "village-slice"
+triangles = 31390
+size_mb = 16.6
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "A useful picture of how the creek could look. The page does not say how it was made, so do not lift parts from it."
+
+[[asset]]
+id = "photo-oil-palm-akwa-ibom"
+name = "Oil palm plantation in Akwa Ibom, Nigeria"
+author = "Victorpeter001"
+source_url = "https://commons.wikimedia.org/wiki/File:Oil_palm_plantation_in_Akwa_Ibom,_Nigeria.jpg"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Oil palm plantation in Akwa Ibom, Nigeria\" by Victorpeter001, CC BY 4.0, https://commons.wikimedia.org/wiki/File:Oil_palm_plantation_in_Akwa_Ibom,_Nigeria.jpg"
+format = ["JPEG"]
+category = "reference"
+style = "Photograph of oil palms on the Nigerian coast."
+restyle = "heavy"
+use = "reference"
+priority = "village-slice"
+notes = "Silhouette, spacing and light."
+
+[[asset]]
+id = "photo-iroko"
+name = "Milicia excelsa"
+author = "Fenrith"
+source_url = "https://commons.wikimedia.org/wiki/File:Milicia_excelsa.JPG"
+licence = "CC-BY-3.0"
+licence_url = "https://creativecommons.org/licenses/by/3.0/"
+licence_evidence = "source-record"
+credit = "\"Milicia excelsa\" by Fenrith, CC BY 3.0, https://commons.wikimedia.org/wiki/File:Milicia_excelsa.JPG"
+format = ["JPEG"]
+category = "reference"
+style = "Photograph of iroko trees."
+restyle = "heavy"
+use = "reference"
+priority = "village-slice"
+notes = "Taken in Uganda, but the same species."
+
+# ---- Nigerian coast: village -----------------------------------------------
+
+[[asset]]
+id = "sketchfab-thatched-clay-house"
+name = "Thatched Hut"
+author = "stealth86"
+source_url = "https://sketchfab.com/3d-models/thatched-hut-bbd820f6e49041b490eb08ac97abfda8"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Thatched Hut\" by stealth86, CC BY 4.0, https://sketchfab.com/3d-models/thatched-hut-bbd820f6e49041b490eb08ac97abfda8"
+format = ["glTF", "GLB"]
+category = "architecture"
+style = "Long red clay house with rounded corners under a deep thatched roof. The closest thing found to the houses we need."
+restyle = "heavy"
+use = "base"
+priority = "village-slice"
+triangles = 161142
+size_mb = 14.4
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "The page names no place. Straighten it into a rectangle, show the wattle where the mud has worn, change the roof to palm thatch and cut the triangles to about 5,000."
+
+[[asset]]
+id = "sketchfab-raffia-thatch-piece"
+name = "TattchedRoof"
+author = "Iam_thearchitect"
+source_url = "https://sketchfab.com/3d-models/tattchedroof-5e1ffe0f0ebb4c23b477321e94c52604"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"TattchedRoof\" by Iam_thearchitect, CC BY 4.0, https://sketchfab.com/3d-models/tattchedroof-5e1ffe0f0ebb4c23b477321e94c52604"
+format = ["glTF", "GLB"]
+category = "architecture"
+style = "One hanging bundle of thatch that repeats to make a roof. Its author calls it raffia palm."
+restyle = "heavy"
+use = "base"
+priority = "village-slice"
+triangles = 9757
+size_mb = 1.1
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "Bake it to a strip of cards for the eaves. The preview shows no colour texture."
+
+[[asset]]
+id = "sketchfab-dugout-reconstruction"
+name = "Red River Dugout Canoe"
+author = "Chris Dostal"
+source_url = "https://sketchfab.com/3d-models/red-river-dugout-canoe-98c5b235d0f94b5f8b5736e45d9f80bc"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Red River Dugout Canoe\" by Chris Dostal, CC BY 4.0, https://sketchfab.com/3d-models/red-river-dugout-canoe-98c5b235d0f94b5f8b5736e45d9f80bc"
+format = ["glTF", "GLB"]
+category = "boat"
+style = "Clean digital reconstruction of a real 10 m dugout."
+restyle = "heavy"
+use = "base"
+priority = "village-slice"
+triangles = 1176070
+size_mb = 41.1
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "A North American canoe. Take the hollowed-log section, then reshape the ends from Nigerian references. 1.2 million triangles before reduction."
+
+[[asset]]
+id = "archeobru-fish-trap"
+name = "Medieval Fish Trap, Brussels"
+author = "ArcheoBru"
+source_url = "https://sketchfab.com/3d-models/medieval-fish-trap-brussels-6aafe0d78c05420483726ebb19da8e0a"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Medieval Fish Trap, Brussels\" by ArcheoBru, CC BY 4.0, https://sketchfab.com/3d-models/medieval-fish-trap-brussels-6aafe0d78c05420483726ebb19da8e0a"
+format = ["glTF", "GLB"]
+category = "reference"
+style = "Excavation scan of a flattened 15th-century wicker fish trap."
+restyle = "heavy"
+use = "reference"
+priority = "village-slice"
+triangles = 571662
+size_mb = 123.7
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "From Brussels. Shows how a basket trap is woven. No Nigerian fish trap was found."
+
+[[asset]]
+id = "sketchfab-talking-drum"
+name = "Talking Drum v2"
+author = "techeverlasting"
+source_url = "https://sketchfab.com/3d-models/none-7e6a222bddbd41d1849aa036c17015b4"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Talking Drum v2\" by techeverlasting, CC BY 4.0, https://sketchfab.com/3d-models/none-7e6a222bddbd41d1849aa036c17015b4"
+format = ["glTF", "GLB"]
+category = "instrument"
+style = "Scan of an hourglass talking drum."
+restyle = "heavy"
+use = "base"
+priority = "village-slice"
+triangles = 99123
+size_mb = 12.4
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "The Yoruba dundun is this type. Rebuild it at about 1,500 triangles and bake the scan onto it."
+
+[[asset]]
+id = "sketchfab-nigerian-vase"
+name = "Nigerian Vase"
+author = "melainekenner"
+source_url = "https://sketchfab.com/3d-models/none-bd546c99849c438b995674e3f9b1e6bc"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Nigerian Vase\" by melainekenner, CC BY 4.0, https://sketchfab.com/3d-models/none-bd546c99849c438b995674e3f9b1e6bc"
+format = ["glTF", "GLB"]
+category = "village-prop"
+style = "Light, simple pot inspired by Nigerian vases."
+restyle = "light"
+use = "base"
+priority = "village-slice"
+triangles = 638
+size_mb = 28.7
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "The artist made it metallic. Change the material to fired clay and shrink the textures."
+
+[[asset]]
+id = "mowaa-vessel-8"
+name = "Vessel_8"
+author = "MOWAA"
+source_url = "https://sketchfab.com/3d-models/none-b5b07a60e3bf41509cd8d1229a41e4ac"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Vessel_8\" by MOWAA, CC BY 4.0, https://sketchfab.com/3d-models/none-b5b07a60e3bf41509cd8d1229a41e4ac"
+format = ["glTF", "GLB"]
+category = "reference"
+style = "Tall pot with incised patterns. Scan by the Museum of West African Art, Benin City."
+restyle = "heavy"
+use = "reference"
+priority = "village-slice"
+triangles = 4330280
+size_mb = 191.8
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "The page gives no age, people or purpose. Some pots are ritual objects, so study the form and do not copy it as a prop until the museum or a specialist says what it is."
+
+[[asset]]
+id = "mowaa-c68"
+name = "C68"
+author = "MOWAA"
+source_url = "https://sketchfab.com/3d-models/none-de0f0647f231486b953eba1c28ddec74"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"C68\" by MOWAA, CC BY 4.0, https://sketchfab.com/3d-models/none-de0f0647f231486b953eba1c28ddec74"
+format = ["glTF", "GLB"]
+category = "reference"
+style = "Plain narrow-necked jar. Scan by the Museum of West African Art, Benin City."
+restyle = "heavy"
+use = "reference"
+priority = "village-slice"
+triangles = 1499592
+size_mb = 67.9
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "The page gives no age, people or purpose. Some pots are ritual objects, so study the form and do not copy it as a prop until the museum or a specialist says what it is."
+
+[[asset]]
+id = "mowaa-vessel-5"
+name = "Vessel_5"
+author = "MOWAA"
+source_url = "https://sketchfab.com/3d-models/none-3f3f8052340f40d492ecfc359e337b34"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Vessel_5\" by MOWAA, CC BY 4.0, https://sketchfab.com/3d-models/none-3f3f8052340f40d492ecfc359e337b34"
+format = ["glTF", "GLB"]
+category = "reference"
+style = "Wide bowl on a foot with banded decoration. Scan by the Museum of West African Art, Benin City."
+restyle = "heavy"
+use = "reference"
+priority = "village-slice"
+triangles = 3951274
+size_mb = 176.4
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "The page gives no age, people or purpose. Some pots are ritual objects, so study the form and do not copy it as a prop until the museum or a specialist says what it is."
+
+[[asset]]
+id = "gciel-yoruba-stool"
+name = "Yoruba Stool"
+author = "Grinnell College Immersive Experiences Lab (GCIEL)"
+source_url = "https://sketchfab.com/3d-models/none-9452d5227ba94cbab03412599b45faf1"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Yoruba Stool\" by Grinnell College Immersive Experiences Lab (GCIEL), CC BY 4.0, https://sketchfab.com/3d-models/none-9452d5227ba94cbab03412599b45faf1"
+format = ["glTF", "GLB"]
+category = "reference"
+style = "Museum scan of a Yoruba stool carved with figures."
+restyle = "heavy"
+use = "reference"
+priority = "village-slice"
+triangles = 2300086
+size_mb = 84.2
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "A carved figure stool may be a ritual or status object. Learn the carving style from it and design a plain household stool."
+
+[[asset]]
+id = "sainsbury-benin-portuguese-soldier"
+name = "Plaque fragment Portuguese soldier, Nigeria"
+author = "Sainsbury Centre"
+source_url = "https://sketchfab.com/3d-models/none-ad83d4c2eff349f0be6c681a053fbc06"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Plaque fragment Portuguese soldier, Nigeria\" by Sainsbury Centre, CC BY 4.0, https://sketchfab.com/3d-models/none-ad83d4c2eff349f0be6c681a053fbc06"
+format = ["glTF", "GLB"]
+category = "reference"
+style = "Benin brass plaque fragment, 1550-1650, showing a Portuguese soldier."
+restyle = "heavy"
+use = "reference"
+priority = "later"
+triangles = 223144
+size_mb = 36.0
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "Period evidence of how people here saw the Portuguese. Benin court art: treat it as looted in 1897 unless its history shows otherwise. Never a prop."
+
+[[asset]]
+id = "cleveland-nupe-water-jar"
+name = "Water Transport Jar"
+author = "The Cleveland Museum of Art"
+source_url = "https://clevelandart.org/art/1995.210"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Water Transport Jar\" by The Cleveland Museum of Art, CC0 1.0, https://clevelandart.org/art/1995.210"
+category = "reference"
+style = "Photograph of a round Nupe water jar with fine patterns, 1900s."
+restyle = "heavy"
+use = "reference"
+priority = "village-slice"
+notes = "A household object, which makes it a safe model. Nupe country is inland and the jar is three centuries later."
+
+[[asset]]
+id = "photo-akwete-cloth"
+name = "Akwete Cloth"
+author = "Brooklyn Museum"
+source_url = "https://commons.wikimedia.org/wiki/File:Akwete_Cloth.jpg"
+licence = "CC-BY-3.0"
+licence_url = "https://creativecommons.org/licenses/by/3.0/"
+licence_evidence = "source-record"
+credit = "\"Akwete Cloth\" by Brooklyn Museum, CC BY 3.0, https://commons.wikimedia.org/wiki/File:Akwete_Cloth.jpg"
+format = ["JPEG"]
+category = "reference"
+style = "Photograph of Igbo Akwete weaving, 20th century."
+restyle = "heavy"
+use = "reference"
+priority = "village-slice"
+notes = "Weaving from near this coast. Later than the game and made of commercial cotton, so use it for structure and rhythm."
+
+# ---- Village: other props --------------------------------------------------
+
+[[asset]]
+id = "sketchfab-hut-african"
+name = "Hut African"
+author = "Aziz.Sisi.Akafomo"
+source_url = "https://sketchfab.com/3d-models/hut-african-a8163e0d0c7f4174a87484d1b655bf62"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "asset-page"
+credit = "\"Hut African\" by Aziz.Sisi.Akafomo, CC BY 4.0, https://sketchfab.com/3d-models/hut-african-a8163e0d0c7f4174a87484d1b655bf62"
+format = ["glTF", "GLB"]
+category = "architecture"
+style = "Plain round thatched hut on posts."
+restyle = "heavy"
+use = "placeholder"
+priority = "maybe"
+triangles = 1070
+size_mb = 0.3
+size_note = "GLB download"
+rigged = false
+animated = false
+needs_account = true
+notes = "The wrong shape for the Nigerian coast, where houses are rectangular."
+
+[[asset]]
+id = "khs-mortar"
+name = "Mortar"
+author = "KOREA HERITAGE SERVICE [KHS]"
+source_url = "https://sketchfab.com/3d-models/mortar-c1b42be1370e49458973015674f74364"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "asset-page"
+credit = "\"Mortar\" by KOREA HERITAGE SERVICE [KHS], CC BY 4.0, https://sketchfab.com/3d-models/mortar-c1b42be1370e49458973015674f74364"
+format = ["glTF", "GLB"]
+category = "village-prop"
+style = "Tall wooden pounding mortar, scanned and simplified. Close to a West African form."
+restyle = "light"
+use = "ship"
+priority = "village-slice"
+triangles = 944
+size_mb = 3.9
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "A Korean object. Repaint the wood and check the shape against Nigerian references."
+
+[[asset]]
+id = "khs-pestle"
+name = "Pestle"
+author = "KOREA HERITAGE SERVICE [KHS]"
+source_url = "https://sketchfab.com/3d-models/pestle-e5b92f468b59475390e570926ca44053"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "asset-page"
+credit = "\"Pestle\" by KOREA HERITAGE SERVICE [KHS], CC BY 4.0, https://sketchfab.com/3d-models/pestle-e5b92f468b59475390e570926ca44053"
+format = ["glTF", "GLB"]
+category = "village-prop"
+style = "Wooden pestle, scanned and simplified."
+restyle = "light"
+use = "ship"
+priority = "village-slice"
+triangles = 348
+size_mb = 0.7
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "Korean, neutral shape."
+
+[[asset]]
+id = "khs-straw-jar"
+name = "Straw_Jar"
+author = "KOREA HERITAGE SERVICE [KHS]"
+source_url = "https://sketchfab.com/3d-models/straw-jar-bf766922034b436cb15f5f7e517ea2ea"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Straw_Jar\" by KOREA HERITAGE SERVICE [KHS], CC BY 4.0, https://sketchfab.com/3d-models/straw-jar-bf766922034b436cb15f5f7e517ea2ea"
+format = ["glTF", "GLB"]
+category = "village-prop"
+style = "Woven straw jar, scanned and simplified."
+restyle = "light"
+use = "ship"
+priority = "village-slice"
+triangles = 752
+size_mb = 1.0
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "Korean, neutral shape."
+
+[[asset]]
+id = "sketchfab-woven-basket"
+name = "Woven basket low poly"
+author = "FunWithBlender"
+source_url = "https://sketchfab.com/3d-models/woven-basket-low-poly-e544ba80962043448ab96498a7696310"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Woven basket low poly\" by FunWithBlender, CC BY 4.0, https://sketchfab.com/3d-models/woven-basket-low-poly-e544ba80962043448ab96498a7696310"
+format = ["glTF", "GLB"]
+category = "village-prop"
+style = "Low-poly woven basket with a photographic texture."
+restyle = "light"
+use = "ship"
+priority = "village-slice"
+triangles = 344
+size_mb = 1.9
+size_note = "GLB download"
+animated = false
+needs_account = true
+
+[[asset]]
+id = "sketchfab-clay-vessels"
+name = "5 Clay vessels/pots set in low poly finish"
+author = "FunWithBlender"
+source_url = "https://sketchfab.com/3d-models/5-clay-vesselspots-set-in-low-poly-finish-98d406188b0340b3a7fa47abfa225252"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"5 Clay vessels/pots set in low poly finish\" by FunWithBlender, CC BY 4.0, https://sketchfab.com/3d-models/5-clay-vesselspots-set-in-low-poly-finish-98d406188b0340b3a7fa47abfa225252"
+format = ["glTF", "GLB"]
+category = "village-prop"
+style = "Five clay pots, low-poly with detailed textures."
+restyle = "light"
+use = "ship"
+priority = "village-slice"
+triangles = 3770
+size_mb = 8.6
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "Generic shapes. Reshape one or two into round-bottomed Nigerian water and cooking pots."
+
+[[asset]]
+id = "sketchfab-djembe"
+name = "Djembe ( African Instrument )"
+author = "tykrastagames"
+source_url = "https://sketchfab.com/3d-models/djembe-african-instrument-c05369adb63b41968de1cb242c22e51d"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "asset-page"
+credit = "\"Djembe ( African Instrument )\" by tykrastagames, CC BY 4.0, https://sketchfab.com/3d-models/djembe-african-instrument-c05369adb63b41968de1cb242c22e51d"
+format = ["glTF", "GLB"]
+category = "instrument"
+style = "Simple low-poly djembe."
+restyle = "heavy"
+use = "placeholder"
+priority = "maybe"
+triangles = 9632
+size_mb = 1.8
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "A Mande drum, not one from the Nigerian coast."
+
+[[asset]]
+id = "sketchfab-kora"
+name = "Kora ( African Instrument )"
+author = "tykrastagames"
+source_url = "https://sketchfab.com/3d-models/kora-african-instrument-a2547ed2f1844791b8da415afa89725d"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "asset-page"
+credit = "\"Kora ( African Instrument )\" by tykrastagames, CC BY 4.0, https://sketchfab.com/3d-models/kora-african-instrument-a2547ed2f1844791b8da415afa89725d"
+format = ["glTF", "GLB"]
+category = "instrument"
+style = "Very low-poly kora."
+restyle = "heavy"
+use = "reference"
+priority = "maybe"
+triangles = 1212
+size_mb = 0.1
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "A Mande instrument, not one from the Nigerian coast."
+
+[[asset]]
+id = "sketchfab-fish-drying-rack"
+name = "Fish Drying Rack"
+author = "rodgercarr13601"
+source_url = "https://sketchfab.com/3d-models/fish-drying-rack-545a67028e45488cbdad553d9e1e4811"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "asset-page"
+credit = "\"Fish Drying Rack\" by rodgercarr13601, CC BY 4.0, https://sketchfab.com/3d-models/fish-drying-rack-545a67028e45488cbdad553d9e1e4811"
+format = ["glTF", "GLB"]
+category = "village-prop"
+style = "Chunky wooden rack hung with fish."
+restyle = "light"
+use = "ship"
+priority = "village-slice"
+triangles = 2721
+size_mb = 4.7
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "Useful for a creek or beach village. Swap in local fish."
+
+[[asset]]
+id = "sketchfab-palm-mat"
+name = "Rolled Handwoven Palm Mat Mkeka"
+author = "KABURA KURIA"
+source_url = "https://sketchfab.com/3d-models/rolled-handwoven-palm-mat-mkeka-9a1650a1564e4c529ae8d4ff1d380154"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Rolled Handwoven Palm Mat Mkeka\" by KABURA KURIA, CC BY 4.0, https://sketchfab.com/3d-models/rolled-handwoven-palm-mat-mkeka-9a1650a1564e4c529ae8d4ff1d380154"
+format = ["glTF", "GLB"]
+category = "village-prop"
+style = "Rolled woven palm mat."
+restyle = "light"
+use = "ship"
+priority = "village-slice"
+triangles = 116
+size_mb = 0.6
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "An East African mkeka. Replace the pattern with a Nigerian raffia weave."
+
+[[asset]]
+id = "avramania-furrow"
+name = "Furrow - Low Poly Medieval, CC0"
+author = "Avramania"
+source_url = "https://sketchfab.com/3d-models/furrow-low-poly-medieval-cc0-b0d680ceb4c540fa80be560a8e161088"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Furrow - Low Poly Medieval, CC0\" by Avramania, CC0 1.0, https://sketchfab.com/3d-models/furrow-low-poly-medieval-cc0-b0d680ceb4c540fa80be560a8e161088"
+format = ["glTF", "GLB"]
+category = "farm"
+style = "Flat-shaded ploughed furrow."
+restyle = "heavy"
+use = "placeholder"
+priority = "village-slice"
+triangles = 660
+size_mb = 0.1
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "Blocks out farm plots until we make yam mounds."
+
+[[asset]]
+id = "quaternius-fantasy-props-megakit"
+name = "Fantasy Props MegaKit"
+author = "Quaternius"
+source_url = "https://quaternius.com/packs/fantasypropsmegakit.html"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Fantasy Props MegaKit\" by Quaternius, CC0 1.0, https://quaternius.com/packs/fantasypropsmegakit.html"
+category = "props"
+style = "Textured stylised props, the look the rest should match."
+restyle = "light"
+use = "ship"
+priority = "village-slice"
+size_mb = 143
+size_note = "free \"Standard\" zip"
+animated = false
+notes = "94 of 211 models are in the free zip. In the village use only neutral items: stools, buckets, rope, pots, benches. Barrels, crates, chests and lanterns suit the ship and Lisbon."
+
+[[asset]]
+id = "quaternius-ultimate-crops"
+name = "Ultimate Crops"
+author = "Quaternius"
+source_url = "https://quaternius.com/packs/ultimatecrops.html"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Ultimate Crops\" by Quaternius, CC0 1.0, https://quaternius.com/packs/ultimatecrops.html"
+format = ["FBX", "OBJ", "Blend"]
+category = "farm"
+style = "Flat-shaded, simpler than the MegaKits."
+restyle = "heavy"
+use = "placeholder"
+priority = "village-slice"
+notes = "102 models with growth stages. No cassava or yam. Maize is an American crop, so check the period before showing it."
+
+[[asset]]
+id = "polypizza-yams"
+name = "Yams"
+author = "Jarlan Perez"
+source_url = "https://poly.pizza/m/7P6BN0j-qLA"
+licence = "CC-BY-3.0"
+licence_url = "https://creativecommons.org/licenses/by/3.0/"
+licence_evidence = "asset-page"
+credit = "\"Yams\" by Jarlan Perez, CC BY 3.0, https://poly.pizza/m/7P6BN0j-qLA"
+format = ["OBJ", "glTF"]
+category = "food"
+style = "Flat-shaded low-poly."
+restyle = "heavy"
+use = "placeholder"
+priority = "village-slice"
+triangles = 678
+
+[[asset]]
+id = "polypizza-canoe"
+name = "Canoe"
+author = "Poly by Google"
+source_url = "https://poly.pizza/m/0ciipfLS8Nf"
+licence = "CC-BY-3.0"
+licence_url = "https://creativecommons.org/licenses/by/3.0/"
+licence_evidence = "asset-page"
+credit = "\"Canoe\" by Poly by Google, CC BY 3.0, https://poly.pizza/m/0ciipfLS8Nf"
+format = ["OBJ", "glTF"]
+category = "boat"
+style = "Flat-shaded low-poly."
+restyle = "heavy"
+use = "placeholder"
+priority = "village-slice"
+triangles = 2916
+notes = "Stand-in for the dugout canoe we must make."
+
+[[asset]]
+id = "polypizza-basket"
+name = "Basket"
+author = "Poly by Google"
+source_url = "https://poly.pizza/m/a0umk-CRRwo"
+licence = "CC-BY-3.0"
+licence_url = "https://creativecommons.org/licenses/by/3.0/"
+licence_evidence = "asset-page"
+credit = "\"Basket\" by Poly by Google, CC BY 3.0, https://poly.pizza/m/a0umk-CRRwo"
+format = ["OBJ", "glTF"]
+category = "village-prop"
+style = "Flat-shaded low-poly."
+restyle = "heavy"
+use = "placeholder"
+priority = "maybe"
+triangles = 1932
+
+[[asset]]
+id = "malopolska-cameroon-stool"
+name = "Chieftain’s stool from Cameroon"
+author = "Virtual Museums of Małopolska"
+source_url = "https://sketchfab.com/3d-models/chieftains-stool-from-cameroon-bf643415e76440d88c9208e357f99691"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Chieftain’s stool from Cameroon\" by Virtual Museums of Małopolska, CC0 1.0, https://sketchfab.com/3d-models/chieftains-stool-from-cameroon-bf643415e76440d88c9208e357f99691"
+format = ["glTF", "GLB"]
+category = "reference"
+style = "Museum scan of a carved chief's stool."
+restyle = "heavy"
+use = "reference"
+priority = "maybe"
+triangles = 259384
+size_mb = 22.9
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "A real object of rank from the Cameroon Grassfields. Study it; do not scatter copies."
+
+[[asset]]
+id = "cleveland-prestige-stool"
+name = "2006.138 Prestige Stool (Kuo fo)"
+author = "Cleveland Museum of Art"
+source_url = "https://sketchfab.com/3d-models/2006138-prestige-stool-kuo-fo-5722f792fa484993bc06ca6f0c0244fb"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "source-record"
+credit = "\"2006.138 Prestige Stool (Kuo fo)\" by Cleveland Museum of Art, CC0 1.0, https://sketchfab.com/3d-models/2006138-prestige-stool-kuo-fo-5722f792fa484993bc06ca6f0c0244fb"
+format = ["glTF", "GLB"]
+category = "reference"
+style = "Museum scan of a carved prestige stool."
+restyle = "heavy"
+use = "reference"
+priority = "maybe"
+triangles = 69710
+size_mb = 122.8
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "Same care as the Cameroon stool."
+
+[[asset]]
+id = "cleveland-textile-2024-73"
+name = "Woman's Shawl or Head Covering"
+author = "The Cleveland Museum of Art"
+source_url = "https://clevelandart.org/art/2024.73"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Woman's Shawl or Head Covering\" by The Cleveland Museum of Art, CC0 1.0, https://clevelandart.org/art/2024.73"
+category = "cloth"
+style = "Photograph of a Hausa or Dyula-style shawl from Côte d'Ivoire, 1900-1925."
+restyle = "heavy"
+use = "reference"
+priority = "maybe"
+notes = "Pattern and weave reference for our own cloth textures. Not Nigerian, and three centuries later than the game."
+
+[[asset]]
+id = "cleveland-textile-2024-72"
+name = "Blanket or Cover (Kaasa)"
+author = "The Cleveland Museum of Art"
+source_url = "https://clevelandart.org/art/2024.72"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Blanket or Cover (Kaasa)\" by The Cleveland Museum of Art, CC0 1.0, https://clevelandart.org/art/2024.72"
+category = "cloth"
+style = "Photograph of a Fulani-style kaasa blanket, c. 1930s or earlier."
+restyle = "heavy"
+use = "reference"
+priority = "maybe"
+notes = "Pattern and weave reference for our own cloth textures. Not Nigerian, and three centuries later than the game."
+
+# ---- Nature ----------------------------------------------------------------
+
+[[asset]]
+id = "polypizza-boab"
+name = "Boab"
+author = "Poly by Google"
+source_url = "https://poly.pizza/m/8Tmb--j8Fwo"
+licence = "CC-BY-3.0"
+licence_url = "https://creativecommons.org/licenses/by/3.0/"
+licence_evidence = "asset-page"
+credit = "\"Boab\" by Poly by Google, CC BY 3.0, https://poly.pizza/m/8Tmb--j8Fwo"
+format = ["OBJ", "glTF"]
+category = "tree"
+style = "Flat-shaded low-poly."
+restyle = "heavy"
+use = "placeholder"
+priority = "maybe"
+triangles = 1906
+notes = "An Australian boab. Baobabs are savanna trees and do not belong on this coast."
+
+[[asset]]
+id = "quaternius-stylized-nature-megakit"
+name = "Stylized Nature MegaKit"
+author = "Quaternius"
+source_url = "https://quaternius.com/packs/stylizednaturemegakit.html"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Stylized Nature MegaKit\" by Quaternius, CC0 1.0, https://quaternius.com/packs/stylizednaturemegakit.html"
+category = "nature"
+style = "Soft, painterly foliage. Sets the look for all plants."
+restyle = "light"
+use = "ship"
+priority = "village-slice"
+size_mb = 99
+size_note = "free \"Standard\" zip"
+animated = false
+notes = "68 of 116 models are in the free zip: grass, ferns, flowers, bushes, rocks, paths, broadleaf trees. Geometry is 10.7 MB; 44 textures take about 80 MB, so compress them. Leave the pines out. No palms or tropical trees."
+
+[[asset]]
+id = "sketchfab-coconut-palms"
+name = "Stylized palm / coconut tree pack"
+author = "W_illness"
+source_url = "https://sketchfab.com/3d-models/stylized-palm-coconut-tree-pack-35e96b479cf942ad9407eb01a11ffa3a"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Stylized palm / coconut tree pack\" by W_illness, CC BY 4.0, https://sketchfab.com/3d-models/stylized-palm-coconut-tree-pack-35e96b479cf942ad9407eb01a11ffa3a"
+format = ["glTF", "GLB"]
+category = "tree"
+style = "Stylised coconut palms with and without fruit. Best coconut found."
+restyle = "light"
+use = "ship"
+priority = "village-slice"
+triangles = 36186
+size_mb = 7.8
+size_note = "GLB download"
+animated = false
+needs_account = true
+
+[[asset]]
+id = "sketchfab-stylized-palms"
+name = "Stylized Palm tree set"
+author = "Parelaxel"
+source_url = "https://sketchfab.com/3d-models/stylized-palm-tree-set-b84b734847344cb6a81b9102a64ac63b"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Stylized Palm tree set\" by Parelaxel, CC BY 4.0, https://sketchfab.com/3d-models/stylized-palm-tree-set-b84b734847344cb6a81b9102a64ac63b"
+format = ["glTF", "GLB"]
+category = "tree"
+style = "Stylised palms, about 3,500 triangles each."
+restyle = "light"
+use = "ship"
+priority = "village-slice"
+triangles = 27528
+size_mb = 3.1
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "The start for an oil palm: a rougher trunk with old frond bases, a denser crown and red fruit bunches near the centre."
+
+[[asset]]
+id = "sketchfab-banana-plant"
+name = "Banana Plant"
+author = "evolveduk"
+source_url = "https://sketchfab.com/3d-models/banana-plant-85695b82c7ba4b3497a663616cc3bf25"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Banana Plant\" by evolveduk, CC BY 4.0, https://sketchfab.com/3d-models/banana-plant-85695b82c7ba4b3497a663616cc3bf25"
+format = ["glTF", "GLB"]
+category = "plant"
+style = "Semi-realistic banana plant."
+restyle = "light"
+use = "ship"
+priority = "village-slice"
+triangles = 4402
+size_mb = 7.7
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "Stands in for plantain, which looks almost the same. Give the fruit longer, more angular fingers."
+
+[[asset]]
+id = "sketchfab-mangrove-roots"
+name = "mangrove tree roots"
+author = "lucq22"
+source_url = "https://sketchfab.com/3d-models/mangrove-tree-roots-c32d977c14e04e5ebc1fbef9b6111957"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"mangrove tree roots\" by lucq22, CC BY 4.0, https://sketchfab.com/3d-models/mangrove-tree-roots-c32d977c14e04e5ebc1fbef9b6111957"
+format = ["glTF", "GLB"]
+category = "plant"
+style = "Low-poly mangrove prop roots with photographic textures."
+restyle = "light"
+use = "base"
+priority = "village-slice"
+triangles = 3926
+size_mb = 13.0
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "Root clusters for the creek edge. Put them under the tall mangrove."
+
+[[asset]]
+id = "sketchfab-baobab"
+name = "African Baobab Med"
+author = "Valery.Li"
+source_url = "https://sketchfab.com/3d-models/african-baobab-med-4c215a46c9a84db1a73e9331522a6462"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"African Baobab Med\" by Valery.Li, CC BY 4.0, https://sketchfab.com/3d-models/african-baobab-med-4c215a46c9a84db1a73e9331522a6462"
+format = ["glTF", "GLB"]
+category = "tree"
+style = "Realistic baobab."
+restyle = "heavy"
+use = "reference"
+priority = "maybe"
+triangles = 229472
+size_mb = 21.6
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "Too heavy to ship. Use for silhouette and bark."
+
+[[asset]]
+id = "sketchfab-painted-shells"
+name = "By the Sea Side - hand painted shells"
+author = "Shareen"
+source_url = "https://sketchfab.com/3d-models/by-the-sea-side-hand-painted-shells-0948b5dcafdb4551a3eb20220b82bfaa"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"By the Sea Side - hand painted shells\" by Shareen, CC BY 4.0, https://sketchfab.com/3d-models/by-the-sea-side-hand-painted-shells-0948b5dcafdb4551a3eb20220b82bfaa"
+format = ["glTF", "GLB"]
+category = "beach-prop"
+style = "Hand-painted shells and a starfish."
+restyle = "none"
+use = "ship"
+priority = "village-slice"
+triangles = 11432
+size_mb = 14.6
+size_note = "GLB download"
+animated = false
+needs_account = true
+
+# ---- Animals ---------------------------------------------------------------
+
+[[asset]]
+id = "sketchfab-goat"
+name = "Goat"
+author = "sambasivarao"
+source_url = "https://sketchfab.com/3d-models/goat-a1008ad98bdf420e80d46c29af1928c4"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "asset-page"
+credit = "\"Goat\" by sambasivarao, CC BY 4.0, https://sketchfab.com/3d-models/goat-a1008ad98bdf420e80d46c29af1928c4"
+format = ["glTF", "GLB"]
+category = "animal"
+style = "Hand-painted goat. Best style fit."
+restyle = "light"
+use = "ship"
+priority = "village-slice"
+triangles = 1574
+size_mb = 0.8
+size_note = "GLB download"
+rigged = false
+animated = false
+needs_account = true
+notes = "No rig. Retarget or borrow motion from the OpenGameArt goat."
+
+[[asset]]
+id = "sketchfab-lupe-goat"
+name = "Lupe Goat"
+author = "jackiebatteau"
+source_url = "https://sketchfab.com/3d-models/lupe-goat-b48b9fefedfc4ec2991935f99b89b5e3"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Lupe Goat\" by jackiebatteau, CC BY 4.0, https://sketchfab.com/3d-models/lupe-goat-b48b9fefedfc4ec2991935f99b89b5e3"
+format = ["glTF", "GLB"]
+category = "animal"
+style = "Cartoon goat with a strong personality, 11 clips."
+restyle = "light"
+use = "base"
+priority = "village-slice"
+triangles = 5608
+size_mb = 1.9
+size_note = "GLB download"
+animated = true
+needs_account = true
+notes = "Fallback if rigging the hand-painted goat takes too long."
+
+[[asset]]
+id = "oga-goat-animated"
+name = "3D goat animation for game"
+author = "tomek"
+source_url = "https://opengameart.org/content/3d-goat-animation-for-game"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"3D goat animation for game\" by tomek, CC0 1.0, https://opengameart.org/content/3d-goat-animation-for-game"
+format = ["Blend"]
+category = "animal"
+style = "Plain untextured-looking goat. Wanted for its clips."
+restyle = "heavy"
+use = "base"
+priority = "village-slice"
+size_mb = 1.8
+size_note = ".blend file"
+rigged = true
+animated = true
+notes = "Idle, walk, run, jump, eat, attack, die, turn, swim."
+
+[[asset]]
+id = "sketchfab-rooster-hen"
+name = "Handpainted rooster and hen"
+author = "Enkarra"
+source_url = "https://sketchfab.com/3d-models/handpainted-rooster-and-hen-34b79d3f8adb43c583d08babf3ef6dc0"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Handpainted rooster and hen\" by Enkarra, CC BY 4.0, https://sketchfab.com/3d-models/handpainted-rooster-and-hen-34b79d3f8adb43c583d08babf3ef6dc0"
+format = ["glTF", "GLB"]
+category = "animal"
+style = "Hand-painted rooster and hen."
+restyle = "none"
+use = "ship"
+priority = "village-slice"
+triangles = 4403
+size_mb = 2.8
+size_note = "GLB download"
+animated = false
+needs_account = true
+
+[[asset]]
+id = "sketchfab-rooster-animated"
+name = "Handpainted Rooster"
+author = "Rukh3D"
+source_url = "https://sketchfab.com/3d-models/handpainted-rooster-02ffc550ed644f849d47d02d4b13a960"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "asset-page"
+credit = "\"Handpainted Rooster\" by Rukh3D, CC BY 4.0, https://sketchfab.com/3d-models/handpainted-rooster-02ffc550ed644f849d47d02d4b13a960; based on \"Handpainted rooster and hen\" by Enkarra, CC BY 4.0, https://sketchfab.com/3d-models/handpainted-rooster-and-hen-34b79d3f8adb43c583d08babf3ef6dc0"
+format = ["glTF", "GLB"]
+category = "animal"
+style = "Hand-painted rooster with 3 clips."
+restyle = "none"
+use = "ship"
+priority = "village-slice"
+triangles = 2367
+size_mb = 3.4
+size_note = "GLB download"
+animated = true
+needs_account = true
+notes = "Built on Enkarra's \"Handpainted rooster and hen\": credit both."
+
+[[asset]]
+id = "sketchfab-chick"
+name = "Chick Baby Chicken Bird"
+author = "Rukh3D"
+source_url = "https://sketchfab.com/3d-models/chick-baby-chicken-bird-d5844a9e5db74fb59effe632d5f3faa3"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "asset-page"
+credit = "\"Chick Baby Chicken Bird\" by Rukh3D, CC BY 4.0, https://sketchfab.com/3d-models/chick-baby-chicken-bird-d5844a9e5db74fb59effe632d5f3faa3"
+format = ["glTF", "GLB"]
+category = "animal"
+style = "Hand-painted chick with 1 clip."
+restyle = "none"
+use = "ship"
+priority = "village-slice"
+triangles = 1170
+size_mb = 0.4
+size_note = "GLB download"
+animated = true
+needs_account = true
+
+[[asset]]
+id = "quaternius-farm-animals"
+name = "Farm Animals"
+author = "Quaternius"
+source_url = "https://quaternius.com/packs/farmanimal.html"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Farm Animals\" by Quaternius, CC0 1.0, https://quaternius.com/packs/farmanimal.html"
+category = "animal"
+style = "Older flat-shaded Quaternius style."
+restyle = "heavy"
+use = "placeholder"
+priority = "maybe"
+animated = true
+notes = "7 animals. No goat."
+
+# ---- Surfaces and skies ----------------------------------------------------
+
+[[asset]]
+id = "3dtextures-stylized-thatched-roof-003"
+name = "Stylized Thatched Roof 003"
+author = "Katsukagi (3DTextures.me)"
+source_url = "https://3dtextures.me/2024/07/29/stylized-thatched-roof-003/"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "site-page"
+credit = "\"Stylized Thatched Roof 003\" by Katsukagi (3DTextures.me), CC0 1.0, https://3dtextures.me/2024/07/29/stylized-thatched-roof-003/"
+format = ["PBR texture maps, 1024x1024"]
+category = "surface"
+style = "Layered straw thatch, the best roof surface found. Sculpted, exaggerated relief that sits well beside the MegaKits."
+restyle = "none"
+use = "ship"
+priority = "village-slice"
+notes = "Licence: https://3dtextures.me/about/. A 4K copy is on stylizedtextures.com, also marked CC0, whose terms ask people not to repackage textures unmodified."
+
+[[asset]]
+id = "3dtextures-stylized-dry-mud-001"
+name = "Stylized Dry Mud 001"
+author = "Katsukagi (3DTextures.me)"
+source_url = "https://3dtextures.me/2021/08/01/stylized-dry-mud-001/"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "site-page"
+credit = "\"Stylized Dry Mud 001\" by Katsukagi (3DTextures.me), CC0 1.0, https://3dtextures.me/2021/08/01/stylized-dry-mud-001/"
+format = ["PBR texture maps, 1024x1024"]
+category = "surface"
+style = "Cracked red mud for yards and dry ground. Sculpted, exaggerated relief that sits well beside the MegaKits."
+restyle = "none"
+use = "ship"
+priority = "village-slice"
+notes = "Licence: https://3dtextures.me/about/. A 4K copy is on stylizedtextures.com, also marked CC0, whose terms ask people not to repackage textures unmodified."
+
+[[asset]]
+id = "3dtextures-stylized-ground-002"
+name = "Stylized Ground 002"
+author = "Katsukagi (3DTextures.me)"
+source_url = "https://3dtextures.me/2024/06/07/stylized-ground-002/"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "site-page"
+credit = "\"Stylized Ground 002\" by Katsukagi (3DTextures.me), CC0 1.0, https://3dtextures.me/2024/06/07/stylized-ground-002/"
+format = ["PBR texture maps, 1024x1024"]
+category = "surface"
+style = "Red earth with small green tufts. Sculpted, exaggerated relief that sits well beside the MegaKits."
+restyle = "none"
+use = "ship"
+priority = "village-slice"
+notes = "Licence: https://3dtextures.me/about/. A 4K copy is on stylizedtextures.com, also marked CC0, whose terms ask people not to repackage textures unmodified."
+
+[[asset]]
+id = "3dtextures-stylized-sand-002"
+name = "Stylized Sand 002"
+author = "Katsukagi (3DTextures.me)"
+source_url = "https://3dtextures.me/2024/08/02/stylized-sand-002/"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "site-page"
+credit = "\"Stylized Sand 002\" by Katsukagi (3DTextures.me), CC0 1.0, https://3dtextures.me/2024/08/02/stylized-sand-002/"
+format = ["PBR texture maps, 1024x1024"]
+category = "surface"
+style = "Rippled beach sand. Sculpted, exaggerated relief that sits well beside the MegaKits."
+restyle = "none"
+use = "ship"
+priority = "village-slice"
+notes = "Licence: https://3dtextures.me/about/. A 4K copy is on stylizedtextures.com, also marked CC0, whose terms ask people not to repackage textures unmodified."
+
+[[asset]]
+id = "3dtextures-stylized-grass-003"
+name = "Stylized Grass 003"
+author = "Katsukagi (3DTextures.me)"
+source_url = "https://3dtextures.me/2021/03/19/stylized-grass-003/"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "site-page"
+credit = "\"Stylized Grass 003\" by Katsukagi (3DTextures.me), CC0 1.0, https://3dtextures.me/2021/03/19/stylized-grass-003/"
+format = ["PBR texture maps, 1024x1024"]
+category = "surface"
+style = "Ground cover under real grass. Sculpted, exaggerated relief that sits well beside the MegaKits."
+restyle = "none"
+use = "ship"
+priority = "village-slice"
+notes = "Licence: https://3dtextures.me/about/. A 4K copy is on stylizedtextures.com, also marked CC0, whose terms ask people not to repackage textures unmodified."
+
+[[asset]]
+id = "3dtextures-stylized-bark-003"
+name = "Stylized Bark 003"
+author = "Katsukagi (3DTextures.me)"
+source_url = "https://3dtextures.me/2024/06/08/stylized-bark-003/"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "site-page"
+credit = "\"Stylized Bark 003\" by Katsukagi (3DTextures.me), CC0 1.0, https://3dtextures.me/2024/06/08/stylized-bark-003/"
+format = ["PBR texture maps, 1024x1024"]
+category = "surface"
+style = "Twisted bark for big trees. Sculpted, exaggerated relief that sits well beside the MegaKits."
+restyle = "none"
+use = "ship"
+priority = "village-slice"
+notes = "Licence: https://3dtextures.me/about/. A 4K copy is on stylizedtextures.com, also marked CC0, whose terms ask people not to repackage textures unmodified."
+
+[[asset]]
+id = "3dtextures-stylized-wood-planks-002"
+name = "Stylized Wood Planks 002"
+author = "Katsukagi (3DTextures.me)"
+source_url = "https://3dtextures.me/2024/07/19/stylized-wood-planks-002/"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "site-page"
+credit = "\"Stylized Wood Planks 002\" by Katsukagi (3DTextures.me), CC0 1.0, https://3dtextures.me/2024/07/19/stylized-wood-planks-002/"
+format = ["PBR texture maps, 1024x1024"]
+category = "surface"
+style = "Warm planks for decks, docks and doors. Sculpted, exaggerated relief that sits well beside the MegaKits."
+restyle = "none"
+use = "ship"
+priority = "later"
+notes = "Licence: https://3dtextures.me/about/. A 4K copy is on stylizedtextures.com, also marked CC0, whose terms ask people not to repackage textures unmodified."
+
+[[asset]]
+id = "3dtextures-stylized-roof-tiles-001"
+name = "Stylized Roof Tiles 001"
+author = "Katsukagi (3DTextures.me)"
+source_url = "https://3dtextures.me/2024/06/27/stylized-roof-tiles-001/"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "site-page"
+credit = "\"Stylized Roof Tiles 001\" by Katsukagi (3DTextures.me), CC0 1.0, https://3dtextures.me/2024/06/27/stylized-roof-tiles-001/"
+format = ["PBR texture maps, 1024x1024"]
+category = "surface"
+style = "Terracotta barrel tiles for Lisbon. Sculpted, exaggerated relief that sits well beside the MegaKits."
+restyle = "none"
+use = "ship"
+priority = "later"
+notes = "Licence: https://3dtextures.me/about/. A 4K copy is on stylizedtextures.com, also marked CC0, whose terms ask people not to repackage textures unmodified."
+
+[[asset]]
+id = "3dtextures-stylized-terracotta-tiles-001"
+name = "Stylized Terracotta Tiles 001"
+author = "Katsukagi (3DTextures.me)"
+source_url = "https://3dtextures.me/2024/08/03/stylized-terracotta-tiles-001/"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "site-page"
+credit = "\"Stylized Terracotta Tiles 001\" by Katsukagi (3DTextures.me), CC0 1.0, https://3dtextures.me/2024/08/03/stylized-terracotta-tiles-001/"
+format = ["PBR texture maps, 1024x1024"]
+category = "surface"
+style = "Floor tiles for Lisbon interiors. Sculpted, exaggerated relief that sits well beside the MegaKits."
+restyle = "none"
+use = "ship"
+priority = "later"
+notes = "Licence: https://3dtextures.me/about/. A 4K copy is on stylizedtextures.com, also marked CC0, whose terms ask people not to repackage textures unmodified."
+
+[[asset]]
+id = "polyhaven-brown-mud-leaves-01"
+name = "Brown Mud Leaves 01"
+author = "Rob Tuytel (Poly Haven)"
+source_url = "https://polyhaven.com/a/brown_mud_leaves_01"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Brown Mud Leaves 01\" by Rob Tuytel (Poly Haven), CC0 1.0, https://polyhaven.com/a/brown_mud_leaves_01"
+category = "surface"
+style = "Creek bank and forest floor. Photographic: flatten the detail and push the colour before use."
+restyle = "light"
+use = "base"
+priority = "village-slice"
+
+[[asset]]
+id = "polyhaven-damp-beach-sand"
+name = "Damp Beach Sand"
+author = "Dimitrios Savva (Poly Haven)"
+source_url = "https://polyhaven.com/a/damp_beach_sand"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Damp Beach Sand\" by Dimitrios Savva (Poly Haven), CC0 1.0, https://polyhaven.com/a/damp_beach_sand"
+category = "surface"
+style = "Wet sand at the tide line. Photographic: flatten the detail and push the colour before use."
+restyle = "light"
+use = "base"
+priority = "village-slice"
+
+[[asset]]
+id = "polyhaven-red-laterite-soil-stones"
+name = "Red Laterite Soil Stones"
+author = "Amal Kumar (Poly Haven)"
+source_url = "https://polyhaven.com/a/red_laterite_soil_stones"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Red Laterite Soil Stones\" by Amal Kumar (Poly Haven), CC0 1.0, https://polyhaven.com/a/red_laterite_soil_stones"
+category = "surface"
+style = "Red laterite path, the colour of the region. Photographic: flatten the detail and push the colour before use."
+restyle = "light"
+use = "base"
+priority = "village-slice"
+size_mb = 5.8
+size_note = "1k set"
+
+[[asset]]
+id = "polyhaven-clay-plaster"
+name = "Clay Plaster"
+author = "Amal Kumar (Poly Haven)"
+source_url = "https://polyhaven.com/a/clay_plaster"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Clay Plaster\" by Amal Kumar (Poly Haven), CC0 1.0, https://polyhaven.com/a/clay_plaster"
+category = "surface"
+style = "Earthen wall. Photographic: flatten the detail and push the colour before use."
+restyle = "light"
+use = "base"
+priority = "village-slice"
+
+[[asset]]
+id = "polyhaven-palm-tree-bark"
+name = "Palm Tree Bark"
+author = "Dimitrios Savva, Rico Cilliers (Poly Haven)"
+source_url = "https://polyhaven.com/a/palm_tree_bark"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Palm Tree Bark\" by Dimitrios Savva, Rico Cilliers (Poly Haven), CC0 1.0, https://polyhaven.com/a/palm_tree_bark"
+category = "surface"
+style = "Palm trunk. Photographic: flatten the detail and push the colour before use."
+restyle = "light"
+use = "base"
+priority = "village-slice"
+
+[[asset]]
+id = "polyhaven-patterned-cobblestone-02"
+name = "Patterned Cobblestone 02"
+author = "Rob Tuytel (Poly Haven)"
+source_url = "https://polyhaven.com/a/patterned_cobblestone_02"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Patterned Cobblestone 02\" by Rob Tuytel (Poly Haven), CC0 1.0, https://polyhaven.com/a/patterned_cobblestone_02"
+category = "surface"
+style = "Lisbon street. Photographic: flatten the detail and push the colour before use."
+restyle = "light"
+use = "base"
+priority = "later"
+
+[[asset]]
+id = "polyhaven-qwantani-sunset-puresky"
+name = "Qwantani Sunset (Pure Sky)"
+author = "Greg Zaal, Jarod Guest (Poly Haven)"
+source_url = "https://polyhaven.com/a/qwantani_sunset_puresky"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Qwantani Sunset (Pure Sky)\" by Greg Zaal, Jarod Guest (Poly Haven), CC0 1.0, https://polyhaven.com/a/qwantani_sunset_puresky"
+format = ["HDR", "EXR"]
+category = "sky"
+style = "Golden hour, no ground in view. The village light."
+restyle = "none"
+use = "ship"
+priority = "village-slice"
+size_mb = 1.06
+size_note = "1k HDR"
+notes = "Use for lighting. Paint the visible sky ourselves so it matches the storybook look."
+
+[[asset]]
+id = "polyhaven-kloofendal-48d-partly-cloudy-puresky"
+name = "Kloofendal 48d Partly Cloudy (Pure Sky)"
+author = "Greg Zaal, Jarod Guest (Poly Haven)"
+source_url = "https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Kloofendal 48d Partly Cloudy (Pure Sky)\" by Greg Zaal, Jarod Guest (Poly Haven), CC0 1.0, https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky"
+format = ["HDR", "EXR"]
+category = "sky"
+style = "Bright day with clouds, for the beach and the sea."
+restyle = "none"
+use = "ship"
+priority = "later"
+notes = "Use for lighting. Paint the visible sky ourselves so it matches the storybook look."
+
+[[asset]]
+id = "polyhaven-qwantani-moonrise-puresky"
+name = "Qwantani Moonrise (Pure Sky)"
+author = "Greg Zaal, Jarod Guest (Poly Haven)"
+source_url = "https://polyhaven.com/a/qwantani_moonrise_puresky"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Qwantani Moonrise (Pure Sky)\" by Greg Zaal, Jarod Guest (Poly Haven), CC0 1.0, https://polyhaven.com/a/qwantani_moonrise_puresky"
+format = ["HDR", "EXR"]
+category = "sky"
+style = "Night."
+restyle = "none"
+use = "ship"
+priority = "later"
+notes = "Use for lighting. Paint the visible sky ourselves so it matches the storybook look."
+
+[[asset]]
+id = "ambientcg-net001a"
+name = "Net 001 A"
+author = "ambientCG"
+source_url = "https://ambientcg.com/a/Net001A"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Net 001 A\" by ambientCG, CC0 1.0, https://ambientcg.com/a/Net001A"
+category = "surface"
+style = "Fishing and cargo net. Photographic, fine at small scale."
+restyle = "light"
+use = "ship"
+priority = "village-slice"
+
+[[asset]]
+id = "ambientcg-rope001"
+name = "Rope 001"
+author = "ambientCG"
+source_url = "https://ambientcg.com/a/Rope001"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Rope 001\" by ambientCG, CC0 1.0, https://ambientcg.com/a/Rope001"
+category = "surface"
+style = "Rigging and mooring rope. Photographic, fine at small scale."
+restyle = "light"
+use = "ship"
+priority = "later"
+
+[[asset]]
+id = "ambientcg-wicker013"
+name = "Wicker 013"
+author = "ambientCG"
+source_url = "https://ambientcg.com/a/Wicker013"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Wicker 013\" by ambientCG, CC0 1.0, https://ambientcg.com/a/Wicker013"
+category = "surface"
+style = "Basket weave. Photographic, fine at small scale."
+restyle = "light"
+use = "ship"
+priority = "village-slice"
+
+[[asset]]
+id = "kenney-particle-pack"
+name = "Particle Pack"
+author = "Kenney"
+source_url = "https://kenney.nl/assets/particle-pack"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Particle Pack\" by Kenney, CC0 1.0, https://kenney.nl/assets/particle-pack"
+category = "particles"
+style = "Soft sprites: smoke, sparks, light, dust."
+restyle = "none"
+use = "ship"
+priority = "village-slice"
+notes = "80 textures at 512x512. Use four or five in one atlas."
+
+# ---- Ship ------------------------------------------------------------------
+
+[[asset]]
+id = "sketchfab-portuguese-caravel"
+name = "Caravel Ship"
+author = "Ginny Sutton"
+source_url = "https://sketchfab.com/3d-models/caravel-ship-c9819a0e8a57429f888b74978219fb7a"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Caravel Ship\" by Ginny Sutton, CC BY 4.0, https://sketchfab.com/3d-models/caravel-ship-c9819a0e8a57429f888b74978219fb7a"
+format = ["glTF", "GLB"]
+category = "ship"
+style = "Semi-realistic Portuguese caravel with lateen sails. Best period fit."
+restyle = "heavy"
+use = "base"
+priority = "later"
+triangles = 75666
+size_mb = 55.2
+size_note = "GLB download"
+animated = true
+needs_account = true
+notes = "Repaint in our style and shrink the textures. No walkable interior was seen in the preview."
+
+[[asset]]
+id = "sketchfab-stylized-pirate-ship"
+name = "Stylized Pirate Ship"
+author = "Maksim Batyrev"
+source_url = "https://sketchfab.com/3d-models/stylized-pirate-ship-1c62191534174bf7a67470fb02b97db1"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Stylized Pirate Ship\" by Maksim Batyrev, CC BY 4.0, https://sketchfab.com/3d-models/stylized-pirate-ship-1c62191534174bf7a67470fb02b97db1"
+format = ["glTF", "GLB"]
+category = "ship"
+style = "Chunky stylised ship with a walkable deck and hold. Best style fit."
+restyle = "heavy"
+use = "reference"
+priority = "later"
+triangles = 30994
+size_mb = 27.5
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "Shows how far to exaggerate a hull. Pirate details do not belong on ours."
+
+[[asset]]
+id = "sketchfab-nao-victoria"
+name = "Nao Victoria Galleon Ship"
+author = "Javier López Cuadrado"
+source_url = "https://sketchfab.com/3d-models/nao-victoria-galleon-ship-4b4d85651cde46478fc70177d30be296"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Nao Victoria Galleon Ship\" by Javier López Cuadrado, CC BY 4.0, https://sketchfab.com/3d-models/nao-victoria-galleon-ship-4b4d85651cde46478fc70177d30be296"
+format = ["glTF", "GLB"]
+category = "ship"
+style = "Nau with plausible rigging, semi-realistic."
+restyle = "heavy"
+use = "reference"
+priority = "later"
+triangles = 21273
+size_mb = 52.0
+size_note = "GLB download"
+animated = false
+needs_account = true
+
+[[asset]]
+id = "polyhaven-dutch-ship-medium"
+name = "Dutch Ship Medium"
+author = "James Ray Cock, Rico Cilliers, Nicolò Zubbini (Poly Haven)"
+source_url = "https://polyhaven.com/a/dutch_ship_medium"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Dutch Ship Medium\" by James Ray Cock, Rico Cilliers, Nicolò Zubbini (Poly Haven), CC0 1.0, https://polyhaven.com/a/dutch_ship_medium"
+format = ["glTF"]
+category = "ship"
+style = "Realistic, fully rigged 17th-century ship."
+restyle = "heavy"
+use = "base"
+priority = "later"
+triangles = 69162
+size_mb = 8.7
+size_note = "glTF with 1k textures"
+notes = "Dutch. Suits the far side of Lisbon harbour once reduced. Good rigging reference."
+
+[[asset]]
+id = "polyhaven-ship-pinnace"
+name = "Ship Pinnace"
+author = "James Ray Cock, Rico Cilliers, Nicolò Zubbini, Yann Kervran (Poly Haven)"
+source_url = "https://polyhaven.com/a/ship_pinnace"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Ship Pinnace\" by James Ray Cock, Rico Cilliers, Nicolò Zubbini, Yann Kervran (Poly Haven), CC0 1.0, https://polyhaven.com/a/ship_pinnace"
+format = ["glTF"]
+category = "ship"
+style = "Realistic, fully rigged 17th-century ship."
+restyle = "heavy"
+use = "base"
+priority = "later"
+triangles = 183837
+size_mb = 21
+size_note = "glTF with 1k textures"
+notes = "Dutch. Suits the far side of Lisbon harbour once reduced. Good rigging reference."
+
+[[asset]]
+id = "polyhaven-wine-barrel-01"
+name = "Wine Barrel 01"
+author = "James Ray Cock (Poly Haven)"
+source_url = "https://polyhaven.com/a/wine_barrel_01"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Wine Barrel 01\" by James Ray Cock (Poly Haven), CC0 1.0, https://polyhaven.com/a/wine_barrel_01"
+format = ["glTF"]
+category = "ship-prop"
+style = "Realistic prop."
+restyle = "light"
+use = "base"
+priority = "maybe"
+triangles = 10820
+size_mb = 0.9
+size_note = "glTF with 1k textures"
+
+[[asset]]
+id = "polyhaven-wicker-basket-01"
+name = "Wicker Basket 01"
+author = "Kuutti Siitonen (Poly Haven)"
+source_url = "https://polyhaven.com/a/wicker_basket_01"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Wicker Basket 01\" by Kuutti Siitonen (Poly Haven), CC0 1.0, https://polyhaven.com/a/wicker_basket_01"
+format = ["glTF"]
+category = "ship-prop"
+style = "Realistic prop."
+restyle = "light"
+use = "base"
+priority = "maybe"
+triangles = 22276
+size_mb = 2.7
+size_note = "glTF with 1k textures"
+
+[[asset]]
+id = "sketchfab-wooden-boat"
+name = "Wooden Boat"
+author = "donnichols"
+source_url = "https://sketchfab.com/3d-models/wooden-boat-627ba38e06aa4536b90706a8626c74d4"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Wooden Boat\" by donnichols, CC BY 4.0, https://sketchfab.com/3d-models/wooden-boat-627ba38e06aa4536b90706a8626c74d4"
+format = ["glTF", "GLB"]
+category = "boat"
+style = "Plain wooden rowing boat."
+restyle = "light"
+use = "base"
+priority = "later"
+triangles = 8770
+size_mb = 12.7
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "The ship's boat."
+
+[[asset]]
+id = "malopolska-astrolabe"
+name = "Planispheric astrolabe"
+author = "Virtual Museums of Małopolska"
+source_url = "https://sketchfab.com/3d-models/planispheric-astrolabe-f6dac1748e964711ad4331767317d7b9"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Planispheric astrolabe\" by Virtual Museums of Małopolska, CC BY 4.0, https://sketchfab.com/3d-models/planispheric-astrolabe-f6dac1748e964711ad4331767317d7b9"
+format = ["glTF", "GLB"]
+category = "ship-prop"
+style = "Museum scan of a planispheric astrolabe."
+restyle = "light"
+use = "reference"
+priority = "later"
+triangles = 32021
+size_mb = 21.1
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "A hero prop for the navigation lessons. A sailor used a simpler mariner's astrolabe."
+
+# ---- Lisbon ----------------------------------------------------------------
+
+[[asset]]
+id = "quaternius-medieval-village-megakit"
+name = "Medieval Village MegaKit"
+author = "Quaternius"
+source_url = "https://quaternius.com/packs/medievalvillagemegakit.html"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Medieval Village MegaKit\" by Quaternius, CC0 1.0, https://quaternius.com/packs/medievalvillagemegakit.html"
+category = "architecture"
+style = "Modular walls, roofs, arches and stairs in the MegaKit look."
+restyle = "light"
+use = "ship"
+priority = "later"
+size_mb = 153
+size_note = "free \"Standard\" zip"
+animated = false
+notes = "176 of 304 pieces are in the free zip. Plaster walls, round roof tiles, arches, balconies and shutters read as Portuguese. Leave out the half-timbering."
+
+[[asset]]
+id = "alexferrart-portuguese-house-1"
+name = "Low Poly Portuguese Village House 1"
+author = "AlexFerrart3D"
+source_url = "https://sketchfab.com/3d-models/low-poly-portuguese-village-house-1-28262619cb304134830b4ebeafdf090b"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Low Poly Portuguese Village House 1\" by AlexFerrart3D, CC BY 4.0, https://sketchfab.com/3d-models/low-poly-portuguese-village-house-1-28262619cb304134830b4ebeafdf090b"
+format = ["glTF", "GLB"]
+category = "architecture"
+style = "Low-poly Portuguese village house. The three form a matching set."
+restyle = "light"
+use = "base"
+priority = "later"
+triangles = 2482
+size_mb = 1.9
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "Rural houses. Good for proportions, doors and window surrounds."
+
+[[asset]]
+id = "alexferrart-portuguese-house-2"
+name = "Low Poly Portuguese Village House 2"
+author = "AlexFerrart3D"
+source_url = "https://sketchfab.com/3d-models/low-poly-portuguese-village-house-2-4e2355f65bf942879113dd3640bba962"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Low Poly Portuguese Village House 2\" by AlexFerrart3D, CC BY 4.0, https://sketchfab.com/3d-models/low-poly-portuguese-village-house-2-4e2355f65bf942879113dd3640bba962"
+format = ["glTF", "GLB"]
+category = "architecture"
+style = "Low-poly Portuguese village house. The three form a matching set."
+restyle = "light"
+use = "base"
+priority = "later"
+triangles = 3272
+size_mb = 1.9
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "Rural houses. Good for proportions, doors and window surrounds."
+
+[[asset]]
+id = "alexferrart-portuguese-house-3"
+name = "Low Poly Portuguese Village House 3"
+author = "AlexFerrart3D"
+source_url = "https://sketchfab.com/3d-models/low-poly-portuguese-village-house-3-994e1e752ac04d02a8918763fbaf3651"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Low Poly Portuguese Village House 3\" by AlexFerrart3D, CC BY 4.0, https://sketchfab.com/3d-models/low-poly-portuguese-village-house-3-994e1e752ac04d02a8918763fbaf3651"
+format = ["glTF", "GLB"]
+category = "architecture"
+style = "Low-poly Portuguese village house. The three form a matching set."
+restyle = "light"
+use = "base"
+priority = "later"
+triangles = 2466
+size_mb = 1.9
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "Rural houses. Good for proportions, doors and window surrounds."
+
+[[asset]]
+id = "sketchfab-azulejo-texture-2"
+name = "Seamless Portuguese Tile Texture 2"
+author = "-Arthur-"
+source_url = "https://sketchfab.com/3d-models/seamless-portuguese-tile-texture-2-94ffd72905bc4052a4e6a94a631719b6"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Seamless Portuguese Tile Texture 2\" by -Arthur-, CC BY 4.0, https://sketchfab.com/3d-models/seamless-portuguese-tile-texture-2-94ffd72905bc4052a4e6a94a631719b6"
+format = ["glTF", "GLB"]
+category = "surface"
+style = "Portuguese tile pattern."
+restyle = "light"
+use = "reference"
+priority = "maybe"
+triangles = 1572864
+size_mb = 66.0
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "Only the texture is wanted: the mesh is 1.5 million triangles. Date of the pattern unknown."
+
+[[asset]]
+id = "azulejo-photo-1590-1620"
+name = "Pattern tiles panel (Lisbon, c. 1590-1620)"
+author = "Pedro Ribeiro Simões"
+source_url = "https://commons.wikimedia.org/wiki/File:Pattern_tiles_panel_(Lisbon,_c.1590-1620)_-_Provenance_Unknown_(37862415885).jpg"
+licence = "CC-BY-2.0"
+licence_evidence = "source-record"
+credit = "\"Pattern tiles panel (Lisbon, c. 1590-1620)\" by Pedro Ribeiro Simões, CC BY 2.0, https://commons.wikimedia.org/wiki/File:Pattern_tiles_panel_(Lisbon,_c.1590-1620)_-_Provenance_Unknown_(37862415885).jpg"
+format = ["JPEG"]
+category = "surface"
+style = "Photograph of a real azulejo panel from the period."
+restyle = "heavy"
+use = "reference"
+priority = "later"
+notes = "Redraw the repeat as our own hand-painted tile."
+licence_url = "https://creativecommons.org/licenses/by/2.0/"
+
+[[asset]]
+id = "azulejo-photo-1648-1651"
+name = "Pattern Tiles Panel (c. 1648-1651)"
+author = "Pedro Ribeiro Simões"
+source_url = "https://commons.wikimedia.org/wiki/File:Pattern_Tiles_Panel_(c.1648-1651)_(48183810622).jpg"
+licence = "CC-BY-2.0"
+licence_evidence = "source-record"
+credit = "\"Pattern Tiles Panel (c. 1648-1651)\" by Pedro Ribeiro Simões, CC BY 2.0, https://commons.wikimedia.org/wiki/File:Pattern_Tiles_Panel_(c.1648-1651)_(48183810622).jpg"
+format = ["JPEG"]
+category = "surface"
+style = "Photograph of a real azulejo panel from the period."
+restyle = "heavy"
+use = "reference"
+priority = "later"
+notes = "Redraw the repeat as our own hand-painted tile."
+licence_url = "https://creativecommons.org/licenses/by/2.0/"
+
+# ---- Sound -----------------------------------------------------------------
+
+[[asset]]
+id = "kenney-rpg-audio"
+name = "RPG Audio"
+author = "Kenney"
+source_url = "https://kenney.nl/assets/rpg-audio"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"RPG Audio\" by Kenney, CC0 1.0, https://kenney.nl/assets/rpg-audio"
+category = "sound"
+style = "Doors, cloth, coins, books, footsteps."
+restyle = "none"
+use = "ship"
+priority = "village-slice"
+notes = "50 files."
+
+[[asset]]
+id = "kenney-impact-sounds"
+name = "Impact Sounds"
+author = "Kenney"
+source_url = "https://kenney.nl/assets/impact-sounds"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Impact Sounds\" by Kenney, CC0 1.0, https://kenney.nl/assets/impact-sounds"
+category = "sound"
+style = "Footsteps and impacts on wood, stone, metal."
+restyle = "none"
+use = "ship"
+priority = "village-slice"
+notes = "130 files."
+
+[[asset]]
+id = "kenney-interface-sounds"
+name = "Interface Sounds"
+author = "Kenney"
+source_url = "https://kenney.nl/assets/interface-sounds"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Interface Sounds\" by Kenney, CC0 1.0, https://kenney.nl/assets/interface-sounds"
+category = "sound"
+style = "Menu clicks and confirmations."
+restyle = "none"
+use = "ship"
+priority = "village-slice"
+notes = "100 files."
+
+[[asset]]
+id = "freesound-457149"
+name = "Binaural Beach Waves 4.wav"
+author = "Benbojangles"
+source_url = "https://freesound.org/people/Benbojangles/sounds/457149/"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Binaural Beach Waves 4.wav\" by Benbojangles, CC0 1.0, https://freesound.org/people/Benbojangles/sounds/457149/"
+format = ["WAV"]
+category = "sound"
+style = "Beach ambience."
+restyle = "none"
+use = "ship"
+priority = "village-slice"
+needs_account = true
+notes = "15 minutes long. Cut a loop."
+
+[[asset]]
+id = "freesound-451635"
+name = "Tropical frogs croaking by night"
+author = "Talasrum"
+source_url = "https://freesound.org/people/Talasrum/sounds/451635/"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Tropical frogs croaking by night\" by Talasrum, CC0 1.0, https://freesound.org/people/Talasrum/sounds/451635/"
+category = "sound"
+style = "Night ambience."
+restyle = "none"
+use = "ship"
+priority = "village-slice"
+needs_account = true
+notes = "14 seconds. Layer it."
+
+[[asset]]
+id = "freesound-777609"
+name = "Footsteps on beach, sand and water"
+author = "YannSauvin"
+source_url = "https://freesound.org/people/YannSauvin/sounds/777609/"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Footsteps on beach, sand and water\" by YannSauvin, CC0 1.0, https://freesound.org/people/YannSauvin/sounds/777609/"
+format = ["WAV"]
+category = "sound"
+style = "Steps on sand and in shallows."
+restyle = "none"
+use = "ship"
+priority = "village-slice"
+needs_account = true
+
+[[asset]]
+id = "freesound-435508"
+name = "Rooster Crow 1"
+author = "BenjaminNelan"
+source_url = "https://freesound.org/people/BenjaminNelan/sounds/435508/"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Rooster Crow 1\" by BenjaminNelan, CC0 1.0, https://freesound.org/people/BenjaminNelan/sounds/435508/"
+format = ["WAV"]
+category = "sound"
+style = "Rooster."
+restyle = "none"
+use = "ship"
+priority = "village-slice"
+needs_account = true
+
+[[asset]]
+id = "freesound-352600"
+name = "Goat .MP3"
+author = "macdaddyno1"
+source_url = "https://freesound.org/people/macdaddyno1/sounds/352600/"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Goat .MP3\" by macdaddyno1, CC0 1.0, https://freesound.org/people/macdaddyno1/sounds/352600/"
+format = ["MP3"]
+category = "sound"
+style = "Goat."
+restyle = "none"
+use = "ship"
+priority = "village-slice"
+needs_account = true
+
+[[asset]]
+id = "freesound-21906"
+name = "Djembe_mid_quiet_2.wav"
+author = "reflecs"
+source_url = "https://freesound.org/people/reflecs/sounds/21906/"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Djembe_mid_quiet_2.wav\" by reflecs, CC0 1.0, https://freesound.org/people/reflecs/sounds/21906/"
+format = ["WAV"]
+category = "sound"
+style = "Single djembe hit."
+restyle = "none"
+use = "ship"
+priority = "maybe"
+needs_account = true
+notes = "A Mande drum. Record or find a talking drum for this coast."
+
+[[asset]]
+id = "freesound-478667"
+name = "Creaking Wooden Floor"
+author = "DBlover"
+source_url = "https://freesound.org/people/DBlover/sounds/478667/"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Creaking Wooden Floor\" by DBlover, CC0 1.0, https://freesound.org/people/DBlover/sounds/478667/"
+category = "sound"
+style = "Ship timbers."
+restyle = "none"
+use = "ship"
+priority = "later"
+needs_account = true
+
+[[asset]]
+id = "freesound-622816"
+name = "Church bells for Ukraine 220302_033.flac"
+author = "klankbeeld"
+source_url = "https://freesound.org/people/klankbeeld/sounds/622816/"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Church bells for Ukraine 220302_033.flac\" by klankbeeld, CC0 1.0, https://freesound.org/people/klankbeeld/sounds/622816/"
+format = ["FLAC"]
+category = "sound"
+style = "Church bells."
+restyle = "none"
+use = "ship"
+priority = "later"
+needs_account = true
+notes = "14 minutes long. Cut it. A modern recording: listen for traffic."
+
+# ---- Combat animation ------------------------------------------------------
+
+[[asset]]
+id = "mesh2motion-human-combat"
+name = "Mesh2Motion human combat animations"
+author = "Mesh2Motion"
+source_url = "https://github.com/Mesh2Motion/mesh2motion-app/tree/main/static/assets/human/animations"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Mesh2Motion human combat animations\" by Mesh2Motion, CC0 1.0, https://github.com/Mesh2Motion/mesh2motion-app/tree/main/static/assets/human/animations"
+format = ["GLB"]
+category = "combat-animation"
+style = "Readable, slightly exaggerated game combat. The same skeleton as the walking and talking clips."
+restyle = "light"
+use = "ship"
+priority = "later"
+rigged = true
+animated = true
+notes = "The combat base. Bow pull, hold and release; spear thrust and throw; polearm idle and run; weapon block; shield clips; sword combos; dagger; jab, cross, hook and kicks; dodge back, left and right; roll; hits and knockback; four deaths; get up; rifle and pistol hold, walk, fire and reload. Files ending -rm carry root motion. The firearm reloads are modern magazine changes, useless for a matchlock. hit-knockback ends on a bad last frame: trim it."
+
+[[asset]]
+id = "accad-martial-arts"
+name = "Open Motion Project: Male 2 Martial Arts"
+author = "ACCAD, The Ohio State University"
+source_url = "https://accad.osu.edu/research/motion-lab/mocap-system-and-data"
+licence = "CC-BY-3.0"
+licence_url = "https://creativecommons.org/licenses/by/3.0/"
+licence_evidence = "asset-page"
+credit = "Open Motion Project by ACCAD/The Ohio State University, CC BY 3.0, https://accad.osu.edu/research/motion-lab/mocap-system-and-data"
+format = ["BVH", "C3D"]
+category = "combat-animation"
+style = "Real motion capture of punches, kicks, blocks, stances and turns. Heavier and more grounded than the game clips."
+restyle = "light"
+use = "base"
+priority = "later"
+rigged = true
+animated = true
+notes = "Different skeleton: retarget in Blender. Karate-style technique, so use the weight and footwork rather than the poses."
+
+[[asset]]
+id = "mesh2motion-animal-clips"
+name = "Mesh2Motion animal animations"
+author = "Mesh2Motion"
+source_url = "https://github.com/Mesh2Motion/mesh2motion-app/tree/main/static/assets"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Mesh2Motion animal animations\" by Mesh2Motion, CC0 1.0, https://github.com/Mesh2Motion/mesh2motion-app/tree/main/static/assets"
+format = ["GLB"]
+category = "animal-animation"
+style = "Simple, readable cycles."
+restyle = "light"
+use = "base"
+priority = "later"
+rigged = true
+animated = true
+notes = "Fox, horse, bird, shark and snake sets, with death clips in most and bite or kick in several. The fox set can drive dogs and small cats; the horse set can start an antelope."
+
+# ---- Weapons ---------------------------------------------------------------
+
+[[asset]]
+id = "sketchfab-dutch-matchlock"
+name = "Dutch Matchlock from 17th Century"
+author = "A1"
+source_url = "https://sketchfab.com/3d-models/dutch-matchlock-from-17th-century-da6efd01edff4451bd6a84e5f221dc31"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Dutch Matchlock from 17th Century\" by A1, CC BY 4.0, https://sketchfab.com/3d-models/dutch-matchlock-from-17th-century-da6efd01edff4451bd6a84e5f221dc31"
+format = ["glTF", "GLB"]
+category = "weapon"
+style = "Low-poly 17th-century matchlock with a visible match cord. The best gun found."
+restyle = "light"
+use = "ship"
+priority = "later"
+triangles = 1727
+size_mb = 3.1
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "The serpentine must be a separate moving part before it can be animated."
+
+[[asset]]
+id = "sketchfab-flintlock-pistol"
+name = "Simple flintlock pistol"
+author = "RomarovArt"
+source_url = "https://sketchfab.com/3d-models/simple-flintlock-pistol-f7078ceccddd4f4c8cf9a3d8e3aa42f3"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Simple flintlock pistol\" by RomarovArt, CC BY 4.0, https://sketchfab.com/3d-models/simple-flintlock-pistol-f7078ceccddd4f4c8cf9a3d8e3aa42f3"
+format = ["glTF", "GLB"]
+category = "weapon"
+style = "Clean low-poly flintlock pistol."
+restyle = "light"
+use = "ship"
+priority = "later"
+triangles = 10302
+size_mb = 7.8
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "The shape is later than the early 1600s. Refit it with a wheel lock or snaplock if the date matters."
+
+[[asset]]
+id = "sketchfab-rapier"
+name = "Rapier Sword"
+author = "FedeOde"
+source_url = "https://sketchfab.com/3d-models/rapier-sword-98a14cb81f974fb89775b5cfe269bd28"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Rapier Sword\" by FedeOde, CC BY 4.0, https://sketchfab.com/3d-models/rapier-sword-98a14cb81f974fb89775b5cfe269bd28"
+format = ["glTF", "GLB"]
+category = "weapon"
+style = "Low-poly 16th-17th century rapier."
+restyle = "light"
+use = "ship"
+priority = "later"
+triangles = 1750
+size_mb = 5.0
+size_note = "GLB download"
+animated = false
+needs_account = true
+
+[[asset]]
+id = "morbase-portuguese-rapier"
+name = "Rapier of D. João de Mascarenhas"
+author = "Morbase | Museu Virtual"
+source_url = "https://sketchfab.com/3d-models/rapier-of-d-joao-de-mascarenhas-cd753effd9b0465b8ab84d6003fe7acd"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "source-record"
+credit = "\"Rapier of D. João de Mascarenhas\" by Morbase | Museu Virtual, CC0 1.0, https://sketchfab.com/3d-models/rapier-of-d-joao-de-mascarenhas-cd753effd9b0465b8ab84d6003fe7acd"
+format = ["glTF", "GLB"]
+category = "weapon"
+style = "Reconstruction of a Portuguese nobleman's rapier."
+restyle = "heavy"
+use = "reference"
+priority = "later"
+triangles = 154112
+size_mb = 135.9
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "A real Portuguese hilt to copy the shape from. Too heavy to ship."
+
+[[asset]]
+id = "sketchfab-cutlass"
+name = "Pirate Cutlass"
+author = "Elliott_Lowes"
+source_url = "https://sketchfab.com/3d-models/pirate-cutlass-e7347f642fe54b83b3554a777c06976b"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Pirate Cutlass\" by Elliott_Lowes, CC BY 4.0, https://sketchfab.com/3d-models/pirate-cutlass-e7347f642fe54b83b3554a777c06976b"
+format = ["glTF", "GLB"]
+category = "weapon"
+style = "Ship's cutlass with a brass guard."
+restyle = "light"
+use = "base"
+priority = "later"
+triangles = 9440
+size_mb = 7.1
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "The guard looks 18th century: simplify it."
+
+[[asset]]
+id = "sketchfab-halberd"
+name = "Halberd"
+author = "Yudha Mfr"
+source_url = "https://sketchfab.com/3d-models/halberd-844e98b0511e49769eda25e384a7dd66"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Halberd\" by Yudha Mfr, CC BY 4.0, https://sketchfab.com/3d-models/halberd-844e98b0511e49769eda25e384a7dd66"
+format = ["glTF", "GLB"]
+category = "weapon"
+style = "Low-poly halberd, for guards."
+restyle = "light"
+use = "ship"
+priority = "later"
+triangles = 1766
+size_mb = 1.2
+size_note = "GLB download"
+animated = false
+needs_account = true
+
+[[asset]]
+id = "sketchfab-stylized-spear"
+name = "Stylized Spear 2"
+author = "Sir Erdees"
+source_url = "https://sketchfab.com/3d-models/stylized-spear-2-0289b47254b7410e985f1f2e8651323a"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Stylized Spear 2\" by Sir Erdees, CC BY 4.0, https://sketchfab.com/3d-models/stylized-spear-2-0289b47254b7410e985f1f2e8651323a"
+format = ["glTF", "GLB"]
+category = "weapon"
+style = "Stylised spear with a long leaf-shaped iron head. A good match for the set."
+restyle = "light"
+use = "base"
+priority = "later"
+triangles = 936
+size_mb = 12.4
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "European in name. Reshape the head and socket from Nigerian references."
+
+[[asset]]
+id = "sketchfab-round-shields"
+name = "Small round lowpoly Shields"
+author = "goh1"
+source_url = "https://sketchfab.com/3d-models/small-round-lowpoly-shields-3537ee74ae83457eb2012414715d8d98"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Small round lowpoly Shields\" by goh1, CC BY 4.0, https://sketchfab.com/3d-models/small-round-lowpoly-shields-3537ee74ae83457eb2012414715d8d98"
+format = ["glTF", "GLB"]
+category = "weapon"
+style = "Small round shields, one wicker, one hide-like. Very light."
+restyle = "light"
+use = "base"
+priority = "later"
+triangles = 960
+size_mb = 0.5
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "The closest start for a hide or wicker shield."
+
+[[asset]]
+id = "malopolska-takuba"
+name = "“Takuba”, a Tuareg sword"
+author = "Virtual Museums of Małopolska"
+source_url = "https://sketchfab.com/3d-models/takuba-a-tuareg-sword-80f66f2dc02c4e38aa26833386ed87e9"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "source-record"
+credit = "\"“Takuba”, a Tuareg sword\" by Virtual Museums of Małopolska, CC0 1.0, https://sketchfab.com/3d-models/takuba-a-tuareg-sword-80f66f2dc02c4e38aa26833386ed87e9"
+format = ["glTF", "GLB"]
+category = "weapon"
+style = "Museum scan of a Tuareg takuba sword."
+restyle = "light"
+use = "reference"
+priority = "maybe"
+triangles = 21670
+size_mb = 6.3
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "Saharan and Sahelian, not coastal, and a 20th-century piece. Use only for a trader or traveller."
+
+[[asset]]
+id = "malopolska-powder-horn"
+name = "Powder horn"
+author = "Virtual Museums of Małopolska"
+source_url = "https://sketchfab.com/3d-models/powder-horn-c2d53d67592a47e2900c4b73115c2659"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "source-record"
+credit = "\"Powder horn\" by Virtual Museums of Małopolska, CC0 1.0, https://sketchfab.com/3d-models/powder-horn-c2d53d67592a47e2900c4b73115c2659"
+format = ["glTF", "GLB"]
+category = "weapon"
+style = "Museum scan of an ornate 17th-century powder horn."
+restyle = "heavy"
+use = "reference"
+priority = "later"
+triangles = 22170
+size_mb = 75.5
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "Copy the form in plain horn. The textures are 75 MB."
+
+[[asset]]
+id = "oga-archery-set"
+name = "Archery Set"
+author = "yd"
+source_url = "https://opengameart.org/content/archery-set"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Archery Set\" by yd, CC0 1.0, https://opengameart.org/content/archery-set"
+format = ["Blend"]
+category = "weapon"
+style = "Bow, arrows, quiver and target. Realistic textures on simple models."
+restyle = "light"
+use = "base"
+priority = "later"
+size_mb = 2
+size_note = ".blend file"
+notes = "A plain wooden self bow is near enough to start a Nigerian one. Replace the quiver."
+
+[[asset]]
+id = "oga-animated-longbow"
+name = "Animated Longbow"
+author = "djonvincent"
+source_url = "https://opengameart.org/content/animated-longbow"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Animated Longbow\" by djonvincent, CC0 1.0, https://opengameart.org/content/animated-longbow"
+format = ["Blend"]
+category = "weapon"
+style = "Plain wooden longbow with a draw-and-fire animation."
+restyle = "light"
+use = "base"
+priority = "later"
+size_mb = 4.2
+size_note = ".blend file"
+rigged = true
+animated = true
+notes = "Wanted for its bending bow and string rig, to match the character draw clips."
+
+[[asset]]
+id = "polyhaven-cannon-01"
+name = "Cannon 01"
+author = "Yann Kervran, James Ray Cock (Poly Haven)"
+source_url = "https://polyhaven.com/a/cannon_01"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Cannon 01\" by Yann Kervran, James Ray Cock (Poly Haven), CC0 1.0, https://polyhaven.com/a/cannon_01"
+format = ["glTF"]
+category = "weapon"
+style = "Realistic cannon."
+restyle = "heavy"
+use = "base"
+priority = "later"
+triangles = 41444
+size_mb = 4.1
+size_note = "glTF with 1k textures"
+notes = "Cut to about a tenth of the triangles. Check the carriage against a 1600s ship."
+
+[[asset]]
+id = "sketchfab-naval-cannon"
+name = "Cannon and Naval Truck Carriage - Low Poly"
+author = "the1987redfox"
+source_url = "https://sketchfab.com/3d-models/cannon-and-naval-truck-carriage-low-poly-fd5d9a226e504888a85bda1cfeb3c1ad"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Cannon and Naval Truck Carriage - Low Poly\" by the1987redfox, CC BY 4.0, https://sketchfab.com/3d-models/cannon-and-naval-truck-carriage-low-poly-fd5d9a226e504888a85bda1cfeb3c1ad"
+format = ["glTF", "GLB"]
+category = "weapon"
+style = "Low-poly gun on a wooden truck carriage."
+restyle = "heavy"
+use = "placeholder"
+priority = "later"
+triangles = 4376
+size_mb = 0.3
+size_note = "GLB download"
+animated = false
+needs_account = true
+
+# ---- Blood, smoke and fire -------------------------------------------------
+
+[[asset]]
+id = "oga-blood-decals-32"
+name = "Blood Decals (32 in zip file)"
+author = "knittel"
+source_url = "https://opengameart.org/content/blood-decals-32-in-zip-file"
+licence = "CC-BY-3.0"
+licence_url = "https://creativecommons.org/licenses/by/3.0/"
+licence_evidence = "asset-page"
+credit = "\"Blood Decals (32 in zip file)\" by knittel, CC BY 3.0, https://opengameart.org/content/blood-decals-32-in-zip-file"
+category = "decal"
+style = "Painted blood splats with bold shapes. The best style match."
+restyle = "light"
+use = "ship"
+priority = "later"
+size_mb = 1.5
+size_note = "zip"
+notes = "Small, some only 64 px. Redraw the largest at 512 px."
+
+[[asset]]
+id = "oga-splatter-pack"
+name = "Splatter Pack"
+author = "johndh"
+source_url = "https://opengameart.org/content/splatter-pack"
+licence = "CC-BY-3.0"
+licence_url = "https://creativecommons.org/licenses/by/3.0/"
+licence_evidence = "asset-page"
+credit = "\"Splatter Pack\" by johndh, CC BY 3.0, https://opengameart.org/content/splatter-pack"
+format = ["XCF"]
+category = "decal"
+style = "Seven high-resolution splatter masks."
+restyle = "light"
+use = "ship"
+priority = "later"
+size_mb = 9.4
+size_note = "7z"
+notes = "Masks rather than coloured blood: tint them in the shader, so one texture serves blood, mud and paint."
+
+[[asset]]
+id = "kenney-smoke-particles"
+name = "Smoke Particle Assets"
+author = "Kenney"
+source_url = "https://opengameart.org/content/smoke-particle-assets"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Smoke Particle Assets\" by Kenney, CC0 1.0, https://opengameart.org/content/smoke-particle-assets"
+format = ["PNG"]
+category = "particles"
+style = "Soft, rounded cartoon puffs in black, white, flash and explosion styles."
+restyle = "none"
+use = "ship"
+priority = "later"
+size_mb = 13.2
+size_note = "zip"
+notes = "77 sprites. White puff and flash are the start of black-powder smoke, which needs to hang and drift for seconds."
+
+[[asset]]
+id = "oga-muzzle-flash"
+name = "Muzzle Flash"
+author = "Aech"
+source_url = "https://opengameart.org/content/muzzle-flash"
+licence = "CC-BY-3.0"
+licence_url = "https://creativecommons.org/licenses/by/3.0/"
+licence_evidence = "asset-page"
+credit = "\"Muzzle Flash\" by Aech, CC BY 3.0, https://opengameart.org/content/muzzle-flash"
+format = ["PNG"]
+category = "particles"
+style = "One hand-drawn flash."
+restyle = "light"
+use = "placeholder"
+priority = "maybe"
+notes = "Fine as a stand-in. A matchlock needs two: one at the pan, one at the muzzle."
+
+[[asset]]
+id = "sketchfab-stylized-fire"
+name = "Animated stylized fire"
+author = "yoba391010576"
+source_url = "https://sketchfab.com/3d-models/animated-stylized-fire-c872b1d5a14f456c93d2b275b6c2642e"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Animated stylized fire\" by yoba391010576, CC BY 4.0, https://sketchfab.com/3d-models/animated-stylized-fire-c872b1d5a14f456c93d2b275b6c2642e"
+format = ["glTF", "GLB"]
+category = "particles"
+style = "Animated solid cartoon flame."
+restyle = "light"
+use = "base"
+priority = "later"
+triangles = 4096
+size_mb = 4.5
+size_note = "GLB download"
+animated = true
+needs_account = true
+notes = "For torches and cooking fires until there is a flame shader."
+
+# ---- Animals to hunt -------------------------------------------------------
+
+[[asset]]
+id = "sketchfab-hare"
+name = "Hare (animated)"
+author = "bluekiwi.dog"
+source_url = "https://sketchfab.com/3d-models/hare-animated-948938cd237d49a9868662213fa05543"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Hare (animated)\" by bluekiwi.dog, CC BY 4.0, https://sketchfab.com/3d-models/hare-animated-948938cd237d49a9868662213fa05543"
+format = ["glTF", "GLB"]
+category = "animal"
+style = "Hand-painted hare with 3 clips. Excellent style match."
+restyle = "none"
+use = "ship"
+priority = "later"
+triangles = 7136
+size_mb = 1.1
+size_note = "GLB download"
+animated = true
+needs_account = true
+
+[[asset]]
+id = "sketchfab-crocodile"
+name = "Stylized low poly Crocodile"
+author = "Duc Tran"
+source_url = "https://sketchfab.com/3d-models/stylized-low-poly-crocodile-c23a11c350d44a4596af9d61f1675e05"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Stylized low poly Crocodile\" by Duc Tran, CC BY 4.0, https://sketchfab.com/3d-models/stylized-low-poly-crocodile-c23a11c350d44a4596af9d61f1675e05"
+format = ["glTF", "GLB"]
+category = "animal"
+style = "Hand-painted crocodile with 3 clips."
+restyle = "light"
+use = "ship"
+priority = "later"
+triangles = 3354
+size_mb = 0.8
+size_note = "GLB download"
+animated = true
+needs_account = true
+
+[[asset]]
+id = "sketchfab-stylized-tiger"
+name = "Animated Stylized Tiger"
+author = "Duc Tran"
+source_url = "https://sketchfab.com/3d-models/none-64699d422f404b0f83d0193437838401"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Animated Stylized Tiger\" by Duc Tran, CC BY 4.0, https://sketchfab.com/3d-models/none-64699d422f404b0f83d0193437838401"
+format = ["glTF", "GLB"]
+category = "animal"
+style = "Hand-painted tiger with 8 clips, by the same artist as the crocodile."
+restyle = "heavy"
+use = "base"
+priority = "later"
+triangles = 2710
+size_mb = 1.3
+size_note = "GLB download"
+animated = true
+needs_account = true
+notes = "No tigers in Africa. Reshape and repaint it as a leopard, keeping the rig and clips."
+
+[[asset]]
+id = "sketchfab-african-buffalo"
+name = "AfricanBuffalo – Toon Animated 3D Model"
+author = "ToonWorks"
+source_url = "https://sketchfab.com/3d-models/africanbuffalo-toon-animated-3d-model-918b4adcff0d4336a59d99b14cf1a855"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"AfricanBuffalo – Toon Animated 3D Model\" by ToonWorks, CC BY 4.0, https://sketchfab.com/3d-models/africanbuffalo-toon-animated-3d-model-918b4adcff0d4336a59d99b14cf1a855"
+format = ["glTF", "GLB"]
+category = "animal"
+style = "Toon African buffalo with 14 clips."
+restyle = "light"
+use = "base"
+priority = "later"
+triangles = 2344
+size_mb = 1.6
+size_note = "GLB download"
+animated = true
+needs_account = true
+notes = "The forest buffalo of this coast is smaller and redder, with shorter horns. Its page says CC BY, but most of this author's models are CC BY-NC. Check again on the day you download it, and take nothing else from the account without checking."
+
+[[asset]]
+id = "sketchfab-elephant"
+name = "Elephant"
+author = "Rukh3D"
+source_url = "https://sketchfab.com/3d-models/elephant-4ae161372d6a4219a87340339d1ffe03"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Elephant\" by Rukh3D, CC BY 4.0, https://sketchfab.com/3d-models/elephant-4ae161372d6a4219a87340339d1ffe03"
+format = ["glTF", "GLB"]
+category = "animal"
+style = "Low-poly elephant with 28 clips."
+restyle = "light"
+use = "ship"
+priority = "later"
+triangles = 1958
+size_mb = 11.2
+size_note = "GLB download"
+animated = true
+needs_account = true
+notes = "A savanna elephant. The forest elephant of this coast is smaller, with rounder ears and straighter tusks."
+
+[[asset]]
+id = "oga-beisa-oryx"
+name = "Beisa Oryx (a type of antelope)"
+author = "Micket"
+source_url = "https://opengameart.org/content/beisa-oryx-a-type-of-antelope"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Beisa Oryx (a type of antelope)\" by Micket, CC0 1.0, https://opengameart.org/content/beisa-oryx-a-type-of-antelope"
+category = "animal"
+style = "Very low-poly, rigged and unwrapped, no texture included."
+restyle = "heavy"
+use = "base"
+priority = "maybe"
+size_mb = 0.1
+size_note = "zip"
+rigged = true
+notes = "An East African species. Raw material for a forest antelope such as a duiker or bushbuck, but a poor fit in shape."
+
+[[asset]]
+id = "quaternius-ultimate-animated-animals"
+name = "Ultimate Animated Animal Pack"
+author = "Quaternius"
+source_url = "https://quaternius.com/packs/ultimateanimatedanimals.html"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Ultimate Animated Animal Pack\" by Quaternius, CC0 1.0, https://quaternius.com/packs/ultimateanimatedanimals.html"
+format = ["FBX", "OBJ", "Blend", "glTF"]
+category = "animal"
+style = "Older flat-shaded Quaternius style, consistent across the set."
+restyle = "heavy"
+use = "placeholder"
+priority = "later"
+animated = true
+notes = "12 animals, mostly farm and northern forest. Blocks out hunting before our own animals exist."
+
+# ---- Machines --------------------------------------------------------------
+
+[[asset]]
+id = "sketchfab-treadwheel-crane"
+name = "Treadwheel Crane"
+author = "sheffrator"
+source_url = "https://sketchfab.com/3d-models/treadwheel-crane-1129cebe176442d19aee2ef2459e1e1f"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Treadwheel Crane\" by sheffrator, CC BY 4.0, https://sketchfab.com/3d-models/treadwheel-crane-1129cebe176442d19aee2ef2459e1e1f"
+format = ["glTF", "GLB"]
+category = "machine"
+style = "Chunky stylised treadwheel crane on a stone quay."
+restyle = "light"
+use = "base"
+priority = "later"
+triangles = 67526
+size_mb = 3.9
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "Fits a Lisbon dock. Separate the wheel and rope so they can turn."
+
+[[asset]]
+id = "sketchfab-forge-and-bellows"
+name = "Forge And Bellow"
+author = "RBG_illustrations"
+source_url = "https://sketchfab.com/3d-models/forge-and-bellow-e4b8f1ae6d6744da863812a5081b941e"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Forge And Bellow\" by RBG_illustrations, CC BY 4.0, https://sketchfab.com/3d-models/forge-and-bellow-e4b8f1ae6d6744da863812a5081b941e"
+format = ["glTF", "GLB"]
+category = "machine"
+style = "Brick forge with bellows."
+restyle = "light"
+use = "base"
+priority = "later"
+triangles = 11114
+size_mb = 9.2
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "European. A West African smith works at a low clay furnace with paired bag or pot bellows, which we must make."
+
+[[asset]]
+id = "sketchfab-bellows-animated"
+name = "Medieval Blacksmith Bellows"
+author = "TomasKiniulis"
+source_url = "https://sketchfab.com/3d-models/medieval-blacksmith-bellows-b9eaf7057b194e36b73da1f49cf49886"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Medieval Blacksmith Bellows\" by TomasKiniulis, CC BY 4.0, https://sketchfab.com/3d-models/medieval-blacksmith-bellows-b9eaf7057b194e36b73da1f49cf49886"
+format = ["glTF", "GLB"]
+category = "machine"
+style = "Hanging smith's bellows with a working cycle."
+restyle = "light"
+use = "base"
+priority = "later"
+triangles = 4760
+size_mb = 18.9
+size_note = "GLB download"
+animated = true
+needs_account = true
+
+[[asset]]
+id = "sketchfab-anvil"
+name = "Asset02 Medieval Anvil"
+author = "Margot D."
+source_url = "https://sketchfab.com/3d-models/asset02-medieval-anvil-f6123f83e46345ccac727e35d91392ee"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Asset02 Medieval Anvil\" by Margot D., CC BY 4.0, https://sketchfab.com/3d-models/asset02-medieval-anvil-f6123f83e46345ccac727e35d91392ee"
+format = ["glTF", "GLB"]
+category = "machine"
+style = "Anvil on a stump."
+restyle = "light"
+use = "ship"
+priority = "later"
+triangles = 2098
+size_mb = 3.9
+size_note = "GLB download"
+animated = false
+needs_account = true
+
+[[asset]]
+id = "sketchfab-stylized-windmill"
+name = "Windmill Stylized"
+author = "_Alexandr"
+source_url = "https://sketchfab.com/3d-models/windmill-stylized-a7780e3667954bbf97bb619cb8a3e272"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Windmill Stylized\" by _Alexandr, CC BY 4.0, https://sketchfab.com/3d-models/windmill-stylized-a7780e3667954bbf97bb619cb8a3e272"
+format = ["glTF", "GLB"]
+category = "machine"
+style = "Stylised windmill with turning sails."
+restyle = "heavy"
+use = "base"
+priority = "later"
+triangles = 4321
+size_mb = 1.5
+size_note = "GLB download"
+animated = true
+needs_account = true
+notes = "Portuguese windmills have a plain white tower, a conical cap and triangular cloth sails."
+
+[[asset]]
+id = "sketchfab-water-wheel"
+name = "Watermill"
+author = "Periklis"
+source_url = "https://sketchfab.com/3d-models/watermill-7fd3ea51e863499eb63ed94356b35a91"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Watermill\" by Periklis, CC BY 4.0, https://sketchfab.com/3d-models/watermill-7fd3ea51e863499eb63ed94356b35a91"
+format = ["glTF", "GLB"]
+category = "machine"
+style = "Open wooden water wheel that turns."
+restyle = "light"
+use = "base"
+priority = "later"
+triangles = 3934
+size_mb = 13.5
+size_note = "GLB download"
+animated = true
+needs_account = true
+notes = "Good for showing how a mill or a water-lifting wheel works."
+
+[[asset]]
+id = "sketchfab-capstan"
+name = "Capstan / Anchor Winches"
+author = "max_imum"
+source_url = "https://sketchfab.com/3d-models/capstan-anchor-winches-e8537c1d32d4401b91d0332107a4560d"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Capstan / Anchor Winches\" by max_imum, CC BY 4.0, https://sketchfab.com/3d-models/capstan-anchor-winches-e8537c1d32d4401b91d0332107a4560d"
+format = ["glTF", "GLB"]
+category = "machine"
+style = "Two ship's capstans, one plain, one fine."
+restyle = "light"
+use = "ship"
+priority = "later"
+triangles = 13548
+size_mb = 5.5
+size_note = "GLB download"
+animated = false
+needs_account = true
+
+[[asset]]
+id = "archeosfryslan-tackle-block"
+name = "Wooden tackle block, 17th century"
+author = "Stichting Archeos Fryslan"
+source_url = "https://sketchfab.com/3d-models/wooden-tackle-block-17th-century-23d8fcdcb23048b3a713cde382e03968"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Wooden tackle block, 17th century\" by Stichting Archeos Fryslan, CC BY 4.0, https://sketchfab.com/3d-models/wooden-tackle-block-17th-century-23d8fcdcb23048b3a713cde382e03968"
+format = ["glTF", "GLB"]
+category = "machine"
+style = "Scan of a real 17th-century wooden pulley block."
+restyle = "heavy"
+use = "reference"
+priority = "later"
+triangles = 185435
+size_mb = 92.0
+size_note = "GLB download"
+animated = false
+needs_account = true
+
+[[asset]]
+id = "malopolska-archimedes-screw"
+name = "Archimedes' screw model"
+author = "Virtual Museums of Małopolska"
+source_url = "https://sketchfab.com/3d-models/archimedes-screw-model-6e737309ca7e4330b084f998daf3df6c"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "source-record"
+credit = "\"Archimedes' screw model\" by Virtual Museums of Małopolska, CC0 1.0, https://sketchfab.com/3d-models/archimedes-screw-model-6e737309ca7e4330b084f998daf3df6c"
+format = ["glTF", "GLB"]
+category = "machine"
+style = "Museum model of an Archimedes' screw."
+restyle = "heavy"
+use = "reference"
+priority = "later"
+triangles = 386146
+size_mb = 128.3
+size_note = "GLB download"
+animated = false
+needs_account = true
+notes = "Shows the mechanism for a water-lifting mission."
+
+# ---- Combat and work sound -------------------------------------------------
+
+[[asset]]
+id = "oga-20-sword-sound-effects-attacks-and-clashes"
+name = "20 Sword Sound Effects (Attacks and Clashes)"
+author = "StarNinjas"
+source_url = "https://opengameart.org/content/20-sword-sound-effects-attacks-and-clashes"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"20 Sword Sound Effects (Attacks and Clashes)\" by StarNinjas, CC0 1.0, https://opengameart.org/content/20-sword-sound-effects-attacks-and-clashes"
+category = "sound"
+style = "Ten swings and ten clashes."
+restyle = "none"
+use = "ship"
+priority = "later"
+
+[[asset]]
+id = "oga-swishes-sound-pack"
+name = "Swishes Sound Pack"
+author = "artisticdude"
+source_url = "https://opengameart.org/content/swishes-sound-pack"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Swishes Sound Pack\" by artisticdude, CC0 1.0, https://opengameart.org/content/swishes-sound-pack"
+category = "sound"
+style = "13 weapon swings, light and heavy."
+restyle = "none"
+use = "ship"
+priority = "later"
+size_mb = 0.4
+size_note = "archive"
+
+[[asset]]
+id = "oga-fantasy-weapons-and-apparel-sfx-library"
+name = "Fantasy Weapons and Apparel SFX Library"
+author = "Vehicle"
+source_url = "https://opengameart.org/content/fantasy-weapons-and-apparel-sfx-library"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Fantasy Weapons and Apparel SFX Library\" by Vehicle, CC0 1.0, https://opengameart.org/content/fantasy-weapons-and-apparel-sfx-library"
+category = "sound"
+style = "Arrows, quiver, sheaths, belt, leather boots."
+restyle = "none"
+use = "ship"
+priority = "later"
+size_mb = 12.6
+size_note = "archive"
+
+[[asset]]
+id = "oga-8-wet-squish-slurp-impacts"
+name = "8 Wet Squish, Slurp Impacts"
+author = "Independent.nu"
+source_url = "https://opengameart.org/content/8-wet-squish-slurp-impacts"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"8 Wet Squish, Slurp Impacts\" by Independent.nu, CC0 1.0, https://opengameart.org/content/8-wet-squish-slurp-impacts"
+category = "sound"
+style = "Wet hits for wounds."
+restyle = "none"
+use = "ship"
+priority = "later"
+size_mb = 0.6
+size_note = "archive"
+
+[[asset]]
+id = "freesound-234869"
+name = "Musket Shot.wav"
+author = "mlsulli"
+source_url = "https://freesound.org/people/mlsulli/sounds/234869/"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Musket Shot.wav\" by mlsulli, CC0 1.0, https://freesound.org/people/mlsulli/sounds/234869/"
+format = ["WAV"]
+category = "sound"
+style = "Musket shot."
+restyle = "none"
+use = "ship"
+priority = "later"
+needs_account = true
+
+[[asset]]
+id = "freesound-675617"
+name = "S20-32 Flintlock fire.wav"
+author = "craigsmith"
+source_url = "https://freesound.org/people/craigsmith/sounds/675617/"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"S20-32 Flintlock fire.wav\" by craigsmith, CC0 1.0, https://freesound.org/people/craigsmith/sounds/675617/"
+format = ["WAV"]
+category = "sound"
+style = "Flintlock lock and shot."
+restyle = "none"
+use = "ship"
+priority = "later"
+needs_account = true
+notes = "An old film-library recording: listen for hiss."
+
+[[asset]]
+id = "freesound-817931"
+name = "Ram rod slide out"
+author = "jriches1"
+source_url = "https://freesound.org/people/jriches1/sounds/817931/"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Ram rod slide out\" by jriches1, CC0 1.0, https://freesound.org/people/jriches1/sounds/817931/"
+category = "sound"
+style = "Ramrod drawn from its pipe."
+restyle = "none"
+use = "ship"
+priority = "later"
+needs_account = true
+
+[[asset]]
+id = "freesound-553240"
+name = "Cannon fire.WAV"
+author = "t-man95"
+source_url = "https://freesound.org/people/t-man95/sounds/553240/"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Cannon fire.WAV\" by t-man95, CC0 1.0, https://freesound.org/people/t-man95/sounds/553240/"
+format = ["WAV"]
+category = "sound"
+style = "Cannon."
+restyle = "none"
+use = "ship"
+priority = "later"
+needs_account = true
+notes = "Nearly 11 minutes long. Cut single shots."
+
+[[asset]]
+id = "freesound-391444"
+name = "Arrow Whoosh 2 .R.wav"
+author = "saturdaysoundguy"
+source_url = "https://freesound.org/people/saturdaysoundguy/sounds/391444/"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Arrow Whoosh 2 .R.wav\" by saturdaysoundguy, CC0 1.0, https://freesound.org/people/saturdaysoundguy/sounds/391444/"
+format = ["WAV"]
+category = "sound"
+style = "Arrow in flight."
+restyle = "none"
+use = "ship"
+priority = "later"
+needs_account = true
+
+[[asset]]
+id = "freesound-521242"
+name = "arrow_.hits_target.wav"
+author = "cyoung510"
+source_url = "https://freesound.org/people/cyoung510/sounds/521242/"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"arrow_.hits_target.wav\" by cyoung510, CC0 1.0, https://freesound.org/people/cyoung510/sounds/521242/"
+format = ["WAV"]
+category = "sound"
+style = "Arrow hits a target."
+restyle = "none"
+use = "ship"
+priority = "later"
+needs_account = true
+
+[[asset]]
+id = "freesound-364530"
+name = "Swords Clash - High Quality #2"
+author = "Christopherderp"
+source_url = "https://freesound.org/people/Christopherderp/sounds/364530/"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Swords Clash - High Quality #2\" by Christopherderp, CC0 1.0, https://freesound.org/people/Christopherderp/sounds/364530/"
+category = "sound"
+style = "One strong sword clash."
+restyle = "none"
+use = "ship"
+priority = "later"
+needs_account = true
+
+[[asset]]
+id = "freesound-853588"
+name = "Punches/hits"
+author = "Wigglesworth"
+source_url = "https://freesound.org/people/Wigglesworth/sounds/853588/"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Punches/hits\" by Wigglesworth, CC0 1.0, https://freesound.org/people/Wigglesworth/sounds/853588/"
+category = "sound"
+style = "Punches."
+restyle = "none"
+use = "ship"
+priority = "later"
+needs_account = true
+
+[[asset]]
+id = "freesound-259542"
+name = "stabs.wav"
+author = "nicktermer"
+source_url = "https://freesound.org/people/nicktermer/sounds/259542/"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"stabs.wav\" by nicktermer, CC0 1.0, https://freesound.org/people/nicktermer/sounds/259542/"
+format = ["WAV"]
+category = "sound"
+style = "Stabs."
+restyle = "none"
+use = "ship"
+priority = "later"
+needs_account = true
+
+[[asset]]
+id = "freesound-853591"
+name = "A body falling to the ground, with leaf crush"
+author = "Wigglesworth"
+source_url = "https://freesound.org/people/Wigglesworth/sounds/853591/"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"A body falling to the ground, with leaf crush\" by Wigglesworth, CC0 1.0, https://freesound.org/people/Wigglesworth/sounds/853591/"
+category = "sound"
+style = "Body fall on leaves."
+restyle = "none"
+use = "ship"
+priority = "later"
+needs_account = true
+
+[[asset]]
+id = "freesound-609757"
+name = "Blacksmith.wav"
+author = "LarsErikErtzgaardRingen"
+source_url = "https://freesound.org/people/LarsErikErtzgaardRingen/sounds/609757/"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Blacksmith.wav\" by LarsErikErtzgaardRingen, CC0 1.0, https://freesound.org/people/LarsErikErtzgaardRingen/sounds/609757/"
+format = ["WAV"]
+category = "sound"
+style = "Hammer and anvil."
+restyle = "none"
+use = "ship"
+priority = "later"
+needs_account = true
