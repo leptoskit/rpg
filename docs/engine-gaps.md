@@ -12,13 +12,15 @@ Clustered lights, cascaded shadows and HDR post need the `Modern` tier: compute,
 
 ### Faults in that frame
 
-These also come from reading the code. None has been reproduced.
+These also come from reading the code. Only those marked **run** have been reproduced, by [loading models](research/toolchain.md#problems-found-in-the-engine) at the same commit.
 
 - **Objects off screen lose their shadows.** Shadow casters come from the list already culled to the camera.
 - **Leaves cast solid rectangles.** The shadow pass ignores alpha.
 - **Every cascade and spot light redraws every caster.** Four cascades can cost four full scenes.
 - **Toon materials get no real shadows or clustered lights.** Only PBR materials do.
-- **KTX2 support is narrow.** It refuses Basis Universal, supercompressed and array textures. Each GPU family needs its own files, and terrain cannot use layered textures.
+- **KTX2 support is narrow.** It refuses Basis Universal, supercompressed and array textures. Each GPU family needs its own files, and terrain cannot use layered textures. **Run** for Basis Universal.
+- **Colour in an sRGB KTX2 block format is converted twice**, and comes out far too dark. `art/gpu_textures.py` stores it as UNORM until this is fixed. **Run.**
+- **WebP textures are refused.** JPEG and PNG load. **Run.**
 - **Colour textures are filtered before conversion to linear.** Mips and edges come out slightly dark.
 - **No anisotropic filtering.** Paths blur at a low angle.
 - **Normal maps read three channels.** Two-channel BC5 maps would be wrong.

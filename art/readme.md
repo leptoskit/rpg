@@ -1,0 +1,22 @@
+# Art scripts
+
+Models are written as code. These scripts write to `out/`, and no model or texture is committed.
+
+| Script | Makes |
+| --- | --- |
+| `blender/house.py` | A round earthen house with bundled thatch, two levels of detail, one 2048 texture set |
+| `blender/pot.py` | A coiled clay pot with a painted band, one 1024 texture set |
+| `blender/dress.py` | Worn iron and oiled wood, baked on to a plain hard-edged model from any tool |
+| `blender/look.py` | A picture of a GLB, framed like LeptosKit's `render_model` example |
+| `blender/kit.py`, `blender/shapes.py` | Shared code: noise, patches, baking, export |
+| `sculta/cannon.sculta` | A ship's gun, as input for `dress.py` |
+| `gpu_textures.py` | BC7 or ASTC textures that LeptosKit accepts |
+
+```bash
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python-exit-code 1 \
+    --python art/blender/house.py -- out/house
+```
+
+Tested with Blender 5.1.1. The commands from here to a picture in the engine are in the [modelling-pipeline skill](../.agents/skills/modelling-pipeline/SKILL.md).
+
+The house was modelled before the village was set on the Nigerian coast, where rectangular, mud-plastered, palm-thatched houses are common. It proves the pipeline. It is not a design for the village.
