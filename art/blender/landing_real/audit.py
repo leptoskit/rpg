@@ -29,6 +29,13 @@ def check_nodes(document, nodes, meshes):
     )
     if missing := required - nodes.keys():
         raise ValueError(f"Missing {sorted(missing)}")
+    for mat in document["materials"]:
+        ground = mat.get("extras", {}).get("ground")
+        if ground is not None and (
+            ground.get("normal_scale") != handover.GROUND_NORMAL_SCALE
+            or not math.isclose(mat["normalTexture"].get("scale", 1), ground["normal_scale"], abs_tol=1e-6)
+        ):
+            raise ValueError(f"Ground layers and tile normals disagree on {mat['name']}")
     # These objects can be lifted independently. Packing must preserve both
     # the local origins and the material shared by each family.
     for family in (

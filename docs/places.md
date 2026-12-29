@@ -111,7 +111,7 @@ Sizes are approximate level 0 dimensions in metres, rounded from the meshes. Bas
 | `basket_net` | Move aside to reach the net | Base (−2.870, −0.003, −9.270) | 0.51 × 0.70 | Medium | Beside the rear rack. Closed bottom over clay. |
 | `basket_creek` | Pick up, tip out | Base (−0.780, −0.254, −9.700) | 0.37 × 0.58 | Light | Slope beside the creek. Closed bottom over mud. |
 | `stool` | Lift by the seat, set down | Base (−2.130, −0.006, −4.300) | 0.36 × 0.34 × 0.34 | Medium | Front of shelter. Complete underside and feet over clay. |
-| `loose_log` | Roll, brace or drag | Base (−1.889, 0.005, −4.806) | 0.85 × 0.34 | Heavy | In front of Dad. Both ends are closed. His stump stays put. |
+| `loose_log` | Roll, brace or drag | Base (−2.189, 0.004, −4.806) | 0.85 × 0.34 | Heavy | In front of Dad. Both ends are closed. His stump stays put. |
 | `trunk` | Brace a hand, roll when empty | Base (−1.640, 0.007, −5.660) | 0.45 × 0.45 | Heavy | Dad's stump. Closed base. Move `dad_carve` and the person separately. |
 | `log` | Lean on, roll with help | Base (−4.750, −0.009, −16.900) | 2.73 × 0.45 | Heavy | Creek seat. Splinters travel with it. Move `seat_dad` and `seat_boy` separately. |
 | `painter_long` | Pull, slacken or untie | Post wrap (4.300, −0.407, −7.040) | 0.82 span | Light | From stake to long bow. Both wraps travel with the line. Stake and hull remain. |

@@ -144,7 +144,9 @@ The art follows this table, and step 3 reads it. It replaces the vertex colours 
 | Red | Wetness | Dry | Soaked. Damp is about 128 |
 | Green | Silt | All clay | All silt |
 | Blue | Wear | Untouched | Trodden hard, or dragged over |
-| Alpha | Standing water | None | 5 cm deep or more |
+| Alpha | Standing water in isolated pockets and prints | None | 5 cm deep or more |
+
+The creek has its own water level. The Landing clears every positive depth connected to the creek through a shared texel edge before it bakes alpha. `normal_scale` multiplies tangent-space XY on the three layer normals before renormalising. Use 1 when absent. Tile normals already carry their own glTF scale.
 
 **Three layers,** with room for a fourth: 0 `dry_clay`, 1 `damp_clay`, 2 `wet_silt`. Silt shows by green. Clay goes from layer 0 to layer 1 as red goes from 40 to 128. Where two meet, the taller grain wins. Each layer is three KTX2 files, all of one size (2,048) and one repeat (about 2 m, on `TEXCOORD_0`):
 
@@ -168,6 +170,7 @@ The art follows this table, and step 3 reads it. It replaces the vertex colours 
   "origin_xz": [-18, 5],
   "size_m": 40,
   "layers": ["dry_clay", "damp_clay", "wet_silt"],
+  "normal_scale": 0.39,
   "specular": { "dry": 0.034, "wet": 0.65 },
   "wet_roughness": 0.258,
   "wet_colour": [0.77, 0.72, 0.65]

@@ -20,6 +20,8 @@ python3 art/gpu_textures.py --check
 
 The command verifies the [16 source files](../assets/landing-scans.json), bakes the terrain and HDR sky, writes four GLBs and audits them before rendering the wide, waterline, net, leaf and neutral views. Point it at a folder beside `targets/` containing `target_01-landing.png` and `target_02-waterline.png` for the two comparison sheets. Without those local references it still builds and labels the Cycles images. Use `--reuse-terrain` for a camera or prop change after the first bake. Rebuild the maps whenever the shore, the footprints, the paths or their sources change.
 
+With `--shadow-pair`, inspect `cycles_shadow_sheet.png` for a jump in the shadows across the path. Both crops use the wide camera at the same resolution. The main posts, litter and placement of the trees and thatch stay fixed across levels.
+
 With `--dad`, the build also writes `dad_with_paddle.glb` for the look bench. Its rigid paddle has a base-centre pivot. The original rig, poses and source file stay intact. Place this copy at `dad_carve` without an offset or turn. See [what moves at the Landing](../docs/places.md#what-moves-at-the-landing) for the individual nodes and their pivots.
 
 Use `look.json` for the bench cameras, sky, exposure, sun and omissions. It names the current GLB. `ground.json` locates the 80 tiles. Their embedded tangent normals use the second UV set. Keep the ten KTX2 files next to the model for the [ground shader](../docs/engine-steps.md#the-grounds-masks-and-layers). Scans are 4K for the ground and 2K for wood. The three dry reference layers are 2K per two metres. A single 2K mask covers 40 m. The shader applies wetness.
@@ -34,7 +36,7 @@ The plain Cycles images keep every pixel for colour comparisons. The labelled co
 
 Use `cycles_wide_honest.png` to judge bounced light. The art reference warms the underside of the shelter by multiplying clay colour on **indirect diffuse rays only** by (3.12, 2.58, 1.97), clamped to one. The honest frame bypasses that multiplication, with identical sun, sky, camera, view transform and exposure. Neither the multiplier nor any baked lighting goes into the engine maps.
 
-The [ground material](../docs/engine-steps.md#the-grounds-masks-and-layers) uses the same wet response in `ground.json` and on every tile in `extras.ground`. Green already holds dry roughness in both the embedded 4K texture and the three shared layers. Mix roughness and colour by wetness, specular strength by wetness squared. Rebuild older bakes once without `--reuse-terrain` to get these maps.
+The [ground material](../docs/engine-steps.md#the-grounds-masks-and-layers) uses the same wet response in `ground.json` and on every tile in `extras.ground`. Green already holds dry roughness in both the embedded 4K texture and the three shared layers. Mix roughness and colour by wetness, specular strength by wetness squared. Apply `normal_scale` (0.39) to the layer normals. Only isolated prints and puddles hold water in mask alpha. Rebuild older bakes once without `--reuse-terrain` to clear the creek.
 
 The normal map strength comes from the Cycles material. Each export checks it against `normalTexture.scale` before and after packing. Both audits list it by material under `normal_scales`.
 

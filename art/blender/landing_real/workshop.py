@@ -209,7 +209,7 @@ def build(out, level):
     work.tube([p - UP * 0.04, p + UP * 0.21, p + UP * 0.41], [0.227, 0.195, 0.186], [0.73, 0.53, 0.42], 19, rough=0.07)
     work.make("trunk", worn, p)
     loose = Batch()
-    p = floor(-1.93, 4.77) + UP * 0.136
+    p = floor(-2.23, 4.77) + UP * 0.136
     loose.tube(
         [p + unit(0.72) * d for d in [-0.37, -0.17, 0.12, 0.48]],
         [0.135, 0.156, 0.159, 0.16],

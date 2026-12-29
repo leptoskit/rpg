@@ -141,7 +141,10 @@ class Bank:
 
         a, b = sample(self.dry), sample(self.wet)
         depth = press(x, y, base, PRINTS) if prints else np.zeros_like(base)
-        tide = smoothstep(-0.07, 1.15, x + ragged * 5 + 0.15 * (y - 5)) * smoothstep(2.15, 3.17, y)
+        # Follow the bend into the path instead of ending the wash on a row of texels.
+        meander = noise(p, 0.63, 417)
+        tide = smoothstep(-0.35, 1.35, x + ragged * 6 + 0.15 * (y - 5) + meander * 0.46)
+        tide *= smoothstep(1.12, 3.86, y - 0.29 * (x - 1.4) + 0.89 * meander + 5 * ragged)
         mud = np.maximum(tide * 0.87, smoothstep(-0.06, -0.39, base + ragged + (a - b) * 0.07))
         grit = noise(p, 24, 84)
         wear = plan.trodden(x, y)
@@ -170,6 +173,10 @@ class Bank:
             sink = smoothstep(1.31, 0.37, bowl + grit * 0.73 + ragged * 19 + lumps * 0.84)
             z += (h - 0.015 - z + 0.006 * grit) * sink
             depth = np.maximum(depth, np.where(bowl < 1.43, h - z + 0.007, 0))
+        # Keep the lip of the shoal. Feather its inland end along the shore,
+        # independently of the flat patch supporting the toe impressions.
+        shoal = np.hypot((y - 24.21) / 3.9, (edge - 0.35) / 2.35)
+        patch = smoothstep(1.04, 0.31, shoal + 0.14 * meander + 1.6 * ragged)
         mud = mud * (1 - patch) + patch * smoothstep(0.53, 0.148, edge + ragged)
         for y0 in POOLS:
             x0 = float(plan.shore(y0)) - 0.68
@@ -236,9 +243,9 @@ class Bank:
         puddle.inputs["Specular IOR Level"].default_value = 0.69
         pools.make("cycles_pools", silt)
 
-    def scatter(self, level):
+    def scatter(self):
         rng = np.random.default_rng(742)
-        n = 1730 // (1 + level) ** 2
+        n = 1730
         xy = rng.uniform([-4, 2], [3, 10], (n, 2))
         y = rng.uniform(4.6, 20, n)
         edge = np.column_stack([plan.shore(y) - rng.normal(0.59, 0.50, n), y])
@@ -278,14 +285,14 @@ class Bank:
         batch.make("crumbs", materials.material("clods"))
 
 
-def wrack(bank, level):
+def wrack(bank):
     from kit import srgb
 
     # Leaves collect in the bends and under the painter, never across open water.
     rng = np.random.default_rng(1171)
-    y = rng.uniform(5.5, 19.4, 144 // (level + 1))
-    y = np.r_[y, rng.uniform(6.52, 7.68, 8 // (level + 1))]
-    y = np.r_[y, rng.uniform(22.9, 25.2, 23 // (level + 1))]
+    y = rng.uniform(5.5, 19.4, 144)
+    y = np.r_[y, rng.uniform(6.52, 7.68, 8)]
+    y = np.r_[y, rng.uniform(22.9, 25.2, 23)]
     x = plan.shore(y) - rng.normal(0.126, 0.168, len(y))
     x[y > 22] = plan.shore(y[y > 22]) + rng.normal(0.044, 0.085, (y > 22).sum())
     xy = np.column_stack([x, y])
@@ -316,8 +323,7 @@ def wrack(bank, level):
             * rng.uniform(0.66, 1.26)
             * worn.uniform(0.45, 1.23, (8, 3, 1)),
         )
-        if level == 0:
-            twigs.tube([row[1] + [0, 0, 0.002] for row in rows], 0.0009, [0.44, 0.34, 0.11], 3, caps=False)
+        twigs.tube([row[1] + [0, 0, 0.002] for row in rows], 0.0009, [0.44, 0.34, 0.11], 3, caps=False)
         if rng.random() < 0.19:
             twigs.tube([p - u * 0.6, p + v, p + u * 0.85], [0.0034, 0.004, 0.002], srgb("583b21"), 4)
     # A split husk and seed cases strand against sticks in the wrack.
@@ -326,8 +332,8 @@ def wrack(bank, level):
         p = np.array([x, y, max(plan.WATER, z) + 0.002])
         u = unit(worn.uniform(0, 6.28))
         v = np.array([-u[1], u[0], 0])
-        t = np.linspace(0, 1, 10 - level)
-        a = np.linspace(-1.2, 1.2, 8 - level)
+        t = np.linspace(0, 1, 10)
+        a = np.linspace(-1.2, 1.2, 8)
         husk = []
         for s in t:
             radius = 0.017 * math.sin(np.pi * s) ** 0.55

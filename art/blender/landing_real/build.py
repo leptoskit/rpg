@@ -24,10 +24,10 @@ def build(out, level):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bank = Bank(out)
     bank.build(out, level)
-    bank.scatter(level)
-    wrack(bank, level)
+    bank.scatter()
+    wrack(bank)
     shelter.roof(out, level)
-    shelter.sweepings(bank, level)
+    shelter.sweepings(bank)
     trees.forest(out, level)
     trees.overhang(out, level)
     boats.build(out, level)
@@ -49,6 +49,9 @@ def pictures(out, args):
     def shoot(name, *camera):
         frame.shoot(s, out / ("cycles_" + name + ".png"), args.width, args.samples, *camera)
 
+    if args.shadow:
+        shoot(f"shadow_l{args.level}")
+        return
     if not args.edge:
         shoot("draft")
     shoot("edge", handover.EDGE_EYE, handover.EDGE_TARGET, handover.EDGE_FOV)
@@ -75,6 +78,7 @@ def main():
     p.add_argument("--samples", type=int, default=24)
     p.add_argument("--level", type=int, choices=range(4), default=0)
     p.add_argument("--edge", action="store_true")
+    p.add_argument("--shadow", action="store_true", help="Render just the wide frame for the shadow comparison")
     p.add_argument("--honest-only", action="store_true", help="Render just the unassisted clay bounce reference")
     p.add_argument("--dad", type=Path, help="Use the seated Dad GLB in Cycles only")
     p.add_argument("--details", action="store_true")
