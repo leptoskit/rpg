@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use serde::Serialize;
 
-use crate::{Content, HERO, Heading, Leaf, Pace, State, TICKS_PER_SECOND, TimeOfDay, Vec3, shy};
+use crate::{Character, Content, HERO, Heading, Leaf, Pace, State, TICKS_PER_SECOND, TimeOfDay, Vec3, shy};
 
 /// How far away something can be and still be looked at, in metres, unless the
 /// map says otherwise.
@@ -189,27 +189,39 @@ impl State {
     ) -> Option<&'a str> {
         let looker = self.cast.get(who)?;
         let place = content.place(self);
-        let people = self.cast.iter().filter(|(id, _)| *id != who).map(|(id, person)| (id, person.at, LOOK_RANGE));
+        let people = self.cast.iter().filter(|(id, _)| *id != who && counts(id));
+        let people = people.map(|(id, person)| (id, person.at, LOOK_RANGE));
         // What he sits on is under him, and what he carries is at his side. They
         // would be in the way of everything else.
-        let is_with_him = |id: &String| looker.sits_on.as_ref() == Some(id) || self.in_hand(who) == Some(id);
-        let things = place.things.iter().filter(|(id, _)| !is_with_him(id));
+        let with_him = [looker.sits_on.as_deref(), self.in_hand(who)];
+        let things = place.things.iter().filter(|(id, _)| !with_him.contains(&Some(id.as_str())) && counts(id));
         let things = things.map(|(id, thing)| (id, self.now_at(id, thing), thing.range));
-        let patches =
-            place.patches.keys().filter_map(|id| Some((id, self.find(content, id, looker.at)?.0, LOOK_RANGE)));
+        let patches = place.patches.keys().filter(|id| counts(id));
+        let patches = patches.filter_map(|id| Some((id, self.find(content, id, looker.at)?.0, LOOK_RANGE)));
         let mut best = None;
 
-        for (id, at, range) in people.chain(things).chain(patches).filter(|(id, ..)| counts(id)) {
-            // Right on top of it, there is no direction, and no doubt either.
-            let straight = looker.at.look_to(at).map_or(1.0, |to| to.agrees(looker.facing));
-            let is_better = best.is_none_or(|(other, _)| straight > other);
+        for (id, at, range) in people.chain(things).chain(patches) {
+            let straight = looker.sees(at, range);
 
-            if is_better && straight >= LOOK_STRAIGHT && looker.at.distance(at) <= range {
+            if let Some(straight) = straight.filter(|straight| best.is_none_or(|(other, _)| *straight > other)) {
                 best = Some((straight, id.as_str()));
             }
         }
 
         best.map(|(_, id)| id)
+    }
+
+    /// Whether this is what somebody is looking at. It is nearly always out of
+    /// sight, and then there is no need to look through everything else.
+    pub(crate) fn is_looking_at(&self, content: &Content, who: &str, what: &str) -> bool {
+        let Some(looker) = self.cast.get(who) else {
+            return false;
+        };
+
+        let range = content.place(self).things.get(what).map_or(LOOK_RANGE, |thing| thing.range);
+        let is_in_sight = self.find(content, what, looker.at).is_some_and(|(at, _)| looker.sees(at, range).is_some());
+
+        is_in_sight && self.looking_at(content, who) == Some(what)
     }
 
     /// Everything about this moment.
@@ -351,6 +363,17 @@ impl State {
             spots.min_by(|(_, one), (_, other)| from.distance(one.at).total_cmp(&from.distance(other.at)))?;
 
         Some(Near { id: id.clone(), metres: (from.distance(spot.at) - spot.radius).max(0.0) })
+    }
+}
+
+impl Character {
+    /// How squarely they face something, up to 1. `None` when it is out of
+    /// sight.
+    fn sees(&self, at: Vec3, range: f64) -> Option<f64> {
+        // Right on top of it, there is no direction, and no doubt either.
+        let straight = self.at.look_to(at).map_or(1.0, |to| to.agrees(self.facing));
+
+        (straight >= LOOK_STRAIGHT && self.at.distance(at) <= range).then_some(straight)
     }
 }
 

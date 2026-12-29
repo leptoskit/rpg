@@ -206,7 +206,7 @@ impl State {
         let follows = || self.cast.get(who)?.order.as_ref()?.follow.as_ref();
 
         // She is too busy for that when she is doing something herself.
-        hides && follows().is_some() && !self.is_copying(who) && self.looking_at(content, HERO) == Some(who)
+        hides && follows().is_some() && !self.is_copying(who) && self.is_looking_at(content, HERO, who)
     }
 
     /// Chews for a while, then picks somewhere near to chew next.
@@ -338,14 +338,14 @@ impl State {
 
     fn feel_footsteps(&mut self, content: &Content, events: &mut Vec<Event>) {
         let place = content.place(self);
-        let bodies: Vec<Body> = self
+        let bodies: Vec<Body<'_>> = self
             .cast
             .iter()
             .filter_map(|(who, person)| {
-                let entry = content.cast.get(who)?;
+                let (who, entry) = content.cast.get_key_value(who)?;
                 let speed = person.going.as_ref().map_or(0.0, |going| entry.speed(going.pace));
 
-                Some(Body { who: who.clone(), at: person.at, speed })
+                Some(Body { who, at: person.at, speed })
             })
             .collect();
 
@@ -369,18 +369,19 @@ impl State {
     /// Where something is, and how close counts as reaching it. For a patch
     /// that is the best leaf to walk up to.
     pub(crate) fn find(&self, content: &Content, id: &str, from: Vec3) -> Option<(Vec3, f64)> {
-        let place = content.place(self);
-
-        if let Some(spot) = place.spots.get(id) {
-            return Some((spot.at, spot.radius));
-        }
-
+        // No two have the same id, so the shortest list can come first.
         if let Some(person) = self.cast.get(id) {
             return Some((person.at, BESIDE));
         }
 
+        let place = content.place(self);
+
         if let Some(thing) = place.things.get(id) {
             return Some((self.now_at(id, thing), BESIDE));
+        }
+
+        if let Some(spot) = place.spots.get(id) {
+            return Some((spot.at, spot.radius));
         }
 
         let leaves = &place.patches.get(id)?.leaves;

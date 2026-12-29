@@ -21,8 +21,8 @@ const STILL_SECONDS: f64 = 6.0;
 const ONE_AT_A_TIME_SECONDS: f64 = 0.5;
 
 /// Somebody a leaf might feel this tick.
-pub(crate) struct Body {
-    pub(crate) who: String,
+pub(crate) struct Body<'a> {
+    pub(crate) who: &'a str,
     pub(crate) at: Vec3,
     /// In metres a second. 0 when they stand still.
     pub(crate) speed: f64,
@@ -54,7 +54,7 @@ impl Roots<'_> {
 /// Lets one group of leaves feel everybody near it.
 ///
 /// The group acts as one: whatever one leaf feels, they all do.
-pub(crate) fn react(id: &str, plants: &mut Plants, roots: Roots<'_>, bodies: &[Body], events: &mut Vec<Event>) {
+pub(crate) fn react(id: &str, plants: &mut Plants, roots: Roots<'_>, bodies: &[Body<'_>], events: &mut Vec<Event>) {
     let mut is_calm = true;
 
     for body in bodies {
@@ -62,7 +62,7 @@ pub(crate) fn react(id: &str, plants: &mut Plants, roots: Roots<'_>, bodies: &[B
         let is_touching = distance < TOUCH && matches!(roots, Roots::Ground(_));
 
         if is_touching || (distance <= NEAR && body.speed >= FAST) {
-            startle(id, plants, &body.who, events);
+            startle(id, plants, body.who, events);
             return;
         }
 

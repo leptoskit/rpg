@@ -325,7 +325,11 @@ impl State {
             // talking stops, if its conditions are still true.
             let is_waiting = self.scene.is_some() && !scene.is_instant();
 
-            if is_waiting || self.scenes_done.contains(&scene.id) || !scene.is_wanted(self, content) {
+            // Nearly all of them ask first how far a quest is. That is quicker to
+            // answer than whether they are over, and most of the time it is no.
+            let is_too_soon = || scene.when.first().is_some_and(|first| !first.holds(self, content));
+
+            if is_waiting || is_too_soon() || self.scenes_done.contains(&scene.id) || !scene.is_wanted(self, content) {
                 continue;
             }
 

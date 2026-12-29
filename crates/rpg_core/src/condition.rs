@@ -138,7 +138,7 @@ impl Test {
             Self::Pace { who, pace } => {
                 state.cast.get(who).and_then(|person| person.going.as_ref()).is_some_and(|going| going.pace == *pace)
             }
-            Self::Looking { who, what } => state.looking_at(content, who) == Some(what.as_str()),
+            Self::Looking { who, what } => state.is_looking_at(content, who, what),
             Self::Startled { who, plant, times } => {
                 state.plant(plant).and_then(|plants| plants.startled.get(who)).is_some_and(|startled| startled >= times)
             }
