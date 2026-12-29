@@ -320,8 +320,11 @@ Turn the eyes with `eye_l` and `eye_r` where present. Inspect the exported
 meshes and check that a smile leaves the seam closed throughout the walk.
 The Cycles [lid shadow](../art/blender/people/eyes.py) uses the distance
 from the upper margin divided by the opening at the same horizontal
-position. Match that soft falloff across the top third of the sclera in
-the eye occlusion map. Check both eyes under the same light. Give
+position. The exported eye has one wet surface with IOR 1.376, roughness
+0.04 and no second coat. The lid shades the iris as well as the white.
+Sample the same ramp on UV1 for ambient visibility (red) and specular
+weight (alpha). Check both eyes under soft light and low sun after
+reopening the GLB. The dark iris should retain a clear glint. Give
 the teeth and mouth interior occlusion maps too. Check that the
 closed seam stays dark when the head turns into the sun.
 

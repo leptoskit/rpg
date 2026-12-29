@@ -24,6 +24,8 @@ from sculpt import smooth
 from strands import norm
 
 BUDGETS = (80000, 25000, 8000, 2500)
+CORNEA_IOR = 1.376
+TEAR_ROUGHNESS = 0.04
 
 
 def triangles(o):
@@ -193,22 +195,13 @@ def iris_texture():
 
 def eyes(H, level, profile):
     image = iris_texture()
-    disc = studio.simple("Iris beneath cornea", (1, 1, 1), 0.064)
+    disc = studio.simple("Iris beneath cornea", (1, 1, 1), TEAR_ROUGHNESS)
     tree = disc.node_tree
     tex = tree.nodes.new("ShaderNodeTexImage")
     tex.image = image
     shader = tree.nodes["Principled BSDF"]
+    shader.inputs["IOR"].default_value = CORNEA_IOR
     tree.links.new(tex.outputs["Color"], shader.inputs["Base Color"])
-    y, x = (np.mgrid[:64, :64] + 0.5) / 32 - 1
-    gloss = np.where(np.hypot(x, y) > 1, 0.21, 0.064)
-    rough = bpy.data.images.new("Eye roughness", 64, 64, alpha=False, is_data=True)
-    rough.pixels.foreach_set(
-        np.dstack((gloss, gloss, gloss, np.ones_like(gloss))).astype("f").ravel()
-    )
-    rough.pack()
-    tex = tree.nodes.new("ShaderNodeTexImage")
-    tex.image = rough
-    tree.links.new(tex.outputs[0], shader.inputs["Roughness"])
     for side, start in [("l", 21451), ("r", 23021)]:
         p = H[start : start + 770]
         A = np.c_[2 * p, np.ones(len(p))]
@@ -286,10 +279,14 @@ def eyes(H, level, profile):
         o.data.uv_layers.new(name="Cornea").data.foreach_set(
             "uv", coords.astype("f").ravel()
         )
+        # The lid hides the sky at the top of the iris. Let its reflection
+        # recover sooner over the convex cornea than at the recessed corners.
+        cover = 0.58 * shadow**2 * (1 - sclera) + 0.89 * shadow * sclera
         occlusion.visibility(
             o.data,
-            1 - 0.89 * shadow * smooth(0.374, 0.49, th.ravel()),
+            1 - cover,
             materials=[disc] if side == "l" else [],
+            reflections=True,
         )
         yield o, side
 
@@ -434,6 +431,27 @@ def serialize_pose(path, arm, sitting, hem_motion, motion_path=None):
     path.write_bytes(packet)
 
 
+def check_cornea(doc, material):
+    """A single wet surface. The upper lid shades its reflection as well as the white."""
+    extensions = material.get("extensions", {})
+    specular = extensions.get("KHR_materials_specular", {})
+    reflection = specular.get("specularTexture", {})
+    pbr = material["pbrMetallicRoughness"]
+    occlusion_map = doc["textures"][material["occlusionTexture"]["index"]]
+    if (
+        not {"KHR_materials_ior", "KHR_materials_specular"}
+        <= set(doc.get("extensionsUsed", []))
+        or abs(extensions.get("KHR_materials_ior", {}).get("ior", 1.5) - CORNEA_IOR)
+        > 1e-6
+        or specular.get("specularFactor", 1) != 1
+        or reflection.get("texCoord") != 1
+        or doc["textures"][reflection["index"]]["source"] != occlusion_map["source"]
+        or extensions.get("KHR_materials_clearcoat", {}).get("clearcoatFactor", 0)
+        or abs(pbr.get("roughnessFactor", 1) - TEAR_ROUGHNESS) > 1e-6
+    ):
+        raise ValueError("Lost the tear film or lid visibility on the exported eye")
+
+
 def inspect(path, *, expected_clips, profile=None):
     raw = path.read_bytes()
     size = struct.unpack_from("<I", raw, 12)[0]
@@ -509,6 +527,8 @@ def inspect(path, *, expected_clips, profile=None):
             continue
         for part in mesh["primitives"]:
             mat = doc["materials"][part["material"]]
+            if profile is not None and mesh["name"].startswith("Eye"):
+                check_cornea(doc, mat)
             channel = mat["occlusionTexture"]
             uv = channel.get("texCoord", 0)
             assert "TEXCOORD_" + str(uv) in part["attributes"]
