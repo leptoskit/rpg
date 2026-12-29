@@ -20,18 +20,22 @@ def attach(tree, image, uv=None):
         coords.uv_map = uv
         tree.links.new(coords.outputs[0], tex.inputs["Vector"])
     tree.links.new(tex.outputs["Color"], group.inputs["Occlusion"])
+    return tex
 
 
-def visibility(mesh, values, *, materials=None):
+def visibility(mesh, values, *, materials=None, reflections=False):
     """Use the spare UV set to interpolate per-vertex visibility on a shared ramp."""
-    name = "Ambient visibility"
+    name = "Lid visibility" if reflections else "Ambient visibility"
     ramp = bpy.data.images.get(name)
     if ramp is None:
-        ramp = bpy.data.images.new(name, 32, 4, alpha=False, is_data=True)
+        ramp = bpy.data.images.new(name, 32, 4, alpha=reflections, is_data=True)
         texels = np.broadcast_to(
             np.linspace(0, 1, 32)[None, :, None], (4, 32, 4)
         ).copy()
-        texels[:, :, 3] = 1
+        if reflections:
+            ramp.alpha_mode = "CHANNEL_PACKED"
+        else:
+            texels[:, :, 3] = 1
         ramp.pixels.foreach_set(texels.astype("f").ravel())
         ramp.pack()
     indices = np.empty(len(mesh.loops), np.int32)
@@ -41,4 +45,14 @@ def visibility(mesh, values, *, materials=None):
     )
     mesh.uv_layers.new(name=name).data.foreach_set("uv", uv.astype("f").ravel())
     for mat in mesh.materials if materials is None else materials:
-        attach(mat.node_tree, ramp, name)
+        tree = mat.node_tree
+        tex = attach(tree, ramp, name)
+        if reflections:
+            # glTF takes occlusion from red and specular weight from alpha.
+            # Blender's unit-strength dielectric has a specular level of 0.5.
+            level = tree.nodes.new("ShaderNodeMath")
+            level.operation = "MULTIPLY"
+            level.inputs[1].default_value = 0.5
+            tree.links.new(tex.outputs["Alpha"], level.inputs[0])
+            shader = tree.nodes["Principled BSDF"]
+            tree.links.new(level.outputs[0], shader.inputs["Specular IOR Level"])
