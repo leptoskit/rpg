@@ -9,6 +9,7 @@ You are an eight-year-old boy in a village on the Nigerian coast. You run errand
 - [The brief](docs/brief.md): what the game is and what it must do
 - [The plan](docs/plan.md): architecture, milestones and targets
 - [The art direction](docs/art-direction.md): how the game should look
+- [Characters](docs/characters.md): the skeleton, face shapes and clothes that everyone shares
 - [The world](docs/story/world.md): the village, its people and the story, with links to the rest
 - [Engine gaps](docs/engine-gaps.md): what LeptosKit's 3D engine is missing for this game
 - [Notes for agents](AGENTS.md)

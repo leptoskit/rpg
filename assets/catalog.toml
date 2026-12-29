@@ -4,6 +4,7 @@
 #
 # Nothing here has been downloaded into the game yet. This is a shopping list, not
 # the shipping manifest, so there are no file hashes.
+# The few files that the art scripts read have their hashes in art/sources.toml.
 #
 # licence           SPDX identifier. Only CC0 and CC BY are allowed.
 # licence_evidence  Where the licence was read:
@@ -86,6 +87,24 @@ use = "base"
 priority = "village-slice"
 size_mb = 267
 notes = "With MPFB in Blender this gives child, adult and elder bodies with African features, plus teeth, tongue, afro and braid hair. MPFB is GPL but its exported output is CC0. Needs new proportions, painted skin and fewer triangles."
+
+[[asset]]
+id = "makehuman-base-mesh"
+name = "MakeHuman base mesh, body targets and default rig weights"
+author = "MakeHuman Community"
+source_url = "https://github.com/makehumancommunity/mpfb2"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"MakeHuman base mesh and targets\" by MakeHuman Community, CC0 1.0, https://github.com/makehumancommunity/mpfb2"
+category = "characters"
+style = "One realistic body that hundreds of targets turn into any age, build or face."
+restyle = "heavy"
+use = "base"
+priority = "village-slice"
+size_mb = 44
+rigged = true
+notes = "Used for the boy. Section C of the repository's LICENSE.md puts the assets under CC0; its code is GPL and is not used. The exact files and hashes are in art/sources.toml."
 
 [[asset]]
 id = "makehuman-faceunits01"
