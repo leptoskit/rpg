@@ -48,6 +48,7 @@ def main():
     parser.add_argument("--gpu", action="store_true")
     parser.add_argument("--width", type=int, default=1664)
     parser.add_argument("--samples", type=int, default=24)
+    parser.add_argument("--shadow-pair", action="store_true", help="Compare the path shadows at levels 0 and 2")
     parser.add_argument("--scans-only", action="store_true")
     parser.add_argument("--shared", action="store_true", help="Also write external KTX2 textures and meshopt GLBs")
     parser.add_argument("--web", action="store_true", help="Build both shared folders, including the web texture set")
@@ -97,8 +98,9 @@ def main():
 
     if args.reuse_terrain:
         meta = json.loads((out / "ground.json").read_text())
-        if any(meta.get(k) != v for k, v in GROUND_RESPONSE.items()):
-            raise ValueError("Ground material changed. Run without --reuse-terrain to rebake the roughness maps.")
+        expected = {"normal_scale": handover.GROUND_NORMAL_SCALE, **GROUND_RESPONSE}
+        if any(meta.get(k) != v for k, v in expected.items()):
+            raise ValueError("Ground material changed. Run without --reuse-terrain to rebake the mask and layers.")
         for key in [
             "dry_clay_arm.png",
             meta["mask"],
@@ -109,20 +111,28 @@ def main():
     blender("sky.py")
     if not args.reuse_terrain:
         blender("terrain.py")
-    for level in (3, 2, 1):
-        blender("build.py", "--only-model", "--level", str(level))
-    blender(
-        "build.py",
-        "--export",
-        "--details",
+    render = [
         "--width",
         str(args.width),
         "--samples",
         str(args.samples),
         *(["--gpu"] if args.gpu else []),
         *(["--dad", str(args.dad.resolve())] if args.dad else []),
+    ]
+    for level in (3, 2, 1):
+        if level == 2 and args.shadow_pair:
+            blender("build.py", "--export", "--level", "2", "--shadow", *render)
+        else:
+            blender("build.py", "--only-model", "--level", str(level))
+    blender(
+        "build.py",
+        "--export",
+        "--details",
+        *render,
     )
     sheets.final(out)
+    if args.shadow_pair:
+        sheets.shadows(out, args.width)
     handover.write(out)
     if args.shared or not args.reuse_terrain:
         blender(

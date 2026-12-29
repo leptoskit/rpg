@@ -10,12 +10,42 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent), str(HERE.parents[1])]
 import layout
 from bank import PRINTS, Bank, press, tile_name
+from handover import GROUND_NORMAL_SCALE
 from kit import smoothstep
 from place.earth import LAYERS, png, repeat
 from place.surface import GROUND_RESPONSE
 
 ORIGIN = [-18, 5]
-GROUND = {"mask": "landing_mask.ktx2", "origin_xz": ORIGIN, "size_m": 40, "layers": LAYERS, **GROUND_RESPONSE}
+GROUND = {
+    "mask": "landing_mask.ktx2",
+    "origin_xz": ORIGIN,
+    "size_m": 40,
+    "layers": LAYERS,
+    "normal_scale": GROUND_NORMAL_SCALE,
+    **GROUND_RESPONSE,
+}
+
+
+def drain_creek(depth):
+    """Clear positive water connected to the offshore corner, one horizontal run at a time."""
+    height, width = depth.shape
+    pending = [(height - 1, width - 1)]
+    while pending:
+        y, x = pending.pop()
+        row = depth[y]
+        if row[x] <= 0:
+            continue
+        left = np.flatnonzero(row[:x] <= 0)
+        right = np.flatnonzero(row[x:] <= 0)
+        start = left[-1] + 1 if left.size else 0
+        end = x + right[0] if right.size else width
+        row[start:end] = 0
+        for neighbour in (y - 1, y + 1):
+            if 0 <= neighbour < height:
+                wet = depth[neighbour, start:end] > 0
+                # One seed per connected run in the overlap. Diagonal corners stay separate.
+                starts = np.flatnonzero(wet & ~np.r_[False, wet[:-1]])
+                pending.extend((neighbour, start + i) for i in starts)
 
 
 def mask(out, bank):
@@ -29,6 +59,7 @@ def mask(out, bank):
         wear = np.maximum(layout.trodden(*xy.T), smoothstep(0.002, 0.014, depth))
         pool = np.maximum(layout.WATER - z, depth - 0.007)
         channels[start : start + 64] = np.column_stack([wet, mud, wear, pool / 0.05]).reshape(64, size, 4)
+    drain_creek(channels[..., 3])
     png(out / "landing_mask.png", channels)
     print("Mask ranges", channels.min((0, 1)), channels.max((0, 1)), flush=True)
 

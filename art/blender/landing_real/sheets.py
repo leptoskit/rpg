@@ -56,6 +56,18 @@ def overlay(out):
     )
 
 
+def shadows(out, width):
+    """Identical native crops across the two foreground posts and the footpath."""
+    crop = f"{round(width * 0.57)}x{round(width * 0.25)}+0+{round(width * 0.3125)}"
+    images = []
+    for level, source in [(0, "draft"), (2, "shadow_l2")]:
+        image = out / f"cycles_path_l{level}.png"
+        magick(out / f"cycles_{source}.png", "-crop", crop, "+repage", image)
+        label(image, image, f"CYCLES    /    WIDE    L{level}", round(width * 0.57))
+        images.append(image)
+    magick(*images, "+append", out / "cycles_shadow_sheet.png")
+
+
 def corner(out):
     target = out / "target_corner.png"
     magick(out.parent / "targets/target_01-landing.png", "-crop", "470x751+370+0", "+repage", target)

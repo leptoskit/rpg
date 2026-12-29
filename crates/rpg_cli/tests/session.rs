@@ -180,7 +180,7 @@ fn check_holds_the_things_to_the_table_of_models() {
             (MAP, "node = \"spear\"\n", "node = \"speer\"\n"),
             (MAP, r#"node = "canoe_long""#, r#"node = "canoe_lung""#),
             // One thing has moved on the map, and one in the model.
-            (MAP, "at = [42.49, 93.58, 0.17]", "at = [42.49, 94.28, 0.17]"),
+            (MAP, "at = [42.65, 93.32, 0.17]", "at = [42.65, 94.02, 0.17]"),
             (PAGE, "(−0.780, −0.254, −9.700)", "(−0.780, −0.254, −10.900)"),
             // One is nowhere in particular, and nobody knows what another looks like.
             (PAGE, "Scene. Middle (−3.180, 1.000, −4.700)", "Scene"),
@@ -195,7 +195,7 @@ fn check_holds_the_things_to_the_table_of_models() {
     for expected in [
         r#"gift: the table in docs/places.md has no "speer""#,
         r#"long_rope: the table in docs/places.md has no "canoe_lung""#,
-        r#"loose_log is 0.70 m from its model, "loose_log", which is at [42.49, 93.58]. 0.5 m is the most"#,
+        r#"loose_log is 0.70 m from its model, "loose_log", which is at [42.65, 93.32]. 0.5 m is the most"#,
         r#"crab_basket is 1.20 m from its model, "basket_creek""#,
         r#"hanging_net: the table in docs/places.md doesn't say where "rack_a_nets" is"#,
         r#"nobody can draw mended_canoe when it is "polished". Say what that looks like under its `shows`"#,

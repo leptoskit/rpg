@@ -14,20 +14,24 @@ from place.palm import mat_of_leaves, pole, wrap
 def roof(out, level):
     timber, ropes = Batch(), Batch()
     rng = np.random.default_rng(75)
+    # Keep the main frame. At a five-degree sun even a slight change
+    # in the bend of a post moves its shadow across the path.
     for y in (6.16, 9.55):
         for x, z, r in [(-2.60, 1.94, 0.059), (FRONT[0], 3.47, 0.072), (-0.37, 2.21, 0.052)]:
-            pole(timber, (x, y, -0.085), (x - 0.057, y + 0.022, z), r, rng, level)
+            pole(timber, (x, y, -0.085), (x - 0.057, y + 0.022, z), r, rng, 0)
             wrap(ropes, (x - 0.041, y, 1.867), r + 0.009, level, 4 if level < 2 else 2)
-        pole(timber, (-2.93, y + 0.052, 1.925), (-0.22, y + 0.052, 1.772), 0.053, rng, level)
-        pole(timber, (-2.33, y + 0.041, 2.68), (-0.49, y + 0.04, 2.54), 0.039, rng, level)
+        pole(timber, (-2.93, y + 0.052, 1.925), (-0.22, y + 0.052, 1.772), 0.053, rng, 0)
+        pole(timber, (-2.33, y + 0.041, 2.68), (-0.49, y + 0.04, 2.54), 0.039, rng, 0)
         wrap(ropes, (-1.233, y + 0.011, 2.6), 0.077, level, 3)
         for x in (-3.35, 0.11):
-            pole(timber, (-1.24, y - 0.072, 3.31), (x, y - 0.072, 1.72), 0.044, rng, level)
+            pole(timber, (-1.24, y - 0.072, 3.31), (x, y - 0.072, 1.72), 0.044, rng, 0)
     for x, z in [(-1.23, 3.33), (-2.67, 1.925), (-0.36, 2.19)]:
-        pole(timber, (x, 5.77, z), (x - 0.026, 9.96, z - 0.04), 0.047, rng, level)
+        pole(timber, (x, 5.77, z), (x - 0.026, 9.96, z - 0.04), 0.047, rng, 0)
     fiber = material("twisted raffia", rough=0.79)
     straw = material("dried palm", rough=0.77)
     sources = [mat_of_leaves(rng, level, i).make(f"leaflets_{i}", straw) for i in range(24)]
+    # The number of vertices per pole or leaflet must never move a bundle.
+    placement = np.random.default_rng(1575)
     lining = Batch()
     for side, reach in [(-1, 2.65), (1, 1.37)]:
         x0 = -1.23
@@ -70,27 +74,27 @@ def roof(out, level):
             lining.grid(rows, rng.uniform(0.14, 0.34) * np.array([0.8, 0.54, 0.26]))
         for y in np.linspace(5.77, 10.25, 9):
             pole(timber, (x0, y, 3.245), (x0 + side * reach, y, 1.729), 0.038, rng, level)
-        courses = 14 if level < 2 else 10
+        courses = 14
         for j in range(courses):
             t = j / courses
             x = x0 + side * reach * t
             z = 3.51 - 1.57 * t
             pole(timber, (x, 5.81, z - 0.193), (x, 10.38, z - 0.225), 0.021, rng, level)
             for k, y in enumerate(np.linspace(5.75, 10.29, 16)):
-                index = int(rng.integers(0, len(sources)))
+                index = int(placement.integers(0, len(sources)))
                 obj = link("palm course", sources[index].data)
                 sag = 0.052 * math.sin((y - 5.86) * 0.76)
                 obj.location = (
-                    x - 0.49 * (y - 6.16) + rng.uniform(-0.018, 0.018) * side,
-                    y + rng.uniform(-0.026, 0.026),
-                    z - sag + rng.uniform(-0.014, 0.014),
+                    x - 0.49 * (y - 6.16) + placement.uniform(-0.018, 0.018) * side,
+                    y + placement.uniform(-0.026, 0.026),
+                    z - sag + placement.uniform(-0.014, 0.014),
                 )
                 obj.rotation_euler = (
-                    -math.atan2(1.57, reach) + rng.uniform(-0.058, 0.058),
-                    rng.uniform(-0.064, 0.064),
-                    -side * math.pi / 2 + rng.uniform(-0.07, 0.07),
+                    -math.atan2(1.57, reach) + placement.uniform(-0.058, 0.058),
+                    placement.uniform(-0.064, 0.064),
+                    -side * math.pi / 2 + placement.uniform(-0.07, 0.07),
                 )
-                obj.scale = (rng.uniform(1.0, 1.17), rng.uniform(0.97, 1.26) if level < 2 else 1.4, 1)
+                obj.scale = (placement.uniform(1.0, 1.17), placement.uniform(0.97, 1.26), 1)
     print(
         "thatch",
         len(sources),
@@ -130,10 +134,10 @@ def roof(out, level):
             fringe.location = (
                 -1.23 + side * (reach - 0.035) - 0.49 * (y - 6.16),
                 y,
-                1.999 + rng.uniform(-0.041, 0.032),
+                1.999 + placement.uniform(-0.041, 0.032),
             )
-            fringe.rotation_euler = (-1.197 + rng.uniform(-0.16, 0.18), 0.02 * math.sin(i), -side * math.pi / 2)
-            fringe.scale = (1.10, rng.uniform(0.63, 0.95), 1)
+            fringe.rotation_euler = (-1.197 + placement.uniform(-0.16, 0.18), 0.02 * math.sin(i), -side * math.pi / 2)
+            fringe.scale = (1.10, placement.uniform(0.63, 0.95), 1)
     # Fold a final course over the back gable to shed wind-driven rain.
     for i, x in enumerate(np.linspace(-2.36, 0.02, 8)):
         cover = link("palm skirt", sources[i].data)
@@ -152,10 +156,10 @@ def roof(out, level):
     ropes.make("lashings", fiber)
 
 
-def sweepings(bank, level):
+def sweepings(bank):
     rng = np.random.default_rng(471)
     chips = Batch()
-    n = 108 // (level + 1)
+    n = 108
     a = rng.uniform(-2.45, -0.25, n)
     r = rng.uniform(0.11, 1.29, n)
     xy = np.column_stack([-1.52 + r * np.cos(a), 5.57 + r * np.sin(a)])
@@ -174,7 +178,7 @@ def sweepings(bank, level):
         chips.grid(rows, srgb("dbb784") * rng.uniform(0.58, 1.36))
     chips.make("adze curls", material("new fibres"))
     leaves = Batch()
-    xy = rng.uniform([-3.7, 2.55], [1.9, 7.25], (48 // (level + 1), 2))
+    xy = rng.uniform([-3.7, 2.55], [1.9, 7.25], (48, 2))
     z = bank.surface(xy)[0]
     for (x, y), h in zip(xy, z):
         a = rng.uniform(0, 6.28)

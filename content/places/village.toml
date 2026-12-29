@@ -687,7 +687,7 @@ shows.standing_again = []
 # What Dad puts his feet on. It has been there since the last rains.
 id = "loose_log"
 name = "a short log, by Dad's stump"
-at = [42.49, 93.58, 0.17]
+at = [42.65, 93.32, 0.17]
 node = "loose_log"
 state = "settled"
 shows.rolled = [

@@ -22,6 +22,7 @@ LOOK = "AgX - Medium High Contrast"
 SUN_COLOUR = (1.0, 0.652, 0.262)
 SUN_POWER = 11.55
 SKY_POWER = 1.94
+GROUND_NORMAL_SCALE = 0.39
 
 
 def write(out):
@@ -55,6 +56,17 @@ def write(out):
             "angle_degrees": 0.48,
         },
         "sky": {
+            "draw": {
+                "zenith": [0.15, 0.2384, 0.4233],
+                "horizon": [1, 0.624, 0.2542],
+                "zenith_height": 0.192,
+                "cloud": [0.9047, 0.5711, 0.3325],
+                "blend": 0,
+                "glow": [1, 0.49, 0.063],
+                "ground": [0.2, 0.16, 0.11],
+                "visibility": 2810,
+                "haze_light": 0.3,
+            },
             "file": "cycles_sky.exr",
             "projection": "equirectangular",
             "rotation_degrees": 0,
