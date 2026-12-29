@@ -257,6 +257,33 @@ def straighten(body, turns, over):
         turns[bone] = fix.get(bone, fix["spine_03"]) @ turns[bone]
 
 
+def breathe(body, turns, clock, period):
+    """Lift chest and shoulders with every breath. Markers on a suit hardly show it."""
+    phase = 2 * np.pi * clock / period
+    full = np.sin(phase + 0.4 * np.sin(phase))  # in is quicker than out
+    chest = turns["spine_03"] @ body.rot("spine_03").T
+    for bone, axis, degrees in (
+        ("spine_02", -X, 0.4),
+        ("spine_03", -X, 0.9),
+        ("clavicle_l", Z, 1.3),
+        ("clavicle_r", -Z, 1.3),
+    ):
+        angle = np.radians(degrees) * full[:, None]
+        turns[bone] = (
+            Rotation.from_rotvec((chest @ axis) * angle).as_matrix() @ turns[bone]
+        )
+
+
+def glance(body, turns, share, yaw, pitch):
+    """Turn neck and head `yaw` degrees to his left and `pitch` up, by `share` of each frame."""
+    head = turns["Head"] @ body.rot("Head").T
+    level = unit(head[:, :, 0] * [1, 0, 1])
+    for bone, part in (("neck_01", 0.5), ("Head", 1.0)):
+        up = Rotation.from_rotvec(-level * (np.radians(pitch) * part * share)[:, None])
+        aside = Rotation.from_rotvec(Y * (np.radians(yaw) * part * share)[:, None])
+        turns[bone] = (aside * up).as_matrix() @ turns[bone]
+
+
 def look(body, turns, pitch, over, nods=0.5):
     """Tip head and neck so that the head looks `pitch` degrees up on average.
 

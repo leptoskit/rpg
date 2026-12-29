@@ -77,6 +77,15 @@ def palm_point(body, side):
     )
 
 
+def stroked(hold, times):
+    """How far along a limb the hand is. `strokes` are seconds for each, and how much of the limb."""
+    share = np.full((len(times), 1), hold.get("along", 0.8))
+    if "strokes" in hold:
+        period, much = hold["strokes"]
+        share[:, 0] += much / 2 * np.sin(2 * np.pi * times / period)
+    return share
+
+
 def on_leg(body, turn, at, side, hold, times):
     """Where wrist and hand go for a palm on the thigh, over the knee or on the shin."""
     size = body.at("pelvis")[1]
@@ -87,11 +96,7 @@ def on_leg(body, turn, at, side, hold, times):
         wide, narrow = (r * size for r in RODS[0][2:4])
         a, b = body.index["thigh_" + side], body.index["calf_" + side]
     along = unit(at[:, b] - at[:, a])
-    share = np.full((len(at), 1), hold.get("along", 0.8))
-    if "strokes" in hold:
-        # Up and down the leg: seconds for each, and how much of the leg.
-        period, much = hold["strokes"]
-        share[:, 0] += much / 2 * np.sin(2 * np.pi * times / period)
+    share = stroked(hold, times)
     place = at[:, a] + (at[:, b] - at[:, a]) * share
     # The top of the thigh as it lies: up, and a little to the outer side.
     outer = (turn[:, a] @ body.rest[a].T) @ X * (1 if side == "l" else -1)
@@ -107,6 +112,31 @@ def on_leg(body, turn, at, side, hold, times):
     ahead = unit(ahead[:, :, 0] * np.cos(drop) - normal * np.sin(drop))
     lead, palm, _ = palm_of(body, side)
     hand = frame(ahead, -normal) @ frame(lead, palm).T
+    wrist = skin - hand @ palm_point(body, side)
+    return wrist, hand @ body.rot("hand_" + side)
+
+
+def on_arm(body, turn, at, side, hold, times):
+    """Where wrist and hand go for fingers on the outer side of the other upper arm."""
+    other = "r" if side == "l" else "l"
+    size = body.at("pelvis")[1]
+    a, b = body.index["upperarm_" + other], body.index["lowerarm_" + other]
+    chest = turn[:, body.index["spine_03"]] @ body.rot("spine_03").T
+    along = unit(at[:, b] - at[:, a])
+    out = chest @ X * (1 if other == "l" else -1)
+    out = unit(out - (out * along).sum(1, keepdims=True) * along)
+    front = unit(np.cross(along, out))
+    front = front * np.sign((front * (chest @ Z)).sum(1, keepdims=True))
+    place = at[:, a] + (at[:, b] - at[:, a]) * stroked(hold, times)
+    # The palm lies on the front of the arm and the fingers reach round it.
+    lean = np.radians(hold.get("outer", 25))
+    normal = front * np.cos(lean) + out * np.sin(lean)
+    skin = place + normal * (0.058 * size + hold.get("over", 0.0))
+    down = np.radians(hold.get("drop", 15))
+    round_ = out * np.cos(lean) - front * np.sin(lean)
+    fingers = unit(round_ * np.cos(down) + along * np.sin(down))
+    lead, palm, _ = palm_of(body, side)
+    hand = frame(fingers, -normal) @ frame(lead, palm).T
     wrist = skin - hand @ palm_point(body, side)
     return wrist, hand @ body.rot("hand_" + side)
 
@@ -150,10 +180,29 @@ def around(body, turns, at, side, hold):
     return wrist, hand @ body.rot("hand_" + side)
 
 
-def solve(body, turns, at, side, wrist, hand, wide=0.0):
+def offered(body, turns, side, degrees):
+    """Bring a whole arm forward, for the other hand to reach."""
+    chest = turns["spine_03"] @ body.rot("spine_03").T
+    swing = Rotation.from_rotvec(-(chest @ X) * np.radians(degrees)[:, None])
+    for bone in ("upperarm", "lowerarm", "hand"):
+        turns[f"{bone}_{side}"] = swing.as_matrix() @ turns[f"{bone}_{side}"]
+
+
+def swung(turn, old, new):
+    """`turn` after the shortest way from direction `old` to direction `new`."""
+    old, new = unit(old), unit(new)
+    axis = np.cross(old, new)
+    size = np.linalg.norm(axis, axis=1, keepdims=True)
+    angle = np.arctan2(size, (old * new).sum(1, keepdims=True))
+    turned = Rotation.from_rotvec(axis / np.maximum(size, 1e-9) * angle)
+    return turned.as_matrix() @ turn
+
+
+def solve(body, turns, at, side, wrist, hand, share, wide=0.0, fore=0.0):
     """Bend the arm so that it ends at `wrist`, with the elbow on the side it was.
 
-    `wide` points the elbow away from the body as well, from 0 to 1.
+    `wide` points the elbow away from the body as well, and `fore` to the front, from 0 to 1.
+    The roll of the arm goes over to that of a hinge as `share` grows.
     """
     index = body.index
     names = [f"{b}_{side}" for b in ("upperarm", "lowerarm", "hand")]
@@ -175,6 +224,7 @@ def solve(body, turns, at, side, wrist, hand, wide=0.0):
     chest = turns["spine_03"] @ body.rot("spine_03").T
     aside = chest @ X * (1 if side == "l" else -1)
     out = unit(gaussian_filter1d(unit(out), 1.0, axis=0)) + aside * wide
+    out = out + chest @ Z * fore
     out = unit(out - (out * axis).sum(1, keepdims=True) * axis)
     along = (a * a - b * b + far * far) / (2 * far)
     joint = shoulder + axis * along[:, None]
@@ -185,7 +235,9 @@ def solve(body, turns, at, side, wrist, hand, wide=0.0):
         (names[0], joint - shoulder, upper),
         (names[1], shoulder + axis * far[:, None] - joint, lower),
     ):
-        turns[name] = frame(way, hinge) @ frame(rest, still).T @ body.rot(name)
+        bent = frame(way, hinge) @ frame(rest, still).T @ body.rot(name)
+        was = turns[name] @ body.rot(name).T @ rest
+        turns[name] = mix(swung(turns[name], was, way), bent, share)
     turns[names[2]] = hand
     return np.linalg.norm(d, axis=1) - far
 
@@ -207,12 +259,16 @@ def touch(body, turns, hips, holds, times, bends):
         for hold, share in held(holds, s, times):
             if not share.any() or hold["on"] == "grip":
                 continue  # a hand that holds something small only closes
+            if hold["on"] == "arm":
+                offered(body, turns, "r" if s == "l" else "l", share * hold["meets"])
             turn = assemble(body, turns)
             curl(body, turn, bends)
             world, at = body.world(body.local(turn), hips)
             wrist, hand = at[:, body.index["hand_" + s]], turns["hand_" + s]
             if hold["on"] in ("leg", "shin"):
                 goal, way = on_leg(body, world, at, s, hold, times)
+            elif hold["on"] == "arm":
+                goal, way = on_arm(body, world, at, s, hold, times)
             elif hold["on"] == "floor":
                 low = body.skin("Body", world, at, tips(body, s))[:, :, 1].min(1)
                 goal = wrist + (hold.get("height", 0.004) - low)[:, None] * Y
@@ -228,13 +284,17 @@ def touch(body, turns, hips, holds, times, bends):
                 goal, way = around(body, captured, before, s, hold)
             else:
                 raise ValueError(f"A hand cannot rest on {hold['on']}")
-            wide = share[:, None] * hold.get("elbow", 0.0)
+            wide, fore = (share[:, None] * hold.get(k, 0.0) for k in ("elbow", "fore"))
             to = wrist + (goal - wrist) * share[:, None]
+            # Across the body a hand swings round it, on a bow.
+            front = world[:, body.index["spine_03"]] @ body.rot("spine_03").T @ Z
+            to += front * (hold.get("bow", 0.0) * 4 * share * (1 - share))[:, None]
             if hold["on"] == "floor":
                 # On its way it stays over the floor as well.
                 under = hold.get("height", 0.004) - low - (to - wrist)[:, 1]
                 to = to + np.maximum(under, 0)[:, None] * Y * (share > 0)[:, None]
-            short = solve(body, turns, at, s, to, mix(hand, way, share), wide)
+            to_hand = mix(hand, way, share)
+            short = solve(body, turns, at, s, to, to_hand, share, wide, fore)
             worst = (short * share).max()
             if worst > 0.01:
                 print(
