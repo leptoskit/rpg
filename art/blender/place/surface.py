@@ -1,5 +1,7 @@
 """Material conventions shared by the renderer and the glTF exporter."""
 
+import math
+
 SPECULAR = {"dry": 0.034, "wet": 0.65}
 WET_ROUGHNESS = 0.258
 WET_COLOUR = [0.77, 0.72, 0.65]
@@ -21,3 +23,15 @@ def specular(doc):
         if strength < 1:
             mat.setdefault("extensions", {})[SPECULAR_EXTENSION] = {"specularFactor": strength}
     doc["extensionsUsed"] = sorted({*doc.get("extensionsUsed", []), SPECULAR_EXTENSION})
+
+
+def normal_scales(doc):
+    """glTF defaults an omitted scale to one, only when a map is bound."""
+    return {m["name"]: m["normalTexture"].get("scale", 1) for m in doc["materials"] if "normalTexture" in m}
+
+
+def check_normal_scales(doc, expected):
+    actual = normal_scales(doc)
+    for name, scale in expected.items():
+        if name not in actual or not math.isclose(actual[name], scale, abs_tol=1e-6):
+            raise ValueError(f"Wrong normal scale on {name}: expected {scale:g}, got {actual.get(name)}")

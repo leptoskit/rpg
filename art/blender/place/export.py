@@ -7,10 +7,19 @@ import bpy
 import kit
 import scene
 
-from .surface import specular
+from .surface import check_normal_scales, specular
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import gpu_textures
+
+
+def normal_strength(mat):
+    maps = [node for node in mat.node_tree.nodes if node.type == "NORMAL_MAP"]
+    if not maps:
+        return None
+    if len(maps) != 1 or maps[0].inputs["Strength"].is_linked:
+        raise ValueError(f"{mat.name} needs one constant normal strength for glTF")
+    return maps[0].inputs["Strength"].default_value
 
 
 def pbr(mat, out, tile=None, *, compact=False):
@@ -55,6 +64,8 @@ def pbr(mat, out, tile=None, *, compact=False):
     for n in list(tree.nodes):
         if n.type == "VERTEX_COLOR":
             n.layer_name = "tint"
+        if n.type == "NORMAL_MAP":
+            n.inputs["Strength"].default_value = normal_strength(mat)
         if tile and n.type == "NORMAL_MAP":
             n.uv_map = "tile"
             image = n.inputs["Color"].links[0].from_node
@@ -73,6 +84,7 @@ def export(out, level, place, ground, *, compact=False):
     }
     original = {data: data.materials[0] for data in meshes}
     mapping = {}
+    expected = {}
     try:
         for data, m in original.items():
             if data.name.startswith(f"{place}_ground"):
@@ -81,6 +93,9 @@ def export(out, level, place, ground, *, compact=False):
                 if m not in mapping:
                     mapping[m] = pbr(m, out, compact=compact)
                 data.materials[0] = mapping[m]
+            strength = normal_strength(m)
+            if strength is not None:
+                expected[data.materials[0].name] = strength
         for obj in bpy.context.scene.objects:
             obj.select_set(not obj.name.startswith("cycles_") and (obj.type == "EMPTY" or obj.data in meshes))
         bpy.ops.export_scene.gltf(
@@ -100,6 +115,7 @@ def export(out, level, place, ground, *, compact=False):
             data.materials[0] = m
     # Blender's ID properties cannot hold arbitrary JSON arrays of strings.
     document, binary = gpu_textures.read(path)
+    check_normal_scales(document, expected)
     for mesh in document["meshes"]:
         if mesh["name"].startswith(f"{place}_ground"):
             for primitive in mesh["primitives"]:

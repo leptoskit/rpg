@@ -94,6 +94,7 @@ def inspect(path, place, tile_count, eyes, check_nodes, *, limits=None):
         "textures": len(document["textures"]),
         "images": len(document["images"]),
         "materials": len(document["materials"]),
+        "normal_scales": surface.normal_scales(document),
         "stored_triangles": sum(map(triangles, meshes)),
         "placed_triangles": sum(triangles(meshes[k]) * v for k, v in counts.items()),
         "bundles": len(palm),
