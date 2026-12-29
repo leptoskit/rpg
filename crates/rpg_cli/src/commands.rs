@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use rpg_core::autoplay::{Player, Style};
-use rpg_core::{Action, Condition, Content, Event, Happened, Recording, Scenario, TICKS_PER_SECOND, ticks};
+use rpg_core::{Action, Condition, Content, Event, HERO, Happened, Recording, Scenario, TICKS_PER_SECOND, ticks};
 use serde_json::{Value, json};
 
 use crate::files::{self, Library};
@@ -12,6 +12,9 @@ use crate::{Command, Out, Span, map, words};
 
 /// How long the automatic player gets, in seconds of the game.
 const PATIENCE: f64 = 1800.0;
+
+/// How long he can go with nothing in reach before he is bored, in seconds.
+const BORED: f64 = 15.0;
 
 /// What a command found out.
 pub(crate) struct Answer {
@@ -68,12 +71,17 @@ pub(crate) fn run(command: Command, folder: Option<PathBuf>) -> Result<Answer, S
             Ok(Answer::yes(json!({ "hash": hash }), hash))
         }
         Command::Autoplay { scenario, all: true, .. } => autoplay_all(content, &library.read(&scenario)?),
-        Command::Autoplay { scenario, pick, hasty, out, .. } => {
-            let style = if hasty { Style::Hasty } else { Style::Careful };
+        Command::Autoplay { scenario, pick, hasty, curious, out, .. } => {
+            let style = match (hasty, curious) {
+                (true, _) => Style::Hasty,
+                (_, true) => Style::Curious,
+                _ => Style::Careful,
+            };
             let player = Player { picks: pick.into_iter().collect(), style };
 
             autoplay(content, library.read(&scenario)?, &player, out.as_deref())
         }
+        Command::Verbs => Ok(Answer::yes(json!(content.doings()), words::doings(content))),
         Command::Bench => bench(content, &library.read("quest1-start")?),
     }
 }
@@ -96,10 +104,49 @@ fn check(folder: Option<PathBuf>, scenarios: Vec<String>) -> Result<Answer, Stri
         Ok(library) => library,
         Err(problems) => return Ok(checked(&[], vec![problems])),
     };
-    let names = if scenarios.is_empty() { library.scenarios()?.into_keys().collect() } else { scenarios };
-    let problems = names.iter().filter_map(|name| library.read(name).err()).collect();
+    let is_everything = scenarios.is_empty();
+    let names = if is_everything { library.scenarios()?.into_keys().collect() } else { scenarios };
+    let mut problems: Vec<String> = names.iter().filter_map(|name| library.read(name).err()).collect();
+
+    if is_everything && problems.is_empty() {
+        let unnoticed = library.content.unnoticed().into_iter();
+
+        problems = find_boredom(&library.content, &library.read(BEGINNING)?);
+        problems.extend(unnoticed.map(|id| format!("nothing ever notices {id}. Let something ask `did hero {id} 1`")));
+    }
 
     Ok(checked(&names, problems))
+}
+
+/// Every stretch of the story that is too long with nothing in reach. Whoever
+/// touches nothing on the way has to pass all of it, and so does whoever has
+/// already touched everything.
+fn find_boredom(content: &Content, start: &Scenario) -> Vec<String> {
+    let mut problems: Vec<String> = Vec::new();
+
+    for player in Player::all(content) {
+        let mut scenario = start.clone();
+        let empty = play(content, &mut scenario, &player).empty;
+
+        if empty.ticks > u64::from(ticks(BORED)) {
+            problems.push(format!(
+                "a {} player has nothing in reach {}. {BORED} s is the most",
+                style(&player),
+                empty.words(content)
+            ));
+        }
+    }
+
+    problems.dedup();
+    problems
+}
+
+fn style(player: &Player) -> &'static str {
+    match player.style {
+        Style::Careful => "careful",
+        Style::Curious => "curious",
+        Style::Hasty => "hasty",
+    }
 }
 
 fn checked(scenarios: &[String], problems: Vec<String>) -> Answer {
@@ -277,6 +324,26 @@ fn assert(content: &Content, scenario: &Scenario, conditions: &[Condition]) -> R
     Ok(Answer { yes, json: json!({ "ok": yes, "conditions": json }), text: text.join("\n") })
 }
 
+/// Where the whole story starts.
+const BEGINNING: &str = "quest1-start";
+
+/// A stretch of a game with nothing in reach.
+#[derive(Clone, Debug, Default)]
+struct Empty {
+    ticks: u64,
+    /// When it was over, and where the boy was by then.
+    until: u64,
+    near: String,
+}
+
+impl Empty {
+    fn words(&self, content: &Content) -> String {
+        let (long, from) = (seconds(self.ticks), seconds(self.until - self.ticks));
+
+        format!("for {long:.1} s, from {from:.1} s, up to {}", content.name(&self.near))
+    }
+}
+
 /// How a game went, apart from the story.
 struct Played {
     finished: bool,
@@ -284,12 +351,15 @@ struct Played {
     held: u64,
     /// The longest he had to stay in one place.
     longest: u64,
+    /// The longest he had nothing to touch.
+    empty: Empty,
 }
 
 /// Plays until the story is finished, or for as long as anybody would.
 fn play(content: &Content, scenario: &mut Scenario, player: &Player) -> Played {
     let last = scenario.state.tick + u64::from(ticks(PATIENCE));
     let (mut held, mut longest, mut now) = (0, 0, 0);
+    let (mut empty, mut nothing) = (Empty::default(), 0);
 
     while !Player::is_finished(&scenario.state) && scenario.state.tick < last {
         let action = player.decide(&scenario.state, content);
@@ -298,9 +368,20 @@ fn play(content: &Content, scenario: &mut Scenario, player: &Player) -> Played {
         now = if scenario.state.is_held(content) { now + 1 } else { 0 };
         held += u64::from(now > 0);
         longest = longest.max(now);
+        nothing = if scenario.state.has_something_to_do(content) { 0 } else { nothing + 1 };
+
+        if nothing > empty.ticks {
+            let near = scenario.state.view_person(content, HERO).and_then(|hero| hero.near);
+
+            empty = Empty {
+                ticks: nothing,
+                until: scenario.state.tick,
+                near: near.map_or_else(String::new, |near| near.id),
+            };
+        }
     }
 
-    Played { finished: Player::is_finished(&scenario.state), held, longest }
+    Played { finished: Player::is_finished(&scenario.state), held, longest, empty }
 }
 
 fn autoplay(content: &Content, mut scenario: Scenario, player: &Player, out: Option<&Path>) -> Result<Answer, String> {
@@ -337,27 +418,36 @@ fn autoplay_all(content: &Content, start: &Scenario) -> Result<Answer, String> {
     let mut yes = true;
     let mut runs = Vec::new();
     let mut text = Vec::new();
+    let mut emptiest = (Empty::default(), "careful");
     let mut unsaid: Vec<&str> = content.lines().map(|line| line.id.as_str()).collect();
+    let doings = content.doings();
+    let mut undone: Vec<&str> = doings.iter().map(|doing| doing.id).collect();
+    let mut uncopied: Vec<&str> = doings.iter().filter(|doing| doing.copied.is_some()).map(|doing| doing.id).collect();
 
     for player in Player::all(content) {
         let mut scenario = start.clone();
-        let Played { finished, held, longest } = play(content, &mut scenario, &player);
+        let Played { finished, held, longest, empty } = play(content, &mut scenario, &player);
         let hash = scenario.state.hash();
-        let style = if player.style == Style::Hasty { "hasty" } else { "careful" };
+        let style = style(&player);
         let said: Vec<&str> = scenario.history.events.iter().filter_map(line_said).collect();
         let picks: Vec<&str> = player.picks.iter().map(String::as_str).collect();
 
         unsaid.retain(|line| !said.contains(line));
+        undone.retain(|id| !scenario.state.hero().did.contains_key(*id));
+        uncopied
+            .retain(|id| !scenario.state.cast.iter().any(|(who, person)| who != HERO && person.did.contains_key(*id)));
         yes &= finished;
         text.push(format!(
-            "{:<12} {style:<8} {:>6.1} s  {:>3} lines  held {:>5.1} s, {:>4.1} s at most  {hash}  {}",
+            "{:<12} {style:<8} {:>6.1} s  {:>3} lines  held {:>5.1} s, {:>4.1} s at most  nothing in reach {:>4.1} s at most  {hash}  {}",
             if finished { "finished" } else { "NOT finished" },
             seconds(scenario.state.tick),
             said.len(),
             seconds(held),
             seconds(longest),
+            seconds(empty.ticks),
             picks.join(" "),
         ));
+        emptiest = if empty.ticks > emptiest.0.ticks { (empty.clone(), style) } else { emptiest };
         runs.push(json!({
             "picks": picks,
             "style": style,
@@ -366,16 +456,28 @@ fn autoplay_all(content: &Content, start: &Scenario) -> Result<Answer, String> {
             "lines": said.len(),
             "held_seconds": seconds(held),
             "longest_held_seconds": seconds(longest),
+            "longest_empty_seconds": seconds(empty.ticks),
             "hash": hash,
         }));
     }
 
-    text.push(match unsaid.as_slice() {
-        [] => "Every line was said in at least one of these.".to_owned(),
-        unsaid => format!("Never said: {}", unsaid.join(", ")),
-    });
+    let missing = |what: &str, missing: &[&str]| match missing {
+        [] => format!("Everything was {what} in at least one of these."),
+        missing => format!("Never {what}: {}", missing.join(", ")),
+    };
 
-    Ok(Answer { yes, json: json!({ "finished": yes, "runs": runs, "never_said": unsaid }), text: text.join("\n") })
+    text.extend([missing("said", &unsaid), missing("done", &undone), missing("copied", &uncopied)]);
+    text.push(format!(
+        "The longest with nothing in reach: {}, for a {} player.",
+        emptiest.0.words(content),
+        emptiest.1
+    ));
+
+    Ok(Answer {
+        yes,
+        json: json!({ "finished": yes, "runs": runs, "never_said": unsaid, "never_done": undone, "never_copied": uncopied }),
+        text: text.join("\n"),
+    })
 }
 
 fn line_said(happened: &Happened) -> Option<&str> {
@@ -385,16 +487,25 @@ fn line_said(happened: &Happened) -> Option<&str> {
     }
 }
 
-/// Plays the whole story over and over for two seconds.
+/// Plays the whole story over and over for two seconds. Every player has gone
+/// through it once by then, so this is the time of the simulation alone, and
+/// not of making up his mind.
 fn bench(content: &Content, start: &Scenario) -> Result<Answer, String> {
-    let players = Player::all(content);
+    let mut recordings = Vec::new();
+
+    for player in Player::all(content) {
+        let mut scenario = start.clone();
+        play(content, &mut scenario, &player);
+        recordings.push(scenario.recording());
+    }
+
     let began = Instant::now();
     let mut passed = 0;
     let mut games = 0;
 
-    for player in players.iter().cycle() {
+    for recording in recordings.iter().cycle() {
         let mut scenario = start.clone();
-        play(content, &mut scenario, player);
+        scenario.replay(content, recording)?;
         passed += scenario.state.tick;
         games += 1;
 
@@ -406,12 +517,21 @@ fn bench(content: &Content, start: &Scenario) -> Result<Answer, String> {
     let real = began.elapsed().as_secs_f64();
     let simulated = seconds(passed);
     let speed = (simulated / real).round();
+    let each = (real * 1e8 / passed as f64).round() / 100.0;
     let build = if cfg!(debug_assertions) { "debug" } else { "release" };
 
     Ok(Answer::yes(
-        json!({ "build": build, "games": games, "simulated_seconds": simulated, "real_seconds": real, "speed": speed }),
+        json!({
+            "build": build,
+            "games": games,
+            "simulated_seconds": simulated,
+            "real_seconds": real,
+            "speed": speed,
+            "microseconds_per_tick": each,
+        }),
         format!(
-            "{games} games, {simulated:.0} simulated seconds in {real:.2} real ones: {speed} times real time ({build} build)"
+            "{games} games, {simulated:.0} simulated seconds in {real:.2} real ones: \
+             {speed} times real time, {each} microseconds a tick ({build} build)"
         ),
     ))
 }

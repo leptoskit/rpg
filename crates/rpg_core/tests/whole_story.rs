@@ -44,7 +44,7 @@ fn every_option_can_be_picked_and_every_line_is_heard() {
     let both_ways: BTreeSet<_> =
         options.iter().flat_map(|id| [(false, (*id).to_owned()), (true, (*id).to_owned())]).collect();
 
-    assert_eq!(written.len(), 55 + 111);
+    assert_eq!(written.len(), 59 + 121);
     assert_eq!(heard, written);
     assert_eq!(picked, both_ways);
 }
@@ -139,31 +139,53 @@ fn he_is_never_held_for_long() {
 
 /// Games saved by older builds. The first five are from before Quest 2 existed:
 /// at the board, just sent off, after a fright at the spring, showing the leaf,
-/// and finished. The rest are from when he had to stand still for all of it, and
-/// each is in the middle of a scene that has changed since.
-#[test]
-fn games_saved_by_older_builds_can_still_be_finished() {
+/// and finished. The next seven are from when he had to stand still for all of
+/// it, and each is in the middle of a scene that has changed since. The last
+/// three are from before there was anything to touch: with the button down, with
+/// a leaf in his hands, and on the way to the Landing with Uyai behind him.
+const OLD_SAVES: [(&str, &str); 15] = [
+    ("listening", include_str!("saves/listening.json")),
+    ("sent", include_str!("saves/sent.json")),
+    ("startled", include_str!("saves/startled.json")),
+    ("showing", include_str!("saves/showing.json")),
+    ("finished", include_str!("saves/finished.json")),
+    ("scolding", include_str!("saves/scolding.json")),
+    ("asking", include_str!("saves/asking.json")),
+    ("letting_go", include_str!("saves/letting_go.json")),
+    ("message", include_str!("saves/message.json")),
+    ("sounds", include_str!("saves/sounds.json")),
+    ("reciting", include_str!("saves/reciting.json")),
+    ("what_goat", include_str!("saves/what_goat.json")),
+    ("pressing", include_str!("saves/pressing.json")),
+    ("with_a_leaf", include_str!("saves/with_a_leaf.json")),
+    ("on_the_way", include_str!("saves/on_the_way.json")),
+];
+
+/// Finishes every one of them, played like this.
+fn finish_the_old_saves(style: Style) {
     let content = content();
 
-    for (name, text) in [
-        ("listening", include_str!("saves/listening.json")),
-        ("sent", include_str!("saves/sent.json")),
-        ("startled", include_str!("saves/startled.json")),
-        ("showing", include_str!("saves/showing.json")),
-        ("finished", include_str!("saves/finished.json")),
-        ("scolding", include_str!("saves/scolding.json")),
-        ("asking", include_str!("saves/asking.json")),
-        ("letting_go", include_str!("saves/letting_go.json")),
-        ("message", include_str!("saves/message.json")),
-        ("sounds", include_str!("saves/sounds.json")),
-        ("reciting", include_str!("saves/reciting.json")),
-        ("what_goat", include_str!("saves/what_goat.json")),
-    ] {
+    for (name, text) in OLD_SAVES {
         let mut game = Scenario::parse(name, text, &content).unwrap_or_else(|problems| panic!("{problems}"));
 
-        assert!(finish(&mut game, &content, &player(Style::Careful, &[])), "{name} was never finished");
+        assert!(finish(&mut game, &content, &player(style, &[])), "{name} was never finished by a {style:?} player");
         assert!(lines(&game).contains(&"Q2-980"), "{name}");
     }
+}
+
+#[test]
+fn a_careful_player_can_finish_games_saved_by_older_builds() {
+    finish_the_old_saves(Style::Careful);
+}
+
+#[test]
+fn a_curious_player_can_finish_games_saved_by_older_builds() {
+    finish_the_old_saves(Style::Curious);
+}
+
+#[test]
+fn a_hasty_player_can_finish_games_saved_by_older_builds() {
+    finish_the_old_saves(Style::Hasty);
 }
 
 /// Somebody who has read it all before, and never stops running. Everybody

@@ -274,14 +274,20 @@ impl State {
         for (id, thing) in &self.things {
             check(id, content.check_findable(id));
             check(id, thing.is.as_ref().map_or(Ok(()), |how| content.check_how(id, how)));
+            check(id, thing.held_by.as_ref().map_or(Ok(()), |who| content.check_person(who)));
         }
 
         for (quest, step) in &self.quests {
             check(quest, content.check_step(quest, step));
         }
 
-        if let Some(pressing) = self.pressing.as_ref().filter(|pressing| content.verb(&pressing.verb).is_none()) {
-            check("pressing", Err(format!("there is no verb called \"{}\"", pressing.verb)));
+        if let Some(pressing) = &self.pressing {
+            check("pressing", content.check_verb_id(&pressing.verb));
+        }
+
+        if let Some(copying) = &self.copying {
+            check("copying", content.check_person(&copying.who));
+            check("copying", content.check_verb_id(&copying.verb));
         }
 
         check_all(&self.flags, |flag| content.check_flag(flag), &mut check);

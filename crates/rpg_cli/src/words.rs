@@ -1,6 +1,9 @@
 //! The same answers, in words.
 
-use rpg_core::{Content, Event, HERO, Happened, Near, Pace, PersonView, State, TICKS_PER_SECOND, TimeOfDay};
+use rpg_core::{Content, Event, HERO, Happened, Near, Pace, PersonView, State, TICKS_PER_SECOND, TimeOfDay, Vec3};
+
+/// How far off a thing can be and still be worth a mention, in metres.
+const NEARBY: f64 = 12.0;
 
 /// One line for each event.
 pub(crate) fn events(content: &Content, events: &[Happened]) -> Vec<String> {
@@ -39,14 +42,16 @@ fn event(content: &Content, event: &Event) -> Option<String> {
             format!("SHUT: {}. It was {}.", content.name(plant), content.name(by))
         }
         Event::LeafOpened { plant } => format!("OPEN: one leaf ({plant})."),
-        Event::Did { verb, on, is } => {
+        Event::Did { who, verb, on, is, .. } => {
             let now = is.as_ref().map(|is| format!(", now {is}")).unwrap_or_default();
+            let by = if who == HERO { "DONE".to_owned() } else { format!("{} DOES IT TOO", name(who)) };
 
-            format!("DONE: {verb}, {}{now}.", content.name(on))
+            format!("{by}: {verb}, {}{now}.", content.name(on))
         }
         Event::Began { verb, on } => format!("HOLDING: {verb}, {}.", content.name(on)),
         Event::LetGo { verb, on } => format!("LET GO: {verb}, {}. Too soon, so nothing has changed.", content.name(on)),
-        Event::Became { on, is } => format!("{} is now {is}.", name(on)),
+        Event::Became { on, is, .. } => format!("{} is now {is}.", name(on)),
+        Event::JumpedDown { from, .. } => format!("He jumps down from {}.", content.name(from)),
         Event::CameToRest { thing, at } => format!("{} comes to rest at {:.1}, {:.1}.", name(thing), at.x, at.y),
         Event::Heard { from, sound } => format!("SOUND: {sound}. Look to {}.", content.name(from)),
         Event::LightChanged { to } => format!("The light turns to {}.", light(*to)),
@@ -107,7 +112,10 @@ pub(crate) fn moment(content: &Content, state: &State) -> String {
         ));
     }
 
-    for thing in &view.things {
+    // There are too many to list all of them. `--json` does.
+    let is_near = |at: Vec3| at.distance(state.hero().at) <= NEARBY;
+
+    for thing in view.things.iter().filter(|thing| is_near(thing.at)) {
         let is = thing.is.as_ref().map(|is| format!(" is {is}")).unwrap_or_default();
         lines.push(format!("{}{is}, at {:.1}, {:.1}", name(content, &thing.id), thing.at.x, thing.at.y));
     }
@@ -145,6 +153,10 @@ pub(crate) fn moment(content: &Content, state: &State) -> String {
         format!("[{button}{verb}] {}  ({})", prompt.text, prompt.target)
     }));
 
+    if let Some(id) = state.in_hand(HERO) {
+        lines.push(format!("He has {} in his hand. `put down` leaves it here.", content.name(id)));
+    }
+
     if view.away {
         lines.push("They have stopped talking. They are waiting for him to come back.".to_owned());
     }
@@ -154,6 +166,28 @@ pub(crate) fn moment(content: &Content, state: &State) -> String {
     }
 
     lines.join("\n")
+}
+
+/// Everything that can be done, and what the hands do.
+pub(crate) fn doings(content: &Content) -> String {
+    let doings = content.doings();
+    let entries = doings.iter().map(|doing| {
+        let things: Vec<&str> = doing.on.iter().map(|on| content.name(on)).collect();
+        let held =
+            if doing.hold_seconds > 0.0 { format!(", held for {:.1} s", doing.hold_seconds) } else { String::new() };
+        let hers = doing.copied.map(|hands| format!("\n    copied   {hands}")).unwrap_or_default();
+
+        format!(
+            "{} ({}{held})\n    button   {}\n    on       {}\n    hands    {}{hers}",
+            doing.id,
+            doing.verb,
+            doing.prompt,
+            things.join(", "),
+            doing.hands
+        )
+    });
+
+    entries.collect::<Vec<_>>().join("\n\n")
 }
 
 /// Everything about one person.

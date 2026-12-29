@@ -55,7 +55,8 @@ A scene is a `[[scene]]` in a quest's file. It starts when everything in `when` 
 | `{ quest = "q1", step = "fetch" }` · `{ set = "flag" }` | The quest moves on · the world remembers |
 | `{ give = "item" }` · `{ take = "item" }` | Into his hands · out of them |
 | `{ order = "goat", route = [ … ], doing = "…", why = "…" }` | Somebody has something to do. `pace` is `walk`, `trot` or `run`, `look` is what they look at when they get there, `follow` is whom they stay close to, and `enters` is where they come in if a scenario left them out |
-| `{ becomes = "wet", on = "wall_clay" }` | A thing is different now |
+| `{ becomes = "wet", on = "wall_clay" }` | A thing is different now. With `at = [26, 80.6]` it is somewhere else, too |
+| `{ startle = "leaf_patch" }` | Something has frightened the shy leaves, or the one in his hands. If there is none, nothing happens |
 | `{ hear = "goat", sound = "a bleat" }` · `{ see = "mangrove_edge", sight = "birds" }` · `{ light = "night" }` | A sound, and where it comes from · something to see, and where · the light turns |
 
 - **A scene waits for the world, never for a button.** Holding, turning round, looking up and standing still are all one `wait`. What the player did to make it true is up to them.
@@ -65,7 +66,7 @@ A scene is a `[[scene]]` in a quest's file. It starts when everything in `when` 
 
 ## Add something to interact with
 
-Put a `[[thing]]` on the map and say what can be done to it with a `[[verb]]`. Nothing needs compiling:
+The village is full of things nobody asks him to touch. Put a `[[thing]]` on the map **where he already walks**, and say what can be done to it with a `[[verb]]`. Nothing needs compiling:
 
 ```toml
 [[thing]]
@@ -80,30 +81,52 @@ id = "tip_the_stool"
 on = "stool"                  # a thing, an animal, a person or a patch of leaves
 verb = "tip"                  # one word: animation, sound and physics go by it
 prompt = "Tip it over."
+hands = "One foot, slowly, while he looks the other way. It goes over with a clack."
 when = ["is stool upright"]
 becomes = "on its side"
 # reach = 1.2                 # metres
 # hold = 2                    # seconds with the button down. Letting go puts it back
 # meanwhile = "tipping"       # how it is while the button is down
 # even_held = true            # also while a scene keeps him where he is
+# sends = 5                   # how far a loose thing rolls away from him
 # then = [{ give = "seed" }]  # any beat that happens at once
+
+[verb.copied]                 # how it goes when Uyai does it after him
+hands = "She pushes it with both arms. It doesn't move. She sits on it instead."
+# becomes, sends and then work here too
+
+[[change]]                    # what time does to it
+on = "stool"
+from = "on its side"          # or a list
+after = 30                    # seconds
+when = ["not near hero it 8"] # and not before this is true
+becomes = "upright"
+# at = [57, 122]              # where it is by then
+# then = [{ see = "stool", sight = "somebody has put it back" }]
 ```
 
+- **Say what the hands do.** Somebody will animate it from `hands` and nothing else: which hand, how fast, where he is looking. `rpg verbs` lists them all.
+- **One entry can be for several things**: `on = ["brown_hen", "grey_hen"]`. In `when`, the word `it` is whichever one he is at.
+- **Make sure somebody notices.** Whatever he does has to leave something behind and come up again: somebody mentions it, time or the tide changes it, or it makes something else possible. `rpg check` names a verb that nothing ever asks about. The world counts what he does, so `did hero kick_a_pod 2` can start a scene.
+- **Uyai copies him** from the moment she follows him in Quest 2, if the verb has `copied`. She watches for two seconds, waits until nobody is speaking, goes to where he stood and does it her way. Nothing else in the content needs to know. She can't move a quest on.
+- **None of it may stop the story.** Give a scene that answers him no `holds`, and let nothing in a quest wait for it.
 - **Its state is saved**, and anything can ask about it: `is stool upright`, in a scene, a verb, `--until` or `assert`.
 - **Doing it sends one event**, `did`, with the verb, the thing and how it is now. A held one also sends `began`, and `let_go` if he stops too soon.
-- **The core never moves a thing by itself.** The engine rolls it, floats it or drops it, and then says where it stopped with the action `rest stool 56.2,130.5`. That is in the recording, so a replay is exact, and in the save.
-- **A verb that does something no beat can do** is one small function called from `finish` in `crates/rpg_core/src/verb.rs`. There are two: `take`, for a shy leaf, and `sit`.
+- **The core says where a thing ends up**: kicked, thrown, put down or carried off by the tide. `came_to_rest` and `became` say where that is, and the engine draws the way there. If its physics stops the thing somewhere else, it says so with the action `rest stool 56.2,130.5`. That is in the recording, so a replay is exact, and in the save.
+- **A verb that does something no beat can do** is one small function called from `finish` in `crates/rpg_core/src/verb.rs`. There are five: `take`, for a shy leaf, `sit`, `climb`, which leaves him standing at the thing's own height, `carry`, for a `loose` thing, and `throw`, which throws what he carries at whatever the verb is on. `put down` is an action, and works anywhere.
 
 Put verbs that are always there in the map's file, and verbs that belong to a quest in the quest's.
 
 ## Prove a quest still works
 
 ```sh
-rpg check            # every line, place, person and scenario makes sense
-rpg autoplay --all   # every option is picked, both ways, and every line is said by somebody
+rpg check            # every line, place, person and scenario makes sense, and he is never bored
+rpg autoplay --all   # every option is picked, in three styles, and every line is said by somebody
 ```
 
-The automatic player does whatever the next scene or verb is waiting for, so most new quests need no new code in it.
+`rpg check` also plays both quests and fails if there are more than 15 seconds with nothing in reach. In reach means something to pick, or something to touch within two metres of his hands' reach. While he is held, it has to be within reach already. One of the players has touched everything on the way once, so a thing that can only be used once doesn't count twice.
+
+The automatic player comes in three styles: careful, hasty, and curious, who touches everything once. It does whatever the next scene or verb is waiting for, so most new quests need no new code in it.
 
 Do both after any change to `content/`. If the automatic player gets stuck, `rpg autoplay --out out/stuck.json` keeps the game where it stopped, ready for step 5 above.
 

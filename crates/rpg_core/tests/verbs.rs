@@ -6,7 +6,7 @@ mod common;
 use std::collections::BTreeMap;
 
 use common::{act, files, is, reload, scenario, wait};
-use rpg_core::{Content, Event, Scenario, Vec3};
+use rpg_core::{Content, Event, HERO, Scenario, Vec3};
 
 const STOOL_DOOR_AND_LAMP: &str = r#"
 [[thing]]
@@ -20,12 +20,14 @@ id = "push_the_stool"
 on = "stool"
 verb = "push"
 prompt = "Push it."
+hands = "He leans on it with both hands."
 
 [[verb]]
 id = "sit_on_the_stool"
 on = "stool"
 verb = "sit"
 prompt = "Sit down."
+hands = "He drops onto it."
 
 [[thing]]
 id = "door"
@@ -38,6 +40,7 @@ id = "open_the_door"
 on = "door"
 verb = "open"
 prompt = "Open it."
+hands = "One flat hand, high up."
 when = ["is door shut"]
 becomes = "open"
 
@@ -46,6 +49,7 @@ id = "shut_the_door"
 on = "door"
 verb = "shut"
 prompt = "Shut it."
+hands = "His heel, going past."
 when = ["is door open"]
 becomes = "shut"
 
@@ -60,6 +64,7 @@ id = "light_the_lamp"
 on = "lamp"
 verb = "light"
 prompt = "Hold the flame to it."
+hands = "One hand holds the light, and one keeps the wind off."
 when = ["is lamp out"]
 hold = 2
 meanwhile = "catching"
@@ -79,7 +84,12 @@ fn content() -> Content {
 }
 
 fn did(verb: &str, on: &str, is: Option<&str>) -> Event {
-    Event::Did { verb: verb.to_owned(), on: on.to_owned(), is: is.map(str::to_owned) }
+    let at = match on {
+        "stool" => Vec3::new(58.0, 122.7, 0.3),
+        _ => Vec3::new(57.8, 123.5, 0.9),
+    };
+
+    Event::Did { who: HERO.to_owned(), verb: verb.to_owned(), on: on.to_owned(), is: is.map(str::to_owned), at }
 }
 
 fn verbs(game: &Scenario, content: &Content) -> Vec<String> {
@@ -190,6 +200,11 @@ fn a_mistake_in_a_verb_is_caught_when_it_loads() {
         (r#"on = "lamp""#, r#"on = "lampe""#, r#"light_the_lamp: there is no person, place or thing called "lampe""#),
         (r#"["is door open"]"#, r#"["is door opened"]"#, r#"shut_the_door: "door" is never "opened""#),
         (r#"["is door open"]"#, r#"["prompt"]"#, "shut_the_door: a verb cannot wait for `prompt`"),
+        (
+            r#"hands = "One flat hand, high up.""#,
+            "",
+            "open_the_door: `hands` is missing. Say what his hands do, for whoever animates it",
+        ),
         ("hold = 2\n", "", "light_the_lamp: `meanwhile` is for a verb with a `hold`"),
         (r#"verb = "light""#, r#"verb = "set light to""#, "light_the_lamp: `verb` is one word"),
         (

@@ -1,21 +1,27 @@
 //! What the player can do to things, animals and people.
 //!
 //! All of it is written in the content files, as `[[verb]]` entries. One says
-//! what it is on, what it needs, how long the button is held, and what it
-//! leaves behind. The word itself, such as `press` or `give`, goes out in an
-//! [`Event`] for animation, sound and physics to follow.
+//! what it is on, what it needs, what his hands do, how long the button is held,
+//! and what it leaves behind. The word itself, such as `press` or `give`, goes
+//! out in an [`Event`] for animation, sound and physics to follow.
 //!
 //! So a new verb is a new entry. Only one that does something no beat can do
-//! needs code, and that is a small function in [`State::finish`].
+//! needs code, and that is a small function in [`State::finish`]. There are
+//! five: `take`, `sit`, `climb`, `carry` and `throw`.
 
 use serde::{Deserialize, Serialize};
 
 use crate::condition::Condition;
+use crate::copy::Copied;
 use crate::scene::Beat;
 use crate::{Carried, Content, Event, HERO, Leaf, Plants, Prompt, State, Vec3};
 
 /// How close the hands have to be, in metres, unless the verb says otherwise.
 pub(crate) const REACH: f64 = 1.2;
+
+/// How far out of his way something can be and still be at hand, in metres. It
+/// is a step or two.
+const A_STEP_ASIDE: f64 = 2.0;
 
 /// One thing that can be done to something.
 #[derive(Clone, Debug)]
@@ -23,12 +29,17 @@ pub(crate) struct Verb {
     pub(crate) id: String,
     /// The file it came from, for error messages.
     pub(crate) file: String,
-    /// The thing, animal, person or patch it is done to.
+    /// The thing, animal, person or patch it is done to. An entry for several
+    /// becomes several of these, with one id.
     pub(crate) on: String,
+    /// Which of them this is, from 0.
+    pub(crate) nth: usize,
     /// The word for it.
     pub(crate) verb: String,
     /// The words by the button.
     pub(crate) prompt: String,
+    /// What his hands do, or his feet, for whoever animates it.
+    pub(crate) hands: String,
     pub(crate) when: Vec<Condition>,
     /// In metres.
     pub(crate) reach: f64,
@@ -40,8 +51,12 @@ pub(crate) struct Verb {
     pub(crate) becomes: Option<String>,
     /// Whether it can be done while a scene keeps him where he is.
     pub(crate) even_held: bool,
+    /// How far it sends a loose thing, in metres.
+    pub(crate) sends: f64,
     /// What else changes.
     pub(crate) then: Vec<Beat>,
+    /// How it goes when somebody who follows him does it after him.
+    pub(crate) copied: Option<Copied>,
 }
 
 /// What has changed about a thing. Whatever is left out is as the content says.
@@ -51,9 +66,20 @@ pub struct Changed {
     /// How it is now, in the word the content uses.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub is: Option<String>,
+    /// The tick it became so. Time works on things from there.
+    #[serde(default, skip_serializing_if = "is_the_start")]
+    pub since: u64,
     /// Where it came to rest.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<Vec3>,
+    /// Who has it in their hands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_by: Option<String>,
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde asks for a reference")]
+fn is_the_start(tick: &u64) -> bool {
+    *tick == 0
 }
 
 /// The button is down, and has to stay down for a while longer.
@@ -62,6 +88,9 @@ pub struct Changed {
 pub struct Pressing {
     /// The verb's id.
     pub verb: String,
+    /// What it is being done to. Left out, the only thing it can be done to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on: Option<String>,
     /// How long it has been down.
     pub ticks: u32,
     /// How the thing was before, for when he lets go.
@@ -80,7 +109,10 @@ impl State {
     }
 
     pub(crate) fn change(&mut self, id: &str, is: Option<String>) {
-        self.things.entry(id.to_owned()).or_default().is = is;
+        let thing = self.things.entry(id.to_owned()).or_default();
+
+        thing.is = is;
+        thing.since = self.tick;
     }
 
     /// Everything the button could do now. A thing with several verbs has
@@ -92,16 +124,18 @@ impl State {
         }
 
         let is_held = self.is_held(content);
-        let Some(target) = self.looking_at(content, HERO) else {
+        let on_offer = |verb: &&Verb| {
+            (verb.even_held || !is_held) && self.can_reach(content, verb, 0.0) && self.is_wanted(content, verb)
+        };
+        let on_offer: Vec<&Verb> = content.verbs.iter().filter(on_offer).collect();
+        // Whatever he can do nothing with is never in the way.
+        let Some(target) = self.facing(content, HERO, |id| on_offer.iter().any(|verb| verb.on == id)) else {
             return Vec::new();
         };
 
-        content
-            .verbs
-            .iter()
-            .filter(|verb| verb.on == target && (verb.even_held || !is_held))
-            .filter(|verb| self.is_in_reach(content, verb))
-            .filter(|verb| verb.when.iter().all(|condition| condition.holds(self, content)))
+        on_offer
+            .into_iter()
+            .filter(|verb| verb.on == target)
             .map(|verb| Prompt {
                 id: verb.id.clone(),
                 verb: verb.verb.clone(),
@@ -118,12 +152,37 @@ impl State {
         self.prompts(content).into_iter().next()
     }
 
-    fn is_in_reach(&self, content: &Content, verb: &Verb) -> bool {
-        // Shut leaves give nothing to hold on to.
-        let is_shut = self.plants.get(&verb.on).is_some_and(|plants| !plants.any_open());
-        let hands = self.hero().at;
+    /// Whether this is a moment for it.
+    pub(crate) fn is_wanted(&self, content: &Content, verb: &Verb) -> bool {
+        let has_what_it_takes = verb.verb != "throw" || self.in_hand(HERO).is_some();
 
-        !is_shut && self.find(content, &verb.on, hands).is_some_and(|(at, _)| hands.distance(at) <= verb.reach)
+        has_what_it_takes && verb.when.iter().all(|condition| condition.holds(self, content))
+    }
+
+    /// Whether he is close enough, or would be after going this much further.
+    pub(crate) fn can_reach(&self, content: &Content, verb: &Verb, further: f64) -> bool {
+        // Shut leaves give nothing to hold on to.
+        if self.plants.get(&verb.on).is_some_and(|plants| !plants.any_open()) {
+            return false;
+        }
+
+        self.distance(content, HERO, &verb.on).is_some_and(|distance| distance <= verb.reach + further)
+    }
+
+    /// Whether there is anything for him to do here: something to pick, or
+    /// something to touch within a step or two. He may not have seen it yet.
+    #[must_use]
+    pub fn has_something_to_do(&self, content: &Content) -> bool {
+        if self.pressing.is_some() || self.choice(content).is_some() {
+            return true;
+        }
+
+        let is_held = self.is_held(content);
+        let further = if is_held { 0.0 } else { A_STEP_ASIDE };
+
+        content.verbs.iter().any(|verb| {
+            (verb.even_held || !is_held) && self.can_reach(content, verb, further) && self.is_wanted(content, verb)
+        })
     }
 
     /// The button goes down, and comes straight up again unless he keeps it.
@@ -149,7 +208,7 @@ impl State {
             return self.pick(content, &prompt.id, events);
         }
 
-        let verb = content.verb(&prompt.id).ok_or("there is nothing to use here")?;
+        let verb = content.verb(&prompt.id, Some(&prompt.target)).ok_or("there is nothing to use here")?;
 
         if verb.ticks == 0 {
             self.finish(content, verb, events);
@@ -161,7 +220,7 @@ impl State {
         }
 
         let was = self.things.get(&verb.on).and_then(|thing| thing.is.clone());
-        self.pressing = Some(Pressing { verb: verb.id.clone(), ticks: 0, was });
+        self.pressing = Some(Pressing { verb: verb.id.clone(), on: Some(verb.on.clone()), ticks: 0, was });
         self.hero_mut().going = None;
         events.push(Event::Began { verb: verb.verb.clone(), on: verb.on.clone() });
 
@@ -178,7 +237,7 @@ impl State {
             return;
         };
 
-        let Some(verb) = content.verb(&pressing.verb) else {
+        let Some(verb) = content.verb(&pressing.verb, pressing.on.as_deref()) else {
             return;
         };
 
@@ -191,12 +250,12 @@ impl State {
 
     /// Another tick with the button down. He may look about, but not walk off.
     pub(crate) fn keep_pressing(&mut self, content: &Content, events: &mut Vec<Event>) {
-        let verb = self.pressing.as_ref().and_then(|pressing| content.verb(&pressing.verb));
-        let Some(verb) = verb else {
+        let pressing = self.pressing.as_ref();
+        let Some(verb) = pressing.and_then(|pressing| content.verb(&pressing.verb, pressing.on.as_deref())) else {
             return;
         };
 
-        if !self.is_in_reach(content, verb) {
+        if !self.can_reach(content, verb, 0.0) {
             self.let_go(content, events);
             return;
         }
@@ -213,21 +272,53 @@ impl State {
 
     /// It is done. Most verbs only change what their entry says they change.
     fn finish(&mut self, content: &Content, verb: &Verb, events: &mut Vec<Event>) {
-        if verb.becomes.is_some() {
-            self.change(&verb.on, verb.becomes.clone());
-        }
-
-        events.push(Event::Did { verb: verb.verb.clone(), on: verb.on.clone(), is: verb.becomes.clone() });
+        self.note(content, HERO, verb, verb.becomes.as_ref(), events);
 
         match verb.verb.as_str() {
             "take" => self.lift_leaf(content, &verb.on, events),
-            "sit" => self.sit(content, &verb.on),
+            "sit" => self.get_on(content, &verb.on, false),
+            "climb" => self.get_on(content, &verb.on, true),
+            "carry" => self.pick_up(content, &verb.on, events),
+            "throw" => self.throw_at(content, &verb.on, events),
             _ => {}
+        }
+
+        if verb.sends > 0.0 {
+            self.send(content, &verb.on, HERO, verb.sends, events);
         }
 
         for beat in &verb.then {
             self.do_beat(content, beat, events);
         }
+
+        self.show_followers(verb);
+    }
+
+    /// Somebody has done something to something. It is different now, and the
+    /// world remembers who did it and how often.
+    pub(crate) fn note(
+        &mut self,
+        content: &Content,
+        who: &str,
+        verb: &Verb,
+        becomes: Option<&String>,
+        events: &mut Vec<Event>,
+    ) {
+        if becomes.is_some() {
+            self.change(&verb.on, becomes.cloned());
+        }
+
+        if let Some(person) = self.cast.get_mut(who) {
+            *person.did.entry(verb.id.clone()).or_default() += 1;
+        }
+
+        events.push(Event::Did {
+            who: who.to_owned(),
+            verb: verb.verb.clone(),
+            on: verb.on.clone(),
+            is: becomes.cloned(),
+            at: self.locate(content, &verb.on).unwrap_or_default(),
+        });
     }
 
     /// Takes the nearest open leaf out of a patch. Other things are not leaves.
@@ -244,47 +335,33 @@ impl State {
         plants.leaves[nearest] = Leaf::Taken;
 
         // It takes both hands, so he stops to do it.
+        self.empty_his_hands(content, events);
         let hero = self.hero_mut();
         hero.going = None;
         hero.carrying.push(Carried::new(&patch.gives, Some(Plants::open(1))));
         events.push(Event::Gained { item: patch.gives.clone() });
     }
 
-    /// He sits until he next sets off.
-    fn sit(&mut self, content: &Content, id: &str) {
-        let Some(seat) = self.locate(content, id) else {
+    /// He sits on it, or stands on top of it, until he next sets off.
+    fn get_on(&mut self, content: &Content, id: &str, is_up: bool) {
+        let Some(top) = self.locate(content, id) else {
             return;
         };
 
         let hero = self.hero_mut();
         hero.going = None;
-        hero.at = Vec3::new(seat.x, seat.y, hero.at.z);
+        hero.at = Vec3::new(top.x, top.y, if is_up { top.z } else { hero.at.z });
         hero.sits_on = Some(id.to_owned());
     }
 
-    /// The engine says where something stopped rolling. What happened on the
-    /// way is its business. Where it is now is ours, or a replay would differ.
-    pub(crate) fn come_to_rest(
-        &mut self,
-        content: &Content,
-        id: &str,
-        at: Vec3,
-        events: &mut Vec<Event>,
-    ) -> Result<(), String> {
-        let place = content.place(self);
-        let thing = place.things.get(id).ok_or_else(|| format!("there is no thing called \"{id}\" here"))?;
+    /// He is off. If he was up on something, he jumps down.
+    pub(crate) fn get_off(&mut self, events: &mut Vec<Event>) {
+        let hero = self.hero_mut();
+        let Some(from) = hero.sits_on.take().filter(|_| hero.at.z > 0.0) else {
+            return;
+        };
 
-        if !thing.loose {
-            return Err(format!("{} is not `loose`, so it cannot have moved", thing.name));
-        }
-
-        if at.x < 0.0 || at.y < 0.0 || at.x > place.size[0] || at.y > place.size[1] {
-            return Err("that is off the map".to_owned());
-        }
-
-        self.things.entry(id.to_owned()).or_default().at = Some(at);
-        events.push(Event::CameToRest { thing: id.to_owned(), at });
-
-        Ok(())
+        hero.at.z = 0.0;
+        events.push(Event::JumpedDown { who: HERO.to_owned(), from });
     }
 }

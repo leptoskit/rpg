@@ -18,9 +18,16 @@ fn desk(name: &str) -> PathBuf {
     folder
 }
 
-fn rpg(desk: &Path, arguments: &[&str]) -> Output {
-    let content = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content");
+/// The content folder of the repository.
+fn content() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content")
+}
 
+fn rpg(desk: &Path, arguments: &[&str]) -> Output {
+    rpg_with(&content(), desk, arguments)
+}
+
+fn rpg_with(content: &Path, desk: &Path, arguments: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_rpg"))
         .current_dir(desk)
         .arg("--content")
@@ -88,6 +95,61 @@ fn the_automatic_player_picks_what_it_is_told_to() {
 }
 
 #[test]
+fn a_person_can_carry_a_stone_and_throw_it() {
+    let desk = desk("stone");
+    good(&desk, &["start", "quest2-parcel", "beach.json"]);
+    good(&desk, &["act", "beach.json", "walk", "to", "beach_stone", "--until", "near hero beach_stone 1"]);
+    good(&desk, &["act", "beach.json", "look", "at", "beach_stone"]);
+
+    let has_it = good(&desk, &["act", "beach.json", "use", "carry"]);
+    assert!(has_it.contains("He has a flat stone in his hand."), "{has_it}");
+    let put_down = good(&desk, &["act", "beach.json", "put", "down", "--out", "dropped.json"]);
+    assert!(put_down.contains("A flat stone comes to rest at"), "{put_down}");
+
+    good(&desk, &["act", "beach.json", "walk", "to", "31,92", "--until", "near hero open_water 13"]);
+    good(&desk, &["act", "beach.json", "look", "at", "open_water"]);
+    let thrown = good(&desk, &["act", "beach.json", "use", "throw", "--until", "did uyai throw_a_stone 1"]);
+    assert!(thrown.contains("DONE: throw, the open water, now ringed."), "{thrown}");
+    assert!(thrown.contains("Uyai DOES IT TOO: throw, the open water."), "{thrown}");
+}
+
+/// Every name in it is right, and it is still not good enough.
+#[test]
+fn check_finds_a_dull_stretch_and_a_deed_that_nobody_notices() {
+    let desk = desk("dull");
+    let village = std::fs::read_to_string(content().join("places/village.toml")).expect("the village");
+    let first = std::fs::read_to_string(content().join("quests/q1_the_shy_leaf.toml")).expect("the first quest");
+    let second = std::fs::read_to_string(content().join("quests/q2_the_goat_on_the_roof.toml")).expect("the second");
+    // The swept clay is nowhere near the path, and Mum has stopped listening.
+    let files = [
+        ("places/village.toml", village.replace("at = [112, 137.4]", "at = [4, 4]")),
+        ("quests/q1_the_shy_leaf.toml", first),
+        ("quests/q2_the_goat_on_the_roof.toml", second.replace(r#""did hero pull_a_face 1", "#, "")),
+    ];
+
+    for folder in ["places", "quests", "scenarios"] {
+        std::fs::create_dir_all(desk.join(folder)).expect("a folder");
+    }
+
+    for (path, text) in files {
+        std::fs::write(desk.join(path), text).expect(path);
+    }
+
+    for path in ["cast.toml", "items.toml", "scenarios/quest1-start.json"] {
+        std::fs::copy(content().join(path), desk.join(path)).expect(path);
+    }
+
+    let checked = rpg_with(&desk, &desk, &["check"]);
+    let said = String::from_utf8_lossy(&checked.stdout);
+
+    assert_eq!(checked.status.code(), Some(1), "{said}");
+    assert!(said.contains("a careful player has nothing in reach for "), "{said}");
+    assert!(said.contains("nothing ever notices pull_a_face."), "{said}");
+    // It is about the whole story, so it isn't in the way of one scenario.
+    assert_eq!(rpg_with(&desk, &desk, &["check", "quest1-start"]).status.code(), Some(0));
+}
+
+#[test]
 fn a_game_can_branch_and_go_back() {
     let desk = desk("branch");
     good(&desk, &["start", "quest1-spring", "here.json"]);
@@ -119,7 +181,7 @@ fn every_command_can_answer_in_json() {
     good(&desk, &["start", "quest1-start", "play.json"]);
     std::fs::write(desk.join("steps.json"), good(&desk, &["record", "play.json"])).expect("a recording");
 
-    let commands: [&[&str]; 13] = [
+    let commands: [&[&str]; 14] = [
         &["list"],
         &["check"],
         &["start", "quest1-start", "play.json"],
@@ -133,6 +195,7 @@ fn every_command_can_answer_in_json() {
         &["replay", "quest1-start", "steps.json"],
         &["assert", "play.json", "looking hero goat"],
         &["hash", "play.json"],
+        &["verbs"],
     ];
 
     for command in commands {

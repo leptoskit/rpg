@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{TimeOfDay, Vec3};
+use crate::{HERO, TimeOfDay, Vec3};
 
 /// One thing that happened during a tick.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -37,16 +37,32 @@ pub enum Event {
     LeavesShut { plant: String, by: String },
     /// One shy leaf opened again.
     LeafOpened { plant: String },
-    /// The boy did something to something. The verb is the content's own word,
-    /// and says which animation to play. `is` is how the thing is now.
-    Did { verb: String, on: String, is: Option<String> },
+    /// Somebody did something to something: the boy, or whoever copies him. The
+    /// verb is the content's own word, and says which animation to play. `is` is
+    /// how the thing is now, and `at` is where it was done.
+    Did {
+        #[serde(default = "the_boy")]
+        who: String,
+        verb: String,
+        on: String,
+        is: Option<String>,
+        #[serde(default)]
+        at: Vec3,
+    },
     /// He pressed the button for something that has to be held.
     Began { verb: String, on: String },
     /// He let go too soon, and it is as it was.
     LetGo { verb: String, on: String },
-    /// A scene changed how something is.
-    Became { on: String, is: String },
-    /// The engine said where something stopped.
+    /// A scene, or time, changed how something is. `at` is where it is now.
+    Became {
+        on: String,
+        is: String,
+        #[serde(default)]
+        at: Vec3,
+    },
+    /// He was up on something, and has jumped off it.
+    JumpedDown { who: String, from: String },
+    /// Something that was carried, thrown, kicked or rolling has stopped here.
     CameToRest { thing: String, at: Vec3 },
     /// There is a sound, and the words for those who cannot hear it. It comes
     /// from there.
@@ -60,6 +76,11 @@ pub enum Event {
     Ordered { who: String, doing: String, why: String },
     /// Somebody got where they were going.
     Arrived { who: String, at: String },
+}
+
+/// Until he had a follower, nobody else did anything.
+fn the_boy() -> String {
+    HERO.to_owned()
 }
 
 /// An event, and the tick it happened on.
