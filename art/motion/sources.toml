@@ -165,6 +165,12 @@ packed = 728060
 sha256 = "00678ff886bf8b856759f9831121c65638c17f5f136ee6e03c0223152eb6b549"
 
 [[source.file]]
+path = "notredame/AB01/object_pickup_2.c3d"
+offset = 33902628
+packed = 770920
+sha256 = "ba70cc6a91eb260419f3f9c56261fd89935e5c6e62747b2319b17adcdc97fae2"
+
+[[source.file]]
 path = "notredame/AB01/turn_1.c3d"
 offset = 92405294
 packed = 1499178
@@ -201,3 +207,29 @@ path = "notredame/AB04/object_pickup_3.c3d"
 offset = 32004284
 packed = 693003
 sha256 = "22418377276507edb08a6f1f03a5b39f63492a68f64b0349bdddb6a8ce0fe1d3"
+
+[[source]]
+name = "Dataset of Bimanual Human-to-Human Object Handovers"
+page = "https://doi.org/10.5281/zenodo.7767535"
+url = "https://zenodo.org/api/records/7767535/files/Bimanual%20Handovers%20Dataset.zip/content"
+md5 = "971b57318f42c8c91fd35cb97f269892"
+licence = "CC-BY-4.0"
+author = "Alap Kshirsagar, Raphael Fortuna, Zhiming Xie and Guy Hoffman"
+
+[[source.file]]
+path = "handover/P15_P16/OptiTrack_Global_Frame/P15_P16_double_plushtoy.csv"
+offset = 2991617265
+packed = 522672
+sha256 = "9998999a495dcb2e56276fa278ff452965fbb1c327634c65592a43a1beae7dd0"
+
+[[source.file]]
+path = "handover/P15_P16/OptiTrack_Global_Frame/P15_P16_single_router.csv"
+offset = 2994262404
+packed = 320249
+sha256 = "6940a19063d6856d5faa32afffdd88e481c92045a08deab213ef3f8276d7629c"
+
+[[source.file]]
+path = "handover/P15_P16/OptiTrack_Global_Frame/P16_P15_single_router.csv"
+offset = 2999187505
+packed = 301041
+sha256 = "1569a5e2f305f81702607c6c6c21881f0969f32d34afd6197092185d5f0f9aa0"

@@ -8,9 +8,10 @@ import numpy as np
 from retarget import X, Y, about_y, mean_turn, mix, yaw
 from scipy.ndimage import gaussian_filter1d
 from scipy.spatial.transform import Rotation
-from skeleton import SIDES, smooth
+from skeleton import SIDES, smooth, unit
 
 EASE = 0.8  # seconds to go over from the shared pose, and back to it
+LIMBS = ("clavicle_", "upperarm_", "lowerarm_", "hand_")
 ARMS = 0.6  # the same for arms alone, in a clip that is no idle
 
 
@@ -30,14 +31,24 @@ def rested(pose, body, turns, middle, feet, knees, clock, seconds, own):
     """Trunk, arms and hips of a recording on the feet of `pose`.
 
     With `own` the person takes their own stance in between. Without it, only
-    what moves about their average is laid over the pose. `knees` are the ways
-    out to the left that the knees hinge about.
+    what moves about their average is laid over the pose. `own = "arms"` is for
+    a reach: the trunk moves away from how it was at the start, or at the end
+    with `own = "arms at end"`, and the arms stay as they were against the
+    chest. `knees` are the ways out to the left that the knees hinge about.
     """
     count = len(clock)
     share = smooth(clock / EASE) * smooth((seconds - clock) / EASE)
     over = middle - (feet["l"]["ankle"] + feet["r"]["ankle"]) / 2
     # On straight legs a millimetre of noise in the hips is ten degrees in a knee.
     over = gaussian_filter1d(over, 0.12 / (clock[1] - clock[0]), axis=0)
+    if own in ("arms", "arms at end"):
+        start = np.abs(clock - (0 if own == "arms" else seconds)).argmin()
+        reached(pose, body, turns, start, share)
+        for s in SIDES:
+            knees[s] = np.repeat(hinge(pose, body, s)[None], count, 0)
+        stood(pose, feet, count)
+        # Recorded without their legs, they seem to sit back. Most of it is not real.
+        return pose.middle + (over - over[start]) * share[:, None] * 0.35
     if own:
         rest = pose.middle - pose.ankles
         middle = pose.ankles + rest + (over - rest) * share[:, None]
@@ -51,14 +62,50 @@ def rested(pose, body, turns, middle, feet, knees, clock, seconds, own):
             away = turn @ mean_turn(turn).T
             turns[name] = mix(np.repeat(np.eye(3)[None], count, 0), away, share) @ still
     for s in SIDES:
-        still = pose.turn["thigh_" + s] @ body.rot("thigh_" + s).T @ X
+        still = hinge(pose, body, s)
         part = share[:, None] if own else 0.0
         knees[s] = still + (knees[s] - still) * part
+    stood(pose, feet, count)
+    return middle
+
+
+def hinge(pose, body, side):
+    """The way out to the left that a knee hinges about in `pose`."""
+    turned = pose.turn["thigh_" + side] @ body.rot("thigh_" + side).T
+    hip, knee, ankle = (pose.at[b + side] for b in ("thigh_", "calf_", "foot_"))
+    thigh, axis = unit(knee - hip), unit(ankle - hip)
+    ahead = (knee - hip) - ((knee - hip) @ axis) * axis
+    if np.linalg.norm(ahead) < 0.3 * np.linalg.norm(knee - hip):
+        return turned @ X
+    # From a knee that is well bent, `legs` has to find just this knee again.
+    down = unit(body.at("calf_" + side) - body.at("thigh_" + side))
+    left = turned @ unit(X - (X @ down) * down)
+    return unit(left - thigh * (left @ ahead) / (thigh @ ahead))
+
+
+def stood(pose, feet, count):
+    """Both feet flat where `pose` has them."""
+    for s in SIDES:
         for key, name in (("ankle", None), ("foot", "foot_"), ("ball", "ball_")):
             one = pose.turn[name + s] if name else pose.at["foot_" + s]
             feet[s][key] = np.repeat(one[None], count, 0)
         feet[s]["heel_on"] = feet[s]["ball_on"] = np.ones(count, bool)
-    return middle
+
+
+def reached(pose, body, turns, start, share):
+    """The trunk of `pose`, moved as the recorded one moves away from frame `start`.
+
+    The arms stay as they were against the chest.
+    """
+    chest = turns["spine_03"] @ body.rot("spine_03").T
+    for name, turn in turns.items():
+        if not name.startswith(LIMBS):
+            still = np.repeat(np.eye(3)[None], len(turn), 0)
+            turns[name] = mix(still, turn @ turn[start].T, share) @ pose.turn[name]
+    carried = turns["spine_03"] @ body.rot("spine_03").T @ chest.transpose(0, 2, 1)
+    for name in turns:
+        if name.startswith(LIMBS):
+            turns[name] = carried @ turns[name]
 
 
 def armed(pose, body, turns, times, leaves, joins):
@@ -75,7 +122,7 @@ def armed(pose, body, turns, times, leaves, joins):
     rest = body.rot("spine_03").T
     chest, still = turns["spine_03"] @ rest, pose.turn["spine_03"] @ rest
     for s in SIDES:
-        for bone in ("clavicle_", "upperarm_", "lowerarm_", "hand_"):
+        for bone in LIMBS:
             name = bone + s
             turns[name] = mix(chest @ still.T @ pose.turn[name], turns[name], share)
     return turns

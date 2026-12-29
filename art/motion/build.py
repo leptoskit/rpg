@@ -12,6 +12,7 @@ import numpy as np
 from feet import contacts, flat_turn, floors, hinges, legs, levelled, plant, runs
 from glb import RATE, dress, write
 from hands import grips, held, stoop, touch
+from layers import laid, layer, tight
 from measure import RODS, gaps
 from measure import clip as measured
 from resting import Pose, armed, fidget, rested
@@ -42,6 +43,7 @@ from scipy.spatial.transform import Rotation
 from sitting import leaned, matched, sat, seated
 from skeleton import SIDES, Body, open_glb, smooth
 from sources import opened
+from things import Fruit
 from turning import carried_over, followed, heading, stepped
 
 HERE = Path(__file__).parent
@@ -301,7 +303,7 @@ def build(spec, body, people, seat, pose=None):
     keep = slice(first, last + 1, FINE)
     turns = {k: v[keep] for k, v in turns.items()}
     times = np.arange(stored + 1) * step
-    if pose and not rest:
+    if pose and ("leaves" in spec or "joins" in spec):
         turns = armed(pose, body, turns, times, "leaves" in spec, "joins" in spec)
     holds = spec.get("hold", [])
     bend = grips(holds, times, spec.get("curl", 0.38))
@@ -314,11 +316,14 @@ def build(spec, body, people, seat, pose=None):
     turn = assemble(body, turns)
     curl(body, turn, bend)
     local = body.local(turn)
+    if "fruit" in spec:
+        fruit = Fruit(body, *body.world(local, hips[keep]), times, spec["fruit"])
     hips = hips[keep].copy()
     if loop:
         local[-1] = local[0]
     on_path = loop and rest is None
-    hips[:, [0, 2]] -= [hips[:, 0].mean(), hips[0, 2]] if on_path else hips[0, [0, 2]]
+    start = [hips[:, 0].mean(), hips[0, 2]] if on_path else hips[0, [0, 2]].copy()
+    hips[:, [0, 2]] -= start
 
     labels = []
     for s in SIDES:
@@ -345,13 +350,17 @@ def build(spec, body, people, seat, pose=None):
     print(
         f"{spec['name']}: scale {scale:.3f}, hips lowered up to {drop[first:last].max() * 1000:.1f} mm at {drop[first:last].argmax() / FINE * step:.2f} s"
     )
-    return {
+    out = {
         "name": spec["name"],
         "local": local,
         "hips": hips,
         "step": step,
         "labels": labels,
     }
+    if "fruit" in spec:
+        fruit.at[:, [0, 2]] -= start
+        out["load"] = fruit
+    return out
 
 
 def main():
@@ -372,7 +381,7 @@ def main():
         if c["set"] == args.set and (not args.names or c["name"] in args.names)
     ]
     named = {c["name"]: c for c in plan["clip"] if c["set"] == args.set}
-    for c in specs:
+    for c in named.values():
         if "base" in c:
             c["base"] = named[c["base"]]
     used = [c for c in specs] + [c["base"] for c in specs if "base" in c]
@@ -382,14 +391,36 @@ def main():
     for c in specs:
         name = c.get("rest") or c.get("leaves") or c.get("joins")
         if name and name not in rests:
-            who = plan["who"][named[name]["who"]]
-            other = {named[name]["who"]: Performer(who, raw)}
-            rests[name] = Pose(body, build(named[name], body, other, group.get("seat")))
-        clips.append(build(c, body, people, group.get("seat"), rests.get(name)))
+            who = [named[name][k] for k in ("who", "over") if k in named[name]]
+            other = {k: Performer(plan["who"][k], raw) for k in who}
+            rests[name] = Pose(body, build(named[name], body, other, group["seat"]))
+        clips.append(build(c, body, people, group["seat"], rests.get(name)))
+    made, shown = {c["name"]: c for c in clips}, []
+    for spec in plan.get("layer", []):
+        if spec["set"] != args.set or spec["over"] not in made:
+            continue
+        above = layer(body, spec, made[spec["over"]])
+        gap = {
+            n: tight(body, laid(body, c, above), spec["hand"]) for n, c in made.items()
+        }
+        worst = sorted(gap, key=gap.get)[:4]
+        print(spec["name"], ", ".join(f"{n} {gap[n]:.0f} mm" for n in worst))
+        clips.append(above)
+        both = laid(body, made[spec["over"]], above)
+        times = np.arange(len(both["hips"])) * both["step"]
+        spots = body.world(both["local"], both["hips"])
+        both["load"] = Fruit(body, *spots, times, spec)
+        shown.append(both)
     credits = "; ".join(sorted({plan["who"][k]["credit"] for k in people}))
     path = args.out / f"{args.set}.glb"
     sizes = write(path, body, clips, credits)
-    dress(args.out / f"{args.set}_dressed.glb", body, clips)
+    dress(
+        args.out / f"{args.set}_dressed.glb",
+        body,
+        [c for c in clips if "only" not in c] + shown,
+    )
+    things = {c["name"]: c["load"].film() for c in clips + shown if "load" in c}
+    (args.out / f"{args.set}_things.json").write_text(json.dumps(things))
     doc, data = open_glb(path)
     report = {}
     for c in specs:

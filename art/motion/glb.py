@@ -64,20 +64,28 @@ def animation(writer, body, clip, node):
     for i, name in enumerate(body.names):
         if name in HELPERS or "_twist_" in name or name == "root":
             continue
+        if "only" in clip and name not in clip["only"]:
+            continue
         q = quats(clip["local"][:, i])
         still = np.abs(q - q[0]).max() < 2e-4
         rows = q[[0, 0]] if still else q
         channel(
             name, "rotation", ends if still else every, writer.add(rows, "<i2", True)
         )
-    root = body.index["root"]
-    place = (clip["hips"] - body.head[root]) @ body.rest[root]
-    channel("pelvis", "translation", every, writer.add(place, "<f4"))
+    extras = {"labels": clip["labels"]}
+    if "only" in clip:
+        extras["layer"] = True
+    else:
+        root = body.index["root"]
+        place = (clip["hips"] - body.head[root]) @ body.rest[root]
+        channel("pelvis", "translation", every, writer.add(place, "<f4"))
+    if "load" in clip:
+        extras["load"] = clip["load"].attached()
     return {
         "name": clip["name"],
         "channels": channels,
         "samplers": samplers,
-        "extras": {"labels": clip["labels"]},
+        "extras": extras,
     }
 
 
