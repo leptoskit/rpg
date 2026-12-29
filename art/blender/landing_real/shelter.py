@@ -147,7 +147,7 @@ def roof(out, level):
     for x, z in [(-1.23, 3.33), (-2.67, 1.925), (-0.36, 2.19)]:
         pole(timber, (x, 5.77, z), (x - 0.026, 9.96, z - 0.04), 0.047, rng, level)
     fiber = material("twisted raffia", rough=0.79)
-    straw = material("dried palm", rough=0.77, transmission=0.395)
+    straw = material("dried palm", rough=0.77)
     sources = [mat_of_leaves(rng, level, i).make(f"leaflets_{i}", straw) for i in range(24)]
     lining = Batch()
     for side, reach in [(-1, 2.65), (1, 1.37)]:
@@ -309,4 +309,4 @@ def sweepings(bank, level):
             side = v * (math.sin(t * math.pi) ** 0.7 + 0.02)
             p.append([center - side + [0, 0, 0.009], center, center + side + [0, 0, 0.014]])
         leaves.grid(p, srgb(rng.choice(["9f6724", "ba8d21", "705023", "cfab4c"])) * rng.uniform(0.48, 1.16))
-    leaves.make("fallen leaves", material("dry litter", transmission=0.16))
+    leaves.make("fallen leaves", material("dry litter"))

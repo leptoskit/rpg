@@ -14,6 +14,7 @@ sys.path[:0] = [str(HERE), str(HERE.parent), str(HERE.parents[1])]
 import layout
 import materials
 from bank import PRINTS, Bank, press, tile_name
+from handover import SPECULAR
 from kit import smoothstep
 from texture_mips import from_srgb, to_srgb
 
@@ -141,7 +142,8 @@ def bake(out):
             file = folder / f"{name}_normal.png"
             png(file, tile_normal(bank, x, y, size))
             tiles.append({"node": name, "origin_xz": [x, -y], "size": size, "normal": str(file.relative_to(out))})
-    (out / "ground.json").write_text(json.dumps({**GROUND, "width_m": 4, "tiles": tiles}, indent=2) + "\n")
+    meta = {**GROUND, "specular": SPECULAR, "width_m": 4, "tiles": tiles}
+    (out / "ground.json").write_text(json.dumps(meta, indent=2) + "\n")
     print("Baked", len(tiles), "tile normals", flush=True)
 
 

@@ -182,7 +182,7 @@ def basket(b, at, radius, height, level, rng):
         return at + unit(angle) * (radial + delta) + UP * (height * t + 0.007 * math.sin(angle * 2))
 
     for a in np.arange(count) * 2 * math.pi / count:
-        b.tube([point(a, t, 0) for t in (0, 0.32, 0.69, 1)], 0.007, [1.23, 0.91, 0.59], 4, caps=False)
+        b.tube([point(a, t, 0) for t in (0, 0.32, 0.69, 1)], 0.007, [1.23, 0.91, 0.59], 4)
     rows = max(5, int(height / (0.014 + level * 0.008)))
     for j, t in enumerate(np.linspace(0, 1, rows)):
         p = [point(i * 2 * math.pi / count, t, (-1) ** (i + j) * 0.006) for i in range(count + 1)]
@@ -191,9 +191,8 @@ def basket(b, at, radius, height, level, rng):
             (0.012 if j in (0, rows - 1) else 0.0069) + level * 0.002,
             np.array([1.62, 1.08, 0.63]) * rng.uniform(0.68, 1.47),
             5 if level == 0 else 3,
-            caps=False,
         )
-    b.tube([at, at + UP * 0.016], radius * 0.85, [0.57, 0.44, 0.33], count)
+    b.tube([at, at + UP * 0.016], radius * 0.90, [0.57, 0.44, 0.33], count)
 
 
 def build(out, level):
@@ -202,19 +201,20 @@ def build(out, level):
     trap(out, level, rng)
     brown = material("hewn wood", out, WOOD)
     worn = material("working timber", out, BARK)
-    bins, work, stool, log = Batch(), Batch(), Batch(), Batch()
+    work, stool, log = Batch(), Batch(), Batch()
 
     def floor(x, y):
         return np.array([x, y, float(plan.ground(x, y))])
 
-    for x, y, r, h in [
-        (-2.62, 5.06, 0.213, 0.32),
-        (-3.1, 6.99, 0.265, 0.61),
-        (-2.87, 9.27, 0.24, 0.66),
-        (-0.78, 9.7, 0.17, 0.54),
+    for name, x, y, r, h in [
+        ("basket_path", -2.62, 5.06, 0.213, 0.32),
+        ("basket_shelter", -3.1, 6.99, 0.265, 0.61),
+        ("basket_net", -2.87, 9.27, 0.24, 0.66),
+        ("basket_creek", -0.78, 9.7, 0.17, 0.54),
     ]:
-        basket(bins, floor(x, y), r, h, level, rng)
-    bins.make("catch baskets", brown)
+        woven, base = Batch(), floor(x, y)
+        basket(woven, base, r, h, level, rng)
+        woven.make(name, brown, base)
     p = floor(-2.13, 4.3)
     stool.tube([p + UP * 0.265, p + UP * 0.321], [0.168, 0.162], [1.64, 1.36, 1.14], 23, rough=0.046)
     for a in [0, 2.18, 4.07]:
@@ -225,18 +225,21 @@ def build(out, level):
             8,
             rough=0.067,
         )
-    stool.make("stool", brown)
+    stool.make("stool", brown, p)
     p = floor(*plan.DAD)
     work.tube([p - UP * 0.04, p + UP * 0.21, p + UP * 0.41], [0.227, 0.195, 0.186], [0.73, 0.53, 0.42], 19, rough=0.07)
+    work.make("trunk", worn, p)
+    loose = Batch()
     p = floor(-1.93, 4.77) + UP * 0.136
-    work.tube(
+    loose.tube(
         [p + unit(0.72) * d for d in [-0.37, -0.17, 0.12, 0.48]],
         [0.135, 0.156, 0.159, 0.16],
         [1.2, 0.91, 0.69],
         19,
         rough=0.072,
     )
-    work.make("trunk", worn)
+    centre = p + unit(0.72) * 0.055
+    loose.make("loose_log", worn, floor(*centre[:2]))
     p = floor(*plan.LOG[:2]) + UP * 0.205
     along = unit(math.radians(plan.LOG[2]))
     t = np.linspace(-1.275, 1.275, 49)
@@ -251,4 +254,4 @@ def build(out, level):
     for a in np.linspace(0, 2 * math.pi, 31, endpoint=False):
         q = p + along * 1.26 + 0.17 * (unit(math.radians(plan.LOG[2] + 90)) * math.cos(a) + UP * math.sin(a))
         log.tube([q, q + along * rng.uniform(0.055, 0.197)], [0.029, 0.004], [1.57, 1.25, 0.74], 5)
-    log.make("log", worn)
+    log.make("log", worn, floor(*plan.LOG[:2]))

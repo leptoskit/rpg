@@ -20,6 +20,8 @@ python3 art/gpu_textures.py --check
 
 The command verifies the [16 source files](../assets/landing-scans.json), bakes the terrain and HDR sky, writes four GLBs and audits them before rendering the wide, waterline, net, leaf and neutral views. Point it at a folder beside `targets/` containing `target_01-landing.png` and `target_02-waterline.png` for the two comparison sheets. Without those local references it still builds and labels the Cycles images. Use `--reuse-terrain` for a camera or prop change after the first bake. Rebuild the maps whenever the shore, the footprints, the paths or their sources change.
 
+With `--dad`, the build also writes `dad_with_paddle.glb` for the look bench. Its rigid paddle has a base-centre pivot. The original rig, poses and source file stay intact. Place this copy at `dad_carve` without an offset or turn. See [what moves at the Landing](../docs/places.md#what-moves-at-the-landing) for the individual nodes and their pivots.
+
 Use `look.json` for the bench cameras, sky, exposure, sun and omissions. It names the current GLB. `ground.json` locates the 80 tiles. Their embedded tangent normals use the second UV set. Keep the ten KTX2 files next to the model for the [ground shader](../docs/engine-steps.md#the-grounds-masks-and-layers). Scans are 4K for the ground and 2K for wood. The three dry reference layers are 2K per two metres. A single 2K mask covers 40 m. The shader applies wetness.
 
 ```sh
@@ -30,6 +32,10 @@ Each audit reads the exported geometry. The counts include repeated meshes and o
 
 The plain Cycles images keep every pixel for colour comparisons. The labelled copies identify the renderer on the sheets. The checksum list is written after both copies, the camera file and any shared assets.
 
+Use `cycles_wide_honest.png` to judge bounced light. The art reference warms the underside of the shelter by multiplying clay colour on **indirect diffuse rays only** by (3.12, 2.58, 1.97), clamped to one. The honest frame bypasses that multiplication, with identical sun, sky, camera, view transform and exposure. Neither the multiplier nor any baked lighting goes into the engine maps.
+
+In `ground.json`, interpolate `specular.dry` (0.034) to `specular.wet` (0.65) by the **square** of wetness. These are the proportions of the glossy shader mixed into diffuse clay. The plain glTF material carries the dry value in `KHR_materials_specular.specularFactor`. Thatch, green leaves, fallen leaves and wrack export the share left after their translucent lobe. The creek and pool shaders are Cycles references only.
+
 ### Shared delivery
 
 Use `shared/look.json` with a loader that resolves sibling files. The four meshopt GLBs reuse one set of BC textures. The six tiles close to a foot or hand get 1024² normals and the other 74 get 256². The three wood sets stay at 2048² because the stool, poles and canoe all come close to the player. Leaves, nets and thatch use opaque geometry. The look bench can read both this set and the self-contained models in the parent folder.
@@ -37,6 +43,29 @@ Use `shared/look.json` with a loader that resolves sibling files. The four mesho
 `shared/sizes.json` counts each level with its textures, sky, ground and camera descriptions. Select the level in the loader when measuring a level other than the default. Each resource is compressed independently with zstd and decoded to check it. The GPU estimate counts BC mip blocks, 48-byte vertices and 32-bit indices. It excludes render targets, lighting resources, instance data, allocator overhead and characters.
 
 The texture converter uses NumPy and OpenImageIO from Blender when the current Python lacks them. Colour mips average linear light and carry an sRGB label. Height stays independent of RGB. Cutouts weight colour by alpha and fit coverage to the material cutoff as closely as the texel count allows. Normal vectors are renormalised at each level. Surface and mask channels stay linear.
+
+### Web delivery and comparison
+
+The complete build below takes a release [look bench](../crates/rpg_look/README.md) for the final three comparisons. Leave off `--bench` to build both packages without rendering the engine sheet.
+
+```sh
+timeout 3600 python3 art/blender/landing_real/run.py out/art/landing-real --gpu --web \
+  --dad out/art/dad-real/dad_seated_L0.glb --bench crates/rpg_look/target/release/rpg-look
+(cd out/art/landing-real && sha256sum --check --quiet locked.sha256)
+```
+
+Point the loader at `shared/` for desktop or `web/` for web. Both have the same filenames and four identical models. The desktop camera file starts at level 0 and web at level 1. Web starts the wood, clay and silt at 1024². The 80 tile normals keep their original resolution. Each smaller mip is copied byte for byte, with the same BC5 or BC7 format and transfer function. These packages require BC texture support.
+
+Keep the single mask at 2048² on both. The first metre of prints is the reason. In a 52 × 52 texel patch centred at glTF (0.42, −3.38) in XZ, the decoded BC7 alpha peaks at 70/255 (13.7 mm). The 1K mip sampled back at the same centres peaks at 40/255 (7.8 mm). Only 17 samples still contain at least 5 mm of water, down from 40.
+
+The six frames behind `engine_web_sheet.png` use level 1 and 1920 × 1080 in both columns. They compare the 1K and 2K source mips before block compression. The script makes temporary self-contained GLBs with PNG textures so the bench can read all three normal channels until its BC5 shader reconstructs Z. Keep the shipped normals in BC5. The bench prints the features it omits. Until it draws the three ground layers and mask, the foot view tests the fallback material and the tile normal.
+
+To compare again after a renderer change, use Blender's image libraries and the same release bench.
+
+```sh
+timeout 900 blender -b --factory-startup -t 4 --python-exit-code 1 -P art/blender/landing_real/web.py \
+  -- out/art/landing-real --bench crates/rpg_look/target/release/rpg-look
+```
 
 ## Earlier studies
 

@@ -17,6 +17,12 @@ def inspect(path):
             raise ValueError(f"Bad GLB header: {path}")
         document = json.loads(f.read(length))
     nodes = {n["name"]: n for n in document["nodes"]}
+    if handover.SPECULAR_EXTENSION not in document.get("extensionsUsed", []):
+        raise ValueError("Missing specular material extension")
+    for mat in document["materials"]:
+        extension = mat.get("extensions", {}).get(handover.SPECULAR_EXTENSION, {})
+        if not math.isclose(extension.get("specularFactor", 1), handover.specular_factor(mat), abs_tol=1e-6):
+            raise ValueError(f"Wrong specular strength on {mat['name']}")
     meshes = document["meshes"]
     counts = Counter(n["mesh"] for n in nodes.values() if "mesh" in n)
     required = {
@@ -38,6 +44,19 @@ def inspect(path):
     )
     if missing := required - nodes.keys():
         raise ValueError(f"Missing {sorted(missing)}")
+    # These objects can be lifted independently. Packing must preserve both
+    # the local origins and the material shared by each family.
+    for family in (
+        ("basket_path", "basket_shelter", "basket_net", "basket_creek", "stool"),
+        ("painter_long", "painter_efiong"),
+        ("trunk", "loose_log", "log"),
+    ):
+        props = [nodes[name] for name in family]
+        if len({n["mesh"] for n in props}) != len(family) or any("translation" not in n for n in props):
+            raise ValueError(f"Lost an independent mesh or pivot in {family}")
+        materials = [p["material"] for n in props for p in meshes[n["mesh"]]["primitives"]]
+        if len(materials) != len(family) or len(set(materials)) != 1:
+            raise ValueError(f"Expected one shared material and one primitive per object in {family}")
     # Apply the actual glTF quaternion to a character's local +Z.
     for name, yaw in {"dad_carve": 17, "dad_kneel": 32, "seat_dad": 189, "seat_boy": 189, "path_home": 180}.items():
         node = nodes[name]

@@ -8,6 +8,7 @@ import clay
 import numpy as np
 import OpenImageIO as oiio
 import scene
+from handover import SPECULAR, TRANSLUCENCY
 
 CLAY = "red_dirt_mud_01"
 MUD = "brown_mud_02"
@@ -104,7 +105,7 @@ def channels(tree, color):
     return split.outputs
 
 
-def material(name, out=None, key=None, rough=0.7, transmission=0):
+def material(name, out=None, key=None, rough=0.7):
     mat = scene.flat(name, (1, 1, 1), rough)
     tree = mat.node_tree
     n, l = tree.nodes, tree.links
@@ -143,6 +144,7 @@ def material(name, out=None, key=None, rough=0.7, transmission=0):
             bounced = mix(tree, base, (3.12, 2.58, 1.97, 1), 1, "MULTIPLY")
             bounced.node.use_clamp = True
             base = mix(tree, base, bounced, indirect)
+            base.node.name = "Clay bounce"
             # Silt scatters light through the grains. Reserve strong Fresnel
             # reflections for the tiny flooded pockets and the creek itself.
             dull = n.new("ShaderNodeBsdfDiffuse")
@@ -150,7 +152,12 @@ def material(name, out=None, key=None, rough=0.7, transmission=0):
             l.new(mapping.outputs[0], dull.inputs["Normal"])
             layer = n.new("ShaderNodeMixShader")
             l.new(
-                mix(tree, (0.034, 0.034, 0.034, 1), (0.65, 0.65, 0.65, 1), mix(tree, wet, wet, 1, "MULTIPLY")),
+                mix(
+                    tree,
+                    (SPECULAR["dry"],) * 3 + (1,),
+                    (SPECULAR["wet"],) * 3 + (1,),
+                    mix(tree, wet, wet, 1, "MULTIPLY"),
+                ),
                 layer.inputs[0],
             )
             l.new(dull.outputs[0], layer.inputs[1])
@@ -158,7 +165,7 @@ def material(name, out=None, key=None, rough=0.7, transmission=0):
             l.new(layer.outputs[0], n["Material Output"].inputs[0])
         l.new(grain, shader.inputs["Roughness"])
     l.new(base, shader.inputs["Base Color"])
-    if transmission:
+    if transmission := TRANSLUCENCY.get(name):
         leaf = n.new("ShaderNodeBsdfTranslucent")
         l.new(base, leaf.inputs[0])
         both = n.new("ShaderNodeMixShader")

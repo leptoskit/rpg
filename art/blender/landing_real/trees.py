@@ -87,6 +87,10 @@ def tree(seed, lod, close=False):
                 q = p + unit(k * 2.4 + a) * rng.uniform(0.06, 0.51) + UP * rng.uniform(-0.24, 0.43)
                 if lod <= 1:
                     b.tube([p, q], [0.013, 0.004], bark, 3, caps=False)
+                else:
+                    # A tapered, two-sided twig keeps distant sprays attached.
+                    side = unit(k * 2.4 + a + math.pi / 2)
+                    b.grid([[p - side * 0.012, p + side * 0.012], [q - side * 0.004, q + side * 0.004]], bark)
                 spray(leaves, q, fork, 0.69 if close else [1.29, 1.69, 3.15, 6.08][lod], lod, rng)
     return b, leaves
 
@@ -113,7 +117,7 @@ def palm(seed, lod):
 def forest(out, level):
     rng = np.random.default_rng(270)
     bark = material("tidal bark", out, BARK)
-    green = material("wax leaf", rough=0.44, transmission=0.65)
+    green = material("wax leaf", rough=0.44)
     sources = {}
 
     def plant(x, y, scale, lod, oil=False):
@@ -228,7 +232,7 @@ def overhang(out, level):
                     wood.tube([tip, end], [0.007, 0.002], [0.51, 0.37, 0.27], 4, caps=False)
                     spray(leaves, end, a, 1.13, min(3, level), rng)
     wood.make("overhanging branch", material("branch bark", out, BARK))
-    leaves.make("overhanging leaves", material("backlit leaves", rough=0.42, transmission=0.42))
+    leaves.make("overhanging leaves", material("backlit leaves", rough=0.42))
 
 
 def rosette(twigs, leaves, base, tip, rng):

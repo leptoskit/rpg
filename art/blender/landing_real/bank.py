@@ -394,5 +394,5 @@ def wrack(bank, level):
         twigs.grid(husk, worn.uniform(0.58, 1.22, (len(t), 1, 1)) * srgb("804118"))
     p = np.array([-0.51, 23.61, plan.WATER + 0.002])
     twigs.tube([p, p + [0.037, -0.041, 0.001], p + [0.118, -0.088, -0.003]], [0.003, 0.004, 0.002], srgb("82562d"), 5)
-    leaves.make("wrack", materials.material("spent leaves", rough=0.46, transmission=0.12))
+    leaves.make("wrack", materials.material("spent leaves", rough=0.46))
     twigs.make("twigs", materials.material("petioles"))

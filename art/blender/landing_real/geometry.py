@@ -98,8 +98,12 @@ class Batch:
                 for i in range(sides):
                     self.f.append((k, a + i + 1, a + i) if end == 0 else (k, a + i, a + i + 1))
 
-    def make(self, name, material):
-        return mesh(name, material, self.v, self.f, self.uv, self.c)
+    def make(self, name, material, origin=None):
+        points = self.v if origin is None else np.asarray(self.v) - origin
+        obj = mesh(name, material, points, self.f, self.uv, self.c)
+        if origin is not None:
+            obj.location = origin
+        return obj
 
 
 def unit(angle):

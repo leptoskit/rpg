@@ -300,6 +300,22 @@ def setup(gpu):
     return s
 
 
+def honest_wide(s, path, width, samples):
+    """Match the wide camera, bypassing only the indirect diffuse colour lift."""
+    tree = bpy.data.materials["laterite and mud"].node_tree
+    factor = tree.nodes["Clay bounce"].inputs[0]
+    (link,) = factor.links
+    source = link.from_socket
+    original = factor.default_value
+    tree.links.remove(link)
+    try:
+        factor.default_value = 0
+        shoot(s, path, width, samples)
+    finally:
+        factor.default_value = original
+        tree.links.new(source, factor)
+
+
 def shoot(s, path, width, samples, eye=EYE, look=None, fov=FOV):
     cam = s.camera
     cam.location = eye
