@@ -6,10 +6,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import handover
+import turn
 from place import audit
 
 
 def check_nodes(document, nodes, meshes):
+    if "stool" not in nodes:
+        raise ValueError("Missing stool camera origin")
     required = {
         "dad_kneel",
         "dad_carve",
@@ -32,6 +35,16 @@ def check_nodes(document, nodes, meshes):
     leaves = {"dried palm PBR", "gable leaves PBR", "creek leaves PBR", "spent leaves PBR"}
     grain = set()
     for mat in document["materials"]:
+        if (
+            mat["name"] == "inland clay PBR"
+            and "KHR_texture_basisu" in document.get("extensionsUsed", [])
+            and mat["pbrMetallicRoughness"].get("metallicFactor", 1) != 0
+        ):
+            raise ValueError("Packed clay must not read soak as metal")
+        if mat["name"] == "dried palm PBR":
+            ao = mat.get("occlusionTexture", {})
+            if ao.get("texCoord") != 1 or not math.isclose(ao.get("strength", 1), 0.605, abs_tol=1e-6):
+                raise ValueError("Missing local straw visibility")
         if mat["name"] in leaves:
             leaves.remove(mat["name"])
             if mat.get("alphaMode", "OPAQUE") != "OPAQUE" or not mat.get("doubleSided"):
@@ -48,6 +61,8 @@ def check_nodes(document, nodes, meshes):
     for mesh in meshes:
         for part in mesh["primitives"]:
             mat = document["materials"][part["material"]]
+            if mat["name"] == "dried palm PBR" and "TEXCOORD_1" not in part["attributes"]:
+                raise ValueError(f"Lost straw visibility on {mesh['name']}")
             texture = mat.get("pbrMetallicRoughness", {}).get("baseColorTexture", {})
             if texture.get("index") in grain and not {"COLOR_0", "TEXCOORD_0"} <= part["attributes"].keys():
                 raise ValueError(f"Lost blade tint or grain coordinates on {mesh['name']}")
@@ -82,7 +97,18 @@ def check_nodes(document, nodes, meshes):
 
 def inspect(path):
     eyes = {"wide": handover.gltf(handover.EYE), "waterline": handover.gltf(handover.EDGE_EYE)}
-    audit.inspect(path, "landing", 80, eyes, check_nodes)
+    # The return bank, fruit trees, grass and extra relief use 378k at L0.
+    # Leave about 10% for dressing, keeping the original near and far limits.
+    audit.inspect(
+        path,
+        "landing",
+        80,
+        eyes,
+        check_nodes,
+        extension_limit=420_000,
+        original_ground=(192_831, 66_370, 23_380, 12_076),
+        view_counts=turn.audit,
+    )
 
 
 if __name__ == "__main__":

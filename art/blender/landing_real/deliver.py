@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+from place import occlusion
 from place.export import export as export_place
 from terrain import GROUND
 
@@ -63,3 +64,4 @@ def paddle_copy(source, dest):
 
 def export(out, level):
     export_place(out, level, "landing", GROUND)
+    occlusion.bind(out / f"landing_lod{level}.glb", material="dried palm PBR")

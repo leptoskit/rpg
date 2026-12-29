@@ -15,17 +15,18 @@ TRANSLUCENCY = {
     "creek leaves": 0.42,
     "backlit leaves": 0.42,
     "tree profiles": 0.4,
+    "creek crowns": 0.4,
     "broad leaves": 0.46,
 }
-CUTOUTS = ("backlit leaves", "tree profiles")
-LEAVES = (*CUTOUTS, "broad leaves", "gable leaves", "creek leaves", "dried palm", "spent leaves")
+CUTOUTS = ("backlit leaves", "tree profiles", "creek crowns")
+LEAVES = (*CUTOUTS, "broad leaves", "gable leaves", "creek leaves", "dried palm", "spent leaves", "wax leaf")
 DIFFUSE_TRANSMISSION = "KHR_materials_diffuse_transmission"
 SPECULAR_EXTENSION = "KHR_materials_specular"
 
 
 def specular_factor(mat):
     """Weight of the Principled lobe in the Cycles surface mix."""
-    if "ground" in mat.get("extras", {}):
+    if "ground" in mat.get("extras", {}) or mat["name"] == "inland clay PBR":
         return SPECULAR["dry"]
     return 1 - TRANSLUCENCY.get(mat["name"].removesuffix(" movable").removesuffix(" PBR"), 0)
 
@@ -58,10 +59,8 @@ def leaf_transmission(doc):
             continue
         # A vertex-coloured leaf has no pigment map to bind.
         pigment = mat.get("pbrMetallicRoughness", {}).get("baseColorTexture")
-        if pigment is None:
-            continue
-        mat.setdefault("extensions", {})[DIFFUSE_TRANSMISSION] = {
-            "diffuseTransmissionFactor": TRANSLUCENCY[name],
-            "diffuseTransmissionColorTexture": pigment.copy(),
-        }
+        transmission = {"diffuseTransmissionFactor": TRANSLUCENCY[name]}
+        if pigment is not None:
+            transmission["diffuseTransmissionColorTexture"] = pigment.copy()
+        mat.setdefault("extensions", {})[DIFFUSE_TRANSMISSION] = transmission
         doc["extensionsUsed"] = sorted({*doc.get("extensionsUsed", []), DIFFUSE_TRANSMISSION})

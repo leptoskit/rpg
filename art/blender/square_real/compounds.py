@@ -4,17 +4,30 @@ import math
 
 import numpy as np
 from kit import srgb
-from noon import along
 from place.geometry import Batch, unit
 from place.materials import WOOD, material
-from plan import UP
+from place.plants import UP
 
 
 def build(out, level, grey=None):
+    from noon import along
+
+    houses(
+        out,
+        level,
+        [
+            ((*along(d, col), -0.04), scale, turn)
+            for d, col, scale, turn in [(75, 1146, 1, 0.12), (91, 1430, 0.89, -0.13)]
+        ],
+        grey,
+    )
+
+
+def houses(out, level, placements, grey=None):
     rng = np.random.default_rng(48)
     clay, timber, palm = Batch(), Batch(), Batch()
-    for d, col, scale, turn in [(75, 1146, 1, 0.12), (91, 1430, 0.89, -0.13)]:
-        base = np.array([*along(d, col), -0.04])
+    for point, scale, turn in placements:
+        base = np.array(point)
         axis = unit(turn) * scale
         across = unit(turn + math.pi / 2) * scale
 

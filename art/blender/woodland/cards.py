@@ -40,9 +40,9 @@ def material(out):
     return mat
 
 
-def plant(g, tree, root, turn, index, scale, tint, axis=UP):
+def plant(g, tree, root, turn, index, scale, tint, axis=UP, *, eye=(0, -12, 1.6)):
     # The two views meet at a fork. Keep the stems out of grazing angles.
-    toward = np.array([0, -12, 1.6]) - root
+    toward = np.array(eye) - root
     toward /= np.linalg.norm(toward)
     axis = axis.copy()
     if abs(axis @ toward) > 0.69:

@@ -137,6 +137,8 @@ def bake(out):
             x, y = -18 + 4 * i, -5 + 4 * j
             near = any(x - 0.2 <= px < x + 4.2 and y - 0.2 <= py < y + 4.2 for px, py, *_ in PRINTS)
             size = 1024 if near or (x == -2 and y in (3, 7)) else 256
+            if y in (-5, -1) and x in (-6, -2) and size == 256 or (x, y) == (2, -1):
+                size = 512
             name = tile_name(i, j)
             file = folder / f"{name}_normal.png"
             png(file, tile_normal(bank, x, y, size))

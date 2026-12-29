@@ -13,25 +13,28 @@ import boats
 import deliver
 import frame
 import handover
+import horizon
 import layout
 import shelter
 import trees
+import turn
 import workshop
 from bank import Bank, wrack
 
 
-def build(out, level, **ground):
+def build(out, level, *, bake=False, **ground):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bank = Bank(out, **ground)
     bank.build(out, level)
     bank.scatter(level)
     wrack(bank, out)
-    shelter.roof(out, level)
+    shelter.roof(out, level, bake=bake)
     shelter.sweepings(bank, level)
-    trees.forest(out, level, bank.land)
+    trees.forest(out, level, bank)
     trees.overhang(out, level)
     boats.build(out, level)
     workshop.build(out, level)
+    horizon.rack()
     layout.nodes(bank)
 
 
@@ -39,9 +42,12 @@ def pictures(out, args):
     dad = args.dad
     if dad and args.export:
         dad = deliver.paddle_copy(dad, out / "dad_with_paddle.glb")
+    original = set(bpy.context.scene.objects)
     frame.figures(dad, args.boy)
     boats.caught_leaf()
+    figures = [obj for obj in set(bpy.context.scene.objects) - original if not obj.hide_render]
     s = frame.setup(args.gpu)
+    s.cycles.transparent_max_bounces = 32
     if args.honest_only:
         frame.honest_wide(s, out / "cycles_wide_honest.png", args.width, args.samples)
         return
@@ -56,6 +62,16 @@ def pictures(out, args):
         shoot("draft")
     shoot("edge", handover.EDGE_EYE, handover.EDGE_TARGET, handover.EDGE_FOV)
     if args.details:
+        if args.turn:
+            # The turn is a place-only comparison against the exported GLB.
+            for obj in figures:
+                obj.hide_render = True
+            stool = handover.gltf(bpy.data.objects["stool"].location)
+            for name, view in turn.cameras(stool):
+                eye, target = (turn.blender(view[k]) for k in ("eye", "target"))
+                shoot(name + "_plain", eye, target, view["fov_degrees"])
+            for obj in figures:
+                obj.hide_render = False
         shoot("spray", (0.41, 5.88, 1.88), (0.91, 7.27, 2.38), 29)
         shoot("clue", (-0.78, 7.36, 0.91), (-1.83, 8.65, 0.48), 39)
         frame.honest_wide(s, out / "cycles_wide_honest.png", args.width, args.samples)
@@ -83,12 +99,13 @@ def main():
     p.add_argument("--dad", type=Path, help="Use the seated Dad GLB in Cycles only")
     p.add_argument("--boy", type=Path, help="Use the boy's Walk clip in Cycles only")
     p.add_argument("--details", action="store_true")
+    p.add_argument("--turn", action="store_true")
     p.add_argument("--export", action="store_true")
     p.add_argument("--only-model", action="store_true")
     p.add_argument("--gpu", action="store_true")
     args = p.parse_args(sys.argv[sys.argv.index("--") + 1 :])
     out = args.out.resolve()
-    build(out, args.level)
+    build(out, args.level, bake=args.export or args.only_model)
     if args.export or args.only_model:
         deliver.export(out, args.level)
         audit.inspect(out / f"landing_lod{args.level}.glb")

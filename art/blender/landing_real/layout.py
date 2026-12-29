@@ -10,6 +10,9 @@ from village import distance_to
 
 WATER, HIGH, REST = landing.WATER, landing.HIGH, landing.REST
 FRONT = (-1.18, 6.16)
+POSTS = ((-2.60, 1.94, 0.059), (FRONT[0], 3.47, 0.072), (-0.37, 2.21, 0.052))
+GABLES = (FRONT[1], 9.55)
+SKEW = 0.49
 DAD = (-1.64, 5.66)
 BOY = (0, 3.10)
 SPEAR = (-1.91, 8.65, -4)

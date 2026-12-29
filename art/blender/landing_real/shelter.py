@@ -1,12 +1,14 @@
 """A pair of open gables, crossed poles, bound joints and split palm courses."""
 
 import math
+from itertools import pairwise
 
 import bpy
 import numpy as np
 from kit import srgb
-from layout import FRONT
-from place import blades, litter
+from layout import FRONT, GABLES, POSTS, SKEW
+from mathutils.bvhtree import BVHTree
+from place import blades, litter, occlusion
 from place.geometry import Batch, link, unit
 from place.materials import BARK, material
 from place.palm import folded_end, mat_of_leaves, pole, wrap
@@ -24,13 +26,53 @@ def weathered(batch):
     return batch
 
 
-def roof(out, level):
+def straw_visibility(courses):
+    """One six-bundle sample for each master, excluding the frame and the rest of the roof."""
+    bpy.context.view_layer.update()
+    directions = list(occlusion.hemisphere(16))
+    done = set()
+    for slope in courses:
+        for above, row in pairwise(slope):
+            for k, obj in enumerate(row[1:-1], start=1):
+                mesh = obj.data
+                if mesh in done:
+                    continue
+                done.add(mesh)
+                points, faces = [], []
+                for neighbour in row[k - 1 : k + 2] + above[k - 1 : k + 2]:
+                    start = len(points)
+                    points.extend(neighbour.matrix_world @ v.co for v in neighbour.data.vertices)
+                    faces.extend(tuple(start + i for i in f.vertices) for f in neighbour.data.polygons)
+                tree = BVHTree.FromPolygons(points, faces, all_triangles=True)
+                normal = obj.matrix_world.to_3x3().inverted().transposed()
+                visibility = np.ones(len(mesh.vertices))
+                for i, vertex in enumerate(mesh.vertices):
+                    n = (normal @ vertex.normal).normalized()
+                    if not n.length_squared:
+                        continue
+                    p = obj.matrix_world @ vertex.co
+                    u = n.orthogonal().normalized()
+                    v = n.cross(u)
+                    # Both faces share the ramp. Do not count the leaf itself
+                    # where the ray starts, or anything beyond the local weave.
+                    open_rays = 0
+                    for x, y, z in directions:
+                        for side in (-1, 1):
+                            ray = x * u + y * v + side * z * n
+                            open_rays += tree.ray_cast(p + 0.0005 * ray, ray, 0.2495)[0] is None
+                    visibility[i] = open_rays / (2 * len(directions))
+                occlusion.store(mesh, visibility)
+    if len(done) != 24:
+        raise ValueError("Each straw master needs a sample inside a complete course")
+
+
+def roof(out, level, *, bake=False):
     timber, ropes = Batch(), Batch()
     rng = np.random.default_rng(75)
     # Keep the main frame. At a five-degree sun even a slight change
     # in the bend of a post moves its shadow across the path.
-    for y in (6.16, 9.55):
-        for x, z, r in [(-2.60, 1.94, 0.059), (FRONT[0], 3.47, 0.072), (-0.37, 2.21, 0.052)]:
+    for y in GABLES:
+        for x, z, r in POSTS:
             pole(timber, (x, y, -0.085), (x - 0.057, y + 0.022, z), r, rng, 0)
             wrap(ropes, (x - 0.041, y, 1.867), r + 0.009, level, 4 if level < 2 else 2)
         pole(timber, (-2.93, y + 0.052, 1.925), (-0.22, y + 0.052, 1.772), 0.053, rng, 0)
@@ -46,7 +88,10 @@ def roof(out, level):
     # The number of vertices per pole or leaflet must never move a bundle.
     placement = np.random.default_rng(1575)
     lining = Batch()
+    slopes = []
     for side, reach in [(-1, 2.65), (1, 1.37)]:
+        slope = []
+        slopes.append(slope)
         x0 = -1.23
         # Packed butt ends. A continuous folded skirt behind the fine blades
         # stops the sun cutting through at the seams between neighbouring bundles.
@@ -91,6 +136,8 @@ def roof(out, level):
             pole(timber, (x0, y, 3.245), (x0 + side * reach, y, 1.729), 0.038, rng, level)
         courses = 14
         for j in range(courses):
+            row = []
+            slope.append(row)
             t = j / courses
             x = x0 + side * reach * t
             z = 3.51 - 1.57 * t
@@ -98,6 +145,7 @@ def roof(out, level):
             for k, y in enumerate(np.linspace(5.75, 10.29, 16)):
                 index = int(placement.integers(0, len(sources)))
                 obj = link("palm course", sources[index].data)
+                row.append(obj)
                 sag = 0.052 * math.sin((y - 5.86) * 0.76)
                 obj.location = (
                     x - 0.49 * (y - 6.16) + placement.uniform(-0.018, 0.018) * side,
@@ -153,9 +201,15 @@ def roof(out, level):
     # The back gable sits to the left of the near one, opening the right soffit.
     for b in (timber, ropes):
         xyz = np.asarray(b.v)
-        xyz[:, 0] -= 0.49 * (xyz[:, 1] - 6.16)
+        xyz[:, 0] -= SKEW * (xyz[:, 1] - FRONT[1])
         b.v = xyz
+    x, y, z = timber.v.T
+    wet = np.clip((0.115 + 0.019 * np.sin(41 * x + 76 * y) - z) / 0.091, 0, 1)
+    timber.c = np.asarray(timber.c) * (1 - wet[:, None] * [0.53, 0.59, 0.57])
     weathered(lining).make("palm undersides", straw)
+    if bake:
+        straw_visibility(slopes)
+        occlusion.bake(("palm verge", "palm undersides"), radius=0.2495)
     timber.make("shelter", material("pole bark", out, BARK))
     ropes.make("lashings", fiber)
 
@@ -166,31 +220,34 @@ def sweepings(bank, level):
     # The adze throws most chips between the carver's feet. A few are
     # kicked towards the post or dragged out across the swept clay.
     piles = [
-        rng.normal((-1.43, 5.11), (0.17, 0.09), (52, 2)),
-        rng.normal((-1.79, 5.03), (0.12, 0.15), (24, 2)),
-        rng.normal((-1.16, 4.77), (0.17, 0.09), (14, 2)),
-        rng.uniform([-2.32, 4.43], [-0.49, 5.55], (18, 2)),
+        rng.normal((-1.43, 5.39), (0.12, 0.09), (26, 2)),
+        rng.normal((-1.79, 5.32), (0.09, 0.11), (16, 2)),
+        rng.normal((-1.16, 4.86), (0.17, 0.09), (7, 2)),
+        rng.uniform([-2.32, 4.43], [-0.49, 5.55], (10, 2)),
     ]
     for i, (x, y) in enumerate(np.concatenate(piles)):
         a = rng.uniform(0, 6.28)
         length = rng.choice([0.039, 0.086, 0.143], p=[0.36, 0.47, 0.17]) * rng.uniform(0.78, 1.16)
         u = unit(a) * length
         v = unit(a + math.pi / 2) * rng.uniform(0.006, 0.015)
-        pressed = i % 3 == 0
-        curl = length * (0.013 if pressed else rng.uniform(0.08, 0.18))
+        pressed = i % 5 == 0
+        curl = length * (0.028 if pressed else rng.uniform(0.09, 0.19))
         rows = []
-        for q in np.linspace(0, 1, 3 if pressed else [7, 5, 4, 3][level]):
-            bend = max(0, q - 0.65) * 12
-            along = q if pressed else min(q, 0.65) + 0.09 * math.sin(bend)
+        for q in np.linspace(0, 1, 4 if pressed else [10, 7, 5, 4][level]):
+            bend = max(0, q - 0.48) * 9.4
+            along = q if pressed else min(q, 0.48) + 0.115 * math.sin(bend)
             center = [x, y, curl * (1 - math.cos(bend))] + u * (along - 0.35)
-            rows.append(center + np.outer([-0.78, 1], v) * (1 - 0.53 * q))
+            across = v + [0, 0, 0.003 * math.sin(3 * q + i)]
+            left, right = center + np.outer([-0.78, 1], across) * (1 - 0.53 * q)
+            thickness = 0.0021 * (unit(a) * math.sin(bend) - [0, 0, math.cos(bend)])
+            rows.append([right, left, left + thickness, right + thickness, right])
         points = np.asarray(rows)
         # Loose shavings bridge small hollows. The ones stepped on have
         # their flat end just below the local grade.
         rest = max(bank.land(px, py) - z for px, py, z in points.reshape(-1, 3))
         points[:, :, 2] += bank.land(x, y) - 0.0003 if pressed else rest + 0.0008
-        tint = np.array([0.45, 0.33, 0.21]) * rng.uniform(0.76, 1.13)
-        chips.grid(points, tint * ([0.39, 0.31, 0.23] if pressed else 1))
+        tint = srgb("b27c47") * rng.uniform(0.56, 1.06) * (0.71 if pressed else 1)
+        chips.grid(points, tint * np.array([0.89, 1, 0.49, 0.58, 0.89])[:, None])
     chips.make("adze curls", material("new fibres", rough=0.85))
     rng = np.random.default_rng(186)
     leaves = Batch()

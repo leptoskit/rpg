@@ -292,8 +292,8 @@ FRUIT = np.array([0.16, -0.17, 7.89])
 class Grove:
     """Build once per species and seed. Place the same mesh on any bank."""
 
-    def __init__(self, out, level):
-        self.bark = materials.material("forest bark", out, materials.BARK, smooth_bark=True)
+    def __init__(self, out, level, *, bark=None):
+        self.bark = bark or materials.material("forest bark", out, materials.BARK, smooth_bark=True)
         self.green = foliage(out)
         self.fruit = materials.material("oil fruit", rough=0.36)
         self.level = level

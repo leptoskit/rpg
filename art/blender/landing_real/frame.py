@@ -69,7 +69,7 @@ def lighting(s):
 
 
 def creek():
-    bpy.ops.mesh.primitive_cube_add(size=2, location=(0, 65, plan.WATER - 1.6), scale=(110, 90, 1.6))
+    bpy.ops.mesh.primitive_cube_add(size=2, location=(0, 25, plan.WATER - 1.6), scale=(110, 130, 1.6))
     o = bpy.context.object
     o.name = "cycles_creek"
     if bpy.data.objects.get("canoe_long"):

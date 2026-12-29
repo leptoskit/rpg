@@ -8,7 +8,7 @@ import OpenImageIO as oiio
 from place import materials
 
 
-def cut(seed):
+def cut(seed, *, chopped=False):
     """A square half metre across. Growth rings bend around the pith and a small knot."""
     rng = np.random.default_rng(seed)
     y, x = (np.mgrid[:1024, :1024].astype(np.float32) - 511.5) / 512
@@ -32,7 +32,18 @@ def cut(seed):
     tool = np.sin(140 * (x + 0.26 * y) + 0.37 * np.sin(y * 11))
     grain = 0.75 + 0.049 * wave + 0.042 * ray + 0.028 * tool + 0.043 * pores - 0.151 * bands
     grain -= 0.45 * checks + 0.21 * np.exp(-((knot / 0.05) ** 2))
-    dy, dx = np.gradient(0.34 * grain - 1.9 * checks + 0.27 * tool)
+    relief = 0.34 * grain - 1.9 * checks + 0.27 * tool
+    if chopped:
+        # Crossing blade strikes. The compressed lip catches the light on one side.
+        for _ in range(31):
+            angle = rng.choice([0.41, 1.8, 2.22]) + rng.normal(0, 0.19)
+            u, v = x - rng.normal(0, 0.21), y - rng.normal(0, 0.21)
+            along = (u * np.cos(angle) + v * np.sin(angle)) / rng.uniform(0.08, 0.31)
+            across = (v * np.cos(angle) - u * np.sin(angle) + 0.004 * along**2) / rng.uniform(0.003, 0.009)
+            groove = np.maximum(0, 1 - along**2) * (np.exp(-(across**2)) - 0.45 * np.exp(-((across - 1.6) ** 2)))
+            grain -= 0.24 * groove
+            relief -= 1.47 * groove
+    dy, dx = np.gradient(relief)
     normals = np.stack((-dx, dy, np.ones_like(dx)), axis=-1)
     normals /= np.linalg.norm(normals, axis=-1, keepdims=True)
     return grain[..., None] * [1, 0.78, 0.54], normals * 0.5 + 0.5
@@ -48,7 +59,7 @@ def working_wood(out):
         source = Path(maps[i].image.filepath)
         if not path.exists() or path.stat().st_mtime < max(source.stat().st_mtime, Path(__file__).stat().st_mtime):
             if ends is None:
-                ends = [cut(419), cut(123)]
+                ends = [cut(419), cut(123, chopped=True)]
             pixels = oiio.ImageBuf(str(source)).get_pixels(oiio.FLOAT)[:, :, :3]
             pixels[:, 1024:] = np.concatenate([end[i] for end in ends])
             image = oiio.ImageBuf(np.ascontiguousarray(pixels.clip(0, 1), np.float32))

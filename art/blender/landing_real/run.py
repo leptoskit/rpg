@@ -13,11 +13,11 @@ import sheets
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from place.sources import scans, seal
+from place.sources import scans, seal, woodland
 from place.surface import GROUND_RESPONSE
 
 
-def lock(out, shared, dad=False, web=False):
+def lock(out, shared, dad=False, web=False, *, proof=False):
     """Seal only the deliverables, after the final labels and reports are written."""
     files = [
         out / name
@@ -36,6 +36,9 @@ def lock(out, shared, dad=False, web=False):
         files.extend(sorted(out.glob(pattern)))
     if dad:
         files.append(out / "dad_with_paddle.glb")
+    if proof:
+        for name in ("turn_sheet", "turn_comparison", "turn_details", "film_sheet"):
+            files.append(out / f"engine_{name}.png")
     seal(out, files, shared, web)
 
 
@@ -82,6 +85,8 @@ def main():
             args.proof,
             out.parent / "targets/target_01-landing.png",
             out.parent / "targets/target_02-waterline.png",
+            out.parent / "targets/target_01-landing-inland.png",
+            out.parent / "targets/target_01-landing-right.png",
         ):
             if not file.is_file():
                 parser.error(f"Missing proof input: {file}")
@@ -90,6 +95,7 @@ def main():
     if args.mud_study:
         bank += ("mud_forest",)
     scans(out, bank=bank)
+    woodland(out)
     if args.scans_only:
         print("All scan lengths and SHA-256 digests verified.")
         return
@@ -145,6 +151,11 @@ def main():
     blender("sky.py")
     if not args.reuse_terrain:
         blender("terrain.py")
+    if not args.reuse_terrain or not all(
+        (out / file).is_file()
+        for file in ("leaves.png", "woodland_colour.png", "woodland_normal.png", "woodland_arm.png")
+    ):
+        blender("horizon.py")
     render = [
         "--width",
         str(args.width),
@@ -163,6 +174,7 @@ def main():
         "build.py",
         "--export",
         "--details",
+        *(["--turn"] if args.proof else []),
         *render,
     )
     sheets.final(out)
@@ -176,16 +188,23 @@ def main():
     if args.shared:
         from place import footprint
 
-        footprint.measure(out / "shared", "landing", 94)
+        footprint.measure(out / "shared", "landing", 101)
     if args.web:
         from place import web as delivery
 
-        delivery.build(out, "landing", 94)
+        # Retain the silhouette mip on distant crowns. Their roughness and
+        # normal fields are lower frequency and can start two levels later.
+        delivery.build(out, "landing", 101, quarter_size=("woodland_arm.ktx2", "woodland_normal.ktx2"))
+        sizes = json.loads((out / "web" / "sizes.json").read_text())
+        # The level-one web payload and the complete set each get 12 MB
+        # beyond the sealed Landing that preceded the path extension.
+        if sizes["levels"][1]["disk"] > 56_453_862 + 12_000_000 or sizes["all_levels_disk"] > 72_046_210 + 12_000_000:
+            raise ValueError("Landing web payload grew by more than 12 MB")
         if args.bench:
             blender("web.py", "--bench", args.bench.resolve())
     if args.proof:
         blender("proof.py", args.proof.resolve())
-    lock(out, args.shared, bool(args.dad), args.web)
+    lock(out, args.shared, bool(args.dad), args.web, proof=bool(args.proof))
 
 
 if __name__ == "__main__":

@@ -46,14 +46,23 @@ class LeafTransmission(unittest.TestCase):
                 self.assertEqual(response["diffuseTransmissionFactor"], amount)
                 self.assertEqual(response["diffuseTransmissionColorTexture"], {"index": 2})
 
-    def test_landing_leaf_without_texture_is_untouched(self):
-        from .surface import leaf_transmission
+    def test_vertex_tinted_leaves_need_no_pigment_map(self):
+        from .surface import (
+            DIFFUSE_TRANSMISSION,
+            SPECULAR_EXTENSION,
+            leaf_transmission,
+            specular,
+        )
 
-        leaf = {"name": "backlit leaves PBR", "pbrMetallicRoughness": {"roughnessFactor": 0.42}}
-        doc = {"materials": [leaf]}
-        leaf_transmission(doc)
-        self.assertNotIn("extensionsUsed", doc)
-        self.assertNotIn("extensions", leaf)
+        for name, amount in (("wax leaf", 0.65), ("backlit leaves", 0.42), ("dried palm", 0.395)):
+            with self.subTest(name=name):
+                leaf = {"name": name + " PBR"}
+                doc = {"materials": [leaf]}
+                specular(doc)
+                leaf_transmission(doc)
+                self.assertIn(DIFFUSE_TRANSMISSION, doc["extensionsUsed"])
+                self.assertEqual(leaf["extensions"][DIFFUSE_TRANSMISSION], {"diffuseTransmissionFactor": amount})
+                self.assertAlmostEqual(leaf["extensions"][SPECULAR_EXTENSION]["specularFactor"], 1 - amount)
 
     def test_rebinds_leaf_colour_after_pack(self):
         from .surface import DIFFUSE_TRANSMISSION, leaf_transmission

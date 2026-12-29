@@ -38,10 +38,10 @@ def drift(seed, count, spread, path):
     return xy + rng.normal(size=xy.shape) * width
 
 
-def blade(b, rng, level, xy, land):
+def blade(b, rng, level, xy, land, *, close=False, scale=1):
     a = rng.uniform(0, math.tau)
     d, side = unit(a), unit(a + math.pi / 2)
-    length = rng.uniform(0.054, 0.179)
+    length = rng.uniform(0.054, 0.179) * scale
     width = length * rng.choice([0.103, 0.163, 0.20])
     curl = rng.uniform(0.048, 0.41)
     roll = rng.uniform(-0.74, 0.74)
@@ -50,7 +50,7 @@ def blade(b, rng, level, xy, land):
     end = rng.uniform(0.51, 0.85) if broken else 1
     brown = srgb(rng.choice(["70482a", "927053", "bf8f56", "997044", "7a5534", "c9a467", "443529", "ad8245"]))
     # Two folded halves share a spine. The first and last rows taper to points.
-    steps = [5, 3 + int(length > 0.14), 3, 2][level]
+    steps = [9, 5, 3, 2][level] if close else [5, 3 + int(length > 0.14), 3, 2][level]
     points, colors = [], []
     start = len(b.v)
     for i in range(steps + 1):
@@ -61,6 +61,10 @@ def blade(b, rng, level, xy, land):
         for k in (0,) if i in (0, steps) else (-1, 0, 1):
             edge = k * w * (1 + 0.1 * math.cos(19 * t + a + k))
             lift = abs(edge) * (0.29 + 0.27 * math.sin(7 * t)) + edge * (roll + 0.29 * math.cos(a + t * 6))
+            if close:
+                lift += abs(edge) * 0.42 * t + 0.007 * math.sin(a) * t**3
+                if k == 0:
+                    lift += 0.0013 * math.sin(math.pi * t)
             points.append(axis + side * edge + UP * lift)
             colors.append(brown * (1.28 if k == 0 else 0.88 + k * 0.125) * (1.01 - 0.29 * t))
             b.uv.append(((1 + k) / 2, t))

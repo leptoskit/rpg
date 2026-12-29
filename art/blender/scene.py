@@ -154,11 +154,21 @@ def through_haze(material, group):
         # a crown would mirror the whole blue zenith and lose its green. Its neighbours hide most of that.
         nodes["Principled BSDF"].inputs["Specular IOR Level"].default_value = 0.06
     out = next(n for n in nodes if n.type == "OUTPUT_MATERIAL")
-    source = out.inputs[0].links[0].from_socket
+    target = out.inputs[0]
+    shader = target.links[0].from_node
+    # Cutouts must also cut the haze. A transparent texel would otherwise
+    # add another layer of air for every card between the camera and the wall.
+    if (
+        shader.type == "MIX_SHADER"
+        and shader.inputs[1].is_linked
+        and shader.inputs[1].links[0].from_node.type == "BSDF_TRANSPARENT"
+    ):
+        target = shader.inputs[2]
+    source = target.links[0].from_socket
     node = nodes.new("ShaderNodeGroup")
     node.node_tree = group
     links.new(source, node.inputs[0])
-    links.new(node.outputs[0], out.inputs[0])
+    links.new(node.outputs[0], target)
     shader = source.node
     if shader.type == "BSDF_PRINCIPLED" and shader.inputs["Alpha"].links:
         # The air in front of a hole in a leaf is the air behind it. Cut the hole last.
@@ -170,7 +180,7 @@ def through_haze(material, group):
         links.new(solid, cut.inputs[0])
         links.new(clear.outputs[0], cut.inputs[1])
         links.new(node.outputs[0], cut.inputs[2])
-        links.new(cut.outputs[0], out.inputs[0])
+        links.new(cut.outputs[0], target)
 
 
 def flat(name, color, rough=0.9):
