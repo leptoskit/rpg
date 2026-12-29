@@ -9,7 +9,8 @@ import stride
 from sculpt import smooth
 
 
-def add(path, arm, take, body, actor):
+def add(path, arm, take, body, actor, *, finish_clips=None):
+    """Call finish_clips(doc, store, arm) after both walks, before packing the GLB."""
     raw = path.read_bytes()
     boundary = 20 + struct.unpack_from("<I", raw, 12)[0]
     doc = json.loads(raw[20:boundary])
@@ -93,6 +94,8 @@ def add(path, arm, take, body, actor):
         cycle["samplers"].append(
             {"input": timeline, "output": store(values, fmt), "interpolation": "LINEAR"}
         )
+    if finish_clips is not None:
+        finish_clips(doc, store, arm)
     doc["buffers"][0]["byteLength"] = len(data)
     header = json.dumps(doc, separators=(",", ":")).encode()
     header += b" " * (-len(header) % 4)
