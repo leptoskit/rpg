@@ -1,0 +1,25 @@
+# Paths are relative to the art pack. Extract each geometry archive into x/
+# beside it. The head archive is pinned to da5f95a607f5e6b37755b38d3385d7f2853732e5.
+[[asset]]
+path = "people-study/downloads/ict/ict.zip"
+author = "USC Institute for Creative Technologies"
+url = "https://codeload.github.com/USC-ICT/ICT-FaceKit/zip/refs/heads/master"
+sha256 = "ac776e6e1228cafd21ee324f2143279a9380eb06ff79ce0aba515f394c375e3c"
+licence = "MIT"
+credit = "ICT-FaceKit, copyright (c) 2020 USC Institute for Creative Technologies. Modified identity, sculpture, expression and mesh."
+
+[[asset]]
+path = "people-study/downloads/mhr_common/mhr_common.zip"
+author = "Meta Platforms, Inc. and affiliates"
+url = "https://github.com/facebookresearch/MHR/releases/download/v1.2.2/mhr-assets-v1-common.zip"
+sha256 = "e8fa874ccdaa12a87ee830d5aac84581c68bde6dceb919836d75c39671c05724"
+licence = "Apache-2.0"
+credit = "Momentum Human Rig (MHR), Meta Platforms, Inc. and affiliates. Adapted skeleton and weights."
+
+[[asset]]
+path = "people-study/downloads/mhr_lod1/mhr_lod1.zip"
+author = "Meta Platforms, Inc. and affiliates"
+url = "https://github.com/facebookresearch/MHR/releases/download/v1.2.2/mhr-assets-v1-lod1.zip"
+sha256 = "2ce8cb91de90873ec80813a0c587344738496819ba3f09fefbc5393c40dc6e2e"
+licence = "Apache-2.0"
+credit = "MHR, Meta Platforms, Inc. and affiliates. Reshaped, joined to ICT-FaceKit and reskinned."
