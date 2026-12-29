@@ -2,6 +2,7 @@
 
 from math import radians
 
+import blades
 import bpy
 import layout as L
 import numpy as np
@@ -295,9 +296,10 @@ def caught_leaf():
         w = 0.041 * (1.001 - t * t) ** 0.67
         c = p + axis * t * 0.105 + [0, 0, 0.011 * t * t]
         rows.append([c - side * w + [0, 0, 0.005], c, c + side * w + [0, 0, 0.003]])
-    leaf.grid(rows, [0.37, 0.199, 0.023])
-    leaf.tube([row[1] + [0, 0, 0.001] for row in rows], 0.001, [0.63, 0.346, 0.052], 4)
-    leaf.make("cycles_trapped_leaf", material("fallen beside hull", rough=0.39))
+    spots = np.random.default_rng(73).uniform(0.57, 1.47, (17, 3, 1))
+    spots[[3, 9, 13], [0, 2, 0]] *= 0.11
+    leaf.grid(rows, spots * [0.72, 0.41, 0.052], blades.veins(rows, 3, [-1, 0, 1]))
+    leaf.make("cycles_trapped_leaf", bpy.data.objects["wrack"].active_material)
     theta = np.linspace(0, 2 * np.pi, 11)
     for i in range(83):
         r = rng.uniform(0.0014, 0.0064)

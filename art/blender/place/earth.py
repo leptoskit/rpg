@@ -98,7 +98,7 @@ def press(x, y, z, prints, *, soft_from=None):
         )
         if soft:
             # The second toe leads. The last two curl back around the outer ball.
-            for along, across, radius in [(94, -36, 15), (97, -7, 10), (93, 15, 9), (85, 34, 8), (73, 50, 7)]:
+            for along, across, radius in [(94, -36, 16), (98, -7, 11), (94, 16, 10), (85, 36, 9), (72, 52, 8)]:
                 d = np.minimum(d, ellipse(along / 1000, across / 1000, radius * 0.00116, radius / 1000))
         else:
             for i in range(5):
@@ -117,9 +117,9 @@ def press(x, y, z, prints, *, soft_from=None):
         rim *= (0.42 + 0.58 * smoothstep(-0.089, 0.048, u)) * smoothstep(0.101, 0.072, u)
         if soft:
             rim = (rim + 0.59 + 0.19 * squeeze) * (1 - 0.68 * smoothstep(0.054, 0.077, u))
-            # A rolling step presses the ball and heel deeper. The smaller
-            # toes leave shallower pits, separated from the standing water.
-            force = force * (1.73 - (0.58 + 5.1 * v) * smoothstep(0.071, 0.09, u))
+            # A rolling step presses the ball and heel deeper. The outer
+            # toes leave shallower pits with a narrow ridge between them.
+            force = force * (1.73 - (0.34 + 3.1 * v) * smoothstep(0.063, 0.086, u))
         elif py > 23:
             rim *= smoothstep(0.012, -0.031, x[mask] - px + 0.22 * (y[mask] - py))
         depth[mask] += force * (

@@ -173,7 +173,7 @@ The creek has its own water level. The Landing clears every positive depth conne
   "normal_scale": 0.39,
   "specular": { "dry": 0.034, "wet": 0.65 },
   "wet_roughness": 0.258,
-  "wet_colour": [0.77, 0.72, 0.65]
+  "wet_colour": [0.55, 0.61, 0.64]
 }
 ```
 

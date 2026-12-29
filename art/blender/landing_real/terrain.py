@@ -9,7 +9,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent), str(HERE.parents[1])]
 import layout
-from bank import PRINTS, Bank, press, tile_name
+from bank import PRINTS, SHOAL_FILL, Bank, press, tile_name
 from handover import BANK_RELIEF, BANK_SCAN, GROUND_NORMAL_SCALE
 from kit import smoothstep
 from place.earth import LAYERS, png, repeat
@@ -49,6 +49,24 @@ def drain_creek(depth):
                 pending.extend((neighbour, start + i) for i in starts)
 
 
+def shoal_pools(channels, q):
+    """Integrate partial coverage. A small toe fits between two texel centres."""
+    delta = (q[1] - q[0]) * np.arange(-2, 3) / 5
+    for step in PRINTS[-2:]:
+        px, py = step[:2]
+        cols = np.flatnonzero(abs(ORIGIN[0] + q - px) < 0.2)
+        rows = np.flatnonzero(abs(-ORIGIN[1] + q - py) < 0.2)
+        x, y = np.meshgrid(ORIGIN[0] + q[cols, None] + delta, -ORIGIN[1] + q[rows, None] + delta)
+        depth = press(x.ravel(), y.ravel(), layout.ground(x, y).ravel(), [step], soft_from=23)
+        water = np.maximum(depth - SHOAL_FILL, 0).reshape(len(rows), 5, len(cols), 5)
+        # Give the deepest portion of the pit more weight where a raised
+        # ridge cuts through a pixel. Preserve the creek until flood fill.
+        pool = np.sqrt((water**2).mean((1, 3)))
+        alpha = channels[..., 3]
+        region = np.ix_(rows, cols)
+        alpha[region] = np.maximum(alpha[region], pool / 0.05)
+
+
 def mask(out, bank):
     size = 2048
     channels = np.zeros((size, size, 4), np.float32)
@@ -58,8 +76,9 @@ def mask(out, bank):
         xy = np.column_stack((x.ravel(), y.ravel()))
         z, _, wet, mud, depth = bank.surface(xy)
         wear = np.maximum(layout.trodden(*xy.T), smoothstep(0.002, 0.014, depth))
-        pool = np.maximum(layout.WATER - z, depth - np.where(xy[:, 1] > 23, 0.0095, 0.007))
+        pool = np.maximum(layout.WATER - z, np.where(xy[:, 1] > 23, 0, depth - 0.007))
         channels[start : start + 64] = np.column_stack([wet, mud, wear, pool / 0.05]).reshape(64, size, 4)
+    shoal_pools(channels, q)
     drain_creek(channels[..., 3])
     png(out / "landing_mask.png", channels)
     print("Mask ranges", channels.min((0, 1)), channels.max((0, 1)), flush=True)

@@ -4,7 +4,7 @@ import math
 
 SPECULAR = {"dry": 0.034, "wet": 0.65}
 WET_ROUGHNESS = 0.258
-WET_COLOUR = [0.77, 0.72, 0.65]
+WET_COLOUR = [0.55, 0.61, 0.64]
 GROUND_RESPONSE = {"specular": SPECULAR, "wet_roughness": WET_ROUGHNESS, "wet_colour": WET_COLOUR}
 TRANSLUCENCY = {
     "spent leaves": 0.12,
@@ -18,7 +18,7 @@ TRANSLUCENCY = {
     "broad leaves": 0.46,
 }
 CUTOUTS = ("backlit leaves", "tree profiles")
-LEAVES = (*CUTOUTS, "broad leaves", "gable leaves", "creek leaves", "dried palm")
+LEAVES = (*CUTOUTS, "broad leaves", "gable leaves", "creek leaves", "dried palm", "spent leaves")
 DIFFUSE_TRANSMISSION = "KHR_materials_diffuse_transmission"
 SPECULAR_EXTENSION = "KHR_materials_specular"
 
