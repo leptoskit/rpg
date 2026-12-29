@@ -1,6 +1,6 @@
 //! The same answers, in words.
 
-use rpg_core::{Content, Event, HERO, Happened, Near, Pace, PersonView, State, TICKS_PER_SECOND};
+use rpg_core::{Content, Event, HERO, Happened, Near, Pace, PersonView, State, TICKS_PER_SECOND, TimeOfDay};
 
 /// One line for each event.
 pub(crate) fn events(content: &Content, events: &[Happened]) -> Vec<String> {
@@ -26,18 +26,30 @@ fn event(content: &Content, event: &Event) -> Option<String> {
 
             format!("{}: \"{}\"{how}  [{}]", name(who), line.says, line.id)
         }
-        Event::ChoiceOffered { prompt, options, .. } => {
-            format!("Look at one of these, then use \"{prompt}\"\n{}", list(content, options))
-        }
-        Event::Chose { picked, .. } => format!("He picks {}.", content.name(picked)),
+        Event::ChoiceOffered { prompt, options, .. } => format!("{prompt}\n{}", list(content, options)),
+        Event::Chose { picked, .. } => match content.words(picked) {
+            Some(words) => format!("He picks \"{words}\""),
+            None => format!("He picks {}.", content.name(picked)),
+        },
         Event::QuestStep { quest, step } => format!("Quest {quest} is now at \"{step}\"."),
         Event::Remembered { flag } => format!("The world will remember: {}", content.flags.get(flag)?),
         Event::Gained { item } => format!("He now has {}.", content.name(item)),
-        Event::Lost { item } => format!("He gives up {}.", content.name(item)),
+        Event::Lost { item } => format!("He no longer has {}.", content.name(item)),
         Event::LeavesShut { plant, by } => {
             format!("SHUT: {}. It was {}.", content.name(plant), content.name(by))
         }
         Event::LeafOpened { plant } => format!("OPEN: one leaf ({plant})."),
+        Event::Did { verb, on, is } => {
+            let now = is.as_ref().map(|is| format!(", now {is}")).unwrap_or_default();
+
+            format!("DONE: {verb}, {}{now}.", content.name(on))
+        }
+        Event::Began { verb, on } => format!("HOLDING: {verb}, {}.", content.name(on)),
+        Event::LetGo { verb, on } => format!("LET GO: {verb}, {}. Too soon, so nothing has changed.", content.name(on)),
+        Event::Became { on, is } => format!("{} is now {is}.", name(on)),
+        Event::CameToRest { thing, at } => format!("{} comes to rest at {:.1}, {:.1}.", name(thing), at.x, at.y),
+        Event::Heard { from, sound } => format!("SOUND: {sound}. Look to {}.", content.name(from)),
+        Event::LightChanged { to } => format!("The light turns to {}.", light(*to)),
         Event::Ordered { who, doing, why } => format!("{} is {doing}. {why}", name(who)),
         Event::Arrived { who, at } if who == HERO => format!("He gets to {}.", content.name(at)),
         Event::SceneBroken { .. } => "They look away. The scene will start again.".to_owned(),
@@ -46,10 +58,18 @@ fn event(content: &Content, event: &Event) -> Option<String> {
     })
 }
 
+/// Options in words get the number that `choose` takes. The rest are to look at.
 fn list(content: &Content, options: &[String]) -> String {
-    let lines: Vec<String> = options.iter().map(|id| format!("             {id:<10} {}", content.name(id))).collect();
+    let lines = options.iter().enumerate().map(|(index, id)| match content.words(id) {
+        Some(words) => format!("             {}. {words}", index + 1),
+        None => format!("             look at {id:<9} {}", content.name(id)),
+    });
 
-    lines.join("\n")
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+fn light(time: TimeOfDay) -> String {
+    serde_json::json!(time).as_str().unwrap_or_default().replace('_', " ")
 }
 
 /// What a player needs to know to take the next step.
@@ -57,8 +77,13 @@ pub(crate) fn moment(content: &Content, state: &State) -> String {
     let view = state.view(content);
     let mut lines = Vec::new();
 
-    let light = serde_json::json!(view.time_of_day).as_str().unwrap_or_default().replace('_', " ");
-    lines.push(format!("--- {:.1} s, day {}, {light}, in {}", view.seconds, view.day, content.place(state).name));
+    lines.push(format!(
+        "--- {:.1} s, day {}, {}, in {}",
+        view.seconds,
+        view.day,
+        light(view.time_of_day),
+        content.place(state).name
+    ));
 
     if let Some(hero) = view.cast.iter().find(|person| person.id == HERO) {
         let sees = hero.looking_at.as_deref().map_or("nothing in particular", |id| content.name(id));
@@ -76,6 +101,11 @@ pub(crate) fn moment(content: &Content, state: &State) -> String {
         ));
     }
 
+    for thing in &view.things {
+        let is = thing.is.as_ref().map(|is| format!(" is {is}")).unwrap_or_default();
+        lines.push(format!("{}{is}, at {:.1}, {:.1}", name(content, &thing.id), thing.at.x, thing.at.y));
+    }
+
     for quest in &view.quests {
         lines.push(format!("Quest: {}, at \"{}\". {}", quest.title, quest.step, quest.journal.join(" ")));
     }
@@ -85,14 +115,29 @@ pub(crate) fn moment(content: &Content, state: &State) -> String {
             content.line(&scene.at).map(|line| format!("{} is saying: \"{}\"", name(content, &line.who), line.says)),
         );
 
-        if !scene.options.is_empty() {
-            lines.push(format!("Choose one by looking at it: {}", scene.options.join(", ")));
-        }
+        lines.extend(scene.options.iter().enumerate().map(|(index, option)| {
+            let mark = if option.current { '>' } else { ' ' };
+
+            match &option.words {
+                Some(words) => format!("  {mark} {}. {words}", index + 1),
+                None => format!("  {mark} look at {}", option.id),
+            }
+        }));
     }
 
-    if let Some(prompt) = view.prompt {
-        lines.push(format!("[use] {}  ({})", prompt.text, prompt.target));
+    if let Some([held, whole]) = view.held_seconds {
+        lines.push(format!("The button is down: {held:.1} of {whole:.1} s. `release` lets go."));
     }
+
+    // Naming the verb only helps when there is more than one.
+    let several = view.prompts.len() > 1;
+
+    lines.extend(view.prompts.iter().map(|prompt| {
+        let button = if prompt.hold_ticks > 0 { "hold" } else { "use" };
+        let verb = if several { format!(" {}", prompt.verb) } else { String::new() };
+
+        format!("[{button}{verb}] {}  ({})", prompt.text, prompt.target)
+    }));
 
     if !view.free {
         lines.push("He has to stay for this. He can look.".to_owned());
@@ -133,6 +178,7 @@ fn moving(content: &Content, person: &PersonView) -> String {
     let how = match person.pace {
         None => return format!("standing still for {:.1} s", person.still_seconds),
         Some(Pace::Walk) => "walking",
+        Some(Pace::Trot) => "trotting",
         Some(Pace::Run) => "running",
     };
     let heading = person.heading.as_ref().map(ToString::to_string).unwrap_or_default();

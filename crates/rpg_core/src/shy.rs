@@ -1,10 +1,15 @@
-//! Shy leaves fold when something fast comes near, and open when nothing moves.
+//! Shy leaves fold when something fast comes near or anything touches them, and
+//! open when nothing moves.
 
 use crate::state::{Leaf, Plants};
 use crate::{Event, Vec3, ticks};
 
 /// How near counts, in metres.
 const NEAR: f64 = 4.0;
+
+/// How close is touching, in metres. A person who stops to lift a leaf stays well
+/// outside it.
+const TOUCH: f64 = 0.35;
 
 /// How fast frightens them, in metres a second. Between a walk and a run.
 const FAST: f64 = 2.0;
@@ -15,26 +20,57 @@ const STILL_SECONDS: f64 = 6.0;
 /// How long after that each of the others waits. They open one at a time.
 const ONE_AT_A_TIME_SECONDS: f64 = 0.5;
 
-/// Somebody on the move this tick.
-pub(crate) struct Mover {
+/// Somebody a leaf might feel this tick.
+pub(crate) struct Body {
     pub(crate) who: String,
     pub(crate) at: Vec3,
+    /// In metres a second. 0 when they stand still.
     pub(crate) speed: f64,
 }
 
-/// Lets one group of leaves feel this tick's footsteps.
-///
-/// The group acts as one: feet near any leaf are felt by all of them.
-pub(crate) fn react(id: &str, plants: &mut Plants, roots: &[Vec3], movers: &[Mover], events: &mut Vec<Event>) {
-    let near = |mover: &&Mover| roots.iter().any(|root| root.distance(mover.at) <= NEAR);
+/// Where a group of leaves is.
+#[derive(Clone, Copy)]
+pub(crate) enum Roots<'a> {
+    /// In the ground, one place for each leaf.
+    Ground(&'a [Vec3]),
+    /// In somebody's cupped hands, where nothing can brush against it.
+    Hands(Vec3),
+}
 
-    if let Some(mover) = movers.iter().filter(near).find(|mover| mover.speed >= FAST) {
-        startle(id, plants, &mover.who, events);
-        return;
+impl Roots<'_> {
+    /// How far a body is from the nearest leaf that is still there.
+    fn distance(self, leaves: &[Leaf], at: Vec3) -> f64 {
+        match self {
+            Self::Hands(hands) => hands.distance(at),
+            Self::Ground(roots) => leaves
+                .iter()
+                .zip(roots)
+                .filter(|(leaf, _)| **leaf != Leaf::Taken)
+                .fold(f64::INFINITY, |nearest, (_, root)| nearest.min(root.distance(at))),
+        }
+    }
+}
+
+/// Lets one group of leaves feel everybody near it.
+///
+/// The group acts as one: whatever one leaf feels, they all do.
+pub(crate) fn react(id: &str, plants: &mut Plants, roots: Roots<'_>, bodies: &[Body], events: &mut Vec<Event>) {
+    let mut is_calm = true;
+
+    for body in bodies {
+        let distance = roots.distance(&plants.leaves, body.at);
+        let is_touching = distance < TOUCH && matches!(roots, Roots::Ground(_));
+
+        if is_touching || (distance <= NEAR && body.speed >= FAST) {
+            startle(id, plants, &body.who, events);
+            return;
+        }
+
+        is_calm &= distance > NEAR || body.speed == 0.0;
     }
 
     // Walking past does not shut an open leaf, but it does not calm a shut one.
-    if movers.iter().any(|mover| near(&mover)) {
+    if !is_calm {
         plants.still_ticks = 0;
         return;
     }

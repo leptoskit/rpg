@@ -10,8 +10,9 @@ use serde::Deserialize;
 use super::{Obstacle, Patch, Place, Problem, Report, Spot, Step, Thing};
 use crate::condition::Condition;
 use crate::geometry::Shape;
-use crate::scene::{Beat, Choice, Line};
-use crate::{Order, Pace, Vec3, ticks};
+use crate::scene::{Beat, Choice, Line, Pick, Wait};
+use crate::verb::{REACH, Verb};
+use crate::{Order, Pace, TimeOfDay, Vec3, ticks};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -30,6 +31,8 @@ pub(super) struct PlaceFile {
     patches: Vec<PatchEntry>,
     #[serde(default, rename = "obstacle")]
     obstacles: Vec<ObstacleEntry>,
+    #[serde(default, rename = "verb")]
+    verbs: Vec<VerbEntry>,
 }
 
 #[derive(Deserialize)]
@@ -45,10 +48,33 @@ struct PatchEntry {
     id: String,
     name: String,
     gives: String,
+    leaves: Vec<[f64; 2]>,
+}
+
+/// Something that can be done to something: see [`crate::verb`].
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct VerbEntry {
+    id: String,
+    on: String,
+    verb: String,
     prompt: String,
     #[serde(default)]
-    take_when: Vec<String>,
-    leaves: Vec<[f64; 2]>,
+    when: Vec<String>,
+    #[serde(default = "arm")]
+    reach: f64,
+    #[serde(default)]
+    hold: f64,
+    meanwhile: Option<String>,
+    becomes: Option<String>,
+    #[serde(default)]
+    even_held: bool,
+    #[serde(default)]
+    then: Vec<BeatEntry>,
+}
+
+fn arm() -> f64 {
+    REACH
 }
 
 #[derive(Deserialize)]
@@ -68,6 +94,8 @@ pub(super) struct QuestFile {
     pub(super) quest: QuestEntry,
     #[serde(default)]
     pub(super) flags: BTreeMap<String, String>,
+    #[serde(default, rename = "verb")]
+    pub(super) verbs: Vec<VerbEntry>,
     #[serde(default, rename = "scene")]
     pub(super) scenes: Vec<SceneEntry>,
 }
@@ -97,12 +125,15 @@ pub(super) struct SceneEntry {
 pub(super) struct BeatEntry {
     line: Option<String>,
     choice: Option<String>,
-    hold_still: Option<String>,
+    wait: Option<String>,
     quest: Option<String>,
     set: Option<String>,
     give: Option<String>,
     take: Option<String>,
     order: Option<String>,
+    becomes: Option<String>,
+    hear: Option<String>,
+    light: Option<TimeOfDay>,
 
     who: Option<String>,
     says: Option<String>,
@@ -110,9 +141,16 @@ pub(super) struct BeatEntry {
     seconds: Option<f64>,
     prompt: Option<String>,
     options: Vec<OptionEntry>,
+    until: Vec<String>,
+    free: bool,
     step: Option<String>,
+    on: Option<String>,
+    sound: Option<String>,
+    enters: Option<String>,
     route: Vec<String>,
     pace: Option<Pace>,
+    look: Option<String>,
+    follow: Option<String>,
     doing: Option<String>,
     why: Option<String>,
 }
@@ -120,7 +158,10 @@ pub(super) struct BeatEntry {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct OptionEntry {
+    #[serde(default)]
     look: Vec<String>,
+    id: Option<String>,
+    words: Option<String>,
     #[serde(default)]
     beats: Vec<BeatEntry>,
 }
@@ -159,7 +200,8 @@ pub(super) fn read_conditions(at: &str, when: &[String], report: &mut Report<'_>
     conditions
 }
 
-pub(super) fn read_place(entry: PlaceFile, report: &mut Report<'_>) -> Place {
+/// The map, and whatever can be done to the things on it.
+pub(super) fn read_place(entry: PlaceFile, report: &mut Report<'_>) -> (Place, Vec<VerbEntry>) {
     let mut spots = BTreeMap::new();
     let mut things = BTreeMap::new();
     let mut patches = BTreeMap::new();
@@ -180,11 +222,10 @@ pub(super) fn read_place(entry: PlaceFile, report: &mut Report<'_>) -> Place {
     }
 
     for patch in entry.patches {
-        let take_when = read_conditions(&patch.id, &patch.take_when, report);
         let leaves = patch.leaves.iter().map(|[x, y]| Vec3::new(*x, *y, 0.0)).collect();
 
         let id = patch.id.clone();
-        let patch = Patch { name: patch.name, gives: patch.gives, prompt: patch.prompt, take_when, leaves };
+        let patch = Patch { name: patch.name, gives: patch.gives, leaves };
 
         if patches.insert(id.clone(), patch).is_some() {
             report.add(&id, "two patches have this id");
@@ -211,7 +252,46 @@ pub(super) fn read_place(entry: PlaceFile, report: &mut Report<'_>) -> Place {
 
     let paths = entry.paths.into_iter().map(|path| (path.id, path.spots)).collect();
 
-    Place { name: entry.name, size: entry.size, spots, paths, things, patches, obstacles }
+    (Place { name: entry.name, size: entry.size, spots, paths, things, patches, obstacles }, entry.verbs)
+}
+
+pub(super) fn read_verbs(entries: Vec<VerbEntry>, report: &mut Report<'_>) -> Vec<Verb> {
+    let mut verbs = Vec::new();
+
+    for entry in entries {
+        let when = read_conditions(&entry.id, &entry.when, report);
+        let mut then = Vec::new();
+        read_beats(&entry.id, entry.then, &mut then, report);
+
+        if entry.verb.is_empty() || entry.verb.contains(char::is_whitespace) {
+            report.add(&entry.id, "`verb` is one word");
+        }
+
+        if !(0.0..=600.0).contains(&entry.hold) || !(0.0..=600.0).contains(&entry.reach) {
+            report.add(&entry.id, "`hold` and `reach` must be between 0 and 600");
+        }
+
+        if entry.meanwhile.is_some() && entry.hold == 0.0 {
+            report.add(&entry.id, "`meanwhile` is for a verb with a `hold`");
+        }
+
+        verbs.push(Verb {
+            id: entry.id,
+            file: report.file.to_owned(),
+            on: entry.on,
+            verb: entry.verb,
+            prompt: entry.prompt,
+            when,
+            reach: entry.reach,
+            ticks: ticks(entry.hold),
+            meanwhile: entry.meanwhile,
+            becomes: entry.becomes,
+            even_held: entry.even_held,
+            then,
+        });
+    }
+
+    verbs
 }
 
 /// Lays nested beats out in one list. Each option's beats end with a jump to
@@ -220,6 +300,7 @@ pub(super) fn read_beats(scene: &str, entries: Vec<BeatEntry>, beats: &mut Vec<B
     for mut entry in entries {
         let options = std::mem::take(&mut entry.options);
         let at = entry.name().unwrap_or(scene).to_owned();
+        let until = read_conditions(&at, &std::mem::take(&mut entry.until), report);
 
         let beat = match entry.read() {
             Ok(beat) => beat,
@@ -229,13 +310,24 @@ pub(super) fn read_beats(scene: &str, entries: Vec<BeatEntry>, beats: &mut Vec<B
             }
         };
 
-        let Beat::Choice(mut choice) = beat else {
-            if !options.is_empty() {
-                report.add(&at, "only a choice can have options");
-            }
+        if !matches!(beat, Beat::Wait(_)) && !until.is_empty() {
+            report.add(&at, "only a wait has an `until`");
+        }
 
-            beats.push(beat);
-            continue;
+        let mut choice = match beat {
+            Beat::Choice(choice) => choice,
+            Beat::Wait(wait) => {
+                beats.push(Beat::Wait(Wait { until, ..wait }));
+                continue;
+            }
+            beat => {
+                if !options.is_empty() {
+                    report.add(&at, "only a choice can have options");
+                }
+
+                beats.push(beat);
+                continue;
+            }
         };
 
         if options.is_empty() {
@@ -247,14 +339,23 @@ pub(super) fn read_beats(scene: &str, entries: Vec<BeatEntry>, beats: &mut Vec<B
         beats.push(Beat::Choice(choice.clone()));
 
         for option in options {
-            if option.look.is_empty() {
-                report.add(&at, "an option needs something to look at");
-            }
+            let ids = match (option.id, &option.words) {
+                (Some(id), Some(_)) if option.look.is_empty() => vec![id],
+                (None, None) if !option.look.is_empty() => option.look,
+                _ => {
+                    report.add(&at, "an option needs either `look`, or an `id` and `words`");
+                    Vec::new()
+                }
+            };
 
-            choice.options.push((option.look, beats.len()));
+            choice.options.push(Pick { ids, words: option.words, first: beats.len() });
             read_beats(scene, option.beats, beats, report);
             ends.push(beats.len());
             beats.push(Beat::Jump(0));
+        }
+
+        if choice.is_a_list() && choice.options.iter().any(|option| option.words.is_none()) {
+            report.add(&at, "the options have to be all things to look at, or all words");
         }
 
         let rejoin = beats.len();
@@ -270,18 +371,31 @@ pub(super) fn read_beats(scene: &str, entries: Vec<BeatEntry>, beats: &mut Vec<B
 impl BeatEntry {
     /// The id to name in an error.
     fn name(&self) -> Option<&str> {
-        self.line.as_deref().or(self.choice.as_deref()).or(self.hold_still.as_deref())
+        self.line.as_deref().or(self.choice.as_deref()).or(self.wait.as_deref())
     }
 
     fn read(self) -> Result<Beat, String> {
         let need = |field: Option<String>, name: &str| {
             field.filter(|text| !text.trim().is_empty()).ok_or_else(|| format!("`{name}` is missing or empty"))
         };
-        let kinds =
-            [&self.line, &self.choice, &self.hold_still, &self.quest, &self.set, &self.give, &self.take, &self.order];
+        let kinds = [
+            &self.line,
+            &self.choice,
+            &self.wait,
+            &self.quest,
+            &self.set,
+            &self.give,
+            &self.take,
+            &self.order,
+            &self.becomes,
+            &self.hear,
+        ];
 
-        if kinds.into_iter().flatten().count() != 1 {
-            return Err("a beat is exactly one of: line, choice, hold_still, quest, set, give, take, order".to_owned());
+        if kinds.into_iter().flatten().count() + usize::from(self.light.is_some()) != 1 {
+            return Err(
+                "a beat is exactly one of: line, choice, wait, quest, set, give, take, order, becomes, hear, light"
+                    .to_owned(),
+            );
         }
 
         if self.seconds.is_some_and(|seconds| !(0.0..=600.0).contains(&seconds)) {
@@ -299,10 +413,11 @@ impl BeatEntry {
             return Ok(Beat::Choice(Choice { id, prompt: need(self.prompt, "prompt")?, options: Vec::new() }));
         }
 
-        if let Some(id) = self.hold_still {
-            let seconds = self.seconds.ok_or("`seconds` is missing")?;
+        if let Some(id) = self.wait {
+            let ticks = self.seconds.map_or(1, ticks).max(1);
 
-            return Ok(Beat::HoldStill { id, ticks: ticks(seconds).max(1) });
+            // Whoever reads the scene puts in what it waits for.
+            return Ok(Beat::Wait(Wait { id, until: Vec::new(), ticks, free: self.free }));
         }
 
         if let Some(quest) = self.quest {
@@ -313,11 +428,25 @@ impl BeatEntry {
             let order = Order {
                 route: self.route,
                 pace: self.pace.unwrap_or(Pace::Walk),
+                look: self.look,
+                follow: self.follow,
                 doing: need(self.doing, "doing")?,
                 why: need(self.why, "why")?,
             };
 
-            return Ok(Beat::Order { who, order });
+            return Ok(Beat::Order { who, enters: self.enters, order });
+        }
+
+        if let Some(is) = self.becomes {
+            return Ok(Beat::Becomes { on: need(self.on, "on")?, is });
+        }
+
+        if let Some(from) = self.hear {
+            return Ok(Beat::Hear { from, sound: need(self.sound, "sound")? });
+        }
+
+        if let Some(time) = self.light {
+            return Ok(Beat::Light(time));
         }
 
         let simple = self.set.map(Beat::Remember).or(self.give.map(Beat::Give)).or(self.take.map(Beat::Take));

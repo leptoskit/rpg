@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "title": "At Mum's wall",
+  "about": "Golden hour, and Mum with white paint to the elbow. Walk up to her. The choice is which mark to ask about.",
+  "state": {
+    "place": "village",
+    "day": 1,
+    "time_of_day": "golden_hour",
+    "seed": 1612,
+    "cast": {
+      "hero": { "at": "home_west", "look": "mum", "carrying": [{ "item": "board_seed" }] },
+      "mum": {
+        "at": "west_wall",
+        "look": "painted_wall",
+        "order": {
+          "look": "painted_wall",
+          "doing": "painting, white to the elbow",
+          "why": "To finish one wall, exactly as she sees it, before the rains take it."
+        }
+      },
+      "uyai": {
+        "at": "under_the_paint",
+        "look": "mum",
+        "order": {
+          "look": "mum",
+          "doing": "sitting against the wall with a painted nose",
+          "why": "It is the best place to watch from."
+        }
+      },
+      "dad": {
+        "at": "by_the_net",
+        "look": "gift",
+        "order": {
+          "look": "gift",
+          "doing": "carving something long, with his thumb along the wood",
+          "why": "It was promised for yesterday."
+        }
+      },
+      "goat": { "at": "far_bank", "grazes_at": "far_bank" },
+      "efiong": {
+        "at": "efiong_canoe",
+        "order": { "doing": "singing, off key", "why": "Nobody has ever told him." }
+      },
+      "etebom": {
+        "at": "etebom_step",
+        "order": {
+          "doing": "kneeling beside a small plant",
+          "why": "He asked for it, so he may as well keep it."
+        }
+      },
+      "nkoyo": { "at": "nkoyo_seat", "look": "board" }
+    },
+    "plants": {
+      "leaf_patch": { "leaves": ["open", "taken", "open", "open", "open", "open"], "startled": { "goat": 1 } }
+    },
+    "quests": {
+      "q1": "done",
+      "q2": "home"
+    },
+    "flags": ["shy_leaf_planted"],
+    "scenes_done": ["q1_planting", "q2_home_calls"]
+  }
+}

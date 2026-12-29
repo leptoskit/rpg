@@ -1,0 +1,150 @@
+{
+ "version": 1,
+ "title": "The start of Quest 1",
+ "about": "Two old people and a board game. The boy can only look, until he says the wrong thing.",
+ "state": {
+  "place": "village",
+  "day": 1,
+  "time_of_day": "afternoon",
+  "seed": 1612,
+  "tick": 1622,
+  "cast": {
+   "efiong": {
+    "at": [
+     100.0,
+     134.0,
+     0.0
+    ],
+    "facing": [
+     0.0,
+     -1.0,
+     0.0
+    ],
+    "look": null,
+    "going": null,
+    "still_ticks": 1622,
+    "carrying": [],
+    "order": null,
+    "grazes_at": null
+   },
+   "etebom": {
+    "at": [
+     93.2,
+     125.2,
+     0.0
+    ],
+    "facing": [
+     -0.16439898730535918,
+     -0.9863939238321434,
+     0.0
+    ],
+    "look": "board",
+    "going": null,
+    "still_ticks": 1622,
+    "carrying": [],
+    "order": null,
+    "grazes_at": null
+   },
+   "goat": {
+    "at": [
+     88.0,
+     120.5,
+     0.0
+    ],
+    "facing": [
+     0.0,
+     -1.0,
+     0.0
+    ],
+    "look": null,
+    "going": null,
+    "still_ticks": 1622,
+    "carrying": [],
+    "order": null,
+    "grazes_at": null
+   },
+   "hero": {
+    "at": [
+     91.9,
+     124.0,
+     0.0
+    ],
+    "facing": [
+     0.9908301680442981,
+     -0.1351132047333192,
+     0.0
+    ],
+    "look": "pit_big",
+    "going": null,
+    "still_ticks": 1622,
+    "carrying": [],
+    "order": null,
+    "grazes_at": null
+   },
+   "mum": {
+    "at": [
+     60.0,
+     126.0,
+     0.0
+    ],
+    "facing": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "look": "home",
+    "going": null,
+    "still_ticks": 1622,
+    "carrying": [],
+    "order": null,
+    "grazes_at": null
+   },
+   "nkoyo": {
+    "at": [
+     93.2,
+     122.8,
+     0.0
+    ],
+    "facing": [
+     -0.16439898730535918,
+     0.9863939238321434,
+     0.0
+    ],
+    "look": "board",
+    "going": null,
+    "still_ticks": 1622,
+    "carrying": [],
+    "order": null,
+    "grazes_at": null
+   }
+  },
+  "plants": {
+   "leaf_patch": {
+    "leaves": [
+     "open",
+     "open",
+     "open",
+     "open",
+     "open",
+     "open"
+    ],
+    "still_ticks": 1622,
+    "startled": {}
+   }
+  },
+  "quests": {
+   "q1": "listen"
+  },
+  "flags": [],
+  "scenes_done": [],
+  "scene": {
+   "scene": "q1_the_step",
+   "at": "Q1-110",
+   "ticks_left": 190
+  }
+ },
+ "history": {
+  "actions": [],
+  "events": []
+ }
+}

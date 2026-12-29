@@ -2,13 +2,11 @@
 
 use crate::geometry::settle;
 use crate::scene::Beat;
-use crate::shy::{self, Mover};
+use crate::shy::{self, Body, Roots};
 use crate::{
-    Action, Carried, Content, Event, Going, HERO, Heading, Leaf, Pace, Plants, State, TICKS_PER_SECOND, Vec3, ticks,
+    Action, Character, Content, Event, Going, HERO, Heading, Highlight, Leaf, Order, Pace, State, TICKS_PER_SECOND,
+    Thing, Vec3, ticks,
 };
-
-/// How far an animal wanders from the spot it grazes at, in centimetres.
-const GRAZE_CENTIMETRES: u32 = 200;
 
 /// How close to stop beside a person, a thing or a leaf, in metres.
 const BESIDE: f64 = 0.9;
@@ -17,11 +15,17 @@ const BESIDE: f64 = 0.9;
 /// rounding could say that somebody who has arrived is not there.
 const INSIDE: f64 = 0.01;
 
+/// How far behind somebody has to be before they walk to catch up, and then
+/// run, in metres.
+const LAGGING: [f64; 2] = [1.6, 5.0];
+
 /// Where somebody is headed this tick.
 struct Aim {
     direction: Vec3,
     /// How much further, in metres, unless they have only been given a direction.
     left: Option<f64>,
+    /// How far up it is, or down.
+    rise: f64,
 }
 
 impl State {
@@ -41,8 +45,15 @@ impl State {
         self.follow_orders(content);
         self.move_everyone(content, &mut events);
         self.turn_heads(content);
+        self.keep_pressing(content, &mut events);
         self.feel_footsteps(content, &mut events);
         self.play_scenes(content, &mut events);
+
+        // Again, for whoever has just been told to look at something else.
+        if !events.is_empty() {
+            self.turn_heads(content);
+        }
+
         self.tick += 1;
 
         events
@@ -57,17 +68,26 @@ impl State {
                     return Err("he has to stay for this scene. He can look, but not walk".to_owned());
                 }
 
+                if matches!(going.heading, Heading::Direction(to) if Vec3::default().direction_to(to).is_none()) {
+                    return Err("he cannot walk straight up".to_owned());
+                }
+
                 let hero = self.hero_mut();
                 hero.going = Some(going.clone());
                 hero.look = None;
+                hero.sits_on = None;
             }
             Action::Stop => self.hero_mut().going = None,
             Action::Look(heading) => {
                 self.check_heading(content, heading)?;
                 self.hero_mut().look = Some(heading.clone());
             }
-            Action::Use => self.use_prompt(content, events)?,
-            Action::Next => self.skip_line(content)?,
+            Action::Use(verb) => self.press(content, verb.as_deref(), false, events)?,
+            Action::Hold(verb) => self.press(content, verb.as_deref(), true, events)?,
+            Action::Release => self.let_go(content, events),
+            Action::Choose(highlight) => self.light_up(content, *highlight)?,
+            Action::Rest { thing, at } => self.come_to_rest(content, thing, *at, events)?,
+            Action::Next => self.hurry(content)?,
         }
 
         Ok(())
@@ -85,44 +105,31 @@ impl State {
         Ok(())
     }
 
-    fn use_prompt(&mut self, content: &Content, events: &mut Vec<Event>) -> Result<(), String> {
-        let prompt = self.prompt(content).ok_or("there is nothing to use here")?;
-
-        let Some(choice) = self.choice(content) else {
-            return self.lift_leaf(content, &prompt.target, events);
+    fn light_up(&mut self, content: &Content, highlight: Highlight) -> Result<(), String> {
+        let choice = self.choice(content).filter(|choice| choice.is_a_list());
+        let (Some(choice), Some(playing)) = (choice, &mut self.scene) else {
+            return Err("there is no list to choose from".to_owned());
         };
 
-        let (scene, _) = self.now_playing(content).ok_or("no scene is playing")?;
-        let picked = choice.options.iter().find(|(look, _)| look.contains(&prompt.target));
-        let (_, first) = picked.ok_or("that is not one of the options")?;
+        let count = choice.options.len();
 
-        events.push(Event::Chose { choice: choice.id.clone(), picked: prompt.target });
-        self.run_scene(scene, *first, events);
-
-        Ok(())
-    }
-
-    fn lift_leaf(&mut self, content: &Content, patch: &str, events: &mut Vec<Event>) -> Result<(), String> {
-        let hands = self.hero().at;
-        let entry = content.place(self).patches.get(patch).ok_or("there are no leaves here")?;
-        let plants = self.plants.get_mut(patch).ok_or("there are no leaves here")?;
-        let nearest = nearest_leaf(plants, &entry.leaves, hands, true).ok_or("no leaf here is open")?;
-
-        plants.leaves[nearest] = Leaf::Taken;
-
-        // It takes both hands, so he stops to do it.
-        let hero = self.hero_mut();
-        hero.going = None;
-        hero.carrying.push(Carried { item: entry.gives.clone(), plant: Some(Plants::open(1)) });
-        events.push(Event::Gained { item: entry.gives.clone() });
+        playing.current = match highlight {
+            Highlight::Up => (playing.current + count - 1) % count,
+            Highlight::Down => (playing.current + 1) % count,
+            Highlight::Number(number) if (1..=count).contains(&number) => number - 1,
+            Highlight::Number(number) => return Err(format!("there is no option {number}. There are {count}")),
+        };
 
         Ok(())
     }
 
-    fn skip_line(&mut self, content: &Content) -> Result<(), String> {
+    fn hurry(&mut self, content: &Content) -> Result<(), String> {
+        let is_held = self.is_held(content);
         let is_a_line = self.now_playing(content).is_some_and(|(scene, at)| matches!(scene.beats[at], Beat::Line(_)));
 
         match &mut self.scene {
+            Some(playing) if is_a_line && is_held => playing.hurry = true,
+            // He is walking about, and hurrying would carry him past things.
             Some(playing) if is_a_line => playing.ticks_left = 1,
             _ => return Err("nobody is speaking".to_owned()),
         }
@@ -132,44 +139,71 @@ impl State {
 
     /// Everyone but the hero decides where to go next.
     fn follow_orders(&mut self, content: &Content) {
-        let mut decisions = Vec::new();
-
-        for (who, person) in self.cast.iter().filter(|(who, person)| *who != HERO && person.going.is_none()) {
-            let going = match &person.order {
-                Some(order) => {
-                    order.route.first().map(|next| Going { heading: Heading::Toward(next.clone()), pace: order.pace })
-                }
-                None => self.graze(content, who),
-            };
-
-            if let Some(going) = going {
-                decisions.push((who.clone(), going));
-            }
-        }
+        let others = self.cast.iter().filter(|(who, _)| *who != HERO);
+        let decisions: Vec<(String, Option<Going>)> =
+            others.filter_map(|(who, person)| Some((who.clone(), self.decide(content, who, person)?))).collect();
 
         for (who, going) in decisions {
             if let Some(person) = self.cast.get_mut(&who) {
-                person.going = Some(going);
+                person.going = going;
             }
         }
+    }
+
+    /// Where somebody goes from now on, if they change their mind. `Some(None)`
+    /// is to stop.
+    fn decide(&self, content: &Content, who: &str, person: &Character) -> Option<Option<Going>> {
+        match (&person.order, &person.going) {
+            (Some(Order { follow: Some(whom), route, .. }), _) if route.is_empty() => {
+                self.keep_up(content, who, person, whom)
+            }
+            (_, Some(_)) => None,
+            (Some(order), None) => {
+                Some(Some(Going { heading: Heading::toward(order.route.first()?), pace: order.pace }))
+            }
+            (None, None) => self.graze(content, who).map(Some),
+        }
+    }
+
+    /// Walks after somebody, runs when they get away, and stops beside them.
+    fn keep_up(&self, content: &Content, who: &str, person: &Character, whom: &str) -> Option<Option<Going>> {
+        // She thinks that if she can't see him, he can't see her.
+        if self.is_hiding(content, who) {
+            return person.going.is_some().then_some(None);
+        }
+
+        let behind = self.distance(content, who, whom)?;
+        let [walk, run] = LAGGING;
+
+        if person.going.is_none() && behind <= walk {
+            return None;
+        }
+
+        let going = Going { heading: Heading::toward(whom), pace: if behind > run { Pace::Run } else { Pace::Walk } };
+
+        (person.going.as_ref() != Some(&going)).then_some(Some(going))
+    }
+
+    /// Whether a follower who hides when she is looked at is being looked at.
+    pub(crate) fn is_hiding(&self, content: &Content, who: &str) -> bool {
+        let hides = content.cast.get(who).is_some_and(|entry| entry.when_seen.is_some());
+        let follows = || self.cast.get(who)?.order.as_ref()?.follow.as_ref();
+
+        hides && follows().is_some() && self.looking_at(content, HERO) == Some(who)
     }
 
     /// Chews for a while, then picks somewhere near to chew next.
     fn graze(&self, content: &Content, who: &str) -> Option<Going> {
         let person = self.cast.get(who)?;
-        let around = content.place(self).spots.get(person.grazes_at.as_ref()?)?.at;
+        let spot = content.place(self).spots.get(person.grazes_at.as_ref()?)?;
         let has_chewed = person.still_ticks >= ticks(2.0) && person.still_ticks.is_multiple_of(TICKS_PER_SECOND);
 
         if !has_chewed || self.roll(who, 3) != 0 {
             return None;
         }
 
-        let offset = |axis: &str| {
-            let centimetres = self.roll(&format!("{who} {axis}"), GRAZE_CENTIMETRES * 2 + 1);
-
-            (f64::from(centimetres) - f64::from(GRAZE_CENTIMETRES)) / 100.0
-        };
-        let to = Vec3::new(around.x + offset("east"), around.y + offset("north"), around.z);
+        let offset = |axis: &str| spot.radius * (f64::from(self.roll(&format!("{who} {axis}"), 201)) / 100.0 - 1.0);
+        let to = Vec3::new(spot.at.x + offset("east"), spot.at.y + offset("north"), spot.at.z);
 
         Some(Going { heading: Heading::Point(to), pace: Pace::Walk })
     }
@@ -178,7 +212,7 @@ impl State {
         let place = content.place(self);
         // Everybody aims before anybody moves, so nobody gains by going first.
         let aims: Vec<Option<Aim>> =
-            self.cast.values().map(|person| self.aim(content, person.at, person.going.as_ref())).collect();
+            self.cast.iter().map(|(who, person)| self.aim(content, who, person.at, person.going.as_ref())).collect();
 
         for ((who, person), aim) in self.cast.iter_mut().zip(aims) {
             let Some(going) = &person.going else {
@@ -193,9 +227,18 @@ impl State {
 
             if let Some(aim) = &aim {
                 let reach = aim.left.map_or(stride, |left| left.clamp(0.0, stride));
-                let shapes = place.obstacles.iter().map(|obstacle| &obstacle.shape);
+                let mut to = person.at.along(aim.direction, reach);
 
-                person.at = settle(person.at.along(aim.direction, reach), shapes, place.size);
+                if let Some(left) = aim.left {
+                    to.z += aim.rise * (reach / left);
+                }
+
+                // Walls only stop those on the ground. A goat on her way up one
+                // is not.
+                let is_up = person.at.z > 0.0 || aim.rise > 0.0;
+                let shapes = place.obstacles.iter().filter(|_| !is_up).map(|obstacle| &obstacle.shape);
+
+                person.at = settle(to, shapes, place.size);
                 person.facing = aim.direction;
 
                 if aim.left.is_none_or(|left| left > stride) {
@@ -217,18 +260,26 @@ impl State {
                 order.route.remove(0);
             }
 
-            // A grazing animal forgets what it was told as soon as it is there.
-            if order.route.is_empty() && content.cast.get(who).is_some_and(|entry| entry.grazes) {
+            // A grazing animal forgets what it was told as soon as it is there,
+            // unless there is something worth staring at.
+            let forgets = order.look.is_none() && content.cast.get(who).is_some_and(|entry| entry.grazes);
+
+            if order.route.is_empty() && forgets {
                 person.grazes_at = Some(at);
                 person.order = None;
             }
+
+            person.look_when_there();
         }
     }
 
     /// `None` when they are already there.
-    fn aim(&self, content: &Content, from: Vec3, going: Option<&Going>) -> Option<Aim> {
-        let (to, radius) = match &going?.heading {
-            Heading::Direction(direction) => return Some(Aim { direction: *direction, left: None }),
+    fn aim(&self, content: &Content, who: &str, from: Vec3, going: Option<&Going>) -> Option<Aim> {
+        let heading = &going?.heading;
+        let (to, radius) = match heading {
+            Heading::Direction(to) => {
+                return Some(Aim { direction: Vec3::default().direction_to(*to)?, left: None, rise: 0.0 });
+            }
             Heading::Point(to) => (*to, INSIDE),
             Heading::Toward(id) => self.find(content, id, from)?,
         };
@@ -238,7 +289,11 @@ impl State {
             return None;
         }
 
-        Some(Aim { direction: from.direction_to(to)?, left: Some(left) })
+        // Only a spot can be up high, and the boy is not allowed on the roof.
+        let is_a_spot = matches!(heading, Heading::Toward(id) if content.place(self).spots.contains_key(id));
+        let rise = if is_a_spot && who != HERO { to.z - from.z } else { 0.0 };
+
+        Some(Aim { direction: from.direction_to(to)?, left: Some(left), rise })
     }
 
     /// Points people at whatever they are looking at on purpose.
@@ -248,8 +303,8 @@ impl State {
             .values()
             .map(|person| match person.look.as_ref()? {
                 Heading::Direction(direction) => Some(*direction),
-                Heading::Point(to) => person.at.direction_to(*to),
-                Heading::Toward(id) => person.at.direction_to(self.find(content, id, person.at)?.0),
+                Heading::Point(to) => person.at.look_to(*to),
+                Heading::Toward(id) => person.at.look_to(self.find(content, id, person.at)?.0),
             })
             .collect();
 
@@ -260,28 +315,29 @@ impl State {
 
     fn feel_footsteps(&mut self, content: &Content, events: &mut Vec<Event>) {
         let place = content.place(self);
-        let movers: Vec<Mover> = self
+        let bodies: Vec<Body> = self
             .cast
             .iter()
             .filter_map(|(who, person)| {
-                let speed = content.cast.get(who)?.speed(person.going.as_ref()?.pace);
+                let entry = content.cast.get(who)?;
+                let speed = person.going.as_ref().map_or(0.0, |going| entry.speed(going.pace));
 
-                Some(Mover { who: who.clone(), at: person.at, speed })
+                Some(Body { who: who.clone(), at: person.at, speed })
             })
             .collect();
 
         for (id, plants) in &mut self.plants {
             if let Some(patch) = place.patches.get(id) {
-                shy::react(id, plants, &patch.leaves, &movers, events);
+                shy::react(id, plants, Roots::Ground(&patch.leaves), &bodies, events);
             }
         }
 
         for person in self.cast.values_mut() {
-            let hands = [person.at];
+            let hands = Roots::Hands(person.at);
 
             for carried in &mut person.carrying {
                 if let Some(plant) = &mut carried.plant {
-                    shy::react(&carried.item, plant, &hands, &movers, events);
+                    shy::react(&carried.item, plant, hands, &bodies, events);
                 }
             }
         }
@@ -301,14 +357,22 @@ impl State {
         }
 
         if let Some(thing) = place.things.get(id) {
-            return Some((thing.at, BESIDE));
+            return Some((self.now_at(id, thing), BESIDE));
         }
 
         let leaves = &place.patches.get(id)?.leaves;
         let plants = self.plants.get(id)?;
-        let best = nearest_leaf(plants, leaves, from, true).or_else(|| nearest_leaf(plants, leaves, from, false))?;
+        let open = plants.nearest(leaves, from, |leaf| leaf == Leaf::Open);
+        let best = open.or_else(|| plants.nearest(leaves, from, |leaf| leaf != Leaf::Taken))?;
 
         Some((leaves[best], BESIDE))
+    }
+
+    /// Where a thing is, wherever it was put.
+    pub(crate) fn now_at(&self, id: &str, thing: &Thing) -> Vec3 {
+        let moved = if thing.loose { self.things.get(id).and_then(|thing| thing.at) } else { None };
+
+        moved.unwrap_or(thing.at)
     }
 
     /// Where anything with an id is now: a person, place, thing or patch.
@@ -324,25 +388,11 @@ impl State {
         let from = self.cast.get(who)?.at;
 
         if let Some(patch) = content.place(self).patches.get(what) {
-            let nearest = nearest_leaf(self.plants.get(what)?, &patch.leaves, from, false)?;
+            let nearest = self.plants.get(what)?.nearest(&patch.leaves, from, |leaf| leaf != Leaf::Taken)?;
 
             return Some(from.distance(patch.leaves[nearest]));
         }
 
         self.find(content, what, from).map(|(at, _)| from.distance(at))
     }
-}
-
-/// The leaf closest to somebody that is still in the ground.
-fn nearest_leaf(plants: &Plants, roots: &[Vec3], from: Vec3, only_open: bool) -> Option<usize> {
-    let is_good = |leaf: Leaf| if only_open { leaf == Leaf::Open } else { leaf != Leaf::Taken };
-
-    plants
-        .leaves
-        .iter()
-        .zip(roots)
-        .enumerate()
-        .filter(|(_, (leaf, _))| is_good(**leaf))
-        .min_by(|(_, (_, one)), (_, (_, other))| from.distance(**one).total_cmp(&from.distance(**other)))
-        .map(|(index, _)| index)
 }

@@ -1,0 +1,169 @@
+{
+ "version": 1,
+ "title": "The start of Quest 1",
+ "about": "Two old people and a board game. The boy can only look, until he says the wrong thing.",
+ "state": {
+  "place": "village",
+  "day": 1,
+  "time_of_day": "afternoon",
+  "seed": 1612,
+  "tick": 4816,
+  "cast": {
+   "efiong": {
+    "at": [
+     100.0,
+     134.0,
+     0.0
+    ],
+    "facing": [
+     0.0,
+     -1.0,
+     0.0
+    ],
+    "look": null,
+    "going": null,
+    "still_ticks": 4816,
+    "carrying": [],
+    "order": null,
+    "grazes_at": null
+   },
+   "etebom": {
+    "at": [
+     93.2,
+     125.2,
+     0.0
+    ],
+    "facing": [
+     -0.16439898730535918,
+     -0.9863939238321434,
+     0.0
+    ],
+    "look": "board",
+    "going": null,
+    "still_ticks": 4816,
+    "carrying": [],
+    "order": null,
+    "grazes_at": null
+   },
+   "goat": {
+    "at": [
+     150.33522116298866,
+     149.86943515974576,
+     0.0
+    ],
+    "facing": [
+     -0.40799066338745116,
+     0.9129860998879816,
+     0.0
+    ],
+    "look": null,
+    "going": {
+     "heading": "through_the_leaves",
+     "pace": "run"
+    },
+    "still_ticks": 0,
+    "carrying": [],
+    "order": {
+     "route": [
+      "through_the_leaves",
+      "far_bank"
+     ],
+     "pace": "run",
+     "doing": "trotting straight through the shy leaves",
+     "why": "The best grass is always on the other side."
+    },
+    "grazes_at": "fern_bank"
+   },
+   "hero": {
+    "at": [
+     145.06595469151168,
+     153.26285676165392,
+     0.0
+    ],
+    "facing": [
+     0.9379164610630413,
+     0.3468612288321955,
+     0.0
+    ],
+    "look": null,
+    "going": {
+     "heading": "leaf_patch",
+     "pace": "walk"
+    },
+    "still_ticks": 0,
+    "carrying": [],
+    "order": null,
+    "grazes_at": null
+   },
+   "mum": {
+    "at": [
+     60.0,
+     126.0,
+     0.0
+    ],
+    "facing": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "look": "home",
+    "going": null,
+    "still_ticks": 4816,
+    "carrying": [],
+    "order": null,
+    "grazes_at": null
+   },
+   "nkoyo": {
+    "at": [
+     93.2,
+     122.8,
+     0.0
+    ],
+    "facing": [
+     -0.16439898730535918,
+     0.9863939238321434,
+     0.0
+    ],
+    "look": "board",
+    "going": null,
+    "still_ticks": 4816,
+    "carrying": [],
+    "order": null,
+    "grazes_at": null
+   }
+  },
+  "plants": {
+   "leaf_patch": {
+    "leaves": [
+     "shut",
+     "shut",
+     "shut",
+     "shut",
+     "shut",
+     "shut"
+    ],
+    "still_ticks": 0,
+    "startled": {
+     "goat": 1
+    }
+   }
+  },
+  "quests": {
+   "q1": "fetch"
+  },
+  "flags": [],
+  "scenes_done": [
+   "q1_goat_comes_through",
+   "q1_the_step"
+  ],
+  "scene": {
+   "scene": "q1_the_goat_did_it",
+   "at": "Q1-220",
+   "ticks_left": 150
+  }
+ },
+ "history": {
+  "actions": [],
+  "events": []
+ }
+}

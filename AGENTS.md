@@ -38,11 +38,11 @@ Read [docs/brief.md](docs/brief.md) and [docs/plan.md](docs/plan.md) first. This
 ```sh
 mbx build --release -p rpg_cli      # target/release/rpg
 rpg check                           # after any change to content/
-rpg autoplay --all                  # Quest 1 can still be finished, on every branch
+rpg autoplay --all                  # both quests can still be finished, with every option picked
 mbx fmt --check
 mbx clippy --workspace --all-targets -- -D warnings
 mbx test --workspace
 mbx check -p rpg_core --target wasm32-unknown-unknown
 ```
 
-Read the [scenario-testing skill](.agents/skills/scenario-testing/SKILL.md) before you set up or check a situation, and [the command's README](crates/rpg_cli/README.md) for the rest. Nothing in `rpg_core` may read a clock, a file or a random source: its `clippy.toml` says what is refused, and why.
+**What the player can do to a thing is content**: a `[[verb]]` entry, never a special case in the code. Read the [scenario-testing skill](.agents/skills/scenario-testing/SKILL.md) before you add one, write a scene, or set up a situation, and [the command's README](crates/rpg_cli/README.md) for the rest. Nothing in `rpg_core` may read a clock, a file or a random source: its `clippy.toml` says what is refused, and why.

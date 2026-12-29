@@ -1,0 +1,159 @@
+{
+ "version": 1,
+ "title": "The start of Quest 1",
+ "about": "Two old people and a board game. The boy can only look, until he says the wrong thing.",
+ "state": {
+  "place": "village",
+  "day": 1,
+  "time_of_day": "afternoon",
+  "seed": 1612,
+  "tick": 3052,
+  "cast": {
+   "efiong": {
+    "at": [
+     100.0,
+     134.0,
+     0.0
+    ],
+    "facing": [
+     0.0,
+     -1.0,
+     0.0
+    ],
+    "look": null,
+    "going": null,
+    "still_ticks": 3052,
+    "carrying": [],
+    "order": null,
+    "grazes_at": null
+   },
+   "etebom": {
+    "at": [
+     93.2,
+     125.2,
+     0.0
+    ],
+    "facing": [
+     -0.16439898730535918,
+     -0.9863939238321434,
+     0.0
+    ],
+    "look": "board",
+    "going": null,
+    "still_ticks": 3052,
+    "carrying": [],
+    "order": null,
+    "grazes_at": null
+   },
+   "goat": {
+    "at": [
+     114.80141590990307,
+     137.28547362576862,
+     0.0
+    ],
+    "facing": [
+     0.8053688700846301,
+     0.5927739730273304,
+     0.0
+    ],
+    "look": null,
+    "going": {
+     "heading": "path_bend",
+     "pace": "run"
+    },
+    "still_ticks": 0,
+    "carrying": [],
+    "order": {
+     "route": [
+      "path_bend",
+      "fern_bank"
+     ],
+     "pace": "run",
+     "doing": "bolting for the spring",
+     "why": "The goats are nervous today, and nobody will say why."
+    },
+    "grazes_at": null
+   },
+   "hero": {
+    "at": [
+     91.9,
+     124.0,
+     0.0
+    ],
+    "facing": [
+     0.9908301680442981,
+     -0.1351132047333192,
+     0.0
+    ],
+    "look": "pit_big",
+    "going": null,
+    "still_ticks": 3052,
+    "carrying": [],
+    "order": null,
+    "grazes_at": null
+   },
+   "mum": {
+    "at": [
+     60.0,
+     126.0,
+     0.0
+    ],
+    "facing": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "look": "home",
+    "going": null,
+    "still_ticks": 3052,
+    "carrying": [],
+    "order": null,
+    "grazes_at": null
+   },
+   "nkoyo": {
+    "at": [
+     93.2,
+     122.8,
+     0.0
+    ],
+    "facing": [
+     -0.16439898730535918,
+     0.9863939238321434,
+     0.0
+    ],
+    "look": "board",
+    "going": null,
+    "still_ticks": 3052,
+    "carrying": [],
+    "order": null,
+    "grazes_at": null
+   }
+  },
+  "plants": {
+   "leaf_patch": {
+    "leaves": [
+     "open",
+     "open",
+     "open",
+     "open",
+     "open",
+     "open"
+    ],
+    "still_ticks": 3052,
+    "startled": {}
+   }
+  },
+  "quests": {
+   "q1": "fetch"
+  },
+  "flags": [],
+  "scenes_done": [
+   "q1_the_step"
+  ],
+  "scene": null
+ },
+ "history": {
+  "actions": [],
+  "events": []
+ }
+}

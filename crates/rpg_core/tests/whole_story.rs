@@ -1,0 +1,170 @@
+//! Both quests can be finished every way there is, and come out the same each time.
+
+mod common;
+
+use std::collections::BTreeSet;
+
+use common::{act, content, finish, is, lines, play, player, reload, scenario};
+use rpg_core::autoplay::{Player, Style};
+use rpg_core::{Event, Scenario};
+
+#[test]
+fn every_option_can_be_picked_and_every_line_is_heard() {
+    let content = content();
+    let mut heard = BTreeSet::new();
+    let mut picked = BTreeSet::new();
+
+    for player in Player::all(&content) {
+        let mut game = scenario("quest1-start", &content);
+
+        assert!(finish(&mut game, &content, &player), "{player:?} never finished");
+
+        for ending in [
+            "quest q1 done",
+            "quest q2 done",
+            "has hero board_seed",
+            "not has hero shy_leaf",
+            "not has hero parcel",
+            "not has hero missed_fish",
+            "flag shy_leaf_planted",
+            "is wall_clay two_prints",
+        ] {
+            assert!(is(&game, &content, ending), "{player:?}: {ending}");
+        }
+
+        heard.extend(lines(&game).into_iter().map(str::to_owned));
+        picked.extend(game.history.events.iter().filter_map(|happened| match &happened.event {
+            Event::Chose { picked, .. } => Some((player.style == Style::Hasty, picked.clone())),
+            _ => None,
+        }));
+    }
+
+    let written: BTreeSet<String> = content.lines().map(|line| line.id.clone()).collect();
+    let options: BTreeSet<_> = content.choices().into_iter().flat_map(|(_, options)| options).collect();
+    let both_ways: BTreeSet<_> =
+        options.iter().flat_map(|id| [(false, (*id).to_owned()), (true, (*id).to_owned())]).collect();
+
+    assert_eq!(written.len(), 55 + 108);
+    assert_eq!(heard, written);
+    assert_eq!(picked, both_ways);
+}
+
+#[test]
+fn the_same_actions_give_the_same_state() {
+    let content = content();
+
+    for player in Player::all(&content) {
+        let mut first = scenario("quest1-start", &content);
+        let mut second = scenario("quest1-start", &content);
+        let mut replayed = scenario("quest1-start", &content);
+        finish(&mut first, &content, &player);
+        finish(&mut second, &content, &player);
+        replayed.replay(&content, &first.recording()).expect("a recording of the same scenario");
+
+        assert_eq!(first.state.hash(), second.state.hash());
+        assert_eq!(first.state, replayed.state);
+        assert_eq!(first.history, replayed.history);
+    }
+}
+
+#[test]
+fn saving_and_reloading_in_the_middle_gives_the_same_ending() {
+    let content = content();
+
+    for player in Player::all(&content) {
+        let mut whole = scenario("quest1-start", &content);
+        let mut broken_up = whole.clone();
+        finish(&mut whole, &content, &player);
+
+        while !Player::is_finished(&broken_up.state) {
+            play(&mut broken_up, &content, &player);
+
+            // A prime, so that it lands in the middle of everything sooner or later.
+            if broken_up.state.tick.is_multiple_of(197) {
+                broken_up = reload(&broken_up, &content);
+            }
+        }
+
+        assert_eq!(whole.state.hash(), broken_up.state.hash());
+    }
+}
+
+#[test]
+fn every_scenario_that_ships_can_be_finished() {
+    const SCENARIOS: [&str; 8] = [
+        "quest1-start",
+        "quest1-spring",
+        "quest1-carrying",
+        "quest2-wall",
+        "quest2-palm",
+        "quest2-parcel",
+        "quest2-listen",
+        "quest2-roof",
+    ];
+
+    let content = content();
+
+    for name in SCENARIOS {
+        for player in Player::all(&content) {
+            let mut game = scenario(name, &content);
+
+            // Nobody is standing in a wall, and saving it changes nothing.
+            reload(&game, &content);
+            assert!(finish(&mut game, &content, &player), "{name} was never finished by {player:?}");
+        }
+    }
+}
+
+/// Games saved by the build before Quest 2 existed: at the board, just sent
+/// off, after a fright at the spring, showing the leaf, and finished.
+#[test]
+fn games_saved_before_the_second_quest_carry_straight_on_into_it() {
+    let content = content();
+
+    for (name, text) in [
+        ("listening", include_str!("saves/listening.json")),
+        ("sent", include_str!("saves/sent.json")),
+        ("startled", include_str!("saves/startled.json")),
+        ("showing", include_str!("saves/showing.json")),
+        ("finished", include_str!("saves/finished.json")),
+    ] {
+        let mut game = Scenario::parse(name, text, &content).unwrap_or_else(|problems| panic!("{problems}"));
+
+        assert!(finish(&mut game, &content, &player(Style::Careful, &[])), "{name} was never finished");
+        assert!(lines(&game).contains(&"Q2-980"), "{name}");
+    }
+}
+
+/// Somebody who has read it all before, and never stops running. Everybody
+/// else still has to be where the story needs them.
+#[test]
+fn the_fastest_player_there_is_finds_everyone_in_place() {
+    let content = content();
+    let hasty = player(Style::Hasty, &[]);
+    let mut game = scenario("quest1-start", &content);
+
+    while !Player::is_finished(&game.state) {
+        if game.state.scene.as_ref().is_some_and(|playing| content.line(&playing.at).is_some()) {
+            act(&mut game, &content, "next");
+        }
+
+        play(&mut game, &content, &hasty);
+
+        if is(&game, &content, "quest q1 fetch") && is(&game, &content, "near hero leaf_patch 4.5") {
+            assert!(is(&game, &content, "near goat leaf_patch 12"), "the goat is late for the leaves");
+        }
+
+        if is(&game, &content, "quest q2 log") && is(&game, &content, "near hero log 1") {
+            assert!(is(&game, &content, "near efiong efiong_canoe 0.6"), "nobody is singing");
+        }
+
+        if is(&game, &content, "at Q2-900") {
+            assert!(game.state.cast["goat"].at.z > 5.0, "the goat is late for the roof");
+        }
+
+        if is(&game, &content, "at Q2-955") {
+            assert!(is(&game, &content, "near uyai hero 4"), "Uyai is late for the goat");
+            assert!(is(&game, &content, "not near dad under_the_roof 3"), "Dad came before he was called");
+        }
+    }
+}

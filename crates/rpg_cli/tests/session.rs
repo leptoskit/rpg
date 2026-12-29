@@ -62,6 +62,33 @@ fn a_person_can_play_from_the_start_to_the_spring() {
 }
 
 #[test]
+fn a_person_can_hold_the_button_and_choose_from_a_list() {
+    let desk = desk("hold");
+
+    assert!(good(&desk, &["start", "quest2-palm", "palm.json"]).contains("[hold] Give her your hand."));
+    assert_eq!(code(&desk, &["act", "palm.json", "use"]), Some(1), "a tap is not enough");
+    assert!(good(&desk, &["act", "palm.json", "hold", "--seconds", "1"]).contains("The button is down: 1.0 of 3.3 s."));
+    assert!(good(&desk, &["act", "palm.json", "release"]).contains("LET GO: press"));
+    assert!(good(&desk, &["act", "palm.json", "hold", "--until", "is wall_clay printed"]).contains("DONE: press"));
+
+    good(&desk, &["start", "quest2-parcel", "parcel.json"]);
+    let asked = good(&desk, &["act", "parcel.json", "use", "give", "--until", "at q2_message_style"]);
+    assert!(asked.contains("> 1. Exactly.\n    2. Make it nicer.\n    3. Ask him."), "{asked}");
+    assert!(good(&desk, &["act", "parcel.json", "choose", "down"]).contains("> 2. Make it nicer."));
+    assert!(good(&desk, &["act", "parcel.json", "use"]).contains("He brings your words with sauce."));
+}
+
+#[test]
+fn the_automatic_player_picks_what_it_is_told_to() {
+    let desk = desk("picks");
+    let said = good(&desk, &["autoplay", "quest2-listen", "--pick", "name_umo"]);
+
+    assert!(said.contains("That was his dog."), "{said}");
+    assert!(good(&desk, &["autoplay", "quest2-listen", "--pick", "name_nyong"]).contains("He knew the fourth name"));
+    assert_eq!(code(&desk, &["autoplay", "--pick", "name_bob"]), Some(2));
+}
+
+#[test]
 fn a_game_can_branch_and_go_back() {
     let desk = desk("branch");
     good(&desk, &["start", "quest1-spring", "here.json"]);
