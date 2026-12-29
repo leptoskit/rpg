@@ -19,11 +19,13 @@ import time
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bmesh
 import bpy
 import kit
 import landing
 from kit import smoothstep, srgb
 from mathutils import Matrix, Vector
+from mathutils.geometry import convex_hull_2d
 from scene import LIGHT, figure, flat, haze_group, sky, through_haze
 from village import distance_to
 
@@ -215,6 +217,7 @@ def creek(stand):
 
     bpy.ops.mesh.primitive_plane_add(size=1, location=(x0 - 118, y0, landing.WATER))
     water = bpy.context.object
+    water.name = "water"
     water.scale = (260, 420, 1)
     material = flat("water", srgb("5c5a3c") * 0.55, 0.07)
     nodes, links = material.node_tree.nodes, material.node_tree.links
@@ -293,6 +296,58 @@ def fringe_of_green(stand, eye):
             )
 
 
+def bail(stand, file):
+    """Cuts the hulls out of the water. A canoe floats with its floor lower than the creek."""
+    water = bpy.data.objects["water"]
+    wells = bmesh.new()
+    for obj in stand.ready[file].all_objects:
+        if obj.type != "MESH" or not obj.name.startswith("canoe_") or "_net" in obj.name:
+            continue
+        hull = bmesh.new()
+        hull.from_mesh(obj.data)
+        hull.transform(Matrix.Translation((*LANDING, 0)) @ obj.matrix_world)
+        everything = [*hull.verts, *hull.edges, *hull.faces]
+        cut = bmesh.ops.bisect_plane(hull, geom=everything, plane_co=(0, 0, landing.WATER), plane_no=(0, 0, 1))
+        rings, left = [], {e for e in cut["geom_cut"] if isinstance(e, bmesh.types.BMEdge)}
+        beside = {}
+        for edge in left:
+            for vertex in edge.verts:
+                beside.setdefault(vertex, []).append(edge)
+        while left:
+            ring, front = set(), [left.pop()]
+            while front:
+                for vertex in front.pop().verts:
+                    ring.add(vertex.co.to_2d().freeze())
+                    more = [edge for edge in beside[vertex] if edge in left]
+                    left.difference_update(more)
+                    front += more
+            rings.append(np.array(sorted(ring)))
+        # The longest ring is the outside of the hull. A long one within it is the inside.
+        rings.sort(key=lambda ring: -np.ptp(ring, axis=0).max())
+        for ring in rings[1:]:
+            if np.ptp(ring, axis=0).max() < 0.5:
+                continue
+            order = [ring[k] for k in convex_hull_2d([Vector(q) for q in ring])]
+            middle = np.mean(order, 0)
+            # Half the thickness of the wall wider, so the edge hides in the wood.
+            order = [q + 0.012 * (q - middle) / np.linalg.norm(q - middle) for q in order]
+            low, high = ([wells.verts.new((*q, landing.WATER + z)) for q in order] for z in (-0.5, 0.5))
+            wells.faces.new(low[::-1])
+            wells.faces.new(high)
+            for k in range(len(order)):
+                wells.faces.new((low[k - 1], low[k], high[k], high[k - 1]))
+        hull.free()
+    mesh = bpy.data.meshes.new("wells")
+    bmesh.ops.recalc_face_normals(wells, faces=wells.faces)
+    wells.to_mesh(mesh)
+    wells.free()
+    cutter = bpy.data.objects.new("wells", mesh)
+    bpy.context.scene.collection.objects.link(cutter)
+    cutter.hide_render = True
+    difference = water.modifiers.new("wells", "BOOLEAN")
+    difference.operation, difference.solver, difference.object = "DIFFERENCE", "EXACT", cutter
+
+
 def wet_look(stand, file):
     """What the engine's ground blend will do: the second vertex colour makes mud shine."""
     for obj in stand.ready[file].all_objects:
@@ -308,10 +363,9 @@ def wet_look(stand, file):
             wet.layer_name = names[1]
             links.new(wet.outputs[0], split.inputs[0])
             mix = nodes.new("ShaderNodeMix")
-            source = shader.inputs["Roughness"].links[0].from_socket
+            # Wetness alone decides the shine. Clay and mud differ in their own, and the join would show.
             links.new(split.outputs[0], mix.inputs[0])
-            links.new(source, mix.inputs[2])
-            mix.inputs[3].default_value = 0.20
+            mix.inputs[2].default_value, mix.inputs[3].default_value = 0.88, 0.20
             links.new(mix.outputs[0], shader.inputs["Roughness"])
 
 
@@ -402,6 +456,7 @@ def shoot(name, options):
             land(LANDING[0] + landing.AREA[1])
             creek(stand)
             stand.put(f"landing/landing_lod{options.level}", *LANDING)
+            bail(stand, f"landing/landing_lod{options.level}")
             fringe_of_green(stand, eye)
             wet_look(stand, f"landing/landing_lod{options.level}")
         else:
