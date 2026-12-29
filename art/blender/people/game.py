@@ -317,6 +317,8 @@ def cornea_depth(radius, theta, rim_angle, rise, recess=0.0):
 
 
 def eyes(H, level, profile):
+    from eyes import sphere
+
     image = iris_texture(getattr(profile, "SCLERA_WHITE", SCLERA_WHITE))
     disc = studio.simple("Iris beneath cornea", (1, 1, 1), TEAR_ROUGHNESS)
     tree = disc.node_tree
@@ -327,10 +329,7 @@ def eyes(H, level, profile):
     tree.links.new(tex.outputs["Color"], shader.inputs["Base Color"])
     for side, start in [("l", 21451), ("r", 23021)]:
         p = H[start : start + 770]
-        A = np.c_[2 * p, np.ones(len(p))]
-        eq = np.linalg.lstsq(A, (p * p).sum(1), rcond=None)[0]
-        c = eq[:3]
-        radius = np.sqrt(eq[3] + c @ c)
+        c, radius = sphere(p)
         u = np.r_[
             0.0001,
             0.098,
@@ -543,11 +542,15 @@ def mouth_shadows(head, parts, *, pack=False, laugh=expression.POSES["laugh"]):
         mesh.materials.append(skin)
 
 
-def serialize_pose(path, arm, sitting, hem_motion, motion_path=None):
+def serialize_pose(path, arm, sitting, hem_motion, motion_path=None, *, profile=None):
     """Keep the inverse binds. The GLTF exporter resets unanimated bones to their rest transforms."""
     raw = path.read_bytes()
     size = struct.unpack_from("<I", raw, 12)[0]
     doc = json.loads(raw[20 : 20 + size])
+    strengths = getattr(profile, "OCCLUSION_STRENGTH", {})
+    for material in doc["materials"]:
+        if material.get("name") in strengths:
+            material["occlusionTexture"]["strength"] = strengths[material["name"]]
     if sitting:
         rig.sit(arm)
         for node in doc["nodes"]:
@@ -834,6 +837,7 @@ def fit_head(objects, eye, scale):
 
     Keep the shoulder seam fixed. A single weight per neutral vertex
     prevents expressions from sliding through the feathered neck region.
+    model.build applies the same HEAD_SCALE to eye and jaw pivots before binding.
     """
     if scale == 1:
         return
@@ -1017,6 +1021,19 @@ def build(
         if parts:
             objects = [item for item in objects if item not in parts]
             join_parts(o, parts)
+    if hasattr(profile, "HEAD_SCALE"):
+        from eyes import sphere
+
+        pivot = L[36:48].mean(0)
+        for side, start in (("l", 21451), ("r", 23021)):
+            centre, _ = sphere(H[start : start + 770])
+            scaled = pivot + profile.HEAD_SCALE * (centre - pivot)
+            joint = arm.data.bones["eye_" + side].head_local
+            error = np.linalg.norm(np.asarray(joint) - scaled)
+            if error > 0.001:
+                raise ValueError(
+                    f"Eye {side} pivot misses the globe by {1000 * error:.2f} mm"
+                )
     fit_head(
         [item for item in objects if item not in outfit],
         L[36:48].mean(0),
@@ -1063,13 +1080,11 @@ def build(
             export_yup=True,
             export_def_bones=False,
         )
-        serialize_pose(pending, arm, sitting, hem_motion, motion_path)
+        serialize_pose(pending, arm, sitting, hem_motion, motion_path, profile=profile)
         if "Walk take" in clips:
             import travelling
 
-            travelling.add(
-                pending, arm, walk, body, profile.NAME, finish_clips=finish_clips
-            )
+            travelling.add(pending, arm, walk, body, profile, finish_clips=finish_clips)
         inspect(pending, expected_clips=clips, profile=profile)
         pending.replace(path)
         pending.with_suffix(".json").replace(path.with_suffix(".json"))

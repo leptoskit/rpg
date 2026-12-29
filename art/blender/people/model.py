@@ -30,6 +30,18 @@ def mesh(name, vertices, faces, mat=None, level=1):
     return o
 
 
+def fit_pivots(joints, head, pivot, scale):
+    """Fit gaze and jaw pivots before creating the rig, still in Y-up source space."""
+    from eyes import sphere
+
+    if not math.isfinite(scale) or scale <= 0:
+        raise ValueError("HEAD_SCALE must be a positive finite number")
+    for side, start in (("l", 21451), ("r", 23021)):
+        centre, _ = sphere(head[start : start + 770])
+        joints[side + "_eye"] = pivot + scale * (centre - pivot)
+    joints["c_jaw"] = pivot + scale * (joints["c_jaw"] - pivot)
+
+
 def build(target, clay, fit_only=False):
     f = B.topology()
     identity, expression, cameras = F.fit(target)
@@ -162,6 +174,8 @@ def build(target, clay, fit_only=False):
         bmesh.ops.smooth_vert(
             bm, verts=sv, factor=0.5, use_axis_x=True, use_axis_y=True, use_axis_z=True
         )
+    if hasattr(target, "relax_collar"):
+        target.relax_collar(bm, C[1])
     bmesh.ops.recalc_face_normals(
         bm, faces=[q for q in bm.faces if q[bm.faces.layers.int["part"]] == 0]
     )
@@ -181,4 +195,6 @@ def build(target, clay, fit_only=False):
     me.attributes.new("rest", "FLOAT_VECTOR", "POINT").data.foreach_set(
         "vector", p.astype("f").ravel()
     )
+    if hasattr(target, "HEAD_SCALE"):
+        fit_pivots(joints, H, H[F.L[36:48]].mean(0), target.HEAD_SCALE)
     return o, swap(H), swap(H[F.L]), f, R, joints, indices, weights, cameras, expression

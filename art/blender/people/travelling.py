@@ -9,7 +9,7 @@ import stride
 from sculpt import smooth
 
 
-def add(path, arm, take, body, actor, *, finish_clips=None):
+def add(path, arm, take, body, profile, *, finish_clips=None):
     """Call finish_clips(doc, store, arm) after both walks, before packing the GLB."""
     raw = path.read_bytes()
     boundary = 20 + struct.unpack_from("<I", raw, 12)[0]
@@ -22,7 +22,17 @@ def add(path, arm, take, body, actor, *, finish_clips=None):
     cycle = {"name": "Walk", "samplers": [], "channels": []}
     doc["animations"].insert(0, cycle)
     sc = bpy.context.scene
-    clip = stride.clips(sc, arm, take.copy(), body, None, actor)
+    # The fitted right hip brings the bare toes into contact on the
+    # forward swing. Release the heel before the next planted step.
+    clip = stride.clips(
+        sc,
+        arm,
+        take.copy(),
+        body,
+        None,
+        profile.NAME,
+        toe_lift=getattr(profile, "TOE_LIFT", 0.0),
+    )
     times = np.linspace(0, clip.frame_range[1] / sc.render.fps, 37)
 
     def store(a, kind):
@@ -77,9 +87,11 @@ def add(path, arm, take, body, actor, *, finish_clips=None):
             a = doc["accessors"][original]
             view = doc["bufferViews"][a["bufferView"]]
             offset = view.get("byteOffset", 0) + a.get("byteOffset", 0)
+            node = doc["nodes"][c["target"]["node"]]
+            count = len(doc["meshes"][node["mesh"]]["weights"])
             hem = (
                 np.frombuffer(data, dtype="<f4", count=a["count"], offset=offset)
-                .reshape(-1, 3)
+                .reshape(-1, count)
                 .copy()
             )
             values = hem[155:192].copy()

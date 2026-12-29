@@ -165,6 +165,11 @@ PROFILE = {
 }
 
 NAME = "dad"
+# The lap opens when seated. Deep standing folds and the inner hair
+# shells should only partially block indirect light on the exposed surface.
+OCCLUSION_STRENGTH = {"Handwoven cotton": 0.24, "Curls and fibres": 0.46}
+STEP_SCALE = 0.77
+TOE_LIFT = 0.17
 # Bind-space half-width and lower/upper limits inside the garment for every clip.
 COVERED = {"walk": (0.30, 0.585, 0.972), "sit": (0.30, 0.34, 0.972)}
 CLIPS = {"walk": ("Walk", "Walk take"), "sit": ("Carve",)}
@@ -173,8 +178,8 @@ NECK = (1.386, 0.096, 1.46, 0.081)
 JOIN_BAND = (1.26, 1.58)
 SOLE = {"l": (0.209, -0.062, 0), "r": (-0.207, -0.062, 0)}
 BAKE_SOURCES = ("../dad", "dad", "work")
-SCLERA = 1.0
-GAZE = (0.0, -1.28, 0.038)
+SCLERA = 0.91
+GAZE = (0.0, -1.28, -0.043)
 AGE = 35
 HAIR = "tight_coils"
 BEARD = True
@@ -224,6 +229,9 @@ BEARD_REGIONS = {
     ],
 }
 BODY = [-1.9, -1.9, 0.2, -0.3]
+# The standing reference measures 2.5 head widths across the upper arms.
+# Scale about the pupils, preserving the reach and shape of the hands.
+HEAD_SCALE = 1.14
 BLINK = 0.047
 TURNAROUND = "target_05-dad-turnaround.png"
 LAUGH = "target_04-boy-laughing.png"
@@ -279,8 +287,9 @@ def relief(p, d):
     d[68:70, 2] += 2.6
     # Relax the medial brow and uncover the lid while the globes stay put.
     d[19:25, 1] += [2.9, 3.1, 2.7, 2.7, 3.1, 2.9]
-    d[[37, 38, 43, 44], 1] -= 0.28
+    d[[37, 38, 43, 44], 1] += [0.55, 0.55, 0.99, 0.99]
     d[[37, 38, 43, 44], 2] += 0.64
+    d[[40, 41, 46, 47], 2] += 0.34
     # Project the cheek and jaw controls laterally, fading into the chin.
     d[:17, 0] += np.sign(p[:17, 0]) * np.interp(
         np.arange(17),
@@ -336,6 +345,28 @@ def contour(mm):
         mm[start : start + 770] += [side * 0.82, -0.88, 0]
 
 
+def relax_collar(bm, eye):
+    """Ease the compressed quads just above Dad’s front neck bridge."""
+    import bmesh
+
+    collar = [
+        v
+        for v in bm.verts
+        if eye - 0.195 < v.co.z < eye - 0.141
+        and abs(v.co.x) < 0.057
+        and v.co.y < -0.042
+    ]
+    for _ in range(6):
+        bmesh.ops.smooth_vert(
+            bm,
+            verts=collar,
+            factor=0.45,
+            use_axis_x=True,
+            use_axis_y=True,
+            use_axis_z=True,
+        )
+
+
 def brow_guides(L):
     """Keep the measured roots. Lower the peak and lift the outer tip."""
     guide = L.copy()
@@ -353,7 +384,7 @@ def shape_beard(x, y, z, measured):
     # cheek in two views. Carry the growth through, clear of the tragus.
     bridge = np.exp(-(((y - 0.051) / 0.007) ** 2)) * smooth(0.052, 0.061, abs(x))
     bridge *= smooth(0.006, -0.007, z) * smooth(-0.064, -0.041, z)
-    measured = np.maximum(measured, 0.193 * bridge)
+    measured = np.maximum(measured, 0.445 * bridge)
     measured *= smooth(0.066, 0.057, y) * smooth(0.072, 0.066, abs(x))
     measured *= 1 - smooth(0.018, 0.041, x) * smooth(0.033, 0.016, y) * smooth(
         -0.043, -0.008, z
@@ -378,14 +409,84 @@ def shape_beard(x, y, z, measured):
         * smooth(0.044, 0.031, abs(x))
     )
     measured *= 1 - 0.57 * below - 0.21 * corners
-    return measured
+    # Follow the turn of the upper lip out to both commissures.
+    end = smooth(0.014, 0.021, abs(x)) * smooth(0.032, 0.025, abs(x))
+    arch = -0.043 - 0.014 * smooth(0.01, 0.03, abs(x))
+    wings = end * smooth(0.008, 0.003, abs(z - arch)) * smooth(0.003, -0.008, y)
+    # Join the upper lip to the sideburns along the fitted jaw. The
+    # guide is in millimetres relative to the midpoint of Dad’s eyes.
+    from skin import seg
+
+    points = np.column_stack((abs(x), y, z))
+    jaw = seg(
+        points,
+        np.array(
+            [
+                [63, 43, -4],
+                [62, 41, -26],
+                [60, 35, -43],
+                [53, 26, -60],
+                [43, 13, -74],
+                [32, 0, -81],
+                [18, -13, -88],
+            ]
+        )
+        * 0.001,
+    )
+    join = seg(
+        points,
+        np.array(
+            [
+                [19, -22, -44],
+                [28, -11, -53],
+                [32, -6, -63],
+                [32, 1, -77],
+            ]
+        )
+        * 0.001,
+    )
+    cheek = smooth(0.004, -0.056, z)
+    fall = smooth(0.018 + 0.009 * cheek, 0.009 + 0.003 * cheek, jaw)
+    fall *= smooth(0.060, 0.052, y) * smooth(0.072, 0.065, abs(x))
+    fall *= smooth(0.005, -0.012, z) * smooth(-0.101, -0.082, z)
+    # Keep the short side growth out of the hollow below the lip.
+    fall *= smooth(0.025, 0.037, abs(x))
+    # Keep a thin continuous layer of stubble beneath the curl cards.
+    # Feather the upper cheek over 15 mm from ear to mouth.
+    upper = np.interp(
+        y, [-0.010, 0.012, 0.035, 0.048], [-0.055, -0.043, -0.022, -0.002]
+    )
+    plane = smooth(0.0075, -0.0075, z - upper) * smooth(0.058, 0.048, y)
+    plane *= smooth(0.027, 0.039, abs(x)) * smooth(0.072, 0.066, abs(x))
+    plane *= smooth(-0.101, -0.080, z - np.maximum(y, 0) * 0.48)
+    fall = np.maximum(fall, plane)
+    fall *= 0.353 + 0.048 * smooth(-0.025, -0.076, z)
+    tuft = smooth(0.013, 0.004, abs(x)) * smooth(0.007, 0.002, abs(z + 0.073))
+    tuft *= smooth(-0.013, -0.021, y)
+    ends = smooth(0.009, 0.002, join) * smooth(0.022, 0.030, abs(x))
+    arch = smooth(-0.033, -0.040, z) * smooth(-0.049, -0.043, z)
+    philtrum = arch * smooth(0.018, 0.009, abs(x)) * smooth(-0.021, -0.027, y)
+    return np.maximum.reduce(
+        [measured, wings * 0.49, fall, ends * 0.475, philtrum * 0.36, tuft * 0.40]
+    )
+
+
+# One diffuse colour across the face, neck and shoulders. The oil
+# distribution and surface relief catch the broad sky on the forehead.
+SKIN_TINT = (1.25, 0.94, 0.86)
 
 
 def complexion(g, v, L, colour, height, roughness):
-    from skin_detail import pores
+    from skin_detail import grain, pores
 
     colour, height, roughness = pores(g, v, colour, height, roughness)
     face = g.mul(g.at("face"), g.ma("SUBTRACT", 1, g.at("lip")))
+    # The portrait projection already carries the smallest facial creases.
+    # Give the neck and shoulders more of the shared rest-space grain.
+    strength = g.mul(g.ma("SUBTRACT", 1, g.at("lip")), g.add(0.75, g.mul(face, -0.51)))
+    colour, height, roughness = grain(
+        g, v, colour, height, roughness, strength=strength
+    )
     islands = g.mul(face, g.step(0.44, 0.72, g.noise(v, 0.010, 3.4)))
     colour = g.mix(g.mul(islands, 0.43), colour, g.stretch(colour, 0.57, 0.45, 0.43))
     dots = g.mul(
@@ -410,33 +511,46 @@ def complexion(g, v, L, colour, height, roughness):
     )
     # Throat and collarbones have a drier finish than the central face.
     z = g.n("SeparateXYZ", 2, Vector=v)
+    # Limit the brighter chest mask to the torso. A height-only band
+    # crossed the extended upper arms and made a stripe when lowered.
+    across = g.ma("ABSOLUTE", g.n("SeparateXYZ", 0, Vector=v))
     collar = g.mul(g.step(1.26, 1.34, z), g.step(1.531, 1.507, z))
+    collar = g.mul(collar, g.step(0.225, 0.154, across))
+    arm = g.mul(g.step(0.152, 0.223, across), g.step(0.618, 0.517, across))
+    arm = g.mul(arm, g.step(0.82, 0.995, z))
+    # Dry exposed arms scatter broad highlights. Keep the variation
+    # from the baked veins, scars and the heavily used finger joints.
+    roughness = g.add(roughness, g.mul(arm, g.add(0.518, g.mul(roughness, -0.64))))
     roughness = g.add(roughness, g.mul(collar, 0.205), g.mul(g.at("fore"), 0.065))
-    # Calibrate the diffuse response under the same sky used by the
-    # turnaround. Keep the projected variations and the moving lip masks.
-    eye = float(L[36:48, 2].mean())
-    above = g.step(eye - 0.004, eye + 0.018, z)
-    forehead = g.mul(above, face)
-    bridge = g.mul(g.mul(forehead, g.at("fore")), g.step(eye + 0.043, eye + 0.019, z))
-    cheek = g.mul(
-        face, g.mul(g.ma("SUBTRACT", 1, above), g.step(eye - 0.077, eye - 0.036, z))
-    )
-    throat = g.mul(collar, g.step(eye - 0.15, eye - 0.138, z))
-    chest = g.mul(collar, g.step(eye - 0.138, eye - 0.15, z))
+    roughness = g.mul(roughness, g.add(1, g.mul(g.at("fore"), -0.15)))
     lower = g.mul(
         g.at("lip"), g.step(float(L[62, 2]) + 0.002, float(L[62, 2]) - 0.004, z)
     )
     for zone, gain in [
-        (forehead, (1.22, 0.93, 1.18)),
-        (bridge, (1.42, 1.46, 1.49)),
-        (cheek, (1.53, 1.26, 1.19)),
-        (throat, (1.59, 1.27, 0.73)),
-        (chest, (1.32, 1.08, 1.05)),
-        (g.at("lip"), (1.23, 1.10, 1.19)),
-        (lower, (1.58, 1.55, 1.92)),
+        (g.at("lip"), (1.24, 1.17, 1.31)),
+        (lower, (1.51, 1.46, 1.645)),
     ]:
         colour = g.mix(zone, colour, g.stretch(colour, *gain))
     return colour, height, roughness
+
+
+def turnaround_light(sc, key, target, back, right):
+    """Overcast portrait lighting, fixed relative to the camera for every view."""
+    import studio
+    from mathutils import Vector
+
+    key.data.energy = 31
+    key.data.color = (0.90, 0.95, 1)
+    fill = studio.area(
+        sc,
+        target + 1.04 * back + 1.12 * right + Vector((0, 0, 0.52)),
+        29,
+        2.35,
+        target,
+        (0.80, 0.90, 1),
+    )
+    key.data.shape = fill.data.shape = "DISK"
+    return fill
 
 
 # x, y, width, height on reference, yaw, eye centre x,y, pixels per mm

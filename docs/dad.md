@@ -20,9 +20,18 @@ curves. The cloth, paddle and knife are made in Blender.
 Skin occlusion is a separate linear map, at most 1024 pixels square. Bake
 it with 20 mm rays on the joined body in its standing bind pose, before
 the groom or cloth is added. Keep the mouth closed. Read the red channel
-of glTF `occlusionTexture` for indirect light. The repeating cloth UVs
-describe the weave, so a unique shadow for each fold would need a second
-atlas. There is no baked cloth occlusion.
+of glTF `occlusionTexture` for indirect light. The cloth keeps its repeating
+weave on UV0 and its two non-overlapping panels on UV1. After settling,
+bake the folds with 60 mm rays into one 1024-square occlusion map. The
+close material uses a tangent weave that filters away with distance.
+
+Only bake contact shade that holds in every pose. Lighten any fold that
+is dark only while standing. Check the lap in the engine with Dad seated
+and his hands at rest. At full strength the standing bake left black
+patches on his thighs after the folds opened. Dad uses glTF
+`occlusionTexture.strength` of 0.24 for cotton and 0.46 for the hair
+and beard. The five cloth shapes carry normal deltas so light follows
+the fabric as it moves.
 
 The mouth lining, gums, tongue and teeth use 48 short rays per vertex
 with the mouth closed. The eye uses the fraction of the opening beneath
@@ -32,14 +41,22 @@ different UV set for this map than for its base colour.
 
 ```sh
 build_dad() {
-  timeout 640 blender -b -t 4 --factory-startup --python-exit-code 1 \
+  timeout 1800 blender -b -t 4 --factory-startup --python-exit-code 1 \
     -P art/blender/dad.py -- out/art --stage "$@"
 }
-build_dad sit
 build_dad walk
+build_dad sit
 build_dad sit1 --size 1024
 build_dad walk1 --size 1024
+build_dad sit2 --size 512
+build_dad walk2 --size 512
+build_dad sit3 --size 512
+build_dad walk3 --size 512
 ```
+
+When a scene is using the files, add `--output out/art/dad-release` to
+each build. This stages the new versions beside the live directory. Run
+the checks on those files before publishing the new ones.
 
 Each build checks the serialized mesh budgets, the joint count, neutral
 weights, helper exclusions and face controls. Its JSON report beside the
@@ -47,6 +64,23 @@ GLB gives triangle counts by mesh and shape names by part. Level 0 has
 57 distinct face controls. Level 1 keeps 25 for the jaw, cheeks, lips,
 eyes and brows. A control can move more than one part. Set it by name
 on every part that has it. Do not depend on the order of targets.
+Levels 2 and 3 use no expression shapes. The skin retains the same bind
+skeleton at all levels. Level 2 weights the lower face to the jaw helper.
+The level 3 walk drops finger tracks.
+
+| Level | Max triangles | Skin atlas | Face shapes |
+| --- | ---: | ---: | ---: |
+| 0 | 80,000 | 2048 | 57 |
+| 1 | 25,000 | 1024 | 25 |
+| 2 | 8,000 | 512 | 0 |
+| 3 | 2,500 | 512 | 0 |
+
+[Vertex ordering](../art/blender/people/vertex_cache.py) changes only
+the order of triangles within each primitive. It keeps the original
+winding and vertex numbers, so both UV sets, weights and sparse shapes
+continue to use the same indices. The log reports simulated FIFO misses
+per distinct vertex for a 32-entry cache before and after ordering.
+These numbers measure index locality. Use the engine to time a frame.
 
 The round trip needs the Landing's `look.json` and `cycles_sky.exr` in
 `out/art/landing-real`. It imports only the exported character into a fresh
@@ -64,7 +98,41 @@ inspect_dad dad_seated_L1
 inspect_dad dad_L1
 ```
 
+## Standing and at two screen sizes
+
+Put `target_05-dad-standing.png` and `target_05-dad-turnaround.png` in
+`out/art/targets`. The standing check reopens the walking file, verifies
+the skin settings and places Dad in the relaxed pose of the drawing.
+Compare the roll, the overlap on his left and the fall of the hem from
+all three angles. The stride picture shows the frame with the largest
+distance between the ankles. Use the walking proof above to check both
+clips for calf intersections, including the turns in the source take.
+
+```sh
+timeout 580 blender -b -t 4 --factory-startup --python-exit-code 1 \
+  -P art/blender/people/standing_proof.py -- out/art/dad-real/dad_L0.glb \
+  --eyes --height 720 --samples 12
+```
+
+The eye sheet uses the portrait camera twice. Both shots render at their
+own size, with the head approximately 400 and 65 pixels high. Check the
+lid shadow, iris colour and glint against the matching front crop.
+
 ## Checking the face
+
+To inspect the five expressions, load the actual walking file in the
+rest pose and drive every part using the same named weights. For a
+close shot, build the separate groom against that file. Substitute its
+`Coils` and `Whiskers` meshes together, sharing the rig and driving the
+whiskers with the same expression weights. The root of each eyelash,
+eyebrow hair and whisker follows the skin under it.
+
+```sh
+timeout 580 blender -b -t 4 --factory-startup --python-exit-code 1 \
+  -P art/blender/people/acting.py -- out/art/dad-real/dad_L0.glb
+timeout 580 blender -b -t 4 --factory-startup --python-exit-code 1 \
+  -P art/blender/people/close_hair.py -- out/art
+```
 
 Build the walking mesh first. The portrait check keeps its two pieces of
 cloth, rebuilds the head and exports a separate static crop with more
@@ -79,8 +147,11 @@ timeout 880 blender -b -t 4 --factory-startup --python-exit-code 1 \
 
 The skin check compares mean display RGB on the forehead, cheek and
 neck to the same windows in the turnaround. The limit is five levels
-per channel. The beard check measures mean absolute coverage error in
-each view. It fails at ten percentage points. Inspect the lip height,
+per channel. Also compare the red/green and green/blue ratios of those
+three areas, the nose and the chin. Each ratio must be within five
+percentage points of its reference. Check the ratio of lower lip to chin
+brightness to the same tolerance. The beard check measures mean absolute
+coverage error in each view. It fails at ten percentage points. Inspect the lip height,
 catchlights and transition from temple to cheek as well.
 
 The crop also writes three camera folders for the [look bench](../crates/rpg_look/README.md).
@@ -89,16 +160,54 @@ Use `portrait_front`, `portrait_three` and `portrait_side` at 828 × 1360,
 are held fixed between renderers. The bench uses its studio sky and
 approximates the softness of the sun.
 
+## Inside the Landing
+
+The roof comparison uses the raw Landing and its sky from
+`out/art/landing-real/terms-07`. It puts all the roots of the actor at
+`dad_carve` and writes the corresponding engine shot beside the GLB.
+For the compressed scene the shared textures and terrain must also be
+present. The shared scene includes its water settings.
+
+```sh
+timeout 880 blender -b -t 4 --factory-startup --python-exit-code 1 \
+  -P art/blender/people/landing_proof.py -- out/art/dad-real/dad_seated_L0.glb
+```
+
+The seated cameras show the whole pose, the face and the tool in the
+working hand. The standing test moves the actor and cameras together
+43 cm right and 53 cm forward to clear the seat.
+
+Use the placement in the scene directly. The loose log has already
+moved clear of his shin in this revision.
+
 ## Placement and animation
 
 Place the origin on the ground below the pelvis. Forward is +Z and up
 is +Y in glTF. The seated version includes the paddle, knife and shavings.
 `Carve` animates the working smile, lowered gaze and blink over four seconds.
-The grip and blade position stay fixed. The seated cloth settles against
-the posed body before the covered skin is removed. Inspect the close camera
+The left hand holds the paddle. The right arm moves the blade along the
+grain and lifts it on the return. For the seated wrap, start with the
+same settled grid as for walking. Animate the hips and legs over one
+second onto a collision hull of the chopping block. The ties follow
+the pelvis. Let the cloth settle for two more seconds against the legs
+and the block before removing covered skin. The wrist report checks
+that the grip stays fixed, the cutting hand travels at least 25 mm and
+both hands return to the first pose. The seated level 0 check also
+measures the little finger against the wood and checks for intersections
+between the paddle and the body. It measures how far the edge cuts into
+the paddle and lifts on its return, excluding the loose shavings from the
+wood surface. Inspect the close camera
 for chest intersections, the seam at the base of the neck and brow coverage.
 
-`Walk` retains the captured travel and turn. The armature uses the motion
+`Walk` is a travelling two-step cycle. The source interval is 155 to
+191 inclusive at 30 Hz. The last eight intervals blend into 147 to 155.
+The pelvis travels along glTF +Z, following the foot in contact with the
+ground. The distance divided by the speed in `content/cast.toml` sets
+the duration. Drive the phase by distance and subtract the forward
+travel when placing the figure. `Walk take` keeps the original stop,
+turn and travel at 30 Hz.
+
+The armature uses the motion
 study's names and local axes. Dad's limb lengths set the inverse binds.
 An analytic two-bone solve follows the cleaned ankle paths, lowers the
 hips for reach and locks the ball of the foot through the pivot. The
@@ -109,26 +218,122 @@ skeletal animation channels.
 The walk proof samples the skinned heel and forefoot vertices on every
 frame. Its contacts report separates ball travel from heel travel in the
 turn. A flat-foot centre can move substantially while the heel sweeps
-around a planted ball. Inspect the turn on film as well as the numbers.
+around a planted ball. For `Walk`, the separate `.cycle.json` report
+measures each flat foot in world space over three continuous strides.
+It includes the samples between successive keys and the stance across
+the loop boundary. Each row gives the side, first and last sample
+indices and maximum horizontal separation in millimetres. Check for
+less than 5 mm of travel and an empty list of calf intersections.
 
-For a six-second check, run the following after the walking export.
+For a ten-second check, run the following after the walking export.
 
 ```sh
 timeout 880 blender -b -t 4 --factory-startup --python-exit-code 1 \
   -P art/blender/people/film.py -- out/art/dad-real/dad_L0.glb --workbench
 ```
 
-This needs FFmpeg with drawtext. Both panels use the same 90 samples,
-starting at frame 14, every other frame of the capture. Each panel measures
-1280 by 720 pixels. The camera follows a moving average of the pelvis.
-Ticks stay in world space. The film identifies Workbench on the picture.
+This needs FFmpeg with drawtext. The two 1280 × 720 panels show three
+strides at game speed followed by three in slow motion. The camera moves
+at constant speed within each section. The marks stay on the ground
+at quarter-metre intervals across the loop boundary. The film identifies
+Workbench on the picture.
 Omit `--workbench` for single-sample Cycles. Use the stills for colour. The full-body views use the Landing light.
 The final front crop in the L0 walking sheet uses the turnaround's
 broad sky light to check the brows.
 
-The standing wrap starts as a flat cotton cut with an overlap at the front.
-Blender settles it over a collision copy of the body. The pelvis, thighs and
-calves carry the resulting folds. Three shape keys on the wrap add the lag
-of the free hem and the lift over a leading shin. The weight channel in
-`Walk` drives them. Recompute those weights if the stride or cadence changes.
-The shoulder piece is a separate drape. Its ends tuck behind the waist.
+The standing wrap starts as a flat 154 × 91 cm cut of 200 g/m² cotton.
+The 1 cm grid overlaps on the left front and settles around the body
+for 2.5 seconds at 60 Hz. The upper 6 cm hold the simulated tie. Cut at
+the fold and cover the edge with a separate 189.5 × 3.8 cm roll. Its
+two turns cross on the left. Reuse the settled grid at every level. The cache depends on the pattern, collider and solver. The pelvis,
+thighs and calves carry the resulting folds. At lower levels, a tangent normal map
+records the difference between the settled lap and a smoothed version
+of the same drape. Its second UV set is independent of the tiled weave.
+Four shape keys on the wrap release the folds behind the heels as a step
+begins, delay the free edge on either side and lift it over the leading shin. The weight channel in
+both walking clips drives them. Recompute those weights if the stride or cadence changes.
+The shoulder piece is a separate rectangle, 46.5 × 121 cm, gathered over
+the left clavicle. Its ends tuck behind the waist.
+
+## One seated shape for the adult library
+
+Use the four walking exports above as inputs. Keep each input intact so
+that its four walking cuts can be measured in the bind pose. The fifth
+cut is fitted to the mean of `sit`. It uses the same panel and UVs as
+the walk. The carving scene has its own pose, tools and drape.
+
+Settle the front overlap over both knees with the hands clear. Then press
+the palms and fingers into it. Save that one grid and the five joint
+transforms at the fit. The smaller levels interpolate the grid and
+restore the 154 × 85 cm thread lengths below the tie before undoing
+the skinning transform. Measuring this fifth cut in bind space would
+include the inverse thigh rotation in the error.
+
+The sash test casts from the skinned torso in the bind pose, both embedded
+clips and every full-body action in the shared library. It removes a
+triangle only if all three corners stay at least 30 mm inside the cloth
+edge throughout. Small protrusions in the retained band are inset.
+Rebuild the coverage for each level and whenever the actions change.
+
+```sh
+dad_tool() {
+  script=$1
+  shift
+  timeout 2400 blender -b -t 4 --factory-startup --python-exit-code 1 \
+    -P "art/blender/people/$script.py" -- "$@"
+}
+raw=out/art/dad-real
+release=out/art/dad-ready
+motion=out/motion/ready/adult_4.glb
+mkdir -p "$release"
+dad_tool lap_pose "$raw/dad_L0.glb" "$motion" "$raw/seat.npz"
+for level in 0 1 2 3; do
+  source="$raw/dad_L$level.glb"
+  cover="$raw/sash$level.npz"
+  dad_tool sash_cover "$source" "$motion" "$cover"
+  dad_tool lap_shape "$source" "$raw/seat.npz" "$release/dad_L$level.glb" --cover "$cover"
+done
+dad_tool wrap_clips "$release/dad_L0.glb" "$motion" "$release/dad_clips.glb" \
+  --keep idle idle_look walk_wrapped stop turn_left_45 turn_right_45 \
+  turn_left_90 turn_right_90 sit_down sit sit_look get_up give take \
+  give_sit take_sit carry_left carry_right grip_left grip_right
+dad_tool motion_proof "$release/dad_L0.glb" "$release/dad_clips.glb"
+dad_tool standing_proof "$release/dad_L0.glb" \
+  --library "$release/dad_clips.glb" --clip walk_wrapped
+dad_tool standing_proof "$release/dad_L0.glb" \
+  --library "$release/dad_clips.glb" --clip sit --frames 0 270 --hands
+dad_tool landing_proof "$release/dad_L0.glb" --library "$release/dad_clips.glb"
+```
+
+The final meshes have no embedded takes. Keep the study files to inspect
+the original captured walk. Use `walk_wrapped` in the game, and turn
+through 180° with two 90° turns. The regular walk, start, full turns,
+pickup and put-down caught the hem. The seated exchanges still need
+inspection at the fingertips. The Landing proof stages just `sit` in
+the study folder for matching Cycles and engine cameras.
+
+Use one copy of the resulting motion library for all four levels. Its
+single triangle names the five controls. The mesh in each character file
+carries the actual fabric. The ankle positions in the pelvis frame drive
+the four walking controls. As both ankles rise toward the pelvis, the seated cut fades in. Joint
+channels and the four additive hand clips retain their source samples.
+Keep the credits, manifests and licence texts from the build beside
+the final files.
+
+The proof reimports the tracks on the dressed mesh. Its `.motion.json`
+records the samples with shin intersections, the depth at the crossing
+triangles and the maximum bend of the back edge. It samples equal blends
+over 0.2 seconds from idle to the wrapped walk, that walk to stop, and
+stop to a seat. It also checks the full left turn when present. For sitting actions it also records the
+range of the nearest palm distances. A small gap alone cannot prove the
+hand is resting naturally. Inspect the pose under the roof.
+
+After resampling each cut, restore the warp and weft distances without
+moving their UVs. The proof reopens the GLB and measures the lengths of
+both sets of edges against the flat pattern on the original walking
+cuts and basis. UV1 identifies the cut. The folded edge and loose yarn copy their
+roots' coordinates and have no UV area. A missing set of threads or any
+change over 3% fails the proof. See the adjacent `.threads.json` for the
+edge counts and the worst compression and extension of each cut. This
+measures the authored shapes. It does not bound strain between keys or
+after skeletal skinning.

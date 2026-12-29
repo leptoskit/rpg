@@ -9,6 +9,47 @@ from sculpt import smooth
 from strands import norm
 
 
+def reach(body, joints):
+    """Lower the outer clavicles and lengthen the arms without scaling the hands."""
+    vertices = body.data.vertices
+    xyz = np.array([v.co[:] for v in vertices])
+    bones = swap(np.array(list(joints.values())))
+    points = np.vstack((xyz, bones))
+    movement = np.zeros_like(points)
+    x, _, z = points.T
+    for side, sign in (("l", 1), ("r", -1)):
+        shoulder, elbow, wrist = swap(
+            np.array([joints[side + "_" + key] for key in ("uparm", "lowarm", "wrist")])
+        )
+        # Keep the base of the neck and the ribs below the armpit fixed.
+        arm = smooth(0.055, 0.17, sign * x) * np.maximum(
+            smooth(1.15, 1.365, z), smooth(0.205, 0.29, sign * x)
+        )
+        arm *= smooth(0.83, 0.95, z)
+        movement[:, 2] -= 0.044 * arm
+        for start, end, extra in ((shoulder, elbow, 0.026), (elbow, wrist, 0.013)):
+            line = end - start
+            along = np.clip((points - start) @ line / (line @ line), 0, 1)
+            movement += (arm * along * extra)[:, None] * line / np.linalg.norm(line)
+    points += movement
+    vertices.foreach_set("co", points[: len(xyz)].astype("f").ravel())
+    body.data.update()
+    for key, (x, y, z) in zip(joints, points[len(xyz) :], strict=True):
+        joints[key] = np.array([x, z, -y])
+
+
+def fit_rig(joints, bind, coefficients):
+    """Move only the pivots. Keep the sculpt, UVs and nail beds in bind space."""
+    import bases
+
+    fitted = bases.body(coefficients, joints="fitted")[2]
+    # The fitted ICT globes and jaw already have their own pivots. Apply
+    # each arm joint's authored translation on top of its new MHR pivot.
+    for name, pivot in fitted.items():
+        if name not in {"l_eye", "r_eye", "c_jaw"}:
+            joints[name] = pivot + (joints[name] - bind[name])
+
+
 def sculpt(body, joints, landmarks):
     me = body.data
     p = np.array([v.co for v in me.vertices])
@@ -117,8 +158,11 @@ def prepare(sc, o, H, L, joints, out, size):
     import skin_from_target
     import strands
 
+    bind = joints.copy()
+    reach(o, joints)
     sculpt(o, joints, L)
     nails = hands.build(sc, o, joints)
+    fit_rig(joints, bind, dad.BODY)
     skin.masks(o.data, L, L[8, 2] - 0.060, dad)
     dust = o.data.attributes["dust"]
     for v, a in zip(o.data.vertices, dust.data):
@@ -140,6 +184,29 @@ def prepare(sc, o, H, L, joints, out, size):
         shape=dad.shape_beard,
     )
     growth = coils.groom(surface, L, dad.BEARD, beard_density=coverage)
+    # Close crop at the back of the crown. Preserve the front hairline and
+    # the short taper where the temple joins the sideburn.
+    from sculpt import smooth
+
+    crown, beard, lengths = growth
+    x, y, z = (surface[0] - L[36:48].mean(0)).T
+    # The beard gets longer under the chin and sweeps past the jaw.
+    lengths += 0.0052 * smooth(-0.060, -0.093, z) * smooth(0.053, 0.029, abs(x)) * beard
+    crop = smooth(0.018, 0.092, y) * smooth(0.044, 0.102, z)
+    lengths *= 1 - 0.72 * crop
+    # Soften the corner of the temple over the neighbouring scalp faces.
+    # Both the baked shadow and the projected fibres use this same taper.
+    triangles = surface[2]
+    boundary = smooth(0.071, 0.047, y) * smooth(0.004, 0.028, z)
+    neighbours = np.bincount(triangles.ravel(), minlength=len(crown))
+    for _ in range(2):
+        mean = np.bincount(
+            triangles.ravel(),
+            np.repeat(crown[triangles].mean(1), 3),
+            minlength=len(crown),
+        ) / np.maximum(1, neighbours)
+        crown += boundary * (mean - crown)
+    crown *= 1 - 0.18 * boundary * (1 - crown)
     coils.undercoat(o, L, growth=growth, beard=dad.BEARD)
     mat = bake.maps(o, out, size, dad)
     return mat, growth, nails

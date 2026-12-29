@@ -58,20 +58,9 @@ def cotton(out):
         )
         saturation = edge * (0.74 + 0.23 * yarn)
         rgb += saturation[:, :, None] * (np.array(dye, dtype="f") - rgb)
-    reed = np.sin(warp * 2.18)
-    thread = np.sin(pick * 2.62)
-    grain = (
-        1
-        + 0.125 * rng.standard_normal(row.shape, dtype="f")
-        + 0.11 * rng.standard_normal((1, n), dtype="f")
-        + 0.13 * (yarn - 0.5)
-        + 0.12 * reed
-        + 0.105 * thread
-        + 0.145 * reed * thread
-    )
-    fleck = (rng.random(row.shape, dtype="f") + 0.48 * yarn) > 1.17
-    rgb[fleck] = 0.45 * rgb[fleck] + 0.55 * np.array([0.65, 0.59, 0.49])
-    rgb *= grain[:, :, None]
+    from weave import spin
+
+    spin(rgb, warp, pick, yarn, rng)
     tex = bpy.data.images.new("Strip weave", n, n, alpha=False)
     tex.pixels.foreach_set(
         np.dstack((np.clip(rgb, 0, 1), np.ones_like(row))).astype("f").ravel()
@@ -123,22 +112,11 @@ def cut(fabric):
 
 def fringe(edge, uv, mat):
     """Uneven short warp ends, in small groups along the lower edge."""
-    rng = np.random.default_rng(1612)
-    distance = np.r_[0, np.cumsum(np.linalg.norm(np.diff(edge, axis=0), axis=1))]
-    u = np.linspace(0, distance[-1], 488, endpoint=False)
-    i = np.searchsorted(distance, u, side="right") - 1
-    mix = ((u - distance[i]) / (distance[i + 1] - distance[i]))[:, None]
-    start = edge[i] + mix * (edge[i + 1] - edge[i])
-    across = edge[i + 1] - edge[i]
-    across /= np.linalg.norm(across, axis=1, keepdims=True)
-    tip = start + rng.normal(0, 0.0012, start.shape)
-    tip[:, 2] -= rng.uniform(0.010, 0.018, len(u)) + 0.002 * np.sin(145 * u)
-    tip[:, :2] += 0.0027 * np.cos(169 * u[:, None] + np.array([0, 2]))
-    w = across * rng.uniform(0.00045, 0.0016, (len(u), 1))
-    points = np.stack((start - w, start + w, tip + 0.4 * w, tip - 0.4 * w), 1)
-    faces = np.arange(4 * len(u)).reshape(-1, 4)
+    from weave import ends
+
+    points, roots = ends(edge, uv)
+    faces = np.arange(4 * len(points)).reshape(-1, 4)
     obj = mesh("Warp ends", points.reshape(-1, 3), faces.tolist(), mat, 0)
-    roots = uv[i] + mix * (uv[i + 1] - uv[i])
     coords = roots[:, None, :] + np.array(
         [[0, 0], [0.002, 0], [0.002, -0.008], [0, -0.008]]
     )

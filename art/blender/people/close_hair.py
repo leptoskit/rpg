@@ -69,6 +69,7 @@ def main():
         for name in face["extras"]["targetNames"]
     }
     facial = game.split_groom(groom, H, delta)
+    game.fit_head([groom, facial], L[36:48].mean(0), dad.HEAD_SCALE)
     bpy.ops.object.select_all(action="DESELECT")
     for item in [groom, facial, arm]:
         item.select_set(True)

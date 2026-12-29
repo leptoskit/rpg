@@ -27,6 +27,7 @@ def compare_colour(target, image):
     for name, x, y, w, h in [
         ("forehead", 143, 156, 130, 69),
         ("cheek", 87, 326, 63, 50),
+        ("nose", 187, 325, 43, 25),
         ("neck", 118, 552, 124, 36),
         ("chest", 42, 604, 155, 65),
         ("lip", 181, 420, 55, 14),
@@ -44,12 +45,23 @@ def compare_colour(target, image):
             )
             * 255
         )
-        print(name, "target / Cycles", pair.round(1).tolist(), flush=True)
+        print(name, "target / Cycles", pair.astype(float).round(1).tolist(), flush=True)
         samples[name] = pair
+    errors = {}
     for top, bottom in [("lip", "chin"), ("sclera", "cheek"), ("brow", "above")]:
         luma = np.array([0.2126, 0.7152, 0.0722])
         ratios = (samples[top] @ luma) / (samples[bottom] @ luma)
         print(top, bottom, "luma ratios", ratios.round(3).tolist(), flush=True)
+        if top == "lip":
+            errors["lip to chin brightness"] = float(100 * abs(ratios[1] - ratios[0]))
+    for name in ("forehead", "cheek", "nose", "chin", "neck"):
+        pair = samples[name].astype(float)
+        ratios = 100 * pair[:, :2] / np.maximum(pair[:, 1:], 1e-6)
+        errors[name] = float(np.max(abs(ratios[1] - ratios[0])))
+        print(name, "R/G and G/B (%) target / Cycles", ratios.round(2).tolist())
+    worst = max(errors, key=errors.get)
+    if errors[worst] > 5:
+        raise ValueError(f"{worst} differs by {errors[worst]:.2f} ratio points")
     return max(
         np.max(abs(samples[k][0] - samples[k][1]))
         for k in ("forehead", "cheek", "neck")
@@ -185,6 +197,11 @@ def build(folder, path, level, close, size):
     import work
 
     mat, growth, _ = work.prepare(sc, body, H, L, joints, folder, size)
+    import skin
+
+    shader = mat.node_tree.nodes["Principled BSDF"]
+    shader.inputs["IOR"].default_value = skin.IOR
+    shader.inputs["Specular IOR Level"].default_value = skin.specular(dad)
     parts.extend(eye for eye, _ in game.eyes(H, min(level, 1), dad))
     body.data.materials[0] = mat
     import materials
