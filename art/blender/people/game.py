@@ -312,7 +312,7 @@ def serialize_pose(path, arm, sitting, hem_motion):
     path.write_bytes(packet)
 
 
-def inspect(path):
+def inspect(path, *, expected_clips=None):
     raw = path.read_bytes()
     size = struct.unpack_from("<I", raw, 12)[0]
     doc = json.loads(raw[20 : 20 + size])
@@ -408,7 +408,9 @@ def inspect(path):
         for key in ("meshes", "nodes")
         for item in doc[key]
     )
-    assert result["clips"] == (["Carve"] if "seated" in path.name else ["Walk"])
+    if expected_clips is None:
+        expected_clips = ["Carve"] if "seated" in path.name else ["Walk"]
+    assert sorted(result["clips"]) == sorted(expected_clips), result["clips"]
     assert not result["twist_tracks"]
     assert not any(name in {"eye_l", "eye_r", "jaw"} for name, _ in poses)
     # Some shapes (pupil dilation in particular) move just the eyeball.
