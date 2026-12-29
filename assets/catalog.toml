@@ -429,6 +429,26 @@ rigged = true
 animated = true
 notes = "161 clips on KayKit's own skeletons, including bows and two-handed ranged weapons with aiming and reloading. Second choice if a clip is missing elsewhere."
 
+[[asset]]
+id = "kinder-gator-2"
+name = "Kinder-Gator 2.0"
+author = "Yuzhu Dong, Andreas Aristidou, Ariel Shamir, Moshe Mahler and Eakta Jain"
+source_url = "https://zenodo.org/records/4079507"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Kinder-Gator 2.0\" by Dong, Aristidou, Shamir, Mahler and Jain, CC BY 4.0, https://zenodo.org/records/4079507. Cropped, cleaned and retargeted."
+format = ["BVH", "FBX", "CSV"]
+category = "animation"
+restyle = "none"
+use = "ship"
+priority = "village-slice"
+size_mb = 2376
+size_note = "the whole zip; art/motion/fetch.py takes single files out of it"
+rigged = true
+animated = true
+notes = "Optical markers at 120 Hz: eight children and nine adults. Walk, jog, run, skip, jump, hopscotch, kick, throw, punch. The children's walks were checked and are good. The record gives no sex or age for each child. What we use is pinned in art/motion/sources.toml."
+
 # ---- Nigerian coast: plants ------------------------------------------------
 
 [[asset]]
