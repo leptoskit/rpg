@@ -4,12 +4,13 @@ blender -b -t 3 --factory-startup -P art/motion/film.py -- dressed.glb out_dir w
 """
 
 import argparse
+import json
 import math
 import sys
 from pathlib import Path
 
 import bpy
-from mathutils import Vector
+from mathutils import Quaternion, Vector
 
 
 def options():
@@ -55,6 +56,28 @@ def paint(name, colour):
     )
     material.node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.9
     return material
+
+
+def fruit(size):
+    """A small thing in a hand, about as long as a palm."""
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=20)
+    made = bpy.context.object
+    for v in made.data.vertices:
+        v.co = [c * w / 2 for c, w in zip(v.co, size)]
+    made.data.materials.append(paint("fruit", (0.55, 0.42, 0.10)))
+    bpy.ops.object.shade_smooth()
+    return made
+
+
+def put(thing, path, seconds):
+    """Move the thing to where it is at this time. glTF has +Y up, Blender +Z."""
+    times = path["times"]
+    k = min(range(len(times)), key=lambda n: abs(times[n] - seconds))
+    x, y, z = path["at"][k]
+    a, b, c, w = path["turn"][k]
+    thing.location = (x, -z, y)
+    thing.rotation_mode = "QUATERNION"
+    thing.rotation_quaternion = Quaternion((w, a, -c, b))
 
 
 def show(scene, arm, span, share):
@@ -112,6 +135,10 @@ def main():
         render.use_persistent_data = True
     scene.view_settings.view_transform = "AgX"
     args.out.mkdir(parents=True, exist_ok=True)
+    beside = args.model.with_name(
+        args.model.stem.replace("_dressed", "") + "_things.json"
+    )
+    things = json.loads(beside.read_text()) if beside.exists() else {}
     rate = render.fps / render.fps_base
     for name in args.clips:
         action = next(
@@ -131,6 +158,9 @@ def main():
         else:
             chosen = range(0, frames + 1, args.every)
 
+        path = things.get(name)
+        thing = fruit(path["size"]) if path else None
+
         # The camera rides at the clip's mean speed, so any surge is the walker's own.
         a, b = show(scene, arm, span, 0), show(scene, arm, span, 1)
         for view in args.views.split(","):
@@ -140,6 +170,8 @@ def main():
                 old.unlink()
             for n, k in enumerate(chosen):
                 show(scene, arm, span, k / frames)
+                if thing:
+                    put(thing, path, path["times"][-1] * k / frames)
                 at = a.lerp(b, k / frames)
                 aim = Vector((at.x, at.y, args.tall * 0.47))
                 away = {
@@ -165,6 +197,8 @@ def main():
                 render.filepath = str(folder / f"{n:04d}.png")
                 bpy.ops.render.render(write_still=True)
             print("DREW", folder, len(chosen), flush=True)
+        if thing:
+            bpy.data.objects.remove(thing)
 
 
 if __name__ == "__main__":

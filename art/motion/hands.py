@@ -7,6 +7,8 @@ from scipy.ndimage import gaussian_filter1d
 from scipy.spatial.transform import Rotation
 from skeleton import FINGERS, SIDES, frame, smooth, unit
 
+LEAD = 0.022  # metres from the middle of the palm toward the fingers, for a small thing
+
 
 def held(holds, side, times):
     """How much a hand belongs to each of its holds, 0 to 1, one row for each."""
@@ -27,7 +29,7 @@ def stoop(body, turns, hold, times):
     Turns back, neck, head and arms by `stoop` degrees in all while the hand
     is down, or from the first to the last second of `low`, and returns how much of it there is in every frame.
     """
-    a, b = hold.get("low", (hold["start"], hold["end"]))
+    a, b = hold["low"] if "low" in hold else (hold["start"], hold["end"])
     share = smooth((times - (a - 0.9)) / 0.9) * smooth((b + 0.9 - times) / 0.9)
     level = turns["pelvis"] @ body.rot("pelvis").T
     axis = unit(level[:, :, 0] * [1, 0, 1])
@@ -180,6 +182,18 @@ def around(body, turns, at, side, hold):
     return wrist, hand @ body.rot("hand_" + side)
 
 
+def in_air(body, turn, side, hold):
+    """Where the wrist goes to have what it holds at a point in the air.
+
+    `at` is metres to the left, up and ahead of where the person stands, for the
+    middle of a thing `thick` metres thick. Two people can then hand it over.
+    """
+    lead, palm, _ = palm_of(body, side)
+    away = palm_point(body, side) + palm * hold["thick"] / 2 + lead * LEAD
+    hand = turn[:, body.index["hand_" + side]] @ body.rot("hand_" + side).T
+    return np.array(hold["at"]) - hand @ away
+
+
 def offered(body, turns, side, degrees):
     """Bring a whole arm forward, for the other hand to reach."""
     chest = turns["spine_03"] @ body.rot("spine_03").T
@@ -282,13 +296,19 @@ def touch(body, turns, hips, holds, times, bends):
                 way = hand
             elif hold["on"] == "thing":
                 goal, way = around(body, captured, before, s, hold)
+            elif hold["on"] == "air":
+                goal, way = in_air(body, world, s, hold) + hips[0] * [1, 0, 1], hand
             else:
                 raise ValueError(f"A hand cannot rest on {hold['on']}")
             wide, fore = (share[:, None] * hold.get(k, 0.0) for k in ("elbow", "fore"))
             to = wrist + (goal - wrist) * share[:, None]
-            # Across the body a hand swings round it, on a bow.
+            # A hand swings round what is in its way, on a bow.
             front = world[:, body.index["spine_03"]] @ body.rot("spine_03").T @ Z
-            to += front * (hold.get("bow", 0.0) * 4 * share * (1 - share))[:, None]
+            out = world[:, body.index["pelvis"]] @ body.rot("pelvis").T @ X
+            out = out * (1 if s == "l" else -1)
+            bow = front * hold.get("bow", 0.0) + out * hold.get("round", 0.0)
+            bow = bow + Y * hold.get("arch", 0.0)
+            to += bow * (4 * share * (1 - share))[:, None]
             if hold["on"] == "floor":
                 # On its way it stays over the floor as well.
                 under = hold.get("height", 0.004) - low - (to - wrist)[:, 1]

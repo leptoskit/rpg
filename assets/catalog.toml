@@ -470,6 +470,26 @@ animated = true
 notes = "57 skin markers at 200 Hz. Sit down, get up, pick up, tie a shoe, squat, turn. The markers of the still take fill in those the others lack. The floor of the room is 2.7 degrees off level. What we use is pinned in art/motion/sources.toml."
 
 [[asset]]
+id = "cornell-bimanual-handovers"
+name = "Dataset of Bimanual Human-to-Human Object Handovers"
+author = "Alap Kshirsagar, Raphael Fortuna, Zhiming Xie and Guy Hoffman"
+source_url = "https://doi.org/10.5281/zenodo.7767535"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Dataset of Bimanual Human-to-Human Object Handovers\" by Kshirsagar, Fortuna, Xie and Hoffman, CC BY 4.0, https://doi.org/10.5281/zenodo.7767535. Cropped, cleaned, given legs and retargeted."
+format = ["CSV"]
+category = "animation"
+restyle = "none"
+use = "ship"
+priority = "village-slice"
+size_mb = 8904
+size_note = "the whole zip; art/motion/fetch.py takes single files out of it"
+rigged = true
+animated = true
+notes = "Pairs of grown-ups who stand and hand things over, with one hand or two. Markers of the upper body only, both people on one clock. No legs. The video files show people and are not used. What we use is pinned in art/motion/sources.toml."
+
+[[asset]]
 id = "osu-accad-open-motion"
 name = "Open Motion Data"
 author = "Advanced Computing Center for the Arts and Design, The Ohio State University"

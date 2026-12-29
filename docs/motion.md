@@ -39,8 +39,10 @@ A clip stores each bone's turn inside its parent, so it fits any body with the s
 12. **Share the arms.** Two people hold their arms in two ways, and a blend between their clips shows as a shrug. With `leaves` a clip starts with the arms of another clip's last pose, and with `joins` it ends with them. Trunk and legs stay as recorded.
 13. **Shorten a step.** `stride` draws a walk together along the way it goes, so a foot that stood still still does. `heels` lowers how far the heels lift and the feet roll, and the hips bob less. Contacts are read before that, from the recording as it is.
 14. **Turn a little.** No free recording has someone who stands and turns 45° or 90°: they all go half round, or turn as they walk. So head, back and arms come from a half turn and shrink with the angle, `share`, over a shorter time, `pace`. The steps are made by hand, in `steps`. They start in the feet of `stop` and end in the same feet, turned.
-15. **Breathe.** Markers hardly show a breath. `breaths` lifts chest and shoulders by hand, at a natural pace for the age.
-16. **Keep the arms out of the body.** The check uses rods for trunk and thighs, not the clothes, because the skin under clothes is cut away and the clothes move by themselves.
+15. **Hand something over.** The two people of a handover were recorded together, but only down to the hips. So the legs stand as in `stop`, or sit as in `sit`, and `own = "arms"` takes only how trunk, head and arms move. A hold `on = "air"` brings the thing to one point in the air, so that the hands of a child and of a grown-up meet.
+16. **Lay an arm over a walk.** A `[[layer]]` holds the bones of one arm, or only of its fingers. The arm is brought to where it carries, against the chest, and keeps a quarter of its swing.
+17. **Breathe.** Markers hardly show a breath. `breaths` lifts chest and shoulders by hand, at a natural pace for the age.
+18. **Keep the arms out of the body.** The check uses rods for trunk and thighs, not the clothes, because the skin under clothes is cut away and the clothes move by themselves.
 
 **Sources that are not BVH.** The people of Notre Dame come as skin markers. `markers.py` finds the joints between them, and levels the floor from the places where they stood. The rigs of Ohio State rest at odd angles, and `sources.py` turns them to a T-pose from a moment where the person stands straight.
 
@@ -64,7 +66,12 @@ Kinder-Gator 2.0 is an optical capture at 120 Hz with toe joints. We read the ta
 | `crouch_down` | adult Male 1, Ohio State | 1.70 s | on the spot | 1.0 mm worst | 28.7 kB |
 | `crouch`, loop | the same, with the back, head and arms of child 006 | 5.50 s | on the spot | 0.0 mm | 33.8 kB |
 | `crouch_up` | adult Male 1, Ohio State | 1.75 s | 0.05 m | 0.2 mm worst | 28.7 kB |
-| `pick_up` | adult AB04, Notre Dame | 2.70 s | on the spot | 0.8 mm worst | 32.5 kB |
+| `pick_up` | adult AB04, Notre Dame | 2.70 s | on the spot | 0.3 mm worst | 41.1 kB |
+| `put_down` | AB04 | 2.90 s | on the spot | 0.2 mm worst | 43.6 kB |
+| `give` | adult P15, Cornell | 2.65 s | on the spot | 0.1 mm worst | 31.2 kB |
+| `take` | P15 | 2.65 s | on the spot | 0.1 mm worst | 31.2 kB |
+| `carry_right`, `carry_left`, layers | the arms of `walk`, by hand | as `walk` | – | – | 3.4 kB each |
+| `grip_right`, `grip_left`, layers | by hand | as `walk` | – | – | 2.1 kB each |
 | `idle`, loop | child 006 | 5.50 s | on the spot | 0.1 / 0.1 mm | 36.3 kB |
 | `idle_shift`, loop | child 001 | 8.40 s | on the spot | 0.1 / 0.1 mm | 51.6 kB |
 | `idle_look`, loop | adult Female 1, Ohio State | 15.50 s | on the spot | 0.2 / 0.1 mm | 89.1 kB |
@@ -86,7 +93,7 @@ The five idles all start and end where `stop` ends. Play `idle` most of the time
 - the feet in every idle, which stand as `stop` left them;
 - every step of the turns of 45° and 90°.
 
-**Hands.** Labels `hand_l` and `hand_r` say when a hand bears on something. In `pick_up` the right hand is on the ground from 1.38 s to 1.52 s and closes there; attach the thing at 1.45 s.
+**Hands.** Labels `hand_l` and `hand_r` say when a hand bears on something, `hand_r` also while it closes round something small. The rest is under [Things in the hand](#things-in-the-hand).
 
 **Speeds.** At 1.4 m/s the engine plays the walk 5% faster. The boy's run is set to 3.3 m/s and the captured child ran 2.6 m/s in a room of a few metres, so at full speed the run plays 25% faster, at 244 steps a minute. A game speed of 2.8 to 3.0 m/s would look calmer.
 
@@ -103,6 +110,24 @@ The five idles all start and end where `stop` ends. Play `idle` most of the time
 - When he crouches he keeps his heels down, as children do. The grown-up in the recording stood on his toes.
 - When he sits, the cloth over his lap has nothing under it and keeps the shape of a skirt.
 - His knee bends about 10° more than the child's as it takes the weight in the walk.
+
+## Things in the hand
+
+These are for something as small as a bush mango, 6 × 8 × 5 cm, in the right hand. Both the child and the grown-up have them.
+
+**One label for the moment.** `passes` is the instant when the thing changes hands, leaves the ground or is set down. Attach it or let it go there. `extras.load` of each clip also gives the bone and the place in the palm.
+
+**Two people, one clock.** `give` and `take` last 2.65 s and pass at 1.50 s, for everyone, so start both at the same time. Any giver goes with any taker. The boy's `give` and the grown-up's `take` are two people from one recording, and so are the grown-up's `give` and the boy's `take`. The thing passes 0.92 m above the ground, about the height of the boy's chest, and the grown-up bends down for it. They stand face to face. From hips to hips it is:
+
+| | to a standing grown-up | to a sitting one | to another child |
+| --- | --- | --- | --- |
+| the boy | 0.83 m | 0.89 m | 0.74 m |
+
+`give_sit` and `take_sit` are for a grown-up who sits, with the left hand on the knee. They start and end in `sit`. All the others start and end in `stop`.
+
+**Carrying is a layer.** `carry_right` and `carry_left` hold one arm bent, with the palm up in front of the belly. `grip_right` and `grip_left` only close the fingers, for a thing in a hanging hand. Each has `extras.layer` and channels for those bones alone. Play a layer over any other clip, at the same phase as that clip, from 0 to 1: then the arm sways with the steps in a walk and hardly moves while he stands. Over the walk, the run, the idles and the turns the carrying arm stays clear of the body. Fade it out before he bends, crouches, sits down or gets up: there the arm would go up to 11 cm into the thighs. While he sits it is fine.
+
+**What is made by hand:** the whole carrying arm but for its sway, the legs in `give` and `take`, the glance at the thing, the point where the hands meet, the bend of the grown-up toward the boy, and the left hand on the knee in `pick_up` and `put_down`. The recorded people passed a box the size of a book, not a fruit, and they were quicker: we play them at 0.83 of their speed. In the recordings behind `put_down` the person picks something up. The body does the same, and our hand opens instead of closing.
 
 ## The grown-up's clips
 
@@ -124,6 +149,13 @@ The five idles all start and end where `stop` ends. Play `idle` most of the time
 | `sit`, loop | AB01, with the back, head and arms of Male 1 | 9.00 s | on the spot | 0.2 / 0.1 mm | 52.8 kB |
 | `sit_look`, loop | the same | 9.00 s | on the spot | 0.1 / 0.1 mm | 54.9 kB |
 | `get_up` | AB01 | 1.81 s | 0.29 m | 0.2 / 0.2 mm | 30.0 kB |
+| `pick_up` | AB01 | 3.00 s | on the spot | 0.2 mm worst | 44.8 kB |
+| `put_down` | AB01 | 3.20 s | on the spot | 0.2 mm worst | 47.4 kB |
+| `give` | P16, Cornell | 2.65 s | on the spot | 0.1 mm worst | 31.1 kB |
+| `take` | P16 | 2.65 s | on the spot | 0.1 mm worst | 31.1 kB |
+| `give_sit`, `take_sit` | P16, on the legs of `sit` | 2.65 s | on the spot | 0.1 mm worst | 31.4 kB each |
+| `carry_right`, `carry_left`, layers | the arms of `walk`, by hand | as `walk` | – | – | 3.7 kB each |
+| `grip_right`, `grip_left`, layers | by hand | as `walk` | – | – | 2.1 kB each |
 
 **How they join.** `stop`, `idle` and `idle_look` share one pose, and so do `sit_down`, `sit`, `sit_look` and `get_up`. Go from `set_off` to the start of `walk`, and leave `walk` at its end for `stop`. Stand him with his back to the seat, 0.26 m in front of where his hips will be. The seat is 0.41 m high.
 
