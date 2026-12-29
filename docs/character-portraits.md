@@ -151,7 +151,17 @@ the pictures in the teeth and the creases.
    The three-quarter supplies broad colour at the near temple, cheek
    and jaw. Mask out hair, brows, eyes and lashes. Keep bright specks
    and highlights out of pigment. Check the neutral crops first with
-   `--stage hair --project-skin --views brow eye smile --width 520`.
+   `--stage hair --project-skin --views brow eye cheek smile --width 520`.
+   These are windows on the neutral front camera. For one pixel per
+   source column, use widths 506, 462, 498 and 792 respectively in
+   separate runs. The sheet scales the target height to the corresponding
+   camera window. In `smile` check the visible crease from corner to
+   corner (350 px), the two peaks, the central dip and the lower edge
+   within 10 px of their counterparts. Follow the inner corners when
+   widening the mesh. The outer loop extends into the cheek.
+   On the forehead, cheek and lower lid, compare the mean absolute
+   difference between display luma and its 6 px Gaussian blur. Keep
+   each patch within 25% of the target in the denoised render.
    Then use `--views front three --width 1764` and compare the same
    fractions of each frame side by side with the close-ups.
 5. Compare `shade` with `angle` from the same camera. The first has a
@@ -306,7 +316,9 @@ meshes and check that a smile leaves the seam closed throughout the walk.
 The Cycles [lid shadow](../art/blender/people/eyes.py) uses the distance
 from the upper margin divided by the opening at the same horizontal
 position. Match that soft falloff across the top third of the sclera in
-the eye occlusion map. Check both eyes under the same light.
+the eye occlusion map. Check both eyes under the same light. Give
+the teeth and mouth interior occlusion maps too. Check that the
+closed seam stays dark when the head turns into the sun.
 
 ## Short coils in the game
 

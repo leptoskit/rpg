@@ -433,6 +433,7 @@ def skin(L, profile, projection=()):
         Specular_IOR_Level=g.add(
             getattr(profile, "SPECULAR", 0.47),
             g.mul(A["fore"], getattr(profile, "FOREHEAD_SPECULAR", -0.24)),
+            g.mul(A["nose"], getattr(profile, "NOSE_SPECULAR", 0)),
         ),
         Subsurface_Weight=g.add(0.64, g.mul(lash, -0.47)),
         Subsurface_Radius=(1.0, 0.34, 0.19),

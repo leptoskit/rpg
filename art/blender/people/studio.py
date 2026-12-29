@@ -207,7 +207,7 @@ def shoot(profile, sc, centre, view, px, out, light="soft"):
     sc.render.resolution_y = round(h * px / w)
     sc.render.resolution_percentage = 100
     sc.render.filepath = str(out)
-    sc.cycles.use_denoising = view not in ("lid", "cheek", "lip")
+    sc.cycles.use_denoising = detail or view not in ("lid", "cheek", "lip")
     sc.cycles.adaptive_threshold = 0.018
     start = time.perf_counter()
     bpy.ops.render.render(write_still=True)
@@ -243,7 +243,11 @@ def sheet(profile, art, stage, views, px, overlay=False):
     for view in views:
         x, y, w, h, *_ = profile.VIEWS[view]
         target = art / "targets" / targets.get(view, profile.TURNAROUND)
+        size = f"{px}x"
         if view in getattr(profile, "DETAIL_VIEWS", ()):
+            # Undo the portrait's small aspect change in the same
+            # turnaround coordinates used for the projection.
+            size = f"{px}x{round(h * px / w)}!"
             target = art / "targets" / f"target_{profile.NAME}_face_front.png"
             x, y, w, h = profile.detail_crop(view)
         raw = d / f"cycles_{stage}_{view}.png"
@@ -254,7 +258,7 @@ def sheet(profile, art, stage, views, px, overlay=False):
             f"{w}x{h}+{x}+{y}",
             "+repage",
             "-resize",
-            f"{px}x",
+            size,
             ")",
         ]
 

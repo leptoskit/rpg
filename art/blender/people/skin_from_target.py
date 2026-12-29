@@ -94,7 +94,7 @@ def prepare(profile, folder):
     sc.render.film_transparent = False
     sc.render.image_settings.file_format = "PNG"
     o.data.materials[0] = skin
-    eyes.portrait(sc, H, L, f, o)
+    eyes.portrait(sc, H, L, f, o, profile)
     expression.mouth(H, f, profile)
     for view in VIEWS:
         studio.shoot(
@@ -336,7 +336,9 @@ def apply(g, images, colour, height, roughness, profile=None):
         colour = g.n("VectorMath", 0, {"operation": "ADD"}, _0=colour, _1=change)
         grain = g.mul(g.add(tex.node.outputs["Alpha"], -0.5), weight)
         height = g.add(height, g.mul(grain, 0.60))
-        roughness = g.add(roughness, g.mul(grain, -0.91))
+        roughness = g.add(
+            roughness, g.mul(grain, getattr(profile, "GRAIN_ROUGHNESS", -0.91))
+        )
     return colour, height, roughness
 
 

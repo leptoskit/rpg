@@ -175,7 +175,7 @@ def eyeball():
     return g.done(g.n("MixShader", _0=g.step(4.95, 5.35, r), _1=co, _2=w))
 
 
-def iris():
+def iris(fibre=None):
     g = N("iris")
     e = g.at("eye", 1)
     x, y, r = (g.n("SeparateXYZ", k, Vector=e) for k in range(3))
@@ -187,7 +187,9 @@ def iris():
         Z=g.mul(r, 0.5),
     )
     f = g.n("TexNoise", 0, Vector=p, Scale=1.6, Detail=5.0, Roughness=0.65)
-    c = g.mix(g.step(0.35, 0.68, f), (0.010, 0.0046, 0.0022), (0.038, 0.017, 0.006))
+    c = g.mix(
+        g.step(0.35, 0.68, f), (0.010, 0.0046, 0.0022), fibre or (0.038, 0.017, 0.006)
+    )
     c = g.mix(g.step(3.8, 5.05, r), c, (0.010, 0.0045, 0.003))
     c = g.mix(g.ma("SUBTRACT", 1.0, g.step(1.6, 2.5, r)), c, (0.018, 0.007, 0.0035))
     c = g.mix(g.mul(0.63, g.step(0.65, 3.6, y)), c, (0.004, 0.003, 0.002))

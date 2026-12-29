@@ -16,7 +16,7 @@ def lid_shadow(points, lid):
     return smooth(0.57, 0.06, (upper - z) / np.maximum(0.001, upper - lower))
 
 
-def build(sc, side, pts, look, lid):
+def build(sc, side, pts, look, lid, fibre=None):
     A = np.c_[2 * pts, np.ones(len(pts))]
     x = np.linalg.lstsq(A, (pts**2).sum(1), rcond=None)[0]
     c = x[:3]
@@ -74,7 +74,7 @@ def build(sc, side, pts, look, lid):
         for i in range(len(rad) - 1)
         for j in range(n)
     ]
-    mk(sc, "iris_" + side, vs, fs, rr, look.iris())
+    mk(sc, "iris_" + side, vs, fs, rr, look.iris(fibre))
     vs = [
         c + gaze * (zl - 0.0016) + (u * math.cos(a) + w * math.sin(a)) * 0.0045
         for a in np.linspace(0, 2 * math.pi, 48, endpoint=False)
@@ -167,12 +167,19 @@ def lashes(sc, X, look, o):
     curves(sc, "hair_lashes", np.vstack(out), 0.000054, look.hairmat(), 0.13)
 
 
-def portrait(sc, H, X, f, o):
+def portrait(sc, H, X, f, o, profile=None):
     import materials as look
     from model import mesh
 
     for side, start, lid in [("L", 21451, 42), ("R", 23021, 36)]:
-        build(sc, side, H[start : start + 770], look, X[lid : lid + 6])
+        build(
+            sc,
+            side,
+            H[start : start + 770],
+            look,
+            X[lid : lid + 6],
+            getattr(profile, "IRIS_FIBRE", None),
+        )
     mesh(
         "Meniscus",
         H[24591:24999],

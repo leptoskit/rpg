@@ -176,6 +176,7 @@ LAUGH = "target_04-boy-laughing.png"
 LAUGH_FACE = "516x619+405+0"
 LAUGH_LIPS = "220x173+680+379"
 BROW_DENSITY = 0.58
+IRIS_FIBRE = (0.020, 0.009, 0.0045)
 FIXATION_OFFSET = (0.074, 0, 0.025)
 # Match at the same resolution as the four dense checks. At native size
 # the detector also mistakes the near ear for a second face.
@@ -250,7 +251,7 @@ VIEWS = {
     "side": (836, 99, 418, 501, -88, 1186, 381, 2.10),
 }
 VIEWS["landing"] = VIEWS["front"]
-DETAIL_VIEWS = ("brow", "eye", "smile")
+DETAIL_VIEWS = ("brow", "eye", "smile", "cheek")
 
 
 def detail_crop(view):
@@ -487,8 +488,10 @@ def fair(head, faces):
 
 
 PORE_SPACING = 0.00072
-SPECULAR = 0.34
-FOREHEAD_SPECULAR = 0.018
+SPECULAR = 0.228
+FOREHEAD_SPECULAR = 0.139
+NOSE_SPECULAR = 0.214
+GRAIN_ROUGHNESS = -2.0
 SCATTER_DEPTH = 0.00074
 LIP_TINT = 0.16
 LANDING_FILL = 27
@@ -557,12 +560,12 @@ def complexion(g, v, landmarks, colour, height, roughness):
     colour = g.mix(g.mul(0.70, mark), skin, (0.26, 0.061, 0.037))
     # The large portrait supplies pore normals. Use soft submillimetre
     # grain beyond its coverage and leave the coarser body relief intact.
-    grain = g.add(g.noise(v, 0.00068, 2.4), -0.50)
+    grain = g.add(g.noise(v, 0.00059, 2.4), -0.50)
     uncovered = g.ma("MAXIMUM", g.step(0.88, 0.05, projected), g.at("dark"))
     height = g.add(
         g.mul(height, g.add(1, g.mul(g.at("face"), -0.89))),
         g.mul(mark, 0.15),
-        g.mul(g.mul(grain, uncovered), 0.157),
+        g.mul(g.mul(grain, uncovered), 0.27),
     )
     roughness = g.add(
         roughness,
@@ -571,7 +574,7 @@ def complexion(g, v, landmarks, colour, height, roughness):
         g.mul(g.at("lip"), 0.15),
         g.mul(t_zone, -0.084),
         g.mul(g.at("cheek"), -0.017),
-        g.mul(g.mul(vermilion, g.mul(lower, roll)), -0.054),
+        g.mul(g.mul(vermilion, g.mul(lower, roll)), -0.145),
         g.mul(philtrum, 0.21),
     )
     return colour, height, roughness
@@ -623,8 +626,10 @@ def closeup(folder, view, warp, matte):
     # A lash can overhang its lid and a coil can hang below its root.
     if view == "front":
         fade *= smooth(0.11, 0.17, v - 0.58 * (u - 0.50) ** 2)
-        fade *= outside(0.30, 0.41, 0.225, 0.128) * outside(0.765, 0.39, 0.225, 0.128)
-        fade *= outside(0.54, 0.644, 0.155, 0.029)
+        fade *= outside(0.30, 0.40, 0.214, 0.113) * outside(0.765, 0.39, 0.214, 0.113)
+        # The nostrils occupy two small areas either side of the tip.
+        fade *= outside(0.463, 0.645, 0.055, 0.015)
+        fade *= outside(0.660, 0.635, 0.055, 0.015)
     else:
         # Far cheek, forehead and every small mark belong to the front.
         # Keep only low frequencies at the near temple, cheek and jaw.
@@ -640,26 +645,28 @@ def closeup(folder, view, warp, matte):
         # surface relief. Their colour can stay in the front projection.
         intensity = detail @ [0.2126, 0.7152, 0.0722]
         signal = np.log(np.maximum(0.01, intensity))
-        grain = signal - blur(signal, 2)
+        grain = signal - blur(signal, 1)
         local = signal - blur(signal, 6)
         scratch = smooth(0.002, 0.009, abs(v - 0.678 + 0.505 * (u - 0.205)))
         scratch = np.maximum(scratch, smooth(0.048, 0.078, abs(u - 0.205)))
-        clean = smooth(0.19, 0.075, abs(local)) * scratch
+        clean = smooth(0.27, 0.12, abs(local)) * scratch
         lip = 1 - outside(0.54, 0.78, 0.191, 0.061)
         # Dark points in the front target are pigment. A small aperture
         # rejects the light immediately around each one.
         marks = np.zeros_like(u)
         for mx, my in ((125, 408), (534, 416), (489, 230)):
-            marks = np.maximum(marks, 1 - outside(mx / 1040, my / 1512, 0.012, 0.009))
-        relief = grain * (clean * 0.32 + lip * 0.85) * (1 - marks)
-        result[:, :, 3] = 0.5 + np.clip(relief, -0.055, 0.055)
+            marks = np.maximum(marks, 1 - outside(mx / 1040, my / 1512, 0.006, 0.0045))
+        # High frequencies vary the gloss as well as the normal. Rounding
+        # their extremes keeps the tips of pores from forming sharp ridges.
+        relief = grain * (clean * 1.08 + lip * 0.19) * (1 - marks)
+        result[:, :, 3] = 0.5 + 0.10 * np.tanh(relief * 10)
         # Normalize by local brightness so the wet highlight moves
         # independently of the painted colour.
         chroma = detail / np.maximum(intensity, 0.022)[:, :, None]
         rose = np.clip(chroma / [2.04, 0.74, 0.56], 0.55, 1.34)
         tint[:] += (1 + (rose - 1) * 0.17 - tint) * lip[:, :, None]
         # The measured line is redder and deeper than the surrounding skin.
-        tint[:] += (tint - 1) * (1 - scratch)[:, :, None] * 1.05
+        tint[:] += (tint - 1) * (1 - scratch)[:, :, None] * 1.84
         tint[:] *= 1 - (marks * smooth(-0.12, -0.7, local) * 0.87)[:, :, None]
         np.maximum(tint, 0.12, out=tint)
     else:
@@ -736,35 +743,45 @@ def resting():
     x, y, z = p[:11248].T
     u = abs(x)
     changes = np.zeros_like(p)
-    # At 478 px the lip loops already span 101 by 41 px. Roll the margins
-    # forward to catch light between the bow and the seam, keeping contact.
+    # The visible seam ends at the inner corners. The outer lip loop is
+    # wider and catches the curve where the lip rolls into the cheek.
     line = y + 68.2 + 0.002 * x * x
     lips = smooth(33, 13, u) * smooth(3, 15, z)
     changes[:11248, 2] = lips * (
-        1.75 * np.exp(-(((line - 4.6) / 3.8) ** 2))
-        + 2.15 * np.exp(-(((line + 5.0) / 4.5) ** 2))
+        2.08 * np.exp(-(((line - 4.6) / 4.2) ** 2))
+        + 1.65 * np.exp(-(((line + 5.6) / 5.0) ** 2))
+        + 1.68 * np.exp(-(((line + 14) / 9.4) ** 2))
     )
     # Narrow the upper aperture by about 1 mm. The paired blink also
     # follows the curve of the eyeball.
     changes += 0.14 * (face.delta("eyeBlink_L") + face.delta("eyeBlink_R"))
-    # At rest, shorten the seam and unroll the two lips without moving
-    # the contact line. Both motions release before the laugh solve.
-    margin = smooth(39, 21, u) * smooth(0, 9, z) * np.exp(-((line / 12) ** 4))
-    changes[:11248, 0] -= margin * 0.089 * x
+    # The 350 px seam in the front portrait spans about 41 mm. Spread
+    # both loops together, tapering continuously across the cheeks.
+    margin = smooth(43, 22, u) * smooth(-2, 9, z) * np.exp(-((line / 14) ** 4))
+    changes[:11248, 0] += margin * (0.044 * x + 0.31)
     # Fit both lip loops together. Dip at the centre, turn the line up at
     # each side of the bow and tuck the corners back.
     bow = np.exp(-(((u - 7.3) / 4.9) ** 2))
     middle = np.exp(-((x / 4.6) ** 2))
+    seam = line - 0.38 * smooth(0, 8, u)
+    contact = np.exp(-((seam / 2.0) ** 2))
     changes[:11248, 1] += margin * (
-        -0.66 + 0.26 * bow - 0.12 * middle - 0.17 * np.tanh(x / 8)
+        -0.30
+        + 0.26 * bow
+        - 0.11 * middle
+        + 0.08 * np.tanh(x / 8)
+        + 0.84 * np.tanh(line / 4.7)
+        - (0.36 + 0.28 * smooth(0, 8, u)) * np.tanh(seam / 0.38) * contact
     )
-    changes[:11248, 1] += margin * (
-        0.92 * np.tanh(line / 4.7)
-        - 0.36 * np.tanh(line / 0.66) * np.exp(-((line / 2.2) ** 2))
+    # Carry the lower roll down into the chin. Give the bow two peaks
+    # with a shallow saddle under the philtrum.
+    changes[:11248, 1] -= lips * (
+        1.03 * smooth(-0.8, -7.3, line) * smooth(-22, -10, line)
+        + (0.30 + 0.47 * middle - 0.36 * bow) * np.exp(-(((line - 8.4) / 4.1) ** 2))
     )
     changes[:11248, 2] += margin * (0.67 - 1.16 * smooth(14, 25, u))
     changes[:11248, 2] += (
-        lips * (0.78 * bow - 0.38 * middle) * np.exp(-(((line - 7.9) / 3.3) ** 2))
+        lips * (0.70 * bow - 0.15 * middle) * np.exp(-(((line - 7.6) / 4.5) ** 2))
     )
     side = smooth(24, 55, u) * smooth(-108, -50, z)
     jaw = np.exp(-(((y + 80) / 27) ** 2))

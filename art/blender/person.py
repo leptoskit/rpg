@@ -126,7 +126,7 @@ def render(profile, args, d, views, pose, label):
     if stage not in ("hands", "fit", "warp", "laugh_clay") or (
         stage == "laugh_clay" and getattr(profile, "CLAY_EYES", False)
     ):
-        eyes.portrait(sc, H, L, f, o)
+        eyes.portrait(sc, H, L, f, o, profile)
     elif stage != "hands":
         for a, b, start, end in [
             (21451, 22221, 21496, 22296),
