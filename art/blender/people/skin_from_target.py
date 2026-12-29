@@ -34,7 +34,11 @@ def prepare(profile, folder):
     o, H, L, f, R, *_, cameras, _rest = model.build(profile, skin)
     eye = L[36:48].mean(0)
     studio.portrait_cameras(sc, cameras, R, getattr(profile, "CAMERAS", {}))
-    sc["fixation"] = (eye + np.array(sc["front_axes"])[:, 2] * 1.32).tolist()
+    sc["fixation"] = (
+        eye
+        + np.array(sc["front_axes"])[:, 2] * 1.32
+        + getattr(profile, "FIXATION_OFFSET", 0)
+    ).tolist()
     sc.render.film_transparent = True
     sc.render.image_settings.file_format = "OPEN_EXR"
     sc.render.image_settings.color_mode = "RGBA"
@@ -258,6 +262,7 @@ def process(folder, target, profile):
     w = np.stack(weights, axis=1)
     if hasattr(profile, "coverage"):
         w = profile.coverage(w)
+        fields["masked_closeups"] = True
     else:
         w = w / np.maximum(w.sum(1, keepdims=True), 0.23)
     fields["weights"] = w.astype("f")
@@ -283,17 +288,20 @@ def bind(mesh, L, folder):
         return values
 
     use = mask("face") * (1 - mask("scalp")) * (1 - mask("beard")) * (1 - mask("lip"))
-    for edge, radius in [
-        (L[17:22] + [0, 0, 0.002], 0.016),
-        (L[22:27] + [0, 0, 0.002], 0.016),
-        (L[36:42], 0.009),
-        (L[42:48], 0.009),
-        (L[48:60], 0.006),
-        (L[31:36], 0.004),
-    ]:
-        use *= smooth(0.46 * radius, radius, seg(p, edge))
+    # A close-up includes its own per-texel guard around overhanging
+    # lashes and hair. A second, wider vertex mask leaves a smooth halo.
     images = []
     with np.load(folder / "skin.npz") as data:
+        if "masked_closeups" not in data:
+            for edge, radius in [
+                (L[17:22] + [0, 0, 0.002], 0.016),
+                (L[22:27] + [0, 0, 0.002], 0.016),
+                (L[36:42], 0.009),
+                (L[42:48], 0.009),
+                (L[48:60], 0.006),
+                (L[31:36], 0.004),
+            ]:
+                use *= smooth(0.46 * radius, radius, seg(p, edge))
         ids = data["source"]
         order = np.argsort(ids)
         ix = order[np.minimum(np.searchsorted(ids[order], source), len(ids) - 1)]
@@ -314,11 +322,13 @@ def bind(mesh, L, folder):
     return images
 
 
-def apply(g, images, colour, height, roughness):
+def apply(g, images, colour, height, roughness, profile=None):
     base = colour
     for name, image in images:
         uv = g.at(name, 1)
         weight = g.n("SeparateXYZ", 2, Vector=uv)
+        if name == "portrait_front" and hasattr(profile, "front_weight"):
+            weight = profile.front_weight(g, weight)
         tex = g.n("TexImage", 0, {"image": image, "extension": "EXTEND"}, Vector=uv)
         delta = g.n("VectorMath", 0, {"operation": "SUBTRACT"}, _0=tex, _1=(1, 1, 1))
         change = g.n("VectorMath", 0, {"operation": "MULTIPLY"}, _0=base, _1=delta)

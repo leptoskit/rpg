@@ -126,10 +126,11 @@ the pictures in the teeth and the creases.
 4. The scratch follows his right cheek in rest space. Look for single
    6–8 mm coils outside the shorter, denser curls and finer regrowth
    along the temples in both lights. Check for gaps between brow hairs.
-   [Skin detail](../art/blender/people/skin_detail.py) adds fine relief
-   and roughness from the same broken pattern. The object's `laugh`
-   value brings up fine creases below the lids, across the nose and
-   beside the mouth. Check them at rest and in the full laugh.
+   Use the same high-frequency brightness residual for relief and
+   roughness. Suppress the moles and scratch in relief. The object's
+   `laugh` value brings up [fine creases](../art/blender/people/skin_detail.py)
+   below the lids, across the nose and beside the mouth. Check them at
+   rest and in the full laugh.
    For [projected skin](#projecting-skin-from-an-invented-turnaround),
    use `--person boy` in both commands. Register the turnaround at
    478 × 573 per view. At native resolution the detector can mistake
@@ -145,17 +146,19 @@ the pictures in the teeth and the creases.
    spans at least 1,000 pixels and the mean error against its source crop
    is below 1.5% of face height. For a direct comparison resize the
    close-up to the crop's size before running `face_match.detect`.
-   The front supplies the moles, fine relief and the one scratch.
+   The front supplies the moles, fine relief, resting lip colour and
+   the one scratch. Release the lip adjustment through the laugh.
    The three-quarter supplies broad colour at the near temple, cheek
-   and jaw. Mask out the hair, brows, eyes and lips. Keep positive
-   highlights out of pigment. Render with `--stage hair --project-skin
-   --views front three --width 1600` and compare the same fractions
-   of each frame side by side with the close-ups.
+   and jaw. Mask out hair, brows, eyes and lashes. Keep bright specks
+   and highlights out of pigment. Check the neutral crops first with
+   `--stage hair --project-skin --views brow eye smile --width 520`.
+   Then use `--views front three --width 1764` and compare the same
+   fractions of each frame side by side with the close-ups.
 5. Compare `shade` with `angle` from the same camera. The first has a
    soft key at camera left and warm bounce from the ground. The second
    uses the daylight studio. Keep one skin material for these views and
    `landing`. The boy starts with Dad's base colour, multiplied by
-   (1.015, 0.965, 0.98) in linear RGB before the local marks and lips.
+   (1.01, 0.93, 0.98) in linear RGB before the local marks and lips.
 
 ## Checks for every face
 
@@ -300,6 +303,10 @@ and any moving eye surfaces. The body, hands and clothes carry none.
 Use sparse position targets and omit displacements shorter than 0.05 mm.
 Turn the eyes with `eye_l` and `eye_r` where present. Inspect the exported
 meshes and check that a smile leaves the seam closed throughout the walk.
+The Cycles [lid shadow](../art/blender/people/eyes.py) uses the distance
+from the upper margin divided by the opening at the same horizontal
+position. Match that soft falloff across the top third of the sclera in
+the eye occlusion map. Check both eyes under the same light.
 
 ## Short coils in the game
 

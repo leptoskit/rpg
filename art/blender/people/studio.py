@@ -243,6 +243,9 @@ def sheet(profile, art, stage, views, px, overlay=False):
     for view in views:
         x, y, w, h, *_ = profile.VIEWS[view]
         target = art / "targets" / targets.get(view, profile.TURNAROUND)
+        if view in getattr(profile, "DETAIL_VIEWS", ()):
+            target = art / "targets" / f"target_{profile.NAME}_face_front.png"
+            x, y, w, h = profile.detail_crop(view)
         raw = d / f"cycles_{stage}_{view}.png"
         crop = [
             "(",

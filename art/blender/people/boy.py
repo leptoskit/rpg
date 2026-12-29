@@ -176,6 +176,7 @@ LAUGH = "target_04-boy-laughing.png"
 LAUGH_FACE = "516x619+405+0"
 LAUGH_LIPS = "220x173+680+379"
 BROW_DENSITY = 0.58
+FIXATION_OFFSET = (0.074, 0, 0.025)
 # Match at the same resolution as the four dense checks. At native size
 # the detector also mistakes the near ear for a second face.
 MATCH_WIDTH = 478
@@ -250,6 +251,21 @@ VIEWS = {
 }
 VIEWS["landing"] = VIEWS["front"]
 DETAIL_VIEWS = ("brow", "eye", "smile")
+
+
+def detail_crop(view):
+    """Translate a front camera window to the approved 1040 × 1512 portrait."""
+    x, y, w, h = VIEWS[view][:4]
+    left, top, width, height = VIEWS["front"][:4]
+    a, b, c, d = CLOSEUPS["front"]
+    sx = MATCH_WIDTH / width
+    sy = round(height * sx) / height
+    return (
+        round(((x - left) * sx - a) * 1040 / c),
+        round(((y - top) * sy - b) * 1512 / d),
+        round(w * sx * 1040 / c),
+        round(h * sy * 1512 / d),
+    )
 
 
 def turnaround_light(sc, key, target, back, right):
@@ -471,7 +487,9 @@ def fair(head, faces):
 
 
 PORE_SPACING = 0.00072
-FOREHEAD_SPECULAR = -0.04
+SPECULAR = 0.34
+FOREHEAD_SPECULAR = 0.018
+SCATTER_DEPTH = 0.00074
 LIP_TINT = 0.16
 LANDING_FILL = 27
 
@@ -516,10 +534,18 @@ def complexion(g, v, landmarks, colour, height, roughness):
     laugh = g.n("Attribute", 2, {"attribute_type": "OBJECT", "attribute_name": "laugh"})
     rest = g.ma("SUBTRACT", 1, laugh)
     centre = g.ma("ABSOLUTE", g.add(x, -landmarks[62, 0]))
-    span = g.step(0.022, 0.012, centre)
+    span = g.step(0.020, 0.006, centre)
     vermilion = g.mul(rest, g.mul(span, g.at("lip")))
-    rose = g.mix(lower, (0.126, 0.045, 0.028), (0.154, 0.046, 0.047))
-    skin = g.mix(g.mul(0.82, vermilion), skin, rose)
+    roll = g.step(seam - 0.008, seam - 0.003, z)
+    rose = g.mix(g.mul(roll, lower), (0.143, 0.052, 0.032), (0.185, 0.045, 0.043))
+    skin = g.mix(g.mul(0.89, vermilion), skin, rose)
+    corner = g.mul(g.step(0.012, 0.019, centre), g.step(0.025, 0.019, centre))
+    corner = g.mul(corner, g.step(0.005, 0, g.ma("ABSOLUTE", g.add(z, -seam))))
+    skin = g.mix(
+        g.mul(g.mul(rest, corner), g.step(-0.070, -0.09, y)),
+        skin,
+        (0.047, 0.014, 0.009),
+    )
     above = g.mul(
         g.step(seam + 0.005, seam + 0.009, z), g.step(seam + 0.019, seam + 0.011, z)
     )
@@ -531,24 +557,30 @@ def complexion(g, v, landmarks, colour, height, roughness):
     colour = g.mix(g.mul(0.70, mark), skin, (0.26, 0.061, 0.037))
     # The large portrait supplies pore normals. Use soft submillimetre
     # grain beyond its coverage and leave the coarser body relief intact.
-    grain = g.add(g.noise(v, 0.00046, 2.4), -0.50)
-    uncovered = g.step(0.85, 0.04, projected)
+    grain = g.add(g.noise(v, 0.00068, 2.4), -0.50)
+    uncovered = g.ma("MAXIMUM", g.step(0.88, 0.05, projected), g.at("dark"))
     height = g.add(
-        g.mul(height, g.add(1, g.mul(g.at("face"), -0.84))),
+        g.mul(height, g.add(1, g.mul(g.at("face"), -0.89))),
         g.mul(mark, 0.15),
-        g.mul(g.mul(grain, uncovered), 0.088),
+        g.mul(g.mul(grain, uncovered), 0.157),
     )
     roughness = g.add(
         roughness,
         0.012,
         g.mul(mark, 0.047),
         g.mul(g.at("lip"), 0.15),
-        g.mul(t_zone, -0.124),
-        g.mul(g.at("cheek"), -0.051),
-        g.mul(g.mul(vermilion, lower), -0.095),
+        g.mul(t_zone, -0.084),
+        g.mul(g.at("cheek"), -0.017),
+        g.mul(g.mul(vermilion, g.mul(lower, roll)), -0.054),
         g.mul(philtrum, 0.21),
     )
     return colour, height, roughness
+
+
+def front_weight(g, weight):
+    """Only the resting lip takes colour and fine relief from the front view."""
+    laugh = g.n("Attribute", 2, {"attribute_type": "OBJECT", "attribute_name": "laugh"})
+    return g.ma("MAXIMUM", weight, g.mul(g.at("lip"), g.ma("SUBTRACT", 1, laugh)))
 
 
 def coverage(weights):
@@ -592,7 +624,7 @@ def closeup(folder, view, warp, matte):
     if view == "front":
         fade *= smooth(0.11, 0.17, v - 0.58 * (u - 0.50) ** 2)
         fade *= outside(0.30, 0.41, 0.225, 0.128) * outside(0.765, 0.39, 0.225, 0.128)
-        fade *= outside(0.54, 0.78, 0.23, 0.095)
+        fade *= outside(0.54, 0.644, 0.155, 0.029)
     else:
         # Far cheek, forehead and every small mark belong to the front.
         # Keep only low frequencies at the near temple, cheek and jaw.
@@ -610,12 +642,26 @@ def closeup(folder, view, warp, matte):
         signal = np.log(np.maximum(0.01, intensity))
         grain = signal - blur(signal, 2)
         local = signal - blur(signal, 6)
-        scratch = outside(0.205, 0.676, 0.107, 0.056)
+        scratch = smooth(0.002, 0.009, abs(v - 0.678 + 0.505 * (u - 0.205)))
+        scratch = np.maximum(scratch, smooth(0.048, 0.078, abs(u - 0.205)))
         clean = smooth(0.19, 0.075, abs(local)) * scratch
-        relief = blur(np.clip(grain, -0.12, 0.12) * clean, 1)
-        result[:, :, 3] = 0.5 + np.clip(relief, -0.075, 0.075)
+        lip = 1 - outside(0.54, 0.78, 0.191, 0.061)
+        # Dark points in the front target are pigment. A small aperture
+        # rejects the light immediately around each one.
+        marks = np.zeros_like(u)
+        for mx, my in ((125, 408), (534, 416), (489, 230)):
+            marks = np.maximum(marks, 1 - outside(mx / 1040, my / 1512, 0.012, 0.009))
+        relief = grain * (clean * 0.32 + lip * 0.85) * (1 - marks)
+        result[:, :, 3] = 0.5 + np.clip(relief, -0.055, 0.055)
+        # Normalize by local brightness so the wet highlight moves
+        # independently of the painted colour.
+        chroma = detail / np.maximum(intensity, 0.022)[:, :, None]
+        rose = np.clip(chroma / [2.04, 0.74, 0.56], 0.55, 1.34)
+        tint[:] += (1 + (rose - 1) * 0.17 - tint) * lip[:, :, None]
         # The measured line is redder and deeper than the surrounding skin.
-        tint[:] += (tint - 1) * (1 - scratch)[:, :, None] * 0.82
+        tint[:] += (tint - 1) * (1 - scratch)[:, :, None] * 1.05
+        tint[:] *= 1 - (marks * smooth(-0.12, -0.7, local) * 0.87)[:, :, None]
+        np.maximum(tint, 0.12, out=tint)
     else:
         tint[:] = blur(np.clip(tint, 0.92, 1.08), 10)
         result[:, :, 3] = 0.5
@@ -705,9 +751,21 @@ def resting():
     # the contact line. Both motions release before the laugh solve.
     margin = smooth(39, 21, u) * smooth(0, 9, z) * np.exp(-((line / 12) ** 4))
     changes[:11248, 0] -= margin * 0.089 * x
-    changes[:11248, 1] += margin * smooth(9, 24, u) * (0.57 - 0.24 * np.tanh(x / 8))
-    changes[:11248, 1] += margin * 1.18 * np.tanh(line / 4.7)
-    changes[:11248, 2] += margin * 0.85
+    # Fit both lip loops together. Dip at the centre, turn the line up at
+    # each side of the bow and tuck the corners back.
+    bow = np.exp(-(((u - 7.3) / 4.9) ** 2))
+    middle = np.exp(-((x / 4.6) ** 2))
+    changes[:11248, 1] += margin * (
+        -0.66 + 0.26 * bow - 0.12 * middle - 0.17 * np.tanh(x / 8)
+    )
+    changes[:11248, 1] += margin * (
+        0.92 * np.tanh(line / 4.7)
+        - 0.36 * np.tanh(line / 0.66) * np.exp(-((line / 2.2) ** 2))
+    )
+    changes[:11248, 2] += margin * (0.67 - 1.16 * smooth(14, 25, u))
+    changes[:11248, 2] += (
+        lips * (0.78 * bow - 0.38 * middle) * np.exp(-(((line - 7.9) / 3.3) ** 2))
+    )
     side = smooth(24, 55, u) * smooth(-108, -50, z)
     jaw = np.exp(-(((y + 80) / 27) ** 2))
     cheek = np.exp(-(((y + 19) / 24) ** 2))

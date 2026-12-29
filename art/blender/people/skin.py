@@ -414,7 +414,7 @@ def skin(L, profile, projection=()):
     if projection:
         import skin_from_target
 
-        col, h, ro = skin_from_target.apply(g, projection, col, h, ro)
+        col, h, ro = skin_from_target.apply(g, projection, col, h, ro, profile)
     tear = g.at("tear_line")
     lash = g.at("lash_line")
     col = g.mix(g.mul(lash, 0.88), col, (0.029, 0.012, 0.009))
@@ -431,11 +431,14 @@ def skin(L, profile, projection=()):
         IOR=1.42,
         Normal=nrm,
         Specular_IOR_Level=g.add(
-            0.47, g.mul(A["fore"], getattr(profile, "FOREHEAD_SPECULAR", -0.24))
+            getattr(profile, "SPECULAR", 0.47),
+            g.mul(A["fore"], getattr(profile, "FOREHEAD_SPECULAR", -0.24)),
         ),
         Subsurface_Weight=g.add(0.64, g.mul(lash, -0.47)),
         Subsurface_Radius=(1.0, 0.34, 0.19),
-        Subsurface_Scale=g.add(0.0013, g.mul(g.at("ear"), 0.002)),
+        Subsurface_Scale=g.add(
+            getattr(profile, "SCATTER_DEPTH", 0.0013), g.mul(g.at("ear"), 0.002)
+        ),
         Coat_Weight=g.mul(oil, g.mul(g.step(0.54, 0.63, br), 0.35)),
         Coat_Roughness=0.30,
         Coat_IOR=1.40,
