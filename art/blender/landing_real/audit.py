@@ -29,13 +29,22 @@ def check_nodes(document, nodes, meshes):
     )
     if missing := required - nodes.keys():
         raise ValueError(f"Missing {sorted(missing)}")
+    leaves = {"dried palm PBR", "gable leaves PBR", "creek leaves PBR"}
+    grain = set()
     for mat in document["materials"]:
+        if mat["name"] in leaves:
+            leaves.remove(mat["name"])
+            if mat.get("alphaMode", "OPAQUE") != "OPAQUE" or not mat.get("doubleSided"):
+                raise ValueError(f"Expected opaque, two-sided blades on {mat['name']}")
+            grain.add(mat["pbrMetallicRoughness"]["baseColorTexture"]["index"])
         ground = mat.get("extras", {}).get("ground")
         if ground is not None and (
             ground.get("normal_scale") != handover.GROUND_NORMAL_SCALE
             or not math.isclose(mat["normalTexture"].get("scale", 1), ground["normal_scale"], abs_tol=1e-6)
         ):
             raise ValueError(f"Ground layers and tile normals disagree on {mat['name']}")
+    if leaves or len(grain) != 1:
+        raise ValueError("Thatch and nearby leaves must share one grain texture")
     # These objects can be lifted independently. Packing must preserve both
     # the local origins and the material shared by each family.
     for family in (

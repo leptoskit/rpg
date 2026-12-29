@@ -11,12 +11,14 @@ TRANSLUCENCY = {
     "dried palm": 0.395,
     "dry litter": 0.16,
     "wax leaf": 0.65,
+    "gable leaves": 0.65,
+    "creek leaves": 0.42,
     "backlit leaves": 0.42,
     "tree profiles": 0.4,
     "broad leaves": 0.46,
 }
 CUTOUTS = ("backlit leaves", "tree profiles")
-LEAVES = (*CUTOUTS, "broad leaves")
+LEAVES = (*CUTOUTS, "broad leaves", "gable leaves", "creek leaves", "dried palm")
 DIFFUSE_TRANSMISSION = "KHR_materials_diffuse_transmission"
 SPECULAR_EXTENSION = "KHR_materials_specular"
 
@@ -54,8 +56,7 @@ def leaf_transmission(doc):
         name = mat["name"].removesuffix(" PBR")
         if name not in LEAVES:
             continue
-        # The Landing shares the name "backlit leaves" for its vertex
-        # colours. Only a leaf with a scan has a texture to rebind.
+        # A vertex-coloured leaf has no pigment map to bind.
         pigment = mat.get("pbrMetallicRoughness", {}).get("baseColorTexture")
         if pigment is None:
             continue

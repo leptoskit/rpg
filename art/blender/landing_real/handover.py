@@ -2,6 +2,7 @@
 
 import json
 import math
+from pathlib import Path
 
 
 def gltf(v):
@@ -81,6 +82,8 @@ def write(out):
         "look": LOOK,
         "water": {
             "height": -0.82,
+            # Tidal optics and the four floating hulls at this waterline.
+            "draw": json.loads(Path(__file__).with_name("creek.json").read_text()),
             "outline_xz": [[-110, 25], [110, 25], [110, -155], [-110, -155]],
             "clip": "Intersect with the bank and subtract the dugout interiors.",
         },
