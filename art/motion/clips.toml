@@ -102,6 +102,7 @@ stand = "accad/Male1/Male1_A7_Crouch.bvh"
 still = [0.0, 0.4]
 squared = [0.0, 0.4] # his joints rest at odd angles: this is where he stands straight
 arms_in = 4.0
+collar = -3.0 # degrees above level, by hand: no joint of this rig is at the end of the collarbone
 credit = "Open Motion Data by the Advanced Computing Center for the Arts and Design, The Ohio State University, https://accad.osu.edu/research/motion-lab/system-data, CC BY 3.0, https://creativecommons.org/licenses/by/3.0/, cropped, cleaned and retargeted"
 
 [[clip]]
@@ -152,6 +153,7 @@ floor = ["static.c3d", "stand_to_sit_1.c3d", "object_pickup_1.c3d", "object_pick
 stand = "notredame/AB04/static.c3d"
 still = [1.0, 10.0]
 arms_in = 10.0
+collar = -3.0
 credit = "Whole-body optical marker and ground reaction force data of healthy humans performing non-cyclic activities by Alizadeh Noghani, Green and Bolivar Nieto, https://doi.org/10.7274/28689221.v1, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/, cropped, cleaned and retargeted"
 
 [[clip]]
@@ -169,6 +171,7 @@ floor = ["static.c3d", "stand_to_sit_2.c3d", "sit_to_stand_1.c3d", "object_picku
 stand = "notredame/AB01/static.c3d"
 still = [1.0, 10.0]
 arms_in = 13.0
+collar = -3.0
 credit = "Whole-body optical marker and ground reaction force data of healthy humans performing non-cyclic activities by Alizadeh Noghani, Green and Bolivar Nieto, https://doi.org/10.7274/28689221.v1, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/, cropped, cleaned and retargeted"
 
 [[clip]]
@@ -196,6 +199,7 @@ settle = 0.3
 base = "sit_down"
 clear = 0.005
 hold = [{ hands = "lr", on = "leg", over = 0.018, elbow = 0.7, along = 0.58, outer = 22, inward = 25, drop = 4, curl = 0.18 }]
+fidget = [{ foot = "l", start = 1.6, end = 4.2, times = 2, ahead = 0.055, lift = 0.042, toes = 5 }, { foot = "r", start = 5.4, end = 7.0, times = 1, ahead = -0.03, aside = -0.02, lift = 0.02, toes = 3 }] # by hand: he swings one foot, then moves the other
 
 [[clip]]
 set = "child"
@@ -208,3 +212,78 @@ base = "sit_down"
 lean = 0.7
 clear = 0.005
 hold = [{ hands = "lr", on = "leg", end = 0.85, off = 0.45, over = 0.018, elbow = 0.7, along = 0.58, outer = 22, inward = 25, drop = 4, curl = 0.18 }]
+
+[who.accad_female1]
+stand = "accad/Female1/Female1_A01_Stand.bvh"
+still = [0.0, 1.0]
+squared = [0.0, 1.0]
+arms_in = 6.0
+collar = -3.0
+credit = "Open Motion Data by the Advanced Computing Center for the Arts and Design, The Ohio State University, https://accad.osu.edu/research/motion-lab/system-data, CC BY 3.0, https://creativecommons.org/licenses/by/3.0/, cropped, cleaned and retargeted"
+
+[who.child005]
+stand = "kinder/bvh/child/POSE-child005-idle-002.bvh"
+still = [8.0, 14.0]
+credit = "Kinder-Gator 2.0 by Dong, Aristidou, Shamir, Mahler and Jain, https://zenodo.org/records/4079507, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/, cropped, cleaned and retargeted"
+
+# Standing about. Each starts and ends in the last pose of `rest`.
+
+[[clip]]
+set = "child"
+name = "idle"
+who = "child006"
+take = "kinder/bvh/child/POSE-child006-idle-001.bvh"
+start = 1.2
+end = 6.7
+loop = true
+rest = "stop"
+breaths = 2 # one in 2.75 s, as children of eight do
+
+[[clip]]
+set = "child"
+name = "idle_shift"
+who = "child001"
+take = "kinder/bvh/child/POSE-child001-idle-001.bvh"
+start = 4.6
+end = 13.0
+loop = true
+rest = "stop"
+breaths = 3
+
+[[clip]]
+set = "child"
+name = "idle_look"
+who = "accad_female1"
+take = "accad/Female1/Female1_A02_SwayT2.bvh"
+start = 0.4
+end = 15.9
+loop = true
+rest = "stop"
+own = true # her stance as well, not only what moves
+breaths = 5
+
+[[clip]]
+set = "child"
+name = "idle_scratch_arm"
+who = "child005"
+take = "kinder/bvh/child/POSE-child005-idle-002.bvh"
+start = 7.2
+end = 13.7
+loop = true
+rest = "stop"
+breaths = 2
+hold = [{ hands = "r", on = "arm", start = 1.7, end = 4.0, into = 0.55, off = 0.6, along = 0.72, meets = 24, strokes = [0.29, 0.12], elbow = 0.5, fore = 1.6, bow = 0.13, curl = 0.35 }]
+glance = [{ start = 1.8, end = 3.5, into = 0.5, off = 0.6, yaw = 32, pitch = -16 }]
+
+[[clip]]
+set = "child"
+name = "idle_scratch_leg"
+who = "accad_female1"
+take = "accad/Female1/Female1_D2_Wait.bvh"
+start = 20.4
+end = 26.0
+loop = true
+rest = "stop"
+own = true
+breaths = 2
+hold = [{ hands = "r", on = "shin", start = 1.95, end = 3.15, into = 0.45, off = 0.4, along = 0.45, outer = 60, strokes = [0.3, 0.1], curl = 0.45 }, { hands = "l", on = "leg", start = 1.95, end = 3.15, into = 0.6, off = 0.5, along = 0.92, outer = 10, inward = 10, drop = 20, fore = 2.0, curl = 0.25 }]

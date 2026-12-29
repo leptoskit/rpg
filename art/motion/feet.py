@@ -326,10 +326,17 @@ def plant(source, body, side, scale, flats, down, floor_ankle, stay=0.0):
     }
 
 
-def legs(source, body, pelvis, middle, feet, reach=0.9985, ride=True):
+def hinges(source):
+    """What the knees of a recording hinge about, for each side: out to the left."""
+    return {
+        s: (source.turns(LONG[s] + "UpLeg") + source.turns(LONG[s] + "Leg")) @ X * 0.5
+        for s in SIDES
+    }
+
+
+def legs(step, body, pelvis, middle, feet, knees, reach=0.9985, ride=True):
     """Both legs from hip to planted ankle. Lowers the hips where a leg would not reach."""
     index = body.index
-    step = source.step
     mid = (body.at("thigh_l") + body.at("thigh_r")) / 2
     turned = pelvis @ body.rot("pelvis").T
     lengths = {
@@ -378,8 +385,7 @@ def legs(source, body, pelvis, middle, feet, reach=0.9985, ride=True):
         far = np.clip(np.linalg.norm(d, axis=1), 0.05, (a + b) * 0.9995)
         axis = unit(d)
         # The knee hinges about the captured thigh's own side.
-        side = source.turns(LONG[s] + "UpLeg") @ X * 0.5
-        side = side + source.turns(LONG[s] + "Leg") @ X * 0.5
+        side = knees[s]
         ahead = unit(np.cross(axis, side))
         back = (ahead * turned[:, :, 2]).sum(1) < -0.9
         ahead = np.where(back[:, None], -ahead, ahead)

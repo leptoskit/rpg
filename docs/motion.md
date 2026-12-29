@@ -28,20 +28,22 @@ A clip stores each bone's turn inside its parent, so it fits any body with the s
 1. **Level the floor.** A camera setup is never quite level: the floor of one child falls 9 mm in every metre. A plane through all the places where a foot stood brings it to zero.
 2. **Straighten.** For a loop, one whole stride is averaged out of the path. The curve of the room goes and the sway stays. A clip that is no loop is only turned, so that it leads along +Z.
 3. **Close the loop.** The end of the stride turns gradually into the stride before it, which runs into the first frame. Nothing is stretched to fit. Legs and upper body can have different shares, `settle` and `settle_upper`: a child who still gains speed needs short ones for the legs.
-4. **Carry over.** Limbs follow the captured directions. Back, neck and head follow how far the person leaves their own way of standing. Collarbones drop to the height the person's have while their arms hang: our rest pose holds the arms half up, and would shrug in every frame.
+4. **Carry over.** Limbs follow the captured directions. Back, neck and head follow how far the person leaves their own way of standing. Collarbones drop to the height the person's have while their arms hang: our rest pose holds the arms half up, and would shrug in every frame. That needs a joint at the end of the collarbone. The rigs of Ohio State and our own fit to the markers of Notre Dame have theirs elsewhere, up to 40° off, so for those people `collar` sets 3° below level by hand.
 5. **Look ahead.** In a loop, hips, chest and head face along the path on average. A child who glanced aside once would otherwise do it for ever, and the engine takes the average of the hips as the way he goes.
 6. **Rest the hands.** Markers give the hand a direction but hardly any roll. A free hand hangs in line with the forearm with its palm to the thigh, and keeps a third of the captured wrist's movement. The fingers lie together, half closed, the little finger most. This is `free` and `curl` in `clips.toml`, and every clip with idle hands uses it.
 7. **Plant the feet.** Heel and ball are down when the captured ones are slow and low. A planted part is fixed to one spot. A foot that swivels is held at the heel or the ball it swivels on. The captured shoe is longer than our bare foot, so ours rolls up a little further to lift the ankle as high. `stay` holds a heel down for a least time.
 8. **Reach.** The knees are solved from hip to ankle. Where a leg would not reach, the hips come down a few millimetres.
 9. **Sit on our seat.** The recorded people sit on a chair that is never seen. The hips come down to the seat of this world instead, `seat` in `clips.toml`: 0.30 m for the boy, 0.41 m for a grown-up. The recordings stop when the seat takes the weight, so the last part, where he straightens up, is ours.
 10. **Put the hands on something.** `hold` brings a palm to a thigh or a knee, or the fingers to the ground, and bends the arm to reach. It says when the hand arrives and leaves, and how far the fingers close. Someone whose arms are short for their height also bends down further.
-11. **Keep the arms out of the body.** The check uses rods for trunk and thighs, not the clothes, because the skin under clothes is cut away and the clothes move by themselves.
+11. **Stand about.** An idle clip starts and ends in the last pose of `stop`, named by `rest`. The feet stay where `stop` left them. For most clips we take only what moves about the person's average, and lay it on that pose, because each person stands in their own way. With `own` the clip goes over to the person's own stance for the time between.
+12. **Breathe.** Markers hardly show a breath. `breaths` lifts chest and shoulders by hand, at a natural pace for the age.
+13. **Keep the arms out of the body.** The check uses rods for trunk and thighs, not the clothes, because the skin under clothes is cut away and the clothes move by themselves.
 
 **Sources that are not BVH.** The people of Notre Dame come as skin markers. `markers.py` finds the joints between them, and levels the floor from the places where they stood. The rigs of Ohio State rest at odd angles, and `sources.py` turns them to a T-pose from a moment where the person stands straight.
 
 ## The child's clips
 
-Kinder-Gator 2.0 is an optical capture at 120 Hz with toe joints. We read the takes of all eight children. The files of one child differ in which way is up and some have a second, simpler skeleton; the reader handles the first and we skip the second. The record does not say which child is a boy, or how old each is. No child does everything well, so the clips come from five. No free recording has a child who sits down or crouches, so those come from grown-ups, with children for the parts where they only stay there.
+Kinder-Gator 2.0 is an optical capture at 120 Hz with toe joints. We read the takes of all eight children. The files of one child differ in which way is up and some have a second, simpler skeleton; the reader handles the first and we skip the second. The record does not say which child is a boy, or how old each is. No child does everything well, so the clips come from five. No free recording has a child who sits down, crouches or scratches a leg, so those come from grown-ups, with children for the parts where they only stay there.
 
 | Clip | From | Length | Goes | Worst / median slide | Size |
 | --- | --- | --- | --- | --- | --- |
@@ -52,16 +54,31 @@ Kinder-Gator 2.0 is an optical capture at 120 Hz with toe joints. We read the ta
 | `turn_left`, 180° | child 007 | 1.50 s | on the spot | 2.0 / 0.4 mm | 16.3 kB |
 | `turn_right`, 180° | the same, mirrored | 1.50 s | on the spot | 2.0 / 0.3 mm | 16.3 kB |
 | `sit_down` | adult AB01, Notre Dame | 1.96 s | 0.18 m back | 0.2 / 0.2 mm | 31.7 kB |
-| `sit`, loop | the same, with the back, head and arms of child 001 | 8.00 s | on the spot | 0.0 / 0.0 mm | 45.7 kB |
+| `sit`, loop | the same, with the back, head and arms of child 001 | 8.00 s | on the spot | 0.0 / 0.0 mm | 45.9 kB |
 | `get_up` | adult AB01, Notre Dame | 1.81 s | 0.20 m | 0.1 / 0.1 mm | 30.0 kB |
 | `crouch_down` | adult Male 1, Ohio State | 1.70 s | on the spot | 1.0 mm worst | 28.7 kB |
 | `crouch`, loop | the same, with the back, head and arms of child 006 | 5.50 s | on the spot | 0.0 mm | 33.8 kB |
 | `crouch_up` | adult Male 1, Ohio State | 1.75 s | 0.05 m | 0.2 mm worst | 28.7 kB |
 | `pick_up` | adult AB04, Notre Dame | 2.70 s | on the spot | 0.8 mm worst | 32.5 kB |
+| `idle`, loop | child 006 | 5.50 s | on the spot | 0.1 / 0.1 mm | 36.3 kB |
+| `idle_shift`, loop | child 001 | 8.40 s | on the spot | 0.1 / 0.1 mm | 51.6 kB |
+| `idle_look`, loop | adult Female 1, Ohio State | 15.50 s | on the spot | 0.2 / 0.1 mm | 89.1 kB |
+| `idle_scratch_arm`, loop | child 005, the scratching by hand | 6.50 s | on the spot | 0.1 / 0.1 mm | 64.9 kB |
+| `idle_scratch_leg`, loop | adult Female 1, Ohio State | 5.60 s | on the spot | 0.3 / 0.2 mm | 77.0 kB |
 
 The slide is that of a flat foot on his skin, read back from the file. No sole goes more than 2.7 mm under the floor.
 
 **How they join.** `set_off` ends and `stop` starts as the left heel comes down, which is the first frame of `walk`. Go from `set_off` to the start of `walk`, and leave `walk` at its end for `stop`. A turn of less than 180° has no clip yet. `sit_down`, `sit` and `get_up` share one pose, and so do `crouch_down`, `crouch` and `crouch_up`: any of them can be left at its end for the next. No bone jumps more than 4°. Stand him with his back to the seat, 0.18 m in front of where his hips will be.
+
+The five idles all start and end where `stop` ends. Play `idle` most of the time and one of the others now and then, each once through.
+
+**What is made by hand.** No recording has these, so they are ours:
+
+- the breath in every idle;
+- the whole arm scratch in `idle_scratch_arm`, both arms and the look down at it. Child 005 only stands and shifts;
+- where the hands land in `idle_scratch_leg`, and the strokes. The person in the recording bends down to her foot with both hands;
+- the feet in `sit`: the left one swings twice, then the right one moves a little;
+- the feet in every idle, which stand as `stop` left them.
 
 **Hands.** Labels `hand_l` and `hand_r` say when a hand bears on something. In `pick_up` the right hand is on the ground from 1.38 s to 1.52 s and closes there; attach the thing at 1.45 s.
 
@@ -72,7 +89,8 @@ The slide is that of a flat foot on his skin, read back from the file. No sole g
 **What still looks wrong**, worst first:
 
 - The face and eyes do not move.
-- He comes to a stop and stands like a post. The idle clips will take over there.
+- When he bends down to scratch his leg, his back is nearly level. The recorded woman bends from the hips, and a child would sooner lift the leg.
+- In the idles only the heels and balls of the feet are held. His toes never curl or spread.
 - Both turns are the same recording, so they match like a mirror.
 - The cloth hangs from the bones and does not swing.
 - When he crouches he keeps his heels down, as children do. The grown-up in the recording stood on his toes.
