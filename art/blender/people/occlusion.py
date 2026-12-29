@@ -22,7 +22,7 @@ def attach(tree, image, uv=None):
     tree.links.new(tex.outputs["Color"], group.inputs["Occlusion"])
 
 
-def visibility(mesh, values):
+def visibility(mesh, values, *, materials=None):
     """Use the spare UV set to interpolate per-vertex visibility on a shared ramp."""
     name = "Ambient visibility"
     ramp = bpy.data.images.get(name)
@@ -40,5 +40,5 @@ def visibility(mesh, values):
         ((0.5 + 31 * np.clip(values[indices], 0, 1)) / 32, np.full(len(indices), 0.5))
     )
     mesh.uv_layers.new(name=name).data.foreach_set("uv", uv.astype("f").ravel())
-    for mat in mesh.materials:
+    for mat in mesh.materials if materials is None else materials:
         attach(mat.node_tree, ramp, name)

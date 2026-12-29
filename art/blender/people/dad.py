@@ -168,6 +168,7 @@ NAME = "dad"
 AGE = 35
 HAIR = "tight_coils"
 BEARD = True
+BROW_WIDTH = 0.595
 # Broad comparison regions in original crop pixels, including the clear skin
 # on both cheeks, mouth and entire chin. Independent of the rendered groom.
 BEARD_REGIONS = {
@@ -312,6 +313,15 @@ def contour(mm):
         mm[start : start + 770] += [side * 0.82, -0.88, 0]
 
 
+def brow_guides(L):
+    """Keep the measured roots. Lower the peak and lift the outer tip."""
+    guide = L.copy()
+    for ids in ([17, 18, 19, 20, 21], [26, 25, 24, 23, 22]):
+        guide[ids, 2] += np.array([3.9, -0.9, -3.8, -1.7, 0.1]) / 1000
+        guide[ids[:2], 0] *= [0.935, 0.974]
+    return guide
+
+
 def shape_beard(x, y, z, measured):
     """Dress the measured growth on Dad's jaw in eye-relative metres."""
     from sculpt import smooth
@@ -320,12 +330,12 @@ def shape_beard(x, y, z, measured):
     # cheek in two views. Carry the growth through, clear of the tragus.
     bridge = np.exp(-(((y - 0.051) / 0.007) ** 2)) * smooth(0.052, 0.061, abs(x))
     bridge *= smooth(0.006, -0.007, z) * smooth(-0.064, -0.041, z)
-    measured = np.maximum(measured, 0.126 * bridge)
+    measured = np.maximum(measured, 0.193 * bridge)
     measured *= smooth(0.066, 0.057, y) * smooth(0.072, 0.066, abs(x))
     measured *= 1 - smooth(0.018, 0.041, x) * smooth(0.033, 0.016, y) * smooth(
         -0.043, -0.008, z
     )
-    measured *= 1 - 0.67 * smooth(-0.020, 0.002, z)
+    measured *= 1 - 0.43 * smooth(-0.012, 0.003, z)
     # The crown of the chin shades its underside in every reference.
     # Round the return under the hinge, keeping a full tip in profile.
     tip = smooth(0.051, 0.029, abs(x)) * smooth(0.038, 0.015, y)
@@ -375,6 +385,34 @@ def complexion(g, v, L, colour, height, roughness):
     roughness = g.add(
         roughness, g.mul(g.mul(face, g.ma("SUBTRACT", g.noise(v, 0.0035), 0.50)), 0.36)
     )
+    # Throat and collarbones have a drier finish than the central face.
+    z = g.n("SeparateXYZ", 2, Vector=v)
+    collar = g.mul(g.step(1.26, 1.34, z), g.step(1.531, 1.507, z))
+    roughness = g.add(roughness, g.mul(collar, 0.205), g.mul(g.at("fore"), 0.065))
+    # Calibrate the diffuse response under the same sky used by the
+    # turnaround. Keep the projected variations and the moving lip masks.
+    eye = float(L[36:48, 2].mean())
+    above = g.step(eye - 0.004, eye + 0.018, z)
+    forehead = g.mul(above, face)
+    bridge = g.mul(g.mul(forehead, g.at("fore")), g.step(eye + 0.043, eye + 0.019, z))
+    cheek = g.mul(
+        face, g.mul(g.ma("SUBTRACT", 1, above), g.step(eye - 0.077, eye - 0.036, z))
+    )
+    throat = g.mul(collar, g.step(eye - 0.15, eye - 0.138, z))
+    chest = g.mul(collar, g.step(eye - 0.138, eye - 0.15, z))
+    lower = g.mul(
+        g.at("lip"), g.step(float(L[62, 2]) + 0.002, float(L[62, 2]) - 0.004, z)
+    )
+    for zone, gain in [
+        (forehead, (1.22, 0.93, 1.18)),
+        (bridge, (1.42, 1.46, 1.49)),
+        (cheek, (1.53, 1.26, 1.19)),
+        (throat, (1.59, 1.27, 0.73)),
+        (chest, (1.32, 1.08, 1.05)),
+        (g.at("lip"), (1.23, 1.10, 1.19)),
+        (lower, (1.58, 1.55, 1.92)),
+    ]:
+        colour = g.mix(zone, colour, g.stretch(colour, *gain))
     return colour, height, roughness
 
 
