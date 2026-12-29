@@ -202,6 +202,7 @@ ANATOMY = [
 CAMERAS = {
     "front": [2.914, 2.241, 0.735, 2.281, 211.4, 382.0],
     "three": [34.8, 0.66, 0.426, 2.224, 723.4, 378.6],
+    "side": [86.294, 3.423, 0.65, 2.232, 1193.1, 378.8],
 }
 
 
@@ -231,7 +232,8 @@ def relief(p, d):
         [0, 2, 4, 6, 8, 10, 12, 14, 16],
         [0.6, 3.1, 3.8, 2.3, 0, 2.3, 3.8, 3.1, 0.6],
     )
-    d[21:23, 2] += 1.6
+    d[21:23, 2] += 1.0
+    d[21:23, 1] += 0.72
     # The detector cannot see depth on the cheek planes. Anchor their
     # displacement to the neutral cage instead of following the far oval.
     d[:17, 2] = 0
@@ -248,6 +250,19 @@ def contour(mm):
     # The right-hand edge of the neck already tracks the front crop.
     nape = smooth(-70, -96, y) * smooth(-142, -110, y) * smooth(-23, -63, z)
     x -= 1.8 * nape * smooth(-18, -43, x)
+    # Preserve the cheek planes and the dental bite. Soften the profile
+    # from the philtrum to the lip seam, then roll the lower lip back into
+    # the chin. Restrict the adjustment to the outer facial skin.
+    centre = smooth(31, 5, abs(x)) * smooth(8, 21, z)
+    depth = np.interp(
+        y,
+        [-95, -78, -68, -64, -60, -55, -52, -48, -45, -40, -34, -30],
+        [0, 1.05, 2.9, 2.6, 1.0, 2.25, 2.65, 1.45, 1.68, 2.3, 0.9, 0],
+    )
+    z -= centre * depth
+    y += 1.25 * centre * np.exp(-(((y + 65) / 5) ** 2))
+    under = smooth(-82, -99, y) * smooth(-124, -106, y)
+    y += 5.4 * under * smooth(12, -28, z) * smooth(-80, -42, z)
     # Bring each pupil down into the aperture. Translate the globe as
     # one piece to preserve its radius and the depth of its iris.
     for start, side in [(21451, 1), (23021, -1)]:

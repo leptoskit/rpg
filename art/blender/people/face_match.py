@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import sys
 import tomllib
 from pathlib import Path
 
@@ -58,10 +59,19 @@ def edges(mask):
     return {key: np.array(value) for key, value in groups.items()}
 
 
-def compare(target, cycles, target_mask, cycles_mask, oval):
-    """Keep all 478 distances in the report. Use real edges for the outline solve."""
+def paired_edges(actual, target):
+    """Include both directions so a missing bulge cannot disappear from the score."""
     from scipy.spatial import cKDTree
 
+    forward = cKDTree(target).query(actual)[1]
+    backward = cKDTree(actual).query(target)[1]
+    a = np.vstack((actual, actual[backward]))
+    b = np.vstack((target[forward], target))
+    return a, b, np.linalg.norm(a - b, axis=1)
+
+
+def compare(target, cycles, target_mask, cycles_mask, oval):
+    """Keep all 478 distances in the report. Use real edges for the outline solve."""
     height = target[152, 1] - target[10, 1]
     if height <= 0:
         raise ValueError("Expected an upright face")
@@ -76,12 +86,7 @@ def compare(target, cycles, target_mask, cycles_mask, oval):
     pairs = {"features": (cycles[use], target[use])}
     source, goal = edges(cycles_mask), edges(target_mask)
     for key, a in source.items():
-        b = goal[key]
-        # Both directions matter. A missing bulge can otherwise go unpenalised.
-        forward = cKDTree(b).query(a)[1]
-        backward = cKDTree(a).query(b)[1]
-        p, q = np.vstack((a, a[backward])), np.vstack((b[forward], b))
-        d = np.linalg.norm(p - q, axis=1)
+        p, q, d = paired_edges(a, goal[key])
         pairs[key] = p, q
         summary[key + "_max_pct"] = float(100 * d.max() / height)
         summary[key + "_worst_px"] = [p[d.argmax()].tolist(), q[d.argmax()].tolist()]
@@ -109,10 +114,130 @@ def solve(views, penalty):
     )[0]
 
 
+def boundary(path, size):
+    """Read the warm registration material against its neutral studio background."""
+    from PIL import Image
+
+    with Image.open(path) as image:
+        if list(image.size) != size:
+            raise ValueError(f"Expected a {size} crop for {path.name}")
+        rgb = np.asarray(image.convert("RGB"), int)
+    # Keep only the two outermost transitions. The lips and eyes can
+    # have the same chroma as the background inside the silhouette.
+    skin = rgb[:, :, 0] - rgb[:, :, 2] > 15
+    left = np.argmax(skin, axis=1)
+    right = skin.shape[1] - 1 - np.argmax(skin[:, ::-1], axis=1)
+    left[~skin.any(1)] = right[~skin.any(1)] = -1
+    return left, right
+
+
+def traced_rows(trace, edge, width, columns=2):
+    points = np.asarray(trace)
+    if (
+        points.ndim != 2
+        or points.shape[1] != columns
+        or len(points) < 2
+        or not np.issubdtype(points.dtype, np.integer)
+    ):
+        raise ValueError("Trace at least two integer pixel coordinates")
+    ys, xs = points[:, 0], points[:, 1]
+    if (
+        (np.diff(ys) <= 0).any()
+        or ys[0] < 0
+        or ys[-1] >= len(edge)
+        or xs.min() < 0
+        or xs.max() >= width
+    ):
+        raise ValueError("Trace rows must increase inside the crop")
+    rows = np.arange(ys[0], ys[-1] + 1)
+    if (edge[rows] < 0).any():
+        raise ValueError("No visible guide on a traced row")
+    return rows, np.interp(rows, ys, xs)
+
+
+def profile(path, spec):
+    """Compare corresponding visible arcs in both directions. Never bridge a hidden span."""
+    size, height = spec["size"], spec["height_px"]
+    if not 0 < height <= size[1] or not spec["arcs"]:
+        raise ValueError("Expected a positive face height and at least one arc")
+    edges = boundary(path, size)
+    edge = edges[("left", "right").index(spec["facing"])]
+    summary, distances = {}, []
+    for name, trace in spec["arcs"].items():
+        rows, x = traced_rows(trace, edge, size[0])
+        target = np.column_stack((x, rows))
+        actual = np.column_stack((edge[rows], rows))
+        a, b, delta = paired_edges(actual, target)
+        k = delta.argmax()
+        summary[name] = {
+            "mean_px": float(delta.mean()),
+            "max_px": float(delta[k]),
+            "worst_px": [a[k].tolist(), b[k].tolist()],
+        }
+        distances.extend(delta)
+    summary["mean_pct"] = 100 * float(np.mean(distances)) / height
+    summary["max_pct"] = 100 * float(np.max(distances)) / height
+    return summary
+
+
+def traced_masks(path, spec):
+    width, height = spec["size"]
+    left, right = boundary(path, spec["size"])
+    target, actual = np.zeros((2, height, width), "u1")
+    for label, key in enumerate(("face", "neck"), 2):
+        trace = spec[key]
+        rows, lo = traced_rows(trace, left, width, 3)
+        hi = np.array(trace)[:, 2]
+        hidden = (hi == -1).all()
+        if not hidden and ((hi < 0).any() or (hi >= width).any()):
+            raise ValueError("Trace the right edge on all rows or none")
+        end = np.interp(rows, np.array(trace)[:, 0], hi)
+        if not hidden and (lo >= end).any():
+            raise ValueError("The left edge must precede the right edge")
+        for y, x, last in zip(rows, lo, end):
+            actual[y] = target[y] = 1
+            actual[y, left[y] : right[y] + 1] = label
+            target[y, round(x) : width if hidden else round(last) + 1] = label
+            if hidden:
+                cut = (max(left[y], round(x)) + right[y]) // 2
+                actual[y, cut:] = target[y, cut:] = 0
+    return target, actual
+
+
+def turnaround(folder, spec):
+    """Use an existing skin registration, without running the detector a second time."""
+    report = {}
+    for name in ("front", "three"):
+        with np.load(folder / f"{name}_warp.npz") as data:
+            ref, guide = data["goal"][:478], data["guide"][:478]
+        if ref.shape != (478, 2) or guide.shape != ref.shape:
+            raise ValueError(f"Missing landmarks in {name}")
+        masks = traced_masks(folder / f"cycles_{name}_guide.png", spec[name])
+        report[name], _ = compare(ref, guide, *masks, [])
+    report["side"] = profile(folder / "cycles_side_guide.png", spec["side"])
+    return report
+
+
 def main():
     from PIL import Image
 
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog="Also accepts profile TRACE.toml GUIDE.png or turnaround TRACE.toml FOLDER",
+    )
+    if sys.argv[1:2] in (["profile"], ["turnaround"]):
+        parser.add_argument("mode", choices=("profile", "turnaround"))
+        parser.add_argument("trace", type=Path)
+        parser.add_argument("source", type=Path)
+        args = parser.parse_args()
+        spec = tomllib.loads(args.trace.read_text())
+        result = (
+            profile(args.source, spec["side"])
+            if args.mode == "profile"
+            else turnaround(args.source, spec)
+        )
+        print(json.dumps(result, indent=2))
+        return
     for key in ("model", "target", "cycles", "target_mask", "cycles_mask", "output"):
         parser.add_argument(key, type=Path)
     parser.add_argument("--crop", type=int, nargs=4, metavar=("X", "Y", "W", "H"))
