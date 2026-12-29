@@ -11,13 +11,14 @@ use std::rc::Rc;
 use gilrs::Gilrs;
 use leptoskit_game::glam::Vec3;
 use leptoskit_game::{
-    Camera3d, CharacterPlugin, CloseWindow, Entity, GameApp, GameWindow, Interpolation, Render3dSettings, RenderStats,
-    Stage, Time, Transform3d, World,
+    Camera3d, CharacterPlugin, CloseWindow, Entity, GameApp, GameWindow, Gaze, Interpolation, Render3dSettings,
+    RenderStats, Stage, Time, Transform3d, World,
 };
 use rpg_core::{HERO, TICKS_PER_SECOND};
 use rpg_look::{Place, Size};
 
 use crate::camera::{Camera, Subject, turn_between, yaw_of};
+use crate::gaze::{Attention, Sees};
 use crate::ground::Ground;
 use crate::hands::{Does, Hands};
 use crate::map::Map;
@@ -52,6 +53,7 @@ pub(crate) struct Game {
     map: Map,
     ground: Ground,
     people: People,
+    attention: Attention,
     pub(crate) camera: Camera,
     eye: Entity,
     /// From the top of the picture to the bottom, in radians, before the camera widens it.
@@ -80,6 +82,7 @@ impl Game {
             map,
             ground,
             people,
+            attention: Attention::default(),
             camera,
             eye,
             lens: lens.fov_y,
@@ -112,6 +115,12 @@ impl Game {
 
         let _ = self.rules.step(&mut self.hands, &self.camera, &self.map);
         self.people.follow(world, &self.rules, &self.map, &mut self.ground, TICK);
+
+        self.attention.follow(&self.rules.view, TICK);
+
+        for who in [HERO, DAD] {
+            self.people.look(world, who, self.gaze(who));
+        }
 
         self.slides = self.people.slides(world);
 
@@ -152,6 +161,18 @@ impl Game {
     /// From the top of the picture to the bottom, in radians.
     fn fov(&self) -> f32 {
         ((self.lens / 2.0).tan() * self.camera.wide).atan() * 2.0
+    }
+
+    /// What somebody looks at, as the engine wants it.
+    fn gaze(&self, who: &str) -> Option<Gaze> {
+        let is_working = self.people.is_seated;
+
+        match self.attention.of(who, &self.rules.view, self.rules.picked, is_working)? {
+            // About where the eyes of somebody who is not drawn would be.
+            Sees::Person(id) => self.people.drawn(&id).map(Gaze::at).or_else(|| self.place_of(&id).map(Gaze::at)),
+            Sees::Thing(id) => self.place_of(&id).map(Gaze::at),
+            Sees::Work => self.people.work(),
+        }
     }
 
     /// The top of Dad's head, while he and the boy are talking and not far apart.
@@ -222,13 +243,19 @@ pub(crate) fn app(rules: Rules, place: &Place, art: &Path, has_panel: bool) -> R
     game.not_drawn = place.not_drawn();
     game.not_drawn
         .push("What he touches does not move yet. The engine cannot move part of a model in a game.".to_owned());
+    game.not_drawn.push("The place and the people have one level of detail each, at every distance.".to_owned());
     game.not_drawn
         .push(format!("The haze is thicker than the target's: {VISIBILITY} m. It hides where the ground ends."));
     let things = &game.rules.content.place(&game.rules.scenario.state).things;
     let nodes = things.iter().filter_map(|(id, thing)| Some((id, thing.node.as_ref()?)));
     // Some of them are in Dad's model, and not in the place's.
-    let nodes = nodes.filter_map(|(id, node)| Some((id.clone(), place.node(node).ok()?.w_axis.truncate())));
-    game.nodes = nodes.collect();
+    let nodes = nodes.filter_map(|(id, node)| {
+        let at = place.node(node).ok()?.w_axis.truncate();
+        // On top of it, where a hand would go. A node is often on the ground under its thing.
+        Some((id.clone(), at.with_y(game.ground.top(node, at).unwrap_or(at.y))))
+    });
+    let nodes = nodes.collect();
+    game.nodes = nodes;
     run(&mut app, game);
     Ok(app)
 }

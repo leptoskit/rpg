@@ -22,8 +22,14 @@ const INSIDE: Vec2 = Vec2::new(0.9, 0.84);
 const LENS: f32 = 0.366;
 const ASPECT: f32 = 16.0 / 9.0;
 
+/// With less behind him than this, in metres, it looks for a better place.
+const ENOUGH: f32 = 1.1;
+
 /// How quickly it comes after him as he sets off. Slow enough that he gets a little ahead.
 const TRAILS: f32 = 5.0;
+
+/// How long before he is somewhere it makes room for him there, in seconds.
+const AHEAD: f32 = 0.4;
 
 /// How high the middle of the picture is over his feet, for the camera to be at his ear.
 const PIVOT: f32 = EAR + BEHIND * PITCH;
@@ -68,9 +74,18 @@ pub(crate) struct Camera {
     swing: f32,
     /// What it turns about, a little behind where he is.
     pivot: Vec3,
+    /// How fast it goes after him, in metres a second.
+    pace: Vec3,
+    /// How far behind him it is. How far to the side goes with it, so that he stays where he is in the picture.
     distance: f32,
-    /// How far it is to the right of him. Less when a post is there.
+    /// Which shoulder it looks over: 1 is his right one, and -1 his left.
+    side: f32,
+    /// Where it is on its way from one to the other.
     aside: f32,
+    /// Seconds since there was no room on his right.
+    room_for: f32,
+    /// Seconds since it had to come closer.
+    in_for: f32,
     /// How much wider than its own the lens is.
     pub(crate) wide: f32,
     /// Seconds since the player turned it.
@@ -87,20 +102,19 @@ impl Camera {
             pitch: PITCH,
             swing: 0.0,
             pivot: subject.at + Vec3::Y * PIVOT,
+            pace: Vec3::ZERO,
             distance: BEHIND,
-            aside: ASIDE,
+            side: 1.0,
+            aside: 1.0,
+            room_for: 0.0,
+            in_for: 0.0,
             wide: 1.0,
             since: PATIENCE,
             eye: Vec3::ZERO,
             is_free: false,
         };
-        camera.eye = camera.shoulder() - camera.ahead() * BEHIND;
+        camera.eye = camera.pivot + camera.rotation() * line(1.0) * BEHIND;
         camera
-    }
-
-    /// What is in the middle of the picture, beside him.
-    fn shoulder(&self) -> Vec3 {
-        self.pivot + self.rotation() * Vec3::X * self.aside
     }
 
     pub(crate) fn rotation(&self) -> Quat {
@@ -136,49 +150,82 @@ impl Camera {
 
     /// Follows him for one step.
     pub(crate) fn follow(&mut self, subject: Subject, ground: &Ground, others: &[Vec3], seconds: f32) {
-        self.swing_behind(subject, ground, seconds);
+        self.swing_behind(subject, ground, others, seconds);
         let pivot = subject.at + Vec3::Y * PIVOT;
+        self.pace += ((pivot - self.pivot) * TRAILS - self.pace) * (1.0 - (-TRAILS * seconds).exp());
         self.pivot = pivot + (self.pivot - pivot) * (-TRAILS * seconds).exp();
 
         // He was put somewhere else.
         if self.pivot.distance(pivot) > 1.0 {
-            self.pivot = pivot;
+            (self.pivot, self.pace) = (pivot, Vec3::ZERO);
         }
 
         let ease = |from: f32, to: f32, rate: f32| to + (from - to) * (-rate * seconds).exp();
-        let right = self.rotation() * Vec3::X;
-        let beside = ground.blocked(self.pivot, self.pivot + right * (ASIDE + CLEAR)).unwrap_or(ASIDE + CLEAR);
-        let beside = (beside - CLEAR).max(0.0);
-        // Less of it from near, or he would be out of the picture.
-        let aside = beside.min(ASIDE * (self.distance / BEHIND).min(1.0));
-        self.aside = ease(self.aside, aside, 6.0).min(beside);
+        let rotation = self.rotation();
+        // It comes a little after him, through posts that he walks round. There is no room to be seen from inside one.
+        let from = if ground.blocked(pivot, self.pivot).is_some() { pivot } else { self.pivot };
+        let room = |side: f32| room(ground, others, from, rotation, side);
+        self.room_for = if room(1.0) > ENOUGH { self.room_for + seconds } else { 0.0 };
 
+        // Over the other shoulder if there is something at this one, and back once that has been gone for a while.
+        if self.side > 0.0 && self.room_for == 0.0 && room(-1.0) > ENOUGH {
+            self.side = -1.0;
+        } else if self.side < 0.0 && (self.room_for > PATIENCE || room(-1.0) < ENOUGH && self.room_for > 0.0) {
+            self.side = 1.0;
+        }
+
+        self.aside = ease(self.aside, self.side, 5.0);
         let (back, wide) = subject.partner.map_or((BEHIND, 1.0), |head| self.fit(head));
         self.wide = ease(self.wide, wide, 2.0);
 
-        // In at once, so that it is never inside anything, and out again gently.
-        let room = room(ground, others, self.shoulder(), self.rotation());
-        let back = self.in_front(ground, room.min(back));
-        self.distance = ease(self.distance, back, if back < self.distance { 5.0 } else { 2.5 }).min(room);
-        self.eye = self.shoulder() - self.ahead() * self.distance;
+        let free = room(self.aside);
+        // Where he will be in a moment. A post that is about to come between them is worth moving for now.
+        let soon = pivot + self.pace.with_y(0.0) * AHEAD;
+        let soon = self::room(ground, others, soon, rotation, self.aside);
+        // What is as narrow as a post can go by between it and him. Behind a wall it is never.
+        let is_narrow = [-1.0, 1.0].into_iter().any(|side| room(self.aside + side) > free + 0.5);
+        let target = self.clear_view(ground, others, free.min(soon).min(back));
+        self.in_for = if target < self.distance - 0.02 { 0.0 } else { self.in_for + seconds };
+        // Out again only once whatever it was has gone by, or it would go in and out along a row of posts.
+        let waits = self.in_for < PATIENCE && self.distance > ENOUGH;
+        let rate = if target < self.distance {
+            6.0
+        } else if waits {
+            0.0
+        } else {
+            2.5
+        };
+        let distance = ease(self.distance, target, rate);
+        let eye = self.pivot + rotation * line(self.aside) * distance;
+        let is_in_somebody = others.iter().any(|person| (*person - eye).with_y(0.0).length() < ELBOWS);
+        let is_past_it = is_narrow && !is_in_somebody && distance > free + CLEAR * 2.0;
+        self.distance = if is_past_it { distance } else { distance.min(free) };
+        self.eye = self.pivot + rotation * line(self.aside) * self.distance;
 
         if let Some(floor) = ground.height(self.eye) {
             self.eye.y = self.eye.y.max(floor + CLEAR);
         }
     }
 
-    /// How far back it can be without a post between it and him. Never so near that there is only his ear to see.
-    fn in_front(&self, ground: &Ground, back: f32) -> f32 {
-        const NEAR: f32 = 0.9;
-        let eye = self.shoulder() - self.ahead() * back;
-        let part = ground.blocked(self.pivot, eye).map(|far| (far - CLEAR) / self.pivot.distance(eye));
-        part.map_or(back, |part| (back * part).max(NEAR.min(back)))
+    /// Nearer if there would be a net or somebody right in front of it. From further away they are only in the picture.
+    fn clear_view(&self, ground: &Ground, others: &[Vec3], back: f32) -> f32 {
+        const STEP: f32 = 0.25;
+        const NEAREST: f32 = 0.8;
+        let rotation = self.rotation();
+        let mut near = back;
+
+        while near > NEAREST && is_filled(ground, others, self.pivot, rotation, line(self.aside) * near) {
+            near -= STEP;
+        }
+
+        // It is like that all the way to him. Then it may as well see all of him.
+        if near > NEAREST { near } else { back }
     }
 
     /// How far back, and how wide, to have all of a head in the picture.
     fn fit(&self, head: Vec3) -> (f32, f32) {
         const STEP: f32 = 0.1;
-        let from = self.rotation().inverse() * (head - self.shoulder());
+        let from = self.rotation().inverse() * (head - self.pivot);
         // Behind the camera there is no picture to be in.
         if from.z > FURTHEST - 0.5 {
             return (BEHIND, 1.0);
@@ -186,7 +233,8 @@ impl Camera {
 
         let is_inside = |back: f32, wide: f32| {
             let half = (back - from.z) * LENS * wide;
-            half > 0.0 && from.x.abs() < half * ASPECT * INSIDE.x && from.y < half * INSIDE.y
+            let across = from.x - line(self.side).x * back;
+            half > 0.0 && across.abs() < half * ASPECT * INSIDE.x && from.y < half * INSIDE.y
         };
         let mut back = BEHIND;
 
@@ -198,7 +246,7 @@ impl Camera {
     }
 
     /// Swings round behind him like a weight on a spring, without going past.
-    fn swing_behind(&mut self, subject: Subject, ground: &Ground, seconds: f32) {
+    fn swing_behind(&mut self, subject: Subject, ground: &Ground, others: &[Vec3], seconds: f32) {
         if !subject.leads || self.since < PATIENCE {
             self.swing = 0.0;
             return;
@@ -212,22 +260,31 @@ impl Camera {
             left += (to * 0.5).clamp(-0.9, 0.9);
         }
 
-        left += self.way_round(ground, self.yaw + left);
+        left += self.way_round(ground, others, subject.partner, self.yaw + left);
         self.swing += (SWING * SWING * left - 2.0 * SWING * self.swing) * seconds;
         self.yaw += self.swing * seconds;
         self.pitch += (PITCH - self.pitch) * (1.0 - (-SWING * seconds).exp());
     }
 
-    /// How much further to turn for there to be room behind him: nothing, unless he has his back to a post.
-    fn way_round(&self, ground: &Ground, yaw: f32) -> f32 {
-        const ENOUGH: f32 = 1.1;
-        let has_room = |turn: &f32| {
-            let rotation = Quat::from_euler(EulerRot::YXZ, yaw + turn, PITCH, 0.0);
-            // It goes from behind him to beside him as it gets further away, so all of that has to be free. A post is narrow.
-            let mut asides = [0.0, 0.25, 0.5, 0.75, 1.0].into_iter().map(|part| rotation * Vec3::X * ASIDE * part);
-            asides.all(|aside| room(ground, &[], self.pivot + aside, rotation) > ENOUGH)
+    /// How much further to turn for a good place: with room behind him, nothing right in front of it, and whoever he talks
+    /// with not hidden behind him. If there is none, room will do.
+    fn way_round(&self, ground: &Ground, others: &[Vec3], partner: Option<Vec3>, yaw: f32) -> f32 {
+        const TURNS: [f32; 9] = [0.0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6];
+        let turned = |turn: f32| Quat::from_euler(EulerRot::YXZ, yaw + turn, PITCH, 0.0);
+        let room = |turn: f32, side: f32| room(ground, others, self.pivot, turned(turn), side);
+        let is_good = |turn: &f32| {
+            let (rotation, room) = (turned(*turn), room(*turn, self.side));
+            let back = line(self.side) * room.min(BEHIND);
+            let eye = self.pivot + rotation * back;
+            let sees = |head: Vec3| {
+                let seen = rotation.inverse() * (head - eye);
+                // He is a third of the way to one edge. They have the middle, and the rest of the other half.
+                seen.z < 0.0 && (0.0..INSIDE.x).contains(&(seen.x * self.side / (-seen.z * LENS * ASPECT)))
+            };
+            room > ENOUGH && partner.is_none_or(sees) && !is_filled(ground, others, self.pivot, rotation, back)
         };
-        [0.0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6].into_iter().find(has_room).unwrap_or(0.0)
+        let has_room = |turn: &f32| room(*turn, 1.0) > ENOUGH || room(*turn, -1.0) > ENOUGH;
+        TURNS.into_iter().find(is_good).or_else(|| TURNS.into_iter().find(has_room)).unwrap_or(0.0)
     }
 
     /// Flies where it looks.
@@ -237,16 +294,46 @@ impl Camera {
     }
 }
 
+/// Where it is for each metre behind him, as it sees that: over a shoulder, which is 1 for the right one.
+fn line(side: f32) -> Vec3 {
+    Vec3::new(side * ASIDE / BEHIND, 0.0, 1.0)
+}
+
 /// How far back it can be from `pivot`. Looks along a few lines, because a post is narrower than what the camera sees.
-fn room(ground: &Ground, others: &[Vec3], pivot: Vec3, rotation: Quat) -> f32 {
-    let aside = [Vec3::ZERO, Vec3::X, Vec3::NEG_X, Vec3::Y, Vec3::NEG_Y];
-    let nearest = aside.into_iter().filter_map(|aside| {
-        let to = pivot + rotation * (Vec3::Z * (FURTHEST + CLEAR) + aside * CLEAR * 0.7);
-        ground.blocked(pivot, to)
+fn room(ground: &Ground, others: &[Vec3], pivot: Vec3, rotation: Quat, side: f32) -> f32 {
+    let around = [Vec3::ZERO, Vec3::X, Vec3::NEG_X, Vec3::Y, Vec3::NEG_Y];
+    let way = line(side);
+    let nearest = around.into_iter().filter_map(|around| {
+        ground.blocked(pivot, pivot + rotation * (way * (FURTHEST + CLEAR) + around * CLEAR * 0.7))
     });
-    let back = rotation * Vec3::Z;
-    let people = others.iter().filter_map(|person| meets(*person, pivot, back));
-    (nearest.chain(people).fold(FURTHEST + CLEAR, f32::min) - CLEAR).max(0.0)
+    let people = others.iter().filter_map(|person| meets(*person, pivot, rotation * way.normalize()));
+    let nearest = nearest.chain(people).fold(f32::INFINITY, f32::min) / way.length();
+    (nearest.min(FURTHEST + CLEAR) - CLEAR).max(0.0)
+}
+
+/// Whether a net or somebody would fill the picture from `back` behind him, as the camera sees that.
+fn is_filled(ground: &Ground, others: &[Vec3], pivot: Vec3, rotation: Quat, back: Vec3) -> bool {
+    const NET: f32 = 1.2;
+    /// Any nearer and a man's head is out of the picture.
+    const SOMEBODY: f32 = 2.0;
+    /// What is this close to him is beside him, and not in front of him.
+    const BESIDE: f32 = 0.35;
+    // Most of the way to each edge of the picture.
+    const LOOKS: [[f32; 2]; 4] = [[0.5, 0.0], [-0.5, 0.0], [0.0, 0.25], [0.0, -0.25]];
+    let eye = pivot + rotation * back;
+    let ahead = (rotation * Vec3::NEG_Z).with_y(0.0).normalize_or_zero();
+    let is_close = |person: &Vec3| {
+        let to = (*person - eye).with_y(0.0);
+        to.length() < SOMEBODY && to.normalize_or_zero().dot(ahead) > 0.75
+    };
+    let clear = (back.length() - BESIDE).max(0.0);
+    let to_him = eye + (pivot - eye).normalize_or_zero() * clear;
+    others.iter().any(is_close)
+        || ground.has_net(eye, to_him)
+        || LOOKS.into_iter().any(|[across, up]| {
+            let way = rotation * Vec3::new(across, up, -1.0).normalize();
+            ground.has_net(eye, eye + way * clear.min(NET))
+        })
 }
 
 /// How far along `way` somebody standing there gets in the way. Nobody does who is beside `from` already.
@@ -357,6 +444,20 @@ mod tests {
     }
 
     #[test]
+    fn it_goes_to_the_other_shoulder_for_what_is_at_this_one() {
+        // A wall that ends in the middle of his back.
+        let ground = yard(Some(Vec3::new(4.55, 1.0, 1.0)));
+        let subject = Subject { leads: false, ..at(Vec3::ZERO, Vec3::NEG_Z) };
+        let mut camera = Camera::new(subject);
+        (0..300).for_each(|_| camera.follow(subject, &ground, &[], STEP));
+        assert!(camera.eye.x < -0.4 && camera.distance > 2.0, "{} from {}", camera.eye, camera.distance);
+
+        let ground = yard(None);
+        (0..300).for_each(|_| camera.follow(subject, &ground, &[], STEP));
+        assert!(camera.eye.x > 0.4, "{}", camera.eye);
+    }
+
+    #[test]
     fn it_steps_back_for_the_head_of_somebody_who_speaks() {
         let ground = yard(None);
         let head = Vec3::new(0.7, 1.85, 0.2);
@@ -371,6 +472,26 @@ mod tests {
         let half = -seen.z * LENS * camera.wide;
         assert!(seen.y < half && seen.x.abs() < half * ASPECT, "{seen} in {half}");
         assert!(camera.distance > BEHIND + 0.2, "{}", camera.distance);
+    }
+
+    #[test]
+    fn he_does_not_hide_whoever_he_talks_with() {
+        let ground = yard(None);
+        // Straight ahead of him, and lower, as on a seat.
+        let head = Vec3::new(-0.1, 1.4, -1.0);
+        let subject = Subject { partner: Some(head), ..at(Vec3::ZERO, Vec3::NEG_Z) };
+        let mut camera = Camera::new(subject);
+
+        for _ in 0..600 {
+            camera.turn(Vec2::ZERO, STEP);
+            camera.follow(subject, &ground, &[head.with_y(0.0)], STEP);
+        }
+
+        let across = |point: Vec3| {
+            let seen = camera.rotation().inverse() * (point - camera.eye);
+            seen.x / (-seen.z * LENS * ASPECT)
+        };
+        assert!(across(head) - across(Vec3::Y) > 0.3, "{} and {}", across(head), across(Vec3::Y));
     }
 
     #[test]

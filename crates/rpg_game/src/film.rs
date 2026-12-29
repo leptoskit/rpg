@@ -111,10 +111,14 @@ impl Pens {
                     small.write(picture, left, y, line);
                 }
             }
-            Words::Prompt { mark: (across, down), line, is_left, held } => {
+            Words::Prompt { at: (across, down), has_mark, line, is_left, held } => {
                 let (x, y) = (across * width as f32, down * height as f32);
                 let round = middle.line() as f32 / 6.0;
-                dot(picture, (x, y), round);
+
+                if *has_mark {
+                    dot(picture, (x, y), round);
+                }
+
                 let long = middle.width(line);
                 let left = if *is_left { x - round * 3.0 - long } else { x + round * 3.0 }.max(0.0);
                 let top = (y - middle.line() as f32 * 0.45).max(0.0);
