@@ -148,15 +148,16 @@ def main():
                     "three": Vector((0.7, -0.72, 0.16)),
                     "feet": Vector((1, 0, 0.12)),
                     "feetfront": Vector((0, -1, 0.2)),
-                    "hand": Vector((1, 0, 0)),
+                    "hand_l": Vector((0.6, -0.8, 0.3)),
+                    "hand_r": Vector((-0.6, -0.8, 0.3)),
                     "back": Vector((0.0, 1, 0.06)),
                 }[view]
                 far = args.tall * 2.95
                 if view.startswith("feet"):
                     aim.z, far = args.tall * 0.12, args.tall * 1.15
                 if view.startswith("hand"):
-                    aim = arm.matrix_world @ arm.pose.bones["hand_l"].tail
-                    away, far = Vector((0.6, -0.8, 0.1)), args.tall * 0.75
+                    aim = arm.matrix_world @ arm.pose.bones[view].tail
+                    far = args.tall * 0.75
                 camera.location = aim + away * far
                 camera.rotation_euler = (
                     (aim - camera.location).to_track_quat("-Z", "Y").to_euler()

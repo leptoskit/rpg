@@ -46,7 +46,12 @@ def clip(doc, data, name, body, loop):
     out["knee_speed"] = float(speed.max())
     out["knee_jerk"] = float(pop.max()) if pop.size else 0.0
     out["knee_least"] = float(np.min(knees))
-    out["arms"] = clearance(body, turn[::4], at[::4])
+    # Half a second on either side a hand is on its way to the leg.
+    near = [
+        {**one, "start": one["start"] - 0.6, "end": one["end"] + 0.5} for one in labels
+    ]
+    resting = np.stack([held(near, f"hand_{s}", times) for s in SIDES], 1)
+    out["arms"] = clearance(body, turn[::4], at[::4], resting[::4])
     if loop:
         away = np.swapaxes(local[0], 1, 2) @ local[-1]
         cos = (np.trace(away, axis1=1, axis2=2) - 1) / 2
@@ -86,8 +91,11 @@ def rods(body):
                 yield s, a, b, wide * size, narrow * size, out
 
 
-def gaps(body, turn, at):
-    """How far forearm and hand stay outside the body: frames x sides, in metres."""
+def gaps(body, turn, at, resting=None):
+    """How far forearm and hand stay outside the body: frames x sides, in metres.
+
+    A hand that is `resting`, for frames x sides, may touch a thigh.
+    """
     rows = shell(body)
     out = np.full((len(turn), 2), np.inf)
     for k, s in enumerate(SIDES):
@@ -101,9 +109,11 @@ def gaps(body, turn, at):
             t = np.clip(t / (along**2).sum(1)[:, None], 0, 1)
             near = start[:, None] + along[:, None] * t[..., None]
             gap = np.linalg.norm(arm - near, axis=2) - (wide + (narrow - wide) * t)
+            if resting is not None and a.startswith("thigh"):
+                gap[resting[:, k]] = np.inf
             out[:, k] = np.minimum(out[:, k], gap.min(1))
     return out
 
 
-def clearance(body, turn, at):
-    return float(gaps(body, turn, at).min()) * 1000
+def clearance(body, turn, at, resting):
+    return float(gaps(body, turn, at, resting).min()) * 1000

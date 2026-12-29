@@ -9,15 +9,16 @@ import tomllib
 from pathlib import Path
 
 import numpy as np
-from bvh import Take
 from feet import contacts, flat_turn, floors, legs, levelled, plant, runs
 from glb import RATE, dress, write
+from hands import grips, held, stoop, touch
+from measure import RODS, gaps
 from measure import clip as measured
-from measure import gaps
 from retarget import (
     Source,
     Standing,
     about_y,
+    again,
     arms,
     assemble,
     curl,
@@ -33,7 +34,9 @@ from retarget import (
 )
 from scipy.ndimage import gaussian_filter1d, maximum_filter1d
 from scipy.spatial.transform import Rotation
+from sitting import leaned, matched, sat, seated
 from skeleton import SIDES, Body, open_glb
+from sources import opened
 
 HERE = Path(__file__).parent
 FINE = 4  # frames worked on for every one that is stored
@@ -53,28 +56,37 @@ class Performer:
 
     def __init__(self, spec, raw):
         self.spec = spec
-        take = Take(raw / spec["stand"])
+        self.raw = raw
+        take = self.take(spec["stand"])
         length = lambda a, b: np.linalg.norm(take[a] - take[b], axis=1).mean()
         self.leg = length("LeftUpLeg", "LeftLeg") + length("LeftLeg", "LeftFoot")
-        self.standing = Standing(levelled(Source.of(take), self.leg), *spec["still"])
+        self.standing = Standing(self.level(take), *spec["still"])
         if "hang" in spec:
             # They only stand with their arms up. Take the trunk from their walk.
-            hang = Standing(Source.of(Take(raw / spec["hang"])), *spec["hung"])
+            hang = Standing(self.take(spec["hang"]), *spec["hung"])
             # Which way they happened to look on that walk is not their posture.
             self.standing.turn = {
                 k: about_y(np.array(-yaw(v))) @ v for k, v in hang.turn.items()
             }
             self.standing.collar = hang.collar
 
+    def take(self, path):
+        return opened(self.spec, path, self.raw)
 
-def swing_out(body, turns, at_least, loop, bend):
+    def level(self, take):
+        """The floor under force plates is level already, and one spot shows no slope."""
+        flat = "markers" in self.spec or "size" in self.spec
+        return take if flat else levelled(take, self.leg)
+
+
+def swing_out(body, turns, at_least, loop, bend, resting):
     """Lift the arms away from the body and its cloth just as far as they need."""
     for _ in range(14):
         turn = assemble(body, turns)
         curl(body, turn, bend)
         hips = np.repeat(body.at("pelvis")[None], len(turn), 0)
         world, at = body.world(body.local(turn), hips)
-        gap = gaps(body, world, at)
+        gap = gaps(body, world, at, resting)
         short = np.maximum(at_least - gap, 0)
         if short.max() < 0.0005:
             break
@@ -103,65 +115,139 @@ def swing_out(body, turns, at_least, loop, bend):
     return turns
 
 
-def build(spec, body, people, raw):
+def lasting(source, frames, front):
+    """`frames` more of the first or the last pose."""
+    pad = lambda v: np.concatenate(
+        [np.repeat(v[:1], frames, 0), v] if front else [v, np.repeat(v[-1:], frames, 0)]
+    )
+    return Source(source.names, pad(source.at), pad(source.turn), source.step)
+
+
+def last_pose(spec, people):
+    """The pose a clip ends in, for the clips that go on from there."""
+    who = people[spec["who"]]
+    frames = round((spec["end"] - spec["start"]) * RATE) * FINE
+    whole = who.level(who.take(spec["take"]))
+    piece = stretch(whole, spec["start"], spec["end"], frames, 0, "face")
+    if "lean" in spec:
+        return seated(piece, frames, who.standing)
+    return Source(piece.names, piece.at[-1:], piece.turn[-1:], piece.step)
+
+
+def performed(spec, people, whole):
+    """The captured piece a clip is made of, with its first and last frame and what a second holds."""
+    start, end = spec["start"], spec["end"]
+    stored = round((end - start) * RATE)
+    frames = stored * FINE
+    if spec.get("loop"):
+        settle = spec.get("settle", 0.5)
+        if "over" in spec:
+            # The upper body of someone who stands, on hips that sit.
+            pose = last_pose(spec["base"], people)
+            other = people[spec["over"]]
+            one = again(other.take(spec["take"]), start, end, frames, settle)
+            return tiled(sat(pose, one), 0.0), frames, 2 * frames
+        if spec.get("spot"):
+            one = again(whole, start, end, frames, settle)
+            return tiled(one, 0.0), frames, 2 * frames
+        one, travel = cycle(
+            whole, start, end, frames, settle, spec.get("settle_upper", 0.5)
+        )
+        return tiled(one, travel), frames, 2 * frames
+    pad = round(0.5 * RATE) * FINE
+    first, last = pad, pad + frames
+    piece = stretch(whole, start, end, frames, pad, spec.get("ahead", "face"))
+    if "turn" in spec:
+        piece = turned_to(piece, first, last, spec["turn"])
+    more = round(spec.get("lean", 0.0) * RATE) * FINE
+    if more:
+        pose = last_pose(spec["base"], people)
+        ends = spec["base"] is spec
+        kept = slice(0, last + 1) if ends else slice(first, None)
+        piece = Source(piece.names, piece.at[kept], piece.turn[kept], piece.step)
+        if not ends:
+            piece = matched(piece, 0, pose)
+        piece = lasting(leaned(piece, pose, more, ends), pad, not ends)
+        last += more
+    return piece, first, last
+
+
+def build(spec, body, people, seat):
     who = people[spec["who"]]
     leg = sum(
         np.linalg.norm(body.at(a) - body.at(b))
         for a, b in (("thigh_l", "calf_l"), ("calf_l", "foot_l"))
     )
     scale = leg / who.leg
-    whole = Source.of(Take(raw / spec["take"]))
-    whole = levelled(whole, who.leg)
+    # Who sits still has the feet of the one who sat down.
+    base = spec["base"] if "over" in spec else spec
+    whole = who.level(who.take(base["take"]))
     if spec.get("mirror"):
         whole = mirrored(whole)
-    start, end = spec["start"], spec["end"]
     loop = spec.get("loop", False)
-    stored = round((end - start) * RATE)
-    if loop:
-        settle, upper = spec.get("settle", 0.5), spec.get("settle_upper", 0.5)
-        one, travel = cycle(whole, start, end, stored * FINE, settle, upper)
-        piece = tiled(one, travel)
-        first, last = stored * FINE, 2 * stored * FINE
-    else:
-        first = round(0.5 * RATE) * FINE
-        last = first + stored * FINE
-        ahead = spec.get("ahead", "face")
-        piece = stretch(whole, start, end, stored * FINE, first, ahead)
-        if "turn" in spec:
-            piece = turned_to(piece, first, last, spec["turn"])
+    piece, first, last = performed(spec, people, whole)
+    stored = (last - first) // FINE
+    step = piece.step * FINE
 
     feet, stay = {}, spec.get("stay", {"l": 0.0, "r": 0.0})
     for s in SIDES:
         floor = floors(whole, s, who.leg)
-        slack, quick = who.spec.get("slack", 1.0), spec.get("quick", 1.0)
+        slack = spec.get("slack", who.spec.get("slack", 1.0))
+        quick = spec.get("quick", 1.0)
         down = contacts(piece, s, who.leg, floor, slack, quick)
+        if "over" in spec or spec.get("planted"):
+            down = [np.ones(len(piece.at), bool) for _ in down]
+        if spec.get("flat"):
+            # A stiff grown-up squats on their toes. A child keeps the heels down.
+            down[0] |= down[1]
         flats = flat_turn(whole, s, "Foot"), flat_turn(whole, s, "ToeBase")
         feet[s] = plant(piece, body, s, scale, flats, down, who.standing.ankle, stay[s])
     turns = trunk(piece, body, who.standing, spec.get("posture", 1.0))
     turns |= arms(piece, body)
-    if loop:
+    if loop and "over" not in spec:
         straighten(body, turns, slice(first, last))
     if "look" in spec:
         look(body, turns, spec["look"], slice(first, last))
     for s in SIDES:
         # Marker suits and wide shoulders hold a performer's arms out.
-        near = np.radians(spec.get("arms_in", who.spec.get("arms_in", 0.0)))
+        near = spec.get("arms_in", who.spec.get("arms_in", 0.0))
+        upper, lower = np.radians(np.broadcast_to(near, 2))
         chest = turns["spine_03"] @ body.rot("spine_03").T
-        axis = chest @ np.array([0, 0, -near if s == "l" else near])
-        inward = Rotation.from_rotvec(axis).as_matrix()
-        for bone in ("upperarm", "lowerarm", "hand"):
+        axis = chest @ np.array([0, 0, -1.0 if s == "l" else 1.0])
+        for bone, angle in (("upperarm", upper), ("lowerarm", lower), ("hand", lower)):
+            inward = Rotation.from_rotvec(axis * angle).as_matrix()
             turns[f"{bone}_{s}"] = inward @ turns[f"{bone}_{s}"]
     turns = rest_hands(body, turns, {s: spec.get("free", 1.0) for s in SIDES})
     middle = (piece["LeftUpLeg"] + piece["RightUpLeg"]) / 2 * scale
     mid = (body.at("thigh_l") + body.at("thigh_r")) / 2
     middle[:, 1] += mid[1] - who.standing.hip * scale - spec.get("sink", 0.0)
+    clock = (np.arange(len(middle)) - first) * piece.step
+    for hold in spec.get("hold", []):
+        if "stoop" in hold:
+            middle[:, 1] -= hold["sink"] * stoop(body, turns, hold, clock)
+    if "lean" in spec.get("base", {}):
+        # Come down to the seat of this world, not to that of the room.
+        pose = last_pose(spec["base"], people)
+        low = (pose["LeftUpLeg"] + pose["RightUpLeg"])[0, 1] / 2
+        now = (piece["LeftUpLeg"] + piece["RightUpLeg"])[:, 1] / 2
+        down = np.clip((who.standing.hip - now) / (who.standing.hip - low), 0, 1)
+        flesh = RODS[0][2] * body.at("pelvis")[1]
+        there = mid[1] - (who.standing.hip - low) * scale
+        middle[:, 1] += (seat + flesh - there) * down
     limbs, hips, drop = legs(piece, body, turns["pelvis"], middle, feet)
     turns |= limbs
 
     keep = slice(first, last + 1, FINE)
     turns = {k: v[keep] for k, v in turns.items()}
-    bend = spec.get("curl", 0.38)
-    turns = swing_out(body, turns, spec.get("clear", 0.003), loop, bend)
+    times = np.arange(stored + 1) * step
+    holds = spec.get("hold", [])
+    bend = grips(holds, times, spec.get("curl", 0.38))
+    resting = np.zeros((len(times), 2), bool)
+    for k, s in enumerate(SIDES):
+        for _, share in held(holds, s, times):
+            resting[:, k] |= share > 0.05
+    turns = swing_out(body, turns, spec.get("clear", 0.003), loop, bend, resting)
+    turns = touch(body, turns, hips[keep], holds, times, bend)
     turn = assemble(body, turns)
     curl(body, turn, bend)
     local = body.local(turn)
@@ -170,7 +256,6 @@ def build(spec, body, people, raw):
         local[-1] = local[0]
     hips[:, [0, 2]] -= [hips[:, 0].mean(), hips[0, 2]] if loop else hips[0, [0, 2]]
 
-    step = (end - start) / stored
     labels = []
     for s in SIDES:
         for part in ("heel", "ball"):
@@ -184,10 +269,17 @@ def build(spec, body, people, raw):
                             "end": round((b - first) / FINE * step, 4),
                         }
                     )
+    for hold in holds:
+        for s in hold["hands"]:
+            a, b = (
+                max(hold.get("start", 0.0), 0.0),
+                min(hold.get("end", 1e9), times[-1]),
+            )
+            labels.append({"name": f"hand_{s}", "start": a, "end": round(b, 4)})
     labels += spec.get("labels", [])
     labels.sort(key=lambda label: label["start"])
     print(
-        f"{spec['name']}: scale {scale:.3f}, hips lowered up to {drop[first:last].max() * 1000:.1f} mm"
+        f"{spec['name']}: scale {scale:.3f}, hips lowered up to {drop[first:last].max() * 1000:.1f} mm at {drop[first:last].argmax() / FINE * step:.2f} s"
     )
     return {
         "name": spec["name"],
@@ -215,10 +307,15 @@ def main():
         for c in plan["clip"]
         if c["set"] == args.set and (not args.names or c["name"] in args.names)
     ]
-    people = {c["who"]: None for c in specs}
+    named = {c["name"]: c for c in plan["clip"] if c["set"] == args.set}
+    for c in specs:
+        if "base" in c:
+            c["base"] = named[c["base"]]
+    used = [c for c in specs] + [c["base"] for c in specs if "base" in c]
+    people = {c[k]: None for c in used for k in ("who", "over") if k in c}
     people = {k: Performer(plan["who"][k], raw) for k in people}
-    clips = [build(c, body, people, raw) for c in specs]
-    credits = "; ".join(sorted({plan["who"][c["who"]]["credit"] for c in specs}))
+    clips = [build(c, body, people, group.get("seat")) for c in specs]
+    credits = "; ".join(sorted({plan["who"][k]["credit"] for k in people}))
     path = args.out / f"{args.set}.glb"
     sizes = write(path, body, clips, credits)
     dress(args.out / f"{args.set}_dressed.glb", body, clips)
