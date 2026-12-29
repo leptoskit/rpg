@@ -11,17 +11,20 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import audit
-from place import footprint, sources, web
+from place import footprint, sheets, sources, web
 
 # 60 tile normals, dry clay, leaf atlas, six scan maps, sapwood and self occlusion.
 TEXTURES = 72
-VIEWS = ("wide", "post", "root", "opening", "earth")
+WALK = ("approach", "crossing", "step")
+VIEWS = ("wide", "post", "root", "opening", "earth", *WALK)
+WEB_VIEWS = ("wide", "post", *WALK)
 
 
 def finish(out):
     for folder in [out, out / "shared"]:
         for level in range(4):
             audit.inspect(folder / f"square_lod{level}.glb")
+        audit.check_pivots(folder)
     canopy = audit.crown(out / "square_lod0.glb")
     if canopy != audit.crown(out / "square_lod1.glb"):
         raise ValueError("The great tree changed cover between L0 and L1")
@@ -56,8 +59,13 @@ def finish(out):
     )
     for view in VIEWS:
         files.extend([out / f"cycles_{view}.png", out / f"cycles_{view}_plain.png"])
+    for view in WEB_VIEWS:
+        image = f"cycles_{view}.png"
+        sheet = out / f"cycles_{view}_levels.png"
+        sheets.magick(out / image, out / "lod1" / image, "+append", sheet)
+        files.extend([out / "lod1" / image, out / "lod1" / f"cycles_{view}_plain.png", sheet])
     if (out.parent / "targets/target_03-square.png").exists():
-        files.append(out / "cycles_wide_sheet.png")
+        files.extend([out / "cycles_wide_sheet.png", out / "lod1/cycles_wide_sheet.png"])
     for pattern in ("square_lod?.glb", "square_lod?.json", "*.ktx2", "terrain/*_normal.png"):
         files.extend(sorted(out.glob(pattern)))
     sources.seal(out, files, True, True)
@@ -108,17 +116,19 @@ def main():
         blender("bake")
         for level in (0, 1):
             blender("meter", "--level", str(level), *(["--gpu"] if args.gpu else []))
-        blender(
-            "render",
-            "--no-bounce",
-            "--width",
-            str(args.width),
-            "--samples",
-            str(args.samples),
-            "--views",
-            *VIEWS,
-            *(["--gpu"] if args.gpu else []),
-        )
+            blender(
+                "render",
+                "--level",
+                str(level),
+                "--width",
+                str(args.width),
+                "--samples",
+                str(args.samples),
+                *(["--gpu"] if args.gpu else []),
+                *(["--no-bounce"] if level == 0 else []),
+                "--views",
+                *(VIEWS if level == 0 else WEB_VIEWS),
+            )
         for level in reversed(range(4)):
             blender("export", "--level", str(level))
         blender("pack")

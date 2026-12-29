@@ -2,7 +2,6 @@
 
 import math
 
-import noon
 import numpy as np
 import shed
 from kit import noise, smoothstep
@@ -118,6 +117,7 @@ def buttresses(b, level):
 
 
 def figures():
+    import noon
     import scene
 
     b = Batch()

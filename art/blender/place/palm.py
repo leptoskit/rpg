@@ -102,7 +102,7 @@ def mat_of_leaves(rng, level, variant, *, long_strips=False):
         x = 0.32 * ((i + rng.uniform(-0.34, 0.34)) / count - 0.5)
         if long_strips:
             width = rng.uniform(0.013, 0.018) * 12 / count
-            length = rng.uniform(0.652, 0.894)
+            length = rng.uniform(0.717, 0.844)
         else:
             width = rng.uniform(0.016, 0.025) * 30 / count
             length = rng.uniform(0.35, 0.49)
@@ -112,7 +112,7 @@ def mat_of_leaves(rng, level, variant, *, long_strips=False):
         if long_strips:
             roll *= 3.5
             split *= 3.2
-            fall *= 1.63
+            fall *= 0.79
         t = np.linspace(0, 1, [5, 4, 3, 2][level])
         colours = (
             ["a27345", "744b28", "623d26", "88562f", "7b5231", "c2a071"]
@@ -135,6 +135,9 @@ def mat_of_leaves(rng, level, variant, *, long_strips=False):
             ],
             -1,
         )
+        if long_strips:
+            # The tied butt lies flat. The open end stands proud of the mat below.
+            p[:, :, 2] += 0.17 * tt**1.4
         uv = np.stack([vv * width * 1.5 + rng.random(), tt * length * 0.81 + rng.random()], -1)
         colour = tint * (0.76 + 0.24 * tt[..., None]) * (1 + 0.12 * vv[..., None])
         if level < 2 and (i + variant) % 4:

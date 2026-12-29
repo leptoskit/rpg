@@ -322,8 +322,39 @@ class Sprig:
                     end = np.clip(end, [7, 524], [505, 1016])
                     self.blade(tip, end, length * 0.285, hue, rng.uniform(-0.3, 0.3))
 
-    def build(self):
-        self.kernels()
+    def thicket(self):
+        """A whole crown for distant trees. The grove has separate mesh fruit."""
+        rng = Random(728)
+
+        def spoke(angle, length):
+            return length * np.array([math.cos(angle), math.sin(angle)])
+
+        stem = srgb("745335")
+        greens = [srgb(c) for c in ("728942", "88a549", "667f42", "9ea34f", "538444")]
+        for i in range(31):
+            a = i * 2.4
+            fork = np.array([128, 145]) + spoke(a, 84 * math.sqrt(i / 31))
+            elbow = 0.56 * fork + np.array([55, -7]) + spoke(a - 1.7, 9)
+            self.blade((128, 5), elbow, 1.25, stem, 0.7, 0.14)
+            self.blade(elbow, fork, 0.96, stem, -1, 0.23)
+            for j in range(17):
+                angle = a + j * 2.4
+                tip = fork + spoke(angle, rng.uniform(6, 22))
+                self.blade(fork, tip, 0.55, stem, 0.5, 0.18, steps=4)
+                green = rng.choice(greens) * rng.uniform(0.56, 1.28)
+                for k in range(10):
+                    start = fork + (tip - fork) * (0.5 + k * 0.053)
+                    size = rng.uniform(4.2, 10.6)
+                    end = start + spoke(angle + 2.4 * k, size)
+                    self.blade(
+                        start, end, size * 0.28, green, rng.uniform(-0.6, 0.6), steps=5
+                    )
+
+    def build(self, grove=False):
+        if grove:
+            self.thicket()
+        else:
+            self.kernels()
         self.palm()
         self.shy()
 
@@ -336,9 +367,9 @@ class Sprig:
         obj.data.materials.append(kit._emission_material("pigment", kit._color_output))
 
 
-def atlas(out):
+def atlas(out, *, grove=False):
     scene = kit.reset()
-    Sprig().build()
+    Sprig().build(grove)
     camera = bpy.data.objects.new("projection", bpy.data.cameras.new("projection"))
     scene.collection.objects.link(camera)
     camera.data.type = "ORTHO"

@@ -21,6 +21,17 @@ def check_nodes(document, nodes, meshes):
         attr = document["accessors"][prim["attributes"]["POSITION"]]
         return attr["min"], attr["max"]
 
+    def image_name(slot):
+        texture = document["textures"][slot["index"]]
+        source = texture.get("extensions", {}).get("KHR_texture_basisu", texture)["source"]
+        image = document["images"][source]
+        return Path(image.get("uri") or image["name"]).stem
+
+    for name in ("silk_cotton", "climbing_stems", "understorey_stems"):
+        prim = meshes[nodes[name]["mesh"]]["primitives"][0]
+        mat = document["materials"][prim["material"]]
+        if image_name(mat["occlusionTexture"]) != "ceiba_arm":
+            raise ValueError(f"Wrong bark occlusion on {name}")
     lo, hi = bounds("roof_frame")
     if math.dist((hi[0] - lo[0], hi[2] - lo[2], hi[1]), (12.6, 7.8, 8.35)) > 0.001:
         raise ValueError("Shed frame outside the survey")
@@ -61,10 +72,7 @@ def check_nodes(document, nodes, meshes):
             ao = document["materials"][prim["material"]].get("occlusionTexture", {})
             if ao.get("texCoord") != 1 or "TEXCOORD_1" not in prim["attributes"]:
                 raise ValueError(f"Lost self occlusion on {name}")
-            texture = document["textures"][ao["index"]]
-            source = texture.get("extensions", {}).get("KHR_texture_basisu", texture)["source"]
-            image = document["images"][source]
-            if Path(image.get("uri") or image["name"]).stem != "prop_visibility":
+            if image_name(ao) != "prop_visibility":
                 raise ValueError(f"Wrong visibility texture on {name}")
     pits = {f"pit_{j + 1:02d}": n for j, n in enumerate((3, 9, 0, 1, 1, 0, 0, 2, 1, 0, 3, 0))}
     pits.update(store_etebom=8, store_nkoyo=20)
@@ -99,14 +107,35 @@ def check_nodes(document, nodes, meshes):
         raise ValueError("Reference objects in the game model")
 
 
+def read_header(file):
+    file.seek(12)
+    size, _ = struct.unpack("<II", file.read(8))
+    return size, json.loads(file.read(size))
+
+
+def check_pivots(folder):
+    """Changing the level must not move a loose prop, including any seed or fruit."""
+    for level in range(4):
+        with (folder / f"square_lod{level}.glb").open("rb") as file:
+            _, doc = read_header(file)
+        poses = {
+            n["name"]: tuple(n.get(k) for k in ("translation", "rotation", "scale", "matrix"))
+            for n in doc["nodes"]
+            if n["name"] in MOVABLE
+        }
+        if level == 0:
+            reference = poses
+        changed = sorted(name for name in MOVABLE if name not in poses or poses[name] != reference.get(name))
+        if changed:
+            raise ValueError(f"Moved props at L{level}: {changed}")
+    print(f"Matching pivots for {len(MOVABLE)} movable nodes across four levels")
+
+
 def crown(path):
     """Check every leaf position, triangle and cutout UV in the embedded export."""
     # Read just the crown's buffer views. No full model copies during finish.
     with path.open("rb") as file:
-        file.seek(12)
-        size = struct.unpack("<I", file.read(4))[0]
-        file.seek(20)
-        document = json.loads(file.read(size))
+        size, document = read_header(file)
         node = next(n for n in document["nodes"] if n["name"] == "ceiba_crown")
         primitive = document["meshes"][node["mesh"]]["primitives"][0]
         digest = hashlib.sha256()

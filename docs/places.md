@@ -84,6 +84,10 @@ Leave the 84 mesh nodes in `look.json` under `movable_nodes` out of the static s
 
 Use `step_top` to enter. The `opening` camera is the boy's eye at (−5.34, 0.42, 0.13). The body anchor `lie_boy` stays at (−5.23, 0.10, −0.14). The wide view keeps the seated figures in the positions in the picture. The game itself stays on the west step.
 
+### Matching the Square's light
+
+Use the noon sky and sun in `look.json`. A meter facing the sun reads 90,000 lux from the sun alone. On level ground the sky adds 28,000 lux. The open clay sets the exposure at EV 11.7. Cycles leaves the first 72 m clear of haze. The engine starts its haze at the eye. Both use 1,850 m visibility. Expect the nearer trees to look paler in the engine even with the same light.
+
 ### Matching the Landing's light
 
 **Load `shared/look.json` for level 0 in the engine.** Build it with [`--shared`](../art/readme.md#the-landing). Its model references the textures beside it. The self-contained `landing_lod0.glb` includes the lossless 4K dry surface map and exceeds the engine's 128 MiB limit per file. Keep that copy for Blender checks.

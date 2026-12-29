@@ -44,7 +44,7 @@ def main():
             yard.bake(out)
             import forest_bake
 
-            forest_bake.atlas(out)
+            forest_bake.atlas(out, grove=True)
             return
         import plants
 
@@ -84,11 +84,15 @@ def main():
             plan.figures()
     scene = noon.setup(out, args.gpu)
     target = out.parent / "targets/target_03-square.png"
+    # Reuse the same bakes and keep each level's reference pictures.
+    if level:
+        out = out / f"lod{level}"
+        out.mkdir(exist_ok=True)
     for view in args.views:
         name = args.action if args.action in ("grey", "tree", "bare") and view == "wide" else view
         raw = out / f"cycles_{name}_plain.png"
         noon.shoot(scene, raw, args.width, args.samples, view)
-        title = f"CYCLES    /    SQUARE    /    {name.upper()}    /    NOON"
+        title = f"CYCLES    /    SQUARE L{level}    /    {name.upper()}    /    NOON"
         if name == "wide" and target.exists():
             sheets.compare(out, raw, "cycles_wide", target, title)
         else:

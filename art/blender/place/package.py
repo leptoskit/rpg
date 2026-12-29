@@ -9,6 +9,8 @@ from pathlib import Path
 
 import gpu_textures
 
+from .surface import check_normal_scales, normal_scales
+
 # The dry ground layer already contains both of the fallback material maps.
 # B of the surface is soak, so turn off metallic in the ordinary glTF slot.
 GROUND = {
@@ -91,6 +93,7 @@ def compress(source, dest, inspect):
     original, _ = gpu_textures.read(source)
     names = {n["name"]: original["meshes"][n["mesh"]]["name"] for n in original["nodes"] if "mesh" in n}
     doc, data = gpu_textures.read(dest)
+    check_normal_scales(doc, normal_scales(original))
     for node in doc["nodes"]:
         if "mesh" in node:
             mesh = doc["meshes"][node["mesh"]]

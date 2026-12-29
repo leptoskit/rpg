@@ -10,6 +10,7 @@ import scene
 from kit import srgb
 from mathutils import Vector
 from place import camera
+from plan import ground
 from props import MOVABLE
 
 LUX = 2170
@@ -34,12 +35,19 @@ def along(depth, column):
     return (EYE + depth * (FORWARD + (column - 832) / F * RIGHT))[:2]
 
 
+def walking_eye(x, y):
+    return x, y, float(ground(x, y)) + 1.15
+
+
 CAMERAS = {
     "wide": (EYE, (*along(34, 832), EYE[2] - (468 - HORIZON) * 34 / F), math.degrees(2 * math.atan(468 / F))),
     "post": ((-6.46, -2.14, 1.09), (-4.86, -0.44, 0.54), 45),
     "root": ((-5.74, -25.4, 1.32), (-2.81, -24.1, 1.26), 39),
     "opening": ((-5.34, -0.13, 0.42), (-5.19, -1.6, -0.04), 78),
     "earth": ((-7.65, -25.2, 1.26), (-7.40, -24.3, 0.54), 45),
+    "approach": (walking_eye(-7.94, -28.32), (-3.8, -20.45, 1.88), 57),
+    "crossing": (walking_eye(-5.46, -13.11), (-1.36, -2.31, 2.12), 57),
+    "step": (walking_eye(-5.53, -2.84), (-4.85, -0.63, 0.71), 64),
 }
 
 
