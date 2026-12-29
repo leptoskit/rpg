@@ -5,6 +5,13 @@ import itertools
 import numpy as np
 from sculpt import smooth as ss
 
+IOR = 1.42
+
+
+def specular(profile):
+    """Base level before the portrait's local forehead and nose adjustments."""
+    return getattr(profile, "SPECULAR", 0.47)
+
 
 def seg(p, line):
     d = np.full(len(p), 9.0)
@@ -438,10 +445,10 @@ def skin(L, profile, projection=()):
         {"subsurface_method": "RANDOM_WALK_SKIN"},
         Base_Color=col,
         Roughness=ro,
-        IOR=1.42,
+        IOR=IOR,
         Normal=nrm,
         Specular_IOR_Level=g.add(
-            getattr(profile, "SPECULAR", 0.47),
+            specular(profile),
             g.mul(A["fore"], getattr(profile, "FOREHEAD_SPECULAR", -0.24)),
             g.mul(A["nose"], getattr(profile, "NOSE_SPECULAR", 0)),
         ),
