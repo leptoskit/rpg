@@ -40,7 +40,12 @@ const JUMPS: [KeyCode; 9] = [
 ];
 
 /// `rpg-look open`.
-pub(crate) fn open(look: Look, camera: &str, size: Size) -> Result<(), String> {
+pub(crate) fn open(mut look: Look, camera: &str, size: Size) -> Result<(), String> {
+    // The game's window has no call for it, so the bed shows dry, and the list says so.
+    if let Some(water) = &mut look.file.water {
+        water.draw = None;
+    }
+
     let cameras: Vec<_> = look.file.cameras.iter().map(|(name, camera)| (name.clone(), camera.clone())).collect();
     let start = look.camera(camera)?;
     let flight = Flight::new(camera, start);

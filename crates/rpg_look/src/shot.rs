@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use image::imageops::{self, FilterType};
-use image::{ImageFormat, RgbaImage};
+use image::{ImageFormat, Rgba32FImage, RgbaImage};
 use leptoskit_game::GameRenderer3d;
 
 use crate::Size;
@@ -11,17 +11,28 @@ use crate::files::Files;
 use crate::label::{Pen, plate};
 use crate::look::{Camera, Look, is_named};
 use crate::stage::{self, Placed, Switches};
+use crate::water;
 
 /// How wide each picture is on a sheet. Cycles draws at this size.
 const PANEL: u32 = 960;
 const MARGIN: u32 = 16;
 
 /// Draws `camera` once with the renderer the game uses.
-fn draw(look: &Look, models: &[Placed], camera: &Camera, size: Size) -> Result<RgbaImage, String> {
-    let mut world = stage::world(look, models, camera, Switches::ALL)?;
-    let pixels = GameRenderer3d::new()
-        .and_then(|mut renderer| renderer.render_frame(&mut world, None, size.width, size.height))
-        .map_err(|error| error.to_string())?;
+fn draw(
+    look: &Look,
+    models: &[Placed],
+    sky: Option<&Rgba32FImage>,
+    camera: &Camera,
+    size: Size,
+) -> Result<RgbaImage, String> {
+    let pixels = if let Some(sky) = sky {
+        water::still(look, models, sky, camera, size)?
+    } else {
+        let mut world = stage::world(look, models, camera, Switches::ALL)?;
+        GameRenderer3d::new()
+            .and_then(|mut renderer| renderer.render_frame(&mut world, None, size.width, size.height))
+            .map_err(|error| error.to_string())?
+    };
     RgbaImage::from_raw(size.width, size.height, pixels).ok_or_else(|| "the renderer returned half a picture".into())
 }
 
@@ -29,8 +40,9 @@ fn draw(look: &Look, models: &[Placed], camera: &Camera, size: Size) -> Result<R
 pub(crate) fn shot(look: &Look, name: &str, size: Size, out: &Path, plain: bool) -> Result<(), String> {
     must_be_named(out, "engine_")?;
     let camera = look.camera(name)?;
-    let (models, files) = stage::load(look)?;
-    let mut image = draw(look, &models, camera, size)?;
+    let (models, mut files) = stage::load(look)?;
+    let sky = water::sky(look, &mut files)?;
+    let mut image = draw(look, &models, sky.as_ref(), camera, size)?;
 
     if !plain {
         stamp(&mut image, name)?;
@@ -58,12 +70,13 @@ pub(crate) fn sheet(
         must_be_named(&old.image, "engine_")?;
     }
 
-    let (models, files) = stage::load(look)?;
+    let (models, mut files) = stage::load(look)?;
+    let sky = water::sky(look, &mut files)?;
     let round = round.map_or_else(String::new, |round| format!("{round}_"));
 
     for (name, camera) in look.file.cameras.iter().filter(|(name, _)| only.is_none_or(|only| only == *name)) {
         let new = out.join(format!("engine_{round}{name}.png"));
-        let picture = draw(look, &models, camera, size)?;
+        let picture = draw(look, &models, sky.as_ref(), camera, size)?;
         let mut panels = Vec::new();
 
         for (made_by, image) in

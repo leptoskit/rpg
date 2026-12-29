@@ -1,4 +1,4 @@
-//! Reads models, and the files that stand beside them.
+//! Reads models and the files that stand beside them, and counts what was read.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -36,7 +36,7 @@ impl Files {
         }
     }
 
-    fn read(&mut self, path: &Path) -> std::io::Result<Vec<u8>> {
+    pub(crate) fn read(&mut self, path: &Path) -> std::io::Result<Vec<u8>> {
         let bytes = std::fs::read(path)?;
         self.0.insert(path.canonicalize()?, bytes.len());
         Ok(bytes)

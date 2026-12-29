@@ -9,6 +9,7 @@ mod open;
 mod shot;
 mod stage;
 mod time;
+mod water;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;

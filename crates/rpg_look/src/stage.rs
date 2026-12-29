@@ -8,9 +8,13 @@ use std::path::Path;
 use std::sync::Arc;
 
 use leptoskit_game::glam::{Quat, Vec3};
-use leptoskit_game::leptoskit_3d::{Asset, Backdrop, Play, PostProcessConfig, ShadowConfig, ToneMapper};
+use leptoskit_game::leptoskit_3d::{
+    self, Asset, AssetId, Backdrop, Gpu, Light, NodeId, Op, Play, PostProcessConfig, Renderer, SceneLimits,
+    ShadowConfig, ToneMapper,
+};
 use leptoskit_game::{
-    Animation3d, Camera3d, DirectionalLight3d, Mesh3d, PointLight3d, Render3dSettings, Transform3d, World,
+    Animation3d, Camera3d, DirectionalLight3d, GlobalTransform, Mesh3d, PointLight3d, Render3dSettings, Transform3d,
+    World,
 };
 
 use crate::files::Files;
@@ -37,10 +41,12 @@ pub(crate) struct Switches {
     /// The HDR picture and its tone curve. Without it the engine tone maps in
     /// the material shader, with another curve.
     pub(crate) post: bool,
+    /// The water, where the scene has any to draw.
+    pub(crate) water: bool,
 }
 
 impl Switches {
-    pub(crate) const ALL: Self = Self { shadows: true, post: true };
+    pub(crate) const ALL: Self = Self { shadows: true, post: true, water: true };
 }
 
 /// A model, and where it stands.
@@ -120,6 +126,57 @@ pub(crate) fn fill(
     Ok(())
 }
 
+/// The scene in the renderer under the game's, asked for directly: the game's
+/// own wrapper has no call for water, and keeps the timings to itself. A test in
+/// `time.rs` checks that both draw the same picture.
+pub(crate) fn renderer(gpu: &Gpu, look: &Look, models: &[Placed], camera: &Camera) -> Result<Renderer, String> {
+    let limits = SceneLimits { nodes: usize::MAX, assets: usize::MAX };
+    let mut renderer = Renderer::with_world(gpu, leptoskit_3d::World::with_limits(limits));
+    let world = renderer.world_mut();
+
+    for (number, model) in (1..).zip(models) {
+        let (asset, node) = (AssetId(number), NodeId(number));
+        world.apply([Op::LoadAsset { asset, path: format!("{number}.glb") }]);
+        let _ = world.take_loads();
+        world.asset_loaded(asset, Ok(Arc::clone(&model.asset)));
+        let transform = GlobalTransform(model.place.to_matrix()).to_3d_transform();
+        world.apply([Op::Spawn { node, asset: Some(asset), parent: None }, Op::SetTransform { node, transform }]);
+        world.apply(model.pose.clone().map(|play| Op::Play { node, play }));
+    }
+
+    let (sun, (place, lens)) = (sun(look), eye(camera));
+    let light = Light {
+        direction: sun.direction,
+        color: sun.color,
+        intensity: sun.intensity,
+        ambient: sun.ambient,
+        shadow: 0.0,
+        ..Light::default()
+    };
+    world.apply([
+        Op::SetCamera {
+            transform: GlobalTransform(place.to_matrix()).to_3d_transform(),
+            fov_y: lens.fov_y,
+            near: lens.near,
+            far: lens.far,
+        },
+        Op::SetLight(light),
+    ]);
+    switch(&mut renderer, look, Switches::ALL)?;
+    Ok(renderer)
+}
+
+pub(crate) fn switch(renderer: &mut Renderer, look: &Look, switches: Switches) -> Result<(), String> {
+    let settings = settings(look, switches)?;
+    renderer.world_mut().apply([
+        Op::SetBackdrop(settings.backdrop),
+        Op::SetExposure(settings.exposure),
+        Op::SetShadows(settings.shadows),
+        Op::SetPostProcess(settings.post_process),
+    ]);
+    Ok(())
+}
+
 pub(crate) fn settings(look: &Look, switches: Switches) -> Result<Render3dSettings, String> {
     let post_process = PostProcessConfig { hdr: true, tonemap: curve(look)?, ..PostProcessConfig::default() };
     Ok(Render3dSettings {
@@ -179,7 +236,7 @@ pub(crate) fn conversions(look: &Look) -> Vec<String> {
     let (file, sun) = (&look.file, sun(look));
     let height = (-sun.direction[1]).asin();
     let lux = Vec3::from(sun.color) * sun.intensity * LUX;
-    vec![
+    let mut lines = vec![
         format!(
             "Sun: power_cycles {} W/m² is engine intensity {}, one to one. Both are light on a surface facing the \
              sun, and both divide by π for a matte one. Not lux.",
@@ -210,18 +267,36 @@ pub(crate) fn conversions(look: &Look) -> Vec<String> {
         } else {
             format!("Curve: the engine's own {}. Blender's is a separate fit.", file.view_transform)
         },
-    ]
+    ];
+
+    if let Some((level, surface)) = look.surface() {
+        lines.push(format!(
+            "Water: at {level} m, {} s after it started, with {} contacts. With water, the engine draws the whole scene \
+             without MSAA, so every edge is rougher than in a picture without it.",
+            surface.seconds,
+            surface.contacts.len(),
+        ));
+    }
+
+    lines
 }
 
 /// What `look.json` asks for that this picture does not have.
 pub(crate) fn not_drawn(look: &Look) -> Vec<String> {
     let file = &look.file;
+    let sky = file.sky.file.display();
     let mut missing = vec![
-        format!(
-            "Sky: {} is not loaded. Behind the scene is flat grey, and shade and reflections come from the engine's \
-             built-in studio.",
-            file.sky.file.display(),
-        ),
+        if look.surface().is_some() {
+            format!(
+                "Sky: only the water draws {sky}, in itself and behind the scene. Shade and reflections on the rest come \
+                 from the engine's built-in studio."
+            )
+        } else {
+            format!(
+                "Sky: {sky} is not loaded. Behind the scene is flat grey, and shade and reflections come from the \
+                 engine's built-in studio."
+            )
+        },
         "Haze: the engine has none.".to_owned(),
         format!("Sun's width: {}°. Shadows have one softness, whatever cast them.", file.sun.angle_degrees),
     ];
@@ -230,7 +305,13 @@ pub(crate) fn not_drawn(look: &Look) -> Vec<String> {
         missing.push(format!("Contrast: “{}”.", file.look));
     }
 
-    if let Some(water) = &file.water {
+    if look.surface().is_some() {
+        missing.push(
+            "On the water: the sun's shadows, and the outline. The surface goes on to the horizon wherever the ground is \
+             lower."
+                .to_owned(),
+        );
+    } else if let Some(water) = &file.water {
         missing.push(format!(
             "Water: at {} m, inside {} corners. The bed shows dry.",
             water.height,
