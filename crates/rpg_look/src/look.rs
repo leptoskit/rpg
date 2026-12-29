@@ -87,11 +87,31 @@ pub(crate) struct Sun {
     pub(crate) angle_degrees: f32,
 }
 
-/// Only its name is read: the engine draws no sky yet, except with water. The
-/// rest of the section shows up in [`Look::unknown`].
+/// What Blender says about it that is not named here shows up in [`Look::unknown`].
 #[derive(Debug, Deserialize)]
 pub(crate) struct Sky {
+    /// The picture that the engine's water mirrors.
     pub(crate) file: PathBuf,
+    /// How the engine draws it, and lights the scene from it. Without this, it does not.
+    pub(crate) draw: Option<Air>,
+}
+
+/// The sky's own colours and its haze, by the names of the fields of the
+/// engine's `Sky`. Colours are linear, and only how they compare matters. How
+/// bright it all is comes from [`Sun`] and [`LookFile::exposure_ev`].
+#[derive(Debug, Deserialize)]
+pub(crate) struct Air {
+    pub(crate) zenith: [f32; 3],
+    pub(crate) horizon: [f32; 3],
+    pub(crate) zenith_height: f32,
+    pub(crate) cloud: [f32; 3],
+    pub(crate) blend: f32,
+    pub(crate) glow: [f32; 3],
+    pub(crate) ground: [f32; 3],
+    /// How far one can see, in metres.
+    pub(crate) visibility: f32,
+    /// How much of the sky's light reaches the haze close by, from 0 to 1.
+    pub(crate) haze_light: f32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -280,7 +300,34 @@ impl LookFile {
             }
         }
 
+        self.sky.draw.as_ref().map_or(Ok(()), Air::check)?;
         self.water.as_ref().and_then(|water| water.draw.as_ref()).map_or(Ok(()), Surface::check)
+    }
+}
+
+impl Air {
+    /// The engine would bring these within its limits, and say nothing.
+    fn check(&self) -> Result<(), String> {
+        let share = |value: f32| (0.0..=1.0).contains(&value);
+        let colour = |value: [f32; 3]| value.iter().all(|value| (0.0..=100.0).contains(value));
+
+        for (field, good, rule) in [
+            ("zenith", colour(self.zenith), "must be from 0 to 100"),
+            ("horizon", colour(self.horizon), "must be from 0 to 100"),
+            ("zenith_height", (0.01..=1.0).contains(&self.zenith_height), "must be from 0.01 to 1"),
+            ("cloud", colour(self.cloud), "must be from 0 to 100"),
+            ("blend", share(self.blend), "must be from 0 to 1"),
+            ("glow", colour(self.glow), "must be from 0 to 100"),
+            ("ground", self.ground.into_iter().all(share), "must be from 0 to 1"),
+            ("visibility", self.visibility >= 1.0, "must be at least 1"),
+            ("haze_light", share(self.haze_light), "must be from 0 to 1"),
+        ] {
+            if !good {
+                return Err(format!("sky.draw.{field}: {rule}"));
+            }
+        }
+
+        Ok(())
     }
 }
 
@@ -369,6 +416,29 @@ mod tests {
         ] {
             assert!(LANDING.contains(was), "{was}");
             let error = parse(&LANDING.replacen(was, is, 1)).expect_err(says);
+            assert!(error.contains(says), "`{error}` does not say `{says}`");
+        }
+    }
+
+    #[test]
+    fn a_sky_is_drawn_only_where_it_is_asked_for() {
+        assert!(parse(LANDING).expect("it is whole").file.sky.draw.is_none());
+
+        let draw = r#""draw": {
+            "zenith": [0.15, 0.24, 0.42], "horizon": [1, 0.62, 0.25], "zenith_height": 0.19, "cloud": [0.9, 0.57, 0.33],
+            "blend": 0, "glow": [1, 0.49, 0.06], "ground": [0.2, 0.16, 0.11], "visibility": 2810, "haze_light": 0.3
+        }"#;
+        let text = LANDING.replacen(r#""strength": 1"#, draw, 1);
+        let look = parse(&text).expect("it is whole");
+        assert_eq!(look.file.sky.draw.expect("it is asked for").visibility, 2810.0);
+
+        for (was, is, says) in [
+            (r#""blend": 0, "#, "", "sky.draw: missing field `blend`"),
+            (r#""visibility": 2810"#, r#""visibility": 0"#, "sky.draw.visibility: must be at least 1"),
+            (r#""haze_light": 0.3"#, r#""haze_light": 3"#, "sky.draw.haze_light: must be from 0 to 1"),
+        ] {
+            assert!(text.contains(was), "{was}");
+            let error = parse(&text.replacen(was, is, 1)).expect_err(says);
             assert!(error.contains(says), "`{error}` does not say `{says}`");
         }
     }
