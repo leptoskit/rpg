@@ -305,6 +305,32 @@ def skin(L, profile):
             )
         )
         h = g.add(h, g.mul(g.mul(groove, A["fore"]), -0.125 * mature))
+    knuckle = g.at("knuckle")
+    hand_axis = g.add(
+        g.mul(ax, 0.62),
+        g.mul(sep(1), -0.36),
+        g.mul(z, -0.67),
+        g.mul(c(g.noise(v, 0.007)), 0.0018),
+    )
+    cracks = g.ma("ABSOLUTE", g.ma("SINE", g.mul(hand_axis, 1290.0)))
+    fold = g.mul(knuckle, inv(g.step(0.01, 0.54, cracks)))
+    plane = g.at("hand", 1)
+    a, b = [g.n("SeparateXYZ", i, Vector=plane) for i in (0, 1)]
+    for centre, slope, curve in [
+        (0.056, -0.18, -3.0),
+        (0.043, 0.35, -6.0),
+        (0.030, 0.81, 15.0),
+    ]:
+        gap = g.add(
+            a,
+            -centre,
+            g.mul(b, slope),
+            g.mul(curve, g.mul(b, b)),
+            g.mul(c(g.noise(v, 0.015)), 0.003),
+        )
+        line = inv(g.step(0.0, 0.0015, g.ma("ABSOLUTE", gap)))
+        fold = g.add(fold, g.mul(g.at("palm"), line))
+    h = g.add(h, g.mul(fold, -0.15))
     nrm = g.bump(h, 0.95)
     # ---- colour
     n1, n2, n3 = g.noise(v, 0.035, 3.0), g.noise(v, 0.008, 3.0), g.noise(v, 0.0018, 2.0)
@@ -347,6 +373,9 @@ def skin(L, profile):
     col = g.mix(g.mul(g.at("elbows"), 0.68), col, (0.05, 0.019, 0.009))
     col = g.mix(g.mul(vein, 0.33), col, (0.052, 0.041, 0.022))
     col = g.mix(g.mul(scars, 0.76), col, (0.20, 0.112, 0.071))
+    col = g.mix(g.mul(knuckle, 0.58), col, (0.063, 0.024, 0.014))
+    col = g.mix(g.mul(g.at("palm"), 0.84), col, (0.293, 0.139, 0.077))
+    col = g.mix(g.mul(fold, 0.17), col, (0.054, 0.020, 0.009))
     dry = g.step(0.53, 0.75, g.noise(v, 0.019))
     col = g.mix(
         g.mul(g.at("dust"), g.add(0.42, g.mul(dry, 0.50))), col, (0.389, 0.175, 0.079)

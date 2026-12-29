@@ -13,7 +13,7 @@ DejaVu Sans for labelling and joining ungraded frames. Copy the target
 pictures to `out/art/targets/`. Place the three geometry archives at the
 paths in [sources.toml](../art/blender/people/sources.toml). Verify their
 SHA-256 values, then extract each into its own empty `x/` directory beside
-the archive. The build checks the archives and copies both licence notices
+the archive. The build checks the archives and copies all three licence notices
 and credits beside the results. No scripts from the archives run.
 
 ```sh
@@ -30,6 +30,7 @@ portrait laugh_clay --width 460
 portrait teeth --pose laugh --width 568 --samples 32
 portrait laugh --width 500 --samples 26
 portrait expressions --width 360 --samples 16
+portrait hands --width 508 --samples 16
 ```
 
 Each command rebuilds from the same source. `--label` preserves earlier
