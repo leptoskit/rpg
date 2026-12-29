@@ -115,6 +115,60 @@ def relaxed_arm(arm, side, sign):
     aim(thumb, bone("thumb_03").head - thumb.head, (-0.35 * sign, -0.44, -0.87))
 
 
+def mid_stride(sc, arm, path, height):
+    """Look across the lead shin when the ankles are furthest apart."""
+    from proof import select_clip
+
+    end = select_clip(sc, arm, "Walk")
+    bones = arm.pose.bones
+
+    def separation(frame):
+        sc.frame_set(frame)
+        return (bones["foot_r"].head - bones["foot_l"].head).length
+
+    frame = max(range(int(end) + 1), key=separation)
+    sc.frame_set(frame)
+    across = bones["upperarm_l"].head - bones["upperarm_r"].head
+    across.z = 0
+    across.normalize()
+    front = across.cross(Vector((0, 0, 1)))
+    direction = (0.53 * front - 0.85 * across).normalized()
+    centre = arm.matrix_world @ bones["pelvis"].head
+    centre.z = 0.88
+    centre += front * 0.02
+    cam = bpy.data.cameras.new("Stride")
+    cam.type = "ORTHO"
+    cam.ortho_scale = 1.81
+    sc.camera = bpy.data.objects.new("Stride", cam)
+    sc.collection.objects.link(sc.camera)
+    sc.camera.location = centre + direction * 4
+    studio.aim(sc.camera, centre)
+    lamp = studio.area(
+        sc, centre + direction * 1.9 + Vector((-0.7, 0, 1.9)), 118, 2.9, centre
+    )
+    sc.render.resolution_x = round(0.70 * height)
+    sc.render.resolution_y = height
+    sc.render.resolution_percentage = 100
+    sc.view_settings.exposure = 1.05
+    image = path.parent / f"cycles_{path.stem}_stride_pose.png"
+    sc.render.filepath = str(image)
+    bpy.ops.render.render(write_still=True)
+    bpy.data.objects.remove(lamp, do_unlink=True)
+    bpy.data.objects.remove(sc.camera, do_unlink=True)
+    target = path.parent.parent / "targets/target_05-dad-standing.png"
+    sheet(
+        path.parent / f"cycles_{path.stem}_stride.png",
+        [
+            (
+                target,
+                ["-crop", "440x1024+1006+0", "+repage", "-resize", f"x{height}"],
+                "Target / side",
+            ),
+            (image, [], f"Cycles / Walk / frame {frame}"),
+        ],
+    )
+
+
 def standing(sc, arm, path, height):
     for side, sign in [("l", 1), ("r", -1)]:
         relaxed_arm(arm, side, sign)
@@ -189,9 +243,11 @@ def main():
         _, _, L, _, rotation, _, _, _, cameras, _ = model.build(dad, None)
         fit = Vector(L[36:48].mean(0)), rotation, cameras
     sc = studio.new(args.samples)
+    sc.render.fps = 30
     sc.cycles.transparent_max_bounces = 48
     bpy.ops.import_scene.gltf(filepath=str(path))
     arm = next(o for o in sc.objects if o.type == "ARMATURE")
+    mid_stride(sc, arm, path, args.height)
     arm.animation_data_clear()
     for bone in arm.pose.bones:
         bone.matrix_basis = Matrix.Identity(4)

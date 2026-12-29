@@ -159,6 +159,69 @@ def select_clip(sc, arm, name):
     return arm.animation_data.action.frame_range[1]
 
 
+def threads(sc, file):
+    """Check the imported panel itself, after budgeting, joining and export."""
+    from thread_length import edge_strain
+    from wrap import BELT_LENGTH, BELT_WIDTH, LENGTH, SASH_LENGTH, SASH_WIDTH, WIDTH
+
+    mesh = next(
+        o.data for o in sc.objects if o.type == "MESH" and o.data.name == "Lap wrap"
+    )
+    mesh.calc_loop_triangles()
+    loops = np.array([t.loops[:] for t in mesh.loop_triangles])
+    ids = np.array([v.vertex_index for v in mesh.loops])
+    uv, drape = [
+        np.array([l.uv[:] for l in layer.data]) for layer in mesh.uv_layers[:2]
+    ]
+    # UV1 distinguishes the two lengths of cotton. Edge facings and
+    # frayed fibres copy their root coordinates and have no UV area.
+    a, b, c = uv[loops].transpose(1, 0, 2)
+    area = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (c[:, 0] - a[:, 0]) * (
+        b[:, 1] - a[:, 1]
+    )
+    region = drape[loops, 1].mean(1)
+    panels = [
+        ("skirt", region < 0.66, [WIDTH / 14, LENGTH / 8]),
+        (
+            "belt",
+            (region > 0.66) & (region < 0.70),
+            [BELT_WIDTH / 0.35, BELT_LENGTH / 21],
+        ),
+        ("sash", region > 0.70, [SASH_WIDTH / 4, SASH_LENGTH / 12]),
+    ]
+    uv_by_id = np.empty((len(mesh.vertices), 2))
+    uv_by_id[ids] = uv
+    shapes = (
+        [(k.name, k.data) for k in mesh.shape_keys.key_blocks]
+        if mesh.shape_keys
+        else [("Seated", mesh.vertices)]
+    )
+    report = {}
+    for name, vertices in shapes:
+        points = np.array([v.co[:] for v in vertices])
+        for label, mask, units in panels:
+            panel = ids[loops[mask & (abs(area) > 1e-7)]]
+            edges = np.concatenate([panel[:, [i, (i + 1) % 3]] for i in range(3)])
+            edges = np.unique(np.sort(edges, axis=1), axis=0)
+            flat = uv_by_id * units
+            key = label + " / " + name
+            report[key] = {}
+            for axis, (pairs, values) in zip(
+                ("warp", "weft"), edge_strain(points, uv_by_id, flat, edges)
+            ):
+                if not len(pairs) or not np.isfinite(values).all():
+                    raise ValueError(f"Missing or invalid {axis} threads on {name}")
+                report[key][axis] = {
+                    "edges": len(values),
+                    "minimum": float(values.min()),
+                    "maximum": float(values.max()),
+                    "faults": int(np.count_nonzero(abs(values) > 0.03)),
+                }
+    file.with_suffix(".threads.json").write_text(json.dumps(report, indent=2))
+    if any(axis["faults"] for shape in report.values() for axis in shape.values()):
+        raise ValueError(f"Exported thread strain exceeds three percent in {file.name}")
+
+
 def contacts(sc, arm, file, cycle=False):
     """Measure actual sole vertices during flat-foot holds in the imported take."""
     body = next(
@@ -407,6 +470,7 @@ def main():
     bpy.ops.import_scene.gltf(filepath=path)
     arm = next(o for o in sc.objects if o.type == "ARMATURE")
     print("Imported bones", len(arm.pose.bones), flush=True)
+    threads(sc, file)
     portrait_world = sc.world.copy()
     landing(sc, out.parent / "landing-real")
     if seat:

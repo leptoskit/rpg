@@ -96,7 +96,9 @@ Put `target_05-dad-standing.png` and `target_05-dad-turnaround.png` in
 `out/art/targets`. The standing check reopens the walking file, verifies
 the skin settings and places Dad in the relaxed pose of the drawing.
 Compare the roll, the overlap on his left and the fall of the hem from
-all three angles. Use the walking proof above for moving contact.
+all three angles. The stride picture shows the frame with the largest
+distance between the ankles. Use the walking proof above to check both
+clips for calf intersections, including the turns in the source take.
 
 ```sh
 timeout 580 blender -b -t 4 --factory-startup --python-exit-code 1 \
@@ -232,13 +234,25 @@ The final front crop in the L0 walking sheet uses the turnaround's
 broad sky light to check the brows.
 
 The standing wrap starts as a flat 154 × 91 cm cut of 200 g/m² cotton.
-The 1 cm grid rolls back over the upper 6 cm, overlaps on the left front and
-settles around the body for 2.5 seconds at 60 Hz. Reuse that grid at each
-level. The cache depends on the pattern, collider and solver. The pelvis,
+The 1 cm grid overlaps on the left front and settles around the body
+for 2.5 seconds at 60 Hz. The upper 6 cm hold the simulated tie. Cut at
+the fold and cover the edge with a separate 206.5 × 3.8 cm roll. Its
+two turns cross on the left. Reuse the settled grid at every level. The cache depends on the pattern, collider and solver. The pelvis,
 thighs and calves carry the resulting folds. At lower levels, a tangent normal map
 records the difference between the settled lap and a smoothed version
 of the same drape. Its second UV set is independent of the tiled weave.
 Four shape keys on the wrap release the folds behind the heels as a step
 begins, delay the free edge on either side and lift it over the leading shin. The weight channel in
 both walking clips drives them. Recompute those weights if the stride or cadence changes.
-The shoulder piece is a separate drape. Its ends tuck behind the waist.
+The shoulder piece is a separate rectangle, 46.5 × 121 cm, gathered over
+the left clavicle. Its ends tuck behind the waist.
+
+After resampling each cut, restore the warp and weft distances without
+moving their UVs. The proof reopens the GLB and measures the lengths of
+both sets of edges against the flat pattern on each shape, including the
+basis. UV1 identifies the cut. The folded edge and loose yarn copy their
+roots' coordinates and have no UV area. A missing set of threads or any
+change over 3% fails the proof. See the adjacent `.threads.json` for the
+edge counts and the worst compression and extension of each cut. This
+measures the authored shapes. It does not bound strain between keys or
+after skeletal skinning.
