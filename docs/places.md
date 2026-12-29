@@ -113,7 +113,7 @@ Sizes are approximate level 0 dimensions in metres, rounded from the meshes. Bas
 | `stool` | Lift by the seat, set down | Base (−2.130, −0.006, −4.300) | 0.36 × 0.34 × 0.34 | Medium | Front of shelter. Complete underside and feet over clay. |
 | `loose_log` | Roll, brace or drag | Base (−2.189, 0.004, −4.806) | 0.85 × 0.34 | Heavy | In front of Dad. Both ends are closed. His stump stays put. |
 | `trunk` | Brace a hand, roll when empty | Base (−1.640, 0.007, −5.660) | 0.45 × 0.45 | Heavy | Dad's stump. Closed base. Move `dad_carve` and the person separately. |
-| `log` | Lean on, roll with help | Base (−4.750, −0.009, −16.900) | 2.73 × 0.45 | Heavy | Creek seat. Splinters travel with it. Move `seat_dad` and `seat_boy` separately. |
+| `log` | Lean on, roll with help | Base (−4.750, −0.009, −16.900) | 2.55 × 0.45 | Heavy | Creek seat. Both cut ends travel with it. Move `seat_dad` and `seat_boy` separately. |
 | `painter_long` | Pull, slacken or untie | Post wrap (4.300, −0.407, −7.040) | 0.82 span | Light | From stake to long bow. Both wraps travel with the line. Stake and hull remain. |
 | `painter_efiong` | Pull, slacken or untie | Post wrap (−0.330, −0.407, −24.330) | 0.84 span | Light | At Efiong's shoal. Both complete stakes belong to `moorings`, one fixed group at Scene. |
 | `Paddle` | Take by shaft, turn for carving | Base in Dad (−0.195, 0.442, 0.472). At `dad_carve` that is (−1.689, 0.449, −5.152) | 1.13 × 0.18 | Light | Across Dad's lap. The hands stay, so change the grip pose. |

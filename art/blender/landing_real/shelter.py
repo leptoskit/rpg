@@ -2,6 +2,7 @@
 
 import math
 
+import blades
 import bpy
 import numpy as np
 from kit import srgb
@@ -28,7 +29,7 @@ def roof(out, level):
     for x, z in [(-1.23, 3.33), (-2.67, 1.925), (-0.36, 2.19)]:
         pole(timber, (x, 5.77, z), (x - 0.026, 9.96, z - 0.04), 0.047, rng, 0)
     fiber = material("twisted raffia", rough=0.79)
-    straw = material("dried palm", rough=0.77)
+    straw = blades.material(out, "dried palm", rough=0.77)
     sources = [mat_of_leaves(rng, level, i).make(f"leaflets_{i}", straw) for i in range(24)]
     # The number of vertices per pole or leaflet must never move a bundle.
     placement = np.random.default_rng(1575)
@@ -47,7 +48,7 @@ def roof(out, level):
                 z = 3.355 - 1.57 * t + rng.uniform(-0.018, 0.009)
                 strip.append([[x, q - 0.019, z], [x - 0.011, q, z - 0.014], [x - 0.019, q + 0.018 * (level + 1), z]])
             c = srgb(rng.choice(["ac8454", "916431", "ceac74", "715234", "af8f68"]))
-            lining.grid(strip, c * rng.uniform(0.7, 1.2))
+            lining.grid(strip, c * rng.uniform(0.7, 1.2), blades.straw_uv(strip, int(q * 100)))
         folds = []
         for t in np.linspace(-0.012, 1.018, 10):
             strip = []
@@ -60,7 +61,7 @@ def roof(out, level):
                     ]
                 )
             folds.append(strip)
-        lining.grid(folds, [0.21, 0.124, 0.051])
+        lining.grid(folds, [0.21, 0.124, 0.051], blades.straw_uv(folds, 0, 16))
         # Bundled dry leaf bases below the loose overlapping courses.
         for y in np.linspace(5.55, 10.46, 84 // (level + 1)):
             rows = []
@@ -71,7 +72,9 @@ def roof(out, level):
                         for q in (y, y + 0.075 * (1 + level))
                     ]
                 )
-            lining.grid(rows, rng.uniform(0.14, 0.34) * np.array([0.8, 0.54, 0.26]))
+            lining.grid(
+                rows, rng.uniform(0.14, 0.34) * np.array([0.8, 0.54, 0.26]), blades.straw_uv(rows, int(y * 100))
+            )
         for y in np.linspace(5.77, 10.25, 9):
             pole(timber, (x0, y, 3.245), (x0 + side * reach, y, 1.729), 0.038, rng, level)
         courses = 14
@@ -113,17 +116,32 @@ def roof(out, level):
             y = rng.uniform(5.43, 5.66)
             x = -1.23 + side * reach * t - 0.49 * (y - 6.16)
             z = 3.53 - 1.57 * t + rng.uniform(-0.043, 0.036)
-            tip = rng.uniform(0.11, 0.33)
-            width = rng.uniform(0.012, 0.032) * (level + 1)
+            # Stagger the tied ends as well as the loose tips.
+            stagger = 0.083 * math.sin(103 * t + side) + 0.031 * math.sin(741 * t)
+            z += stagger
+            tip = rng.uniform(0.15, 0.395) + 0.61 * stagger
+            width = rng.uniform(0.009, 0.024) * (level + 1)
             rows = []
             for q in np.linspace(0, 1, 6):
-                p = np.array([x + side * tip * 0.69 * q, y - 0.131 * q, z - tip * (0.54 * q + 0.54 * q * q)])
-                taper = 1 - 0.965 * q**3
-                v = np.array([width, 0.006, 0.007]) * taper
+                p = np.array([x + side * tip * 0.45 * q, y - 0.153 * q, z - tip * (0.49 * q + 0.71 * q * q)])
+                taper = 1 - 0.94 * q**3
+                roll = q * math.sin(761 * t) * 1.25
+                v = np.array([width * math.cos(roll), width * math.sin(roll), 0.007]) * taper
                 p += [0.022 * math.sin(t * 487) * q**2, 0, 0.039 * math.cos(t * 314) * q**3]
                 rows.append([p - v, p - np.array([0, 0.008, 0.003]) * taper, p + v])
+            tint = srgb(rng.choice(["967248", "ad8859", "765432", "cda36c", "644326"])) * rng.uniform(0.72, 1.24)
+            if level == 0:
+                # Curl the cut ends over the top batten. A few of the
+                # fibres peel a little way clear of the main strip.
+                rows.insert(0, np.array(rows[0]) + [-side * 0.032, 0.083, -0.037])
+                if math.sin(t * 197) > 0:
+                    thread = np.array(rows[2:])[:, :2]
+                    u = np.linspace(0, 1, len(thread))[:, None]
+                    thread[:, 1] = thread[:, 0] * 0.87 + thread[:, 1] * 0.13
+                    thread += (u**2 * [0.028 * math.sin(t * 529), -0.018, -0.074])[:, None]
+                    verge.grid(thread, tint * 0.81, blades.straw_uv(thread, int(t * 93)))
             verge.grid(
-                rows, srgb(rng.choice(["b8afa3", "cabfa8", "947c62", "c7ab7e", "716351"])) * rng.uniform(0.59, 1.12)
+                rows, tint * np.linspace(0.48, 1.1, len(rows))[:, None, None], blades.straw_uv(rows, int(t * 741))
             )
     verge.make("palm verge", straw)
     # A last course hangs loose of the final batten. The cut ends turn

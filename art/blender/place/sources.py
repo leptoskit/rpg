@@ -77,9 +77,12 @@ def seal(out, files, shared, web):
             continue
         for pattern in ("*.glb", "*.json", "*.ktx2", "cycles_sky.exr"):
             files.extend(sorted((out / package).glob(pattern)))
-    with (out / "locked.sha256").open("w") as manifest:
+    # Readers use the presence of the manifest as the signal to switch sets.
+    pending = out / "locked.sha256.tmp"
+    with pending.open("w") as manifest:
         for file in files:
             with file.open("rb") as f:
                 digest = hashlib.file_digest(f, "sha256").hexdigest()
             manifest.write(f"{digest}  {file.relative_to(out).as_posix()}\n")
+    pending.replace(out / "locked.sha256")
     print("Locked", len(files), "files")

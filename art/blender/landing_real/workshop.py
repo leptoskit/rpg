@@ -4,6 +4,7 @@ import math
 
 import layout as plan
 import numpy as np
+import timber
 from kit import srgb
 from place.geometry import Batch, unit
 from place.materials import BARK, WOOD, material
@@ -174,12 +175,36 @@ def trap(out, level, rng):
     wall.make("trap", reed)
 
 
+def cut_ends(log, centres, along, sides):
+    """Use the bark's own cross section. Cut back a centimetre of bark at the rim."""
+    mantle = np.asarray(log.v).reshape(-1, sides + 1, 3)
+    for end, sign in ((0, -1), (-1, 1)):
+        centre = centres[end]
+        rim = mantle[end, ::sign] - centre
+        grain = np.column_stack([rim @ np.cross(UP, along), rim @ UP])
+        # Both 1024 squares span half a metre. The dark annulus is the
+        # cut bark, a narrow sapwood ring lies just inside it.
+        tile = [0.75, 0.75 if end == 0 else 0.25]
+        r = np.array([1, 0.96, 0.95, 0.875, 0.51, 0.18])[:, None, None]
+        chisel = np.abs(0.005 * np.sin(23 * grain[:, 0]) + 0.003 * np.cos(29 * grain[:, 1]))
+        height = (0.012 - chisel[None, :, None] * r) * np.minimum(1, (1 - r) * 20)
+        rings = centre + rim * r + sign * along * height
+        tint = np.array([0.072, 0.101, 1, 0.78, 0.73, 0.64])[:, None, None]
+        log.grid(rings, tint, tile + grain * r)
+        first = len(log.v) - sides - 1
+        hub = len(log.v)
+        log.v.append(centre + 0.012 * sign * along)
+        log.uv.append(tile)
+        log.c.append([0.61, 0.61, 0.61])
+        log.f.extend((first + i, first + i + 1, hub) for i in range(sides))
+
+
 def build(out, level):
     rng = np.random.default_rng(292)
     nets(out, level, rng)
     trap(out, level, rng)
     brown = material("hewn wood", out, WOOD)
-    worn = material("working timber", out, BARK)
+    worn = timber.working_wood(out)
     work, stool, log = Batch(), Batch(), Batch()
 
     def floor(x, y):
@@ -207,6 +232,7 @@ def build(out, level):
     stool.make("stool", brown, p)
     p = floor(*plan.DAD)
     work.tube([p - UP * 0.04, p + UP * 0.21, p + UP * 0.41], [0.227, 0.195, 0.186], [0.73, 0.53, 0.42], 19, rough=0.07)
+    work.uv = np.array(work.uv) * [0.36, 1] + 0.004
     work.make("trunk", worn, p)
     loose = Batch()
     p = floor(-2.23, 4.77) + UP * 0.136
@@ -218,19 +244,22 @@ def build(out, level):
         rough=0.072,
     )
     centre = p + unit(0.72) * 0.055
+    loose.uv = np.array(loose.uv) * [0.46, 1] + 0.004
     loose.make("loose_log", worn, floor(*centre[:2]))
     p = floor(*plan.LOG[:2]) + UP * 0.205
     along = unit(math.radians(plan.LOG[2]))
-    t = np.linspace(-1.275, 1.275, 49)
+    t = np.linspace(-1.263, 1.263, 32 if not level else 24)
     wear = sum(np.exp(-(((t - x) / 0.215) ** 2)) for x in (-0.52, 0.46))
+    sides = [32, 28, 21, 16][level]
+    centres = p + np.outer(t, along)
     log.tube(
-        p + np.outer(t, along),
+        centres,
         0.219 - 0.014 * wear,
         (0.68 + 0.87 * wear[:, None, None]) * [1, 0.84, 0.67],
-        21,
-        rough=0.031,
+        sides,
+        rough=0.022,
+        caps=False,
     )
-    for a in np.linspace(0, 2 * math.pi, 31, endpoint=False):
-        q = p + along * 1.26 + 0.17 * (unit(math.radians(plan.LOG[2] + 90)) * math.cos(a) + UP * math.sin(a))
-        log.tube([q, q + along * rng.uniform(0.055, 0.197)], [0.029, 0.004], [1.57, 1.25, 0.74], 5)
+    log.uv = list(np.array(log.uv) * [0.356, 0.39] + 0.004)
+    cut_ends(log, centres, along, sides)
     log.make("log", worn, floor(*plan.LOG[:2]))

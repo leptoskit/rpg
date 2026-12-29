@@ -2,6 +2,7 @@
 
 import math
 
+import blades
 import bpy
 import numpy as np
 from kit import srgb
@@ -13,7 +14,7 @@ UP = np.array([0.0, 0.0, 1.0])
 FORK = np.array([-0.04, 0, 1.73])
 
 
-def spray(batch, base, angle, size, lod, rng, *, count=None):
+def spray(batch, base, angle, size, lod, rng, *, count=None, veined=False):
     # A leathery leaf holds a shallow V along the midrib. Model both flanks.
     count = count or [8, 7, 6, 5][lod]
     for i in range(count):
@@ -27,6 +28,9 @@ def spray(batch, base, angle, size, lod, rng, *, count=None):
         tilt = rng.uniform(-0.38, 0.19) + (i / count) ** 2 * 0.87
         if size < 0.75:
             length = rng.uniform(0.081, 0.119) / math.hypot(1, tilt)
+        if veined:
+            length *= 0.91
+            tilt -= 0.12
         end = start + (axis + UP * tilt) * length
         across = unit(a + math.pi / 2) + UP * rng.uniform(-0.51, 0.51)
         tint = srgb(rng.choice(["435b21", "657d2e", "33441f", "576f25", "88983f"])) * rng.uniform(0.81, 1.55)
@@ -34,7 +38,10 @@ def spray(batch, base, angle, size, lod, rng, *, count=None):
         for t in ([0, 0.22, 0.56, 0.81, 1], [0, 0.32, 0.7, 1], [0, 0.57, 1], [0, 0.57, 1])[lod]:
             p = start * (1 - t) + end * t + UP * (t * (1 - t) * 0.56 * length)
             width = (0.006 + (0.213 + 0.045 * t) * math.sin(t * math.pi) ** 0.61) * length
-            rim = UP * width * 0.27
+            if veined:
+                p += across * 0.061 * length * math.sin(math.pi * t) * math.cos(a)
+                p -= UP * length * 0.085 * t**3
+            rim = UP * width * (0.11 if veined else 0.27)
             rows.append(
                 [p - across * width + rim, p, p + across * width + rim]
                 if lod < 2
@@ -44,7 +51,13 @@ def spray(batch, base, angle, size, lod, rng, *, count=None):
         # along its raised midrib. The distant pairs keep the same tips.
         blade = np.asarray(rows)[:, ::-1]
         tones = np.array([0.79, 1.24, 0.92])[:, None] * tint if lod < 2 else tint
-        batch.grid(blade, tones)
+        if veined:
+            # A waxy underside goes pale at the midrib. Let the turned
+            # edge catch light without folding each half into a flat panel.
+            tones = tint * np.linspace(0.84, 1.58, len(blade))[:, None, None]
+            batch.grid(blade, tones, blades.veins(blade, i, np.linspace(-1, 1, blade.shape[1])))
+        else:
+            batch.grid(blade, tones)
 
 
 def tree(seed, lod, close=False, *, distant=False):
@@ -157,7 +170,7 @@ def forest(out, level):
             o.scale = size
         return np.array(o.location) + np.array(o.rotation_euler.to_matrix()) @ (FORK * size)
 
-    near_sprays(bark, green, level)
+    near_sprays(bark, blades.material(out, "gable leaves", 0.37), level)
     for i in range(10):
         y = 5.84 + i * 3.09
         plant(
@@ -233,23 +246,34 @@ def overhang(out, level):
             [-1.8, 5.63, 3.74],
             [-0.81, 6.61, 3.4],
             [-0.29, 6.78, 2.97],
-            [0.24, 6.89, 2.45],
-            [0.45, 7.18, 2.27],
+            [0.15, 6.96, 2.54],
+            [0.49, 7.18, 2.41],
         ]
     )
-    wood.tube(path, np.geomspace(0.24, 0.009, len(path)), [0.51, 0.46, 0.39], 10, rough=0.055)
+    # Preserve every fork, bending the leader midway between successive buds.
+    leader = np.empty((2 * len(path) - 1, 3))
+    leader[::2] = path
+    leader[1::2] = 0.5 * (path[1:] + path[:-1])
+    leader[1::2] += np.sin(np.arange(len(path) - 1)[:, None] * 2.7 + 1.2) * [0.022, -0.038, 0.054]
+    wood.tube(leader, np.geomspace(0.24, 0.013, len(leader)), [0.51, 0.46, 0.39], 6 if level else 10, rough=0.055)
     for i in range(3, len(path)):
         for side in (-1, 1):
             root = path[i]
-            tip = root + np.array([rng.uniform(0.13, 0.47), side * rng.uniform(0.24, 0.78), rng.uniform(-0.19, 0.38)])
-            mid = (root + tip) / 2 + UP * 0.09
-            wood.tube([root, mid, tip], [0.029, 0.014, 0.005], [0.52, 0.43, 0.31], 6)
+            reach = np.array([rng.uniform(0.13, 0.47), side * rng.uniform(0.24, 0.78), rng.uniform(-0.19, 0.38)])
+            # A tapering lateral rises out of the limb. Shoot pairs join
+            # successive nodes instead of radiating from a single elbow.
+            u = np.linspace(0, 1, 7)[:, None]
+            bend = [0.038 * side, -0.028, -0.048 if i == len(path) - 1 else 0.046]
+            curve = root + u * reach + np.sin(u * math.pi) * bend
+            thick = (0.037 - 0.003 * i) * (1 - 0.79 * u[:, 0])
+            wood.tube(curve, thick, [0.52, 0.43, 0.31], 4 if level else 6)
             for j in range(6):
-                a = j * 2.4
+                tip = curve[j + 1]
+                a = j * 2.4 + 0.71 * i
                 end = tip + unit(a) * rng.uniform(0.17, 0.33) + UP * rng.uniform(-0.14, 0.21)
                 rosette(wood, leaves, tip, end, rng, level)
     wood.make("overhanging branch", material("branch bark", out, BARK))
-    leaves.make("overhanging leaves", material("backlit leaves", rough=0.295))
+    leaves.make("overhanging leaves", blades.material(out, "creek leaves", 0.35))
 
 
 def rosette(twigs, leaves, base, tip, rng, level):
@@ -263,17 +287,18 @@ def rosette(twigs, leaves, base, tip, rng, level):
         p = (1 - t) * base + t * tip + UP * (0.008 * (1 - abs(2 * t - 1)))
         long = unit(a) + UP * rng.uniform(-0.31, 0.6)
         cross = unit(a + math.pi / 2) + UP * rng.uniform(-0.52, 0.46)
-        length = rng.uniform(0.089, 0.137) / np.linalg.norm(long)
+        length = rng.uniform(0.081, 0.122) / np.linalg.norm(long)
         colour = srgb(rng.choice(["465921", "4d6425", "687a2d", "384e19", "879436"]))
         rows = []
         tint = []
         width = rng.uniform(0.187, 0.242)
-        bend = rng.uniform(0.42, 1.18)
+        bend = rng.uniform(0.23, 0.73)
         for u in np.linspace(0, 1, 8):
             c = p + long * length * u + UP * (bend * u * (1 - u) * length)
             r = length * width * (0.026 + math.sin(u * math.pi) ** 0.74) * rng.uniform(0.94, 1.04)
-            left = c - r * cross + UP * r * 0.37
-            right = c + cross * r + UP * r * 0.19
+            twist = 0.46 * math.sin(a * 3) * (u - 0.5)
+            left = c - r * cross + UP * r * (0.13 + twist)
+            right = c + cross * r + UP * r * (0.08 - twist)
             # One closed section, with actual thickness at the cut edge.
             rows.append(
                 [
@@ -288,14 +313,20 @@ def rosette(twigs, leaves, base, tip, rng, level):
                 ]
             )
             light = 1 + 0.33 * u + rng.uniform(-0.09, 0.09)
-            tint.append(np.array([0.89, 1.41, 1.55, 0.78, 1.23, 1.14, 1.17, 0.89])[:, None] * colour * light)
-        if level:
+            tint.append(np.array([1.08, 1.19, 1.21, 1.02, 1.27, 1.42, 1.29, 1.08])[:, None] * colour * light)
+        if not level:
+            # Six sections keep the turned edge. Spend the saved triangles
+            # on the forks, which stand out in silhouette from the path.
+            ids = [0, 1, 3, 5, 6, 7]
+            cols = range(8)
+        else:
             # Retain the blade tips and branch shadows. Drop the turned rim.
             ids = [0, 2, 5, 7] if level == 1 else [0, 4, 7]
             cols = [0, 1, 3] if level == 1 else [0, 3]
-            rows = np.asarray(rows)[ids][:, cols]
-            tint = np.asarray(tint)[ids][:, cols]
-        leaves.grid(np.asarray(rows)[:, ::-1], np.asarray(tint)[:, ::-1])
+        rows = np.asarray(rows)[ids][:, cols]
+        tint = np.asarray(tint)[ids][:, cols]
+        across = np.array([-1, -0.044, 0.044, 1, 1, 0, -1, -1])[cols]
+        leaves.grid(rows[:, ::-1], tint[:, ::-1], blades.veins(rows, j, across[::-1]))
 
 
 def near_sprays(bark, green, level):
@@ -317,12 +348,18 @@ def near_sprays(bark, green, level):
             branch = mid + u * (finish - mid)
             angle = rng.uniform(-1.3, 1.3)
             tip = branch + unit(angle) * rng.uniform(0.27, 0.64) + UP * rng.uniform(-0.38, 0.43)
-            b.tube([branch, tip], [0.017, 0.006], [0.42, 0.32, 0.27], 5, caps=False)
+            bend = branch * 0.52 + tip * 0.48 + UP * 0.039
+            b.tube([branch, bend, tip], [0.017, 0.009, 0.004], [0.42, 0.32, 0.27], 4, caps=False)
             for k in range(6):
                 a = k * 2.4 + i
                 p = tip + unit(a) * rng.uniform(0.09, 0.25) + UP * rng.uniform(-0.144, 0.234)
-                b.tube([tip, p], [0.005, 0.0018], [0.32, 0.24, 0.17], 3, caps=False)
-                spray(leaves, p, a, 0.642, level, rng, count=8)
+                start = tip + (bend - tip) * (k % 3) * 0.34
+                if level == 0:
+                    elbow = (start + p) * 0.5 + unit(a + 1.8) * 0.012 + UP * 0.012
+                    b.tube([start, elbow, p], [0.006, 0.0038, 0.0018], [0.32, 0.24, 0.17], 3, caps=False)
+                else:
+                    b.tube([start, p], [0.005, 0.0018], [0.32, 0.24, 0.17], 3, caps=False)
+                spray(leaves, p, a, 0.642, level, rng, count=8, veined=True)
     b.make("gable spray stems", bark)
     leaves.make("gable spray leaves", green)
 

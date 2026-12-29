@@ -117,7 +117,7 @@ def mat_of_leaves(rng, level, variant, *, long_strips=False):
         colours = (
             ["a27345", "744b28", "623d26", "88562f", "7b5231", "c2a071"]
             if long_strips
-            else ["a69987", "cfb787", "bfbcb1", "debe87", "d6cfbd", "988b7b"]
+            else ["a57d4e", "bc8749", "80572f", "d6a865", "bc9465", "744e30"]
         )
         tint = srgb(rng.choice(colours)) * rng.uniform(0.74, 1.1)
         v = np.array([-1, 0, 1] if level < 2 else [-1, 1])
@@ -139,6 +139,11 @@ def mat_of_leaves(rng, level, variant, *, long_strips=False):
             # The tied butt lies flat. The open end stands proud of the mat below.
             p[:, :, 2] += 0.17 * tt**1.4
         uv = np.stack([vv * width * 1.5 + rng.random(), tt * length * 0.81 + rng.random()], -1)
+        if not long_strips:
+            # Keep each leaflet on one run of the Landing's parallel fibres.
+            uv[..., 0] = ((variant + i) % 16 + 0.5 + 0.456 * vv) / 32
+            uv[..., 1] = 0.012 + 0.976 * tt
+            p[:, :, 2] += half * vv * tt**2 * math.sin(2.81 * i + variant) * 0.94
         colour = tint * (0.76 + 0.24 * tt[..., None]) * (1 + 0.12 * vv[..., None])
         if level < 2 and (i + variant) % 4:
             split_tip(leaves, p, colour, uv, 8820 + variant * 32 + i)
