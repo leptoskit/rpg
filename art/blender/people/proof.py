@@ -298,24 +298,101 @@ def contacts(sc, arm, file, cycle=False):
         raise ValueError(f"Lap wrap crosses a calf at samples {sorted(intersections)}")
 
 
+def grip(sc):
+    """Measure the held edge in world space after skinning, including nails."""
+    from mathutils.bvhtree import BVHTree
+
+    deps = bpy.context.evaluated_depsgraph_get()
+
+    def geometry(name):
+        obj = next(o for o in sc.objects if o.type == "MESH" and o.data.name == name)
+        obj = obj.evaluated_get(deps)
+        vertices = [obj.matrix_world @ v.co for v in obj.data.vertices]
+        faces = [list(f.vertices) for f in obj.data.polygons]
+        return obj, vertices, BVHTree.FromPolygons(vertices, faces)
+
+    body, positions, skin = geometry("Body")
+    paddle, board, wood = geometry("Paddle")
+    # The shavings now share the wood material and draw. Retain only
+    # the connected component of the shaft for the blade measurement.
+    import bmesh
+
+    bm = bmesh.new()
+    bm.from_mesh(paddle.data)
+    stack = [min(bm.verts, key=lambda v: v.co.x)]
+    shaft = set(stack)
+    while stack:
+        vertex = stack.pop()
+        for edge in vertex.link_edges:
+            neighbour = edge.other_vert(vertex)
+            if neighbour not in shaft:
+                shaft.add(neighbour)
+                stack.append(neighbour)
+    faces = [[v.index for v in f.verts] for f in bm.faces if f.verts[0] in shaft]
+    bm.free()
+    surface = BVHTree.FromPolygons(board, faces)
+    # A fixed wrist alone cannot tell whether the last finger is buried.
+    last = body.vertex_groups["pinky_03_l"].index
+    tip = [
+        positions[v.index]
+        for v in body.data.vertices
+        if any(g.group == last and g.weight > 0.285 for g in v.groups)
+    ]
+    if not tip:
+        raise ValueError("No vertices on the last phalanx")
+    gaps = []
+    for vertex in tip:
+        hit, normal, _, _ = wood.find_nearest(vertex)
+        gaps.append((vertex - hit).dot(normal))
+    blade = next(o for o in sc.objects if o.type == "MESH" and o.data.name == "Knife")
+
+    def cutting_gap():
+        knife = blade.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        gaps = []
+        for v in knife.data.vertices:
+            point = knife.matrix_world @ v.co
+            hit, _, _, _ = surface.ray_cast((point.x, -0.6, point.z), (0, 1, 0), 0.25)
+            if hit is not None:
+                gaps.append(hit.y - point.y)
+        return min(gaps) * 1000
+
+    return cutting_gap, {
+        "paddle_skin_intersections": len(skin.overlap(wood)),
+        "little_finger_clearance_mm": round(min(gaps) * 1000, 2),
+    }
+
+
 def carving(sc, arm, file):
     """Check the grip and the return of the blade in the imported four-second action."""
     end = select_clip(sc, arm, "Carve")
+    gap, measured = grip(sc) if file.stem.endswith("_L0") else (None, {})
+    clearance = []
     positions = []
     for frame in range(round(end) + 1):
         sc.frame_set(frame)
+        if gap is not None:
+            clearance.append(gap())
         positions.append(
             [arm.matrix_world @ arm.pose.bones["hand_" + side].head for side in "lr"]
         )
+    if clearance:
+        measured["deepest_cut_mm"] = round(-min(clearance), 2)
+        measured["blade_lift_mm"] = round(max(clearance), 2)
     p = np.asarray(positions, dtype=float)
     travel = np.ptp(p, axis=0) * 1000
     report = {
+        **measured,
         "left_wrist_mm": travel[0].round(2).tolist(),
         "right_wrist_mm": travel[1].round(2).tolist(),
         "seam_mm": round(float(np.linalg.norm(p[0] - p[-1]) * 1000), 3),
     }
     print("Carve", report, flush=True)
     file.with_suffix(".carve.json").write_text(json.dumps(report, indent=2))
+    if measured and (
+        measured["paddle_skin_intersections"]
+        or measured["little_finger_clearance_mm"] < 0
+    ):
+        raise ValueError(f"Paddle crosses skin: {measured}")
     assert np.max(travel[0]) < 0.1 and travel[1, 0] > 25 and report["seam_mm"] < 0.1
 
 

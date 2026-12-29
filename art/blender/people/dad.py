@@ -173,8 +173,8 @@ NECK = (1.386, 0.096, 1.46, 0.081)
 JOIN_BAND = (1.26, 1.58)
 SOLE = {"l": (0.209, -0.062, 0), "r": (-0.207, -0.062, 0)}
 BAKE_SOURCES = ("../dad", "dad", "work")
-SCLERA = 1.0
-GAZE = (0.0, -1.28, 0.038)
+SCLERA = 0.91
+GAZE = (0.0, -1.28, -0.043)
 AGE = 35
 HAIR = "tight_coils"
 BEARD = True
@@ -281,6 +281,7 @@ def relief(p, d):
     d[19:25, 1] += [2.9, 3.1, 2.7, 2.7, 3.1, 2.9]
     d[[37, 38, 43, 44], 1] += 0.77
     d[[37, 38, 43, 44], 2] += 0.64
+    d[[40, 41, 46, 47], 2] += 0.34
     # Project the cheek and jaw controls laterally, fading into the chin.
     d[:17, 0] += np.sign(p[:17, 0]) * np.interp(
         np.arange(17),
@@ -437,12 +438,18 @@ def shape_beard(x, y, z, measured):
         * 0.001,
     )
     cheek = smooth(0.004, -0.056, z)
-    fall = smooth(0.011 + 0.008 * cheek, 0.003 + 0.002 * cheek, jaw)
-    fall *= smooth(0.061, 0.052, y) * smooth(0.072, 0.065, abs(x))
-    ends = smooth(0.010, 0.003, join) * smooth(0.022, 0.030, abs(x))
+    fall = smooth(0.018 + 0.009 * cheek, 0.009 + 0.003 * cheek, jaw)
+    fall *= smooth(0.060, 0.052, y) * smooth(0.072, 0.065, abs(x))
+    fall *= smooth(0.005, -0.012, z) * smooth(-0.101, -0.082, z)
+    # Keep the short side growth out of the hollow below the lip.
+    fall *= smooth(0.032, 0.047, abs(x))
+    fall *= 1 - 0.55 * smooth(0.052, 0.063, x) * smooth(-0.045, -0.017, z)
+    ends = smooth(0.008, 0.002, join) * smooth(0.022, 0.030, abs(x))
     arch = smooth(-0.033, -0.040, z) * smooth(-0.049, -0.043, z)
     philtrum = arch * smooth(0.018, 0.009, abs(x)) * smooth(-0.021, -0.027, y)
-    return np.maximum.reduce([measured, wings, fall * 0.92, ends * 0.94, philtrum])
+    return np.maximum.reduce(
+        [measured, wings * 0.38, fall * 0.224, ends * 0.372, philtrum * 0.28]
+    )
 
 
 def complexion(g, v, L, colour, height, roughness):
@@ -494,15 +501,23 @@ def complexion(g, v, L, colour, height, roughness):
         face,
         g.mul(g.step(eye - 0.063, eye - 0.073, z), g.step(eye - 0.103, eye - 0.087, z)),
     )
+    # The socket already shades the fold. Ease the warm diffuse mask
+    # above it without lightening the lashes or the crease itself.
+    around_eye = g.mul(g.at("dark"), face)
+    lid = g.mul(
+        around_eye,
+        g.mul(g.step(eye + 0.005, eye + 0.008, z), g.step(eye + 0.019, eye + 0.013, z)),
+    )
     for zone, gain in [
+        (lid, (0.98, 1.39, 1.42)),
         (forehead, (1.22, 0.93, 1.18)),
         (bridge, (1.42, 1.46, 1.49)),
         (cheek, (1.51, 1.28, 1.18)),
-        (chin, (0.91, 0.78, 0.70)),
-        (throat, (1.52, 1.25, 0.74)),
+        (chin, (0.978, 0.83, 0.717)),
+        (throat, (1.52, 1.25, 0.79)),
         (chest, (1.32, 1.08, 1.05)),
         (g.at("lip"), (1.23, 1.10, 1.19)),
-        (lower, (1.58, 1.55, 1.92)),
+        (lower, (1.55, 1.49, 1.82)),
     ]:
         colour = g.mix(zone, colour, g.stretch(colour, *gain))
     return colour, height, roughness

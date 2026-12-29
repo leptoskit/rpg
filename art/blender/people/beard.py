@@ -85,6 +85,12 @@ def project(mesh, points, landmarks, folder, target, *, shape=None):
     )
     if shape is not None:
         measured = shape(x, y, z, measured)
+    # The closed mouth has a second, inward-facing surface behind the
+    # upper lip. A projected shadow and a mirrored root can land there
+    # even though none of its vertices is visible from the outside.
+    for face, part in zip(mesh.polygons, mesh.attributes["part"].data):
+        if part.value:
+            measured[list(face.vertices)] = 0.0
     measured *= smooth(0.005, 0.018, measured)
     measured *= smooth(-0.013, -0.001, points[:, 2] - landmarks[8, 2])
     measured *= smooth(0.012, 0.004, z)

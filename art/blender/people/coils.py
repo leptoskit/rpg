@@ -38,7 +38,7 @@ def texture(name, pixels, folder, data=False):
     return image
 
 
-def tuft_tile():
+def tuft_tile(*, resolve=False):
     """Project the short portrait curls into a repeated density tile."""
     rng = np.random.default_rng(231)
     n = 446
@@ -52,13 +52,17 @@ def tuft_tile():
     )
     paths = strands.reshape(n, 13, 44, 3)[:, :3, 6:25, :2].reshape(-1, 19, 2)
     density = raster(paths / 0.069, 512, True)
+    if resolve:
+        # An unfiltered cut through the outermost fibres. Keep the gaps
+        # between turns for colour and relief, even where opacity is dense.
+        surface_fibres = raster(paths[::2] / 0.069, 512, True)
     # Group the subpixel fibres into curls that remain visible one mip down.
     for axis in (0, 1):
         density = 0.57 * density + 0.215 * (
             np.roll(density, 1, axis) + np.roll(density, -1, axis)
         )
     density = np.clip(density * 1.55, 0, 1)
-    return density
+    return (density, surface_fibres) if resolve else density
 
 
 def clumps():
@@ -211,13 +215,18 @@ def undercoat(
     t.links.new(bump.outputs[0], bs.inputs["Normal"])
 
 
-def atlas(folder, rng, pigment=None, tufts=None):
+def atlas(folder, rng, pigment=None, tufts=None, *, resolve=False):
     """The coiled tile has a wraparound gutter. The top strip holds edge tufts."""
+    resolve = resolve and not tufts and pigment is None
     if tufts:
         density, group, visibility = overhead()
     else:
         group = clumps()
-        density = tuft_tile() * (0.65 + 0.35 * group)
+        if resolve:
+            density, ridges = tuft_tile(resolve=True)
+        else:
+            density = tuft_tile()
+        density *= 0.65 + 0.35 * group
     shape = np.pad(group, ((128, 128), (256, 256)), mode="wrap")
     alpha = np.zeros((1024, 1024))
     alpha[:768] = np.pad(density, ((128, 128), (256, 256)), mode="wrap")
@@ -247,7 +256,16 @@ def atlas(folder, rng, pigment=None, tufts=None):
     if pigment is None:
         tone *= 0.64 + 0.58 * alpha
         rgb = tone[:, :, None] * [0.219, 0.210, 0.223]
-        rgb[:768] *= (0.74 + 0.48 * shape)[:, :, None]
+        if resolve:
+            # Hair-dark intervals and a thin reflection on each rounded strand.
+            # Preserve the density distribution that determines the alpha cuts.
+            fibre = np.pad(ridges, ((128, 128), (256, 256)), mode="wrap")
+            rgb[:768] *= (0.64 + 1.58 * fibre**1.6)[:, :, None]
+            # Light catches the outside turn of a free curl, leaving the
+            # short stem against the skin dark. Do not lift brow ribbons.
+            rgb[768:896] *= 1.28 + 0.44 * alpha[768:896, :, None]
+        else:
+            rgb[:768] *= (0.74 + 0.48 * shape)[:, :, None]
     else:
         # Density already controls opacity. Brightening the same clumps
         # again in the colour map makes pale streaks over dark hair.
@@ -265,7 +283,10 @@ def atlas(folder, rng, pigment=None, tufts=None):
         rgb[960:, 768:896] = (0.218, 0.134, 0.076)
         alpha[960:, 768:896] = 1
     relief = alpha.copy()
-    relief[:768] += 3.4 * shape
+    if resolve:
+        relief[:768] = 0.54 * alpha[:768] + 2.5 * fibre
+    else:
+        relief[:768] += 3.4 * shape
     dy, dx = np.gradient(relief)
     normals = norm(np.stack((-dx * 1.1, -dy * 1.1, np.ones_like(alpha)), 2))
     if tufts:
@@ -309,7 +330,7 @@ def material(images, name, threshold):
     return m
 
 
-def patch(S, weights, count, cutoff):
+def patch(S, weights, count, cutoff, lip=None):
     """Simplify a connected patch once and reuse the connectivity at every height."""
     p, n, t, _ = S
     f = t[(weights[t].mean(1) > cutoff) & (weights[t].min(1) > 0.01)]
@@ -321,6 +342,13 @@ def patch(S, weights, count, cutoff):
         bpy.context.view_layer.objects.active = guide
         mod = guide.modifiers.new("Profile budget", "DECIMATE")
         mod.ratio = count / len(f)
+        if lip is not None:
+            # Spend more of the fixed budget on the curve below the nose.
+            group = guide.vertex_groups.new(name="Upper lip")
+            group.add(np.flatnonzero(lip[ids]).tolist(), 1.0, "REPLACE")
+            mod.vertex_group = group.name
+            mod.invert_vertex_group = True
+            mod.vertex_group_factor = 2.8
         bpy.ops.object.modifier_apply(modifier=mod.name)
     tree = KDTree(len(ids))
     for i in ids:
@@ -431,7 +459,7 @@ def build(
     )
     if tufts and beard:
         raise ValueError("The tufts and beard share the same atlas strip")
-    images = atlas(folder, rng, pigment, tufts)
+    images = atlas(folder, rng, pigment, tufts, resolve=beard)
     # Reduce coverage by layer while sharing one colour/normal pair.
     depths = (
         [0.07, 0.22, 0.39, 0.56, 0.71, 0.82, 0.92, 1.0],
@@ -489,14 +517,18 @@ def build(
         )
         count_faces = tufts.SHELL[level] if tufts else budget[chin]
         cutoff = 0.075 if chin else 0.16 if tufts else 0.30
-        p, n, f, near = patch(S, mask, count_faces, cutoff)
+        lip_mask = None
+        if chin:
+            x, y, z = (S[0] - landmarks[36:48].mean(0)).T
+            lip_mask = (abs(x) < 0.031) & (abs(z + 0.046) < 0.009) & (y < -0.006)
+        p, n, f, near = patch(S, mask, count_faces, cutoff, lip_mask)
         w = mask[near]
         # Keep the smooth scalp or jaw normal through the entire coat.
         # Filter the normal across neighbouring faces, never the positions.
         avg = np.zeros_like(n)
         for triangle in f.T:
             np.add.at(avg, triangle, n[f].mean(1))
-        n = norm(n + 1.5 * norm(avg))
+        n = norm(n + (0.40 if chin else 1.5) * norm(avg))
         x, y, z = (p - landmarks[36:48].mean(0)).T
         height = (
             lengths[near]
@@ -512,9 +544,10 @@ def build(
         # the central tile so no triangle interpolates across a texture seam.
         axis = abs(n[f].mean(1)).argmax(1)
         axes = np.array([[1, 2], [0, 2], [0, 1]])[axis]
-        base = np.take_along_axis(p[f], axes[:, None, :], axis=2) / (
-            0.069 if tufts else 0.076 if not chin else 0.065
-        )
+        pitch = 0.069 if tufts else 0.076
+        if chin:
+            pitch = np.where(lip_mask[near[f]].any(axis=1), 0.042, 0.065)[:, None, None]
+        base = np.take_along_axis(p[f], axes[:, None, :], axis=2) / pitch
         # Paint a density field into COLOR_0 in rest space. The glTF
         # alpha test multiplies the fibre sample by the interpolated
         # density, preserving skin between roots along an irregular edge.
@@ -530,7 +563,7 @@ def build(
         if chin:
             # The sparse zone is carried by individual small loops. Only
             # turn on full layers where the reference hides most of the skin.
-            density = 0.91 * smooth(0.29, 0.94, w) ** 0.92
+            density = 0.93 * smooth(0.21, 0.83, w) ** 0.91
         density *= 0.93 + 0.07 * np.cos(611 * x + 309 * y - 87 * z)
         if tufts:
             height, density = tufts.underlayer(
@@ -544,7 +577,7 @@ def build(
             above = p[:, 2] - np.interp(p[:, 0], lip[:, 0], lip[:, 2])
             fringe = smooth(0.028, 0.018, abs(x)) * smooth(0.009, 0.003, above)
             fringe *= smooth(-0.0008, 0.0004, above) * smooth(0.0, -0.008, y)
-            density = np.maximum(density, 0.91 * fringe)
+            density = np.maximum(density, 0.75 * fringe)
         for depth in depths:
             loft, coverage = height, density
             core = tufts and len(depths) > 1 and depth == depths[0]
@@ -564,7 +597,7 @@ def build(
             coords = np.clip(q * 0.5 + [0.25, 0.125], [0.003, 0.003], [0.997, 0.747])
             shade = (0.28 + 0.56 * depth) * (0.93 + 0.07 * np.sin(x * 390))
             if chin:
-                shade *= 1.32
+                shade *= 1.08
             band = np.clip(np.floor(2.52 * depth + 0.14 * chin), 0, 2).astype(int)
             if tufts:
                 band = 0
@@ -640,6 +673,10 @@ def build(
                 field=lengths if chin else lengths * smooth(0.08, 0.86, mask),
             )
             h = rng.uniform(0.0031, 0.0047, amount) * (0.75 if chin else 1)
+            if chin:
+                h *= 1 - 0.32 * smooth(0.034, 0.022, abs(p[:, 0])) * smooth(
+                    -0.002, 0.005, p[:, 2] - landmarks[48, 2]
+                )
             rise = reach * rng.uniform(0.51, 0.90, amount) + 0.34 * h
             if not chin:
                 rise = np.minimum(rise, reach + 0.0005)

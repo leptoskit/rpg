@@ -20,9 +20,10 @@ curves. The cloth, paddle and knife are made in Blender.
 Skin occlusion is a separate linear map, at most 1024 pixels square. Bake
 it with 20 mm rays on the joined body in its standing bind pose, before
 the groom or cloth is added. Keep the mouth closed. Read the red channel
-of glTF `occlusionTexture` for indirect light. The repeating cloth UVs
-describe the weave, so a unique shadow for each fold would need a second
-atlas. There is no baked cloth occlusion.
+of glTF `occlusionTexture` for indirect light. The cloth keeps its repeating
+weave on UV0 and its two non-overlapping panels on UV1. After settling,
+bake the folds with 60 mm rays into one 1024-square occlusion map. The
+close material uses a tangent weave that filters away with distance.
 
 The mouth lining, gums, tongue and teeth use 48 short rays per vertex
 with the mouth closed. The eye uses the fraction of the opening beneath
@@ -118,8 +119,11 @@ timeout 880 blender -b -t 4 --factory-startup --python-exit-code 1 \
 
 The skin check compares mean display RGB on the forehead, cheek and
 neck to the same windows in the turnaround. The limit is five levels
-per channel. The beard check measures mean absolute coverage error in
-each view. It fails at ten percentage points. Inspect the lip height,
+per channel. Also compare the red/green and green/blue ratios of those
+three areas, the nose and the chin. Each ratio must be within five
+percentage points of its reference. Check the ratio of lower lip to chin
+brightness to the same tolerance. The beard check measures mean absolute
+coverage error in each view. It fails at ten percentage points. Inspect the lip height,
 catchlights and transition from temple to cheek as well.
 
 The crop also writes three camera folders for the [look bench](../crates/rpg_look/README.md).
@@ -127,6 +131,28 @@ Use `portrait_front`, `portrait_three` and `portrait_side` at 828 × 1360,
 828 × 1386 and 828 × 1224 respectively. The horizontal field and gaze
 are held fixed between renderers. The bench uses its studio sky and
 approximates the softness of the sun.
+
+## Inside the Landing
+
+The roof comparison uses the raw Landing and its sky from
+`out/art/landing-real/terms`. It puts all the roots of the actor at
+`dad_carve` and writes the corresponding engine shot beside the GLB.
+For the compressed scene the shared textures and terrain must also be
+present, with the sky and water settings in `landing-terms-real/look.json`.
+
+```sh
+timeout 880 blender -b -t 4 --factory-startup --python-exit-code 1 \
+  -P art/blender/people/landing_proof.py -- out/art/dad-real/dad_seated_L0.glb
+```
+
+The seated cameras show the whole pose, the face and the tool in the
+working hand. The standing test moves the actor and cameras together
+43 cm right and 53 cm forward to clear the seat.
+
+For the original placement where the loose log crosses the right shin,
+add `--log-x -0.30`. The caption records this test offset. Both
+renderers use it without changing the shared model. Omit it after the
+prop has moved.
 
 ## Placement and animation
 
@@ -137,7 +163,11 @@ The left hand holds the paddle. The right arm moves the blade along the
 grain and lifts it on the return. The seated cloth settles against
 the posed body before the covered skin is removed. The wrist report checks
 that the grip stays fixed, the cutting hand travels at least 25 mm and
-both hands return to the first pose. Inspect the close camera
+both hands return to the first pose. The seated level 0 check also
+measures the little finger against the wood and checks for intersections
+between the paddle and the body. It measures how far the edge cuts into
+the paddle and lifts on its return, excluding the loose shavings from the
+wood surface. Inspect the close camera
 for chest intersections, the seam at the base of the neck and brow coverage.
 
 `Walk` is a travelling two-step cycle. The source interval is 155 to
@@ -182,12 +212,14 @@ Omit `--workbench` for single-sample Cycles. Use the stills for colour. The full
 The final front crop in the L0 walking sheet uses the turnaround's
 broad sky light to check the brows.
 
-The standing wrap starts as a flat cotton cut with an overlap at the front.
-Blender settles it over a collision copy of the body. The pelvis, thighs and
-calves carry the resulting folds. At lower levels, a tangent normal map
+The standing wrap starts as a flat 154 × 77 cm cut of 200 g/m² cotton.
+The 1 cm grid folds back over the upper 3 cm, overlaps at the front and
+settles around the posed body for 2.5 seconds. Reuse that grid at each
+level. The cache depends on the pattern, collider and solver. The pelvis,
+thighs and calves carry the resulting folds. At lower levels, a tangent normal map
 records the difference between the settled lap and a smoothed version
 of the same drape. Its second UV set is independent of the tiled weave.
-Three shape keys on the wrap add the lag
-of the free hem and the lift over a leading shin. The weight channel in
+Three shape keys on the wrap add the lag of the free hem and the lift
+over a leading shin. The weight channel in
 both walking clips drives them. Recompute those weights if the stride or cadence changes.
 The shoulder piece is a separate drape. Its ends tuck behind the waist.
