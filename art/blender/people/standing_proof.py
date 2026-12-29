@@ -29,8 +29,24 @@ def sheet(path, panels):
         "#17191fee",
     ]
     for image, crop, label in panels:
-        cmd.extend(["(", str(image), *crop, "-annotate", "+4+4", label, ")"])
-    subprocess.run([*cmd, "+append", str(path)], check=True, timeout=45)
+        cmd.extend(
+            [
+                "(",
+                str(image),
+                *crop,
+                "-background",
+                "#17191f",
+                "-splice",
+                "0x23",
+                "-annotate",
+                "+3+3",
+                label,
+                ")",
+            ]
+        )
+    subprocess.run(
+        [*cmd, "-background", "#17191f", "+append", str(path)], check=True, timeout=45
+    )
 
 
 def eyes(sc, profile, path, fit):

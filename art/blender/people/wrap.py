@@ -256,6 +256,25 @@ def standing(sc, collision, material, out, *, sitting):
     print(
         "Settled cut", path.name, w, h, grid.min((0, 1)), grid.max((0, 1)), flush=True
     )
+    # The tie is a wound selvedge, pinched and twisted by hand.
+    # Keep the turn in the same place on the seated and walking cuts.
+    x, y, z = np.moveaxis(grid, 2, 0)
+    angle = np.arctan2(x, 0.01 - y)
+    turn_weight = smooth(turn + 0.035, turn - 0.012, v * length)
+    twist = 5 * angle + 6.2 * v * length / turn + np.sin(3 * angle)
+    crease = turn_weight * (0.0045 * np.sin(twist) - 0.0016)
+    x += np.sin(angle) * crease
+    y -= np.cos(angle) * crease
+    z += turn_weight * (0.005 * np.sin(twist + 1.2) - 0.010 * np.cos(angle))
+    # Pull the outer panel up to the left-hand tuck. The ridges
+    # radiate from the hip, then die away above the knees.
+    fall = smooth(0.62, 0.9, z) * smooth(1.0, 0.95, z)
+    front = smooth(-0.02, -0.096, y) * smooth(0.47, 0.81, u)
+    ridge = 83 * (z - 0.38 * x + 1.4 * x * x + 0.28 * (z - 0.98) * x)
+    y -= front * fall * (0.006 + 0.006 * np.cos(ridge))
+    z += smooth(0.43, 0.20, z) * (
+        0.029 * smooth(-0.028, 0.15, x) - 0.032 * smooth(0.01, 0.106, y)
+    )
     if not sitting:
         clear_calves(grid.reshape(-1, 3))
     return panel("Lap wrap", grid, np.stack((u * 14, 8 * v), 2), material), pattern
@@ -791,9 +810,25 @@ def finish(o, fringe):
 
 def swing(skirt, strides):
     """A damped hem with a little lag behind the advancing leg, sampled at 30 Hz."""
-    skirt.shape_key_add(name="Basis")
+    # The swept envelope is needed while stepping. At rest let the
+    # sides fall back under the hips and the back lie close to the calf.
     p = np.array([v.co for v in skirt.data.vertices])
     x, y, z = p.T
+    shin = smooth(0.68, 0.35, z)
+    rear = smooth(0.043, 0.216, y)
+    ease = np.zeros_like(p)
+    ease[:, 0] = (
+        np.sign(x)
+        * (0.014 + 0.004 * shin)
+        * smooth(0.775, 0.52, z)
+        * smooth(0.121, 0.225, abs(x))
+    )
+    ease[:, 1] = (0.019 + 0.041 * shin) * rear * smooth(0.76, 0.524, z)
+    skirt.data.vertices.foreach_set("co", (p - ease).astype("f").ravel())
+    skirt.shape_key_add(name="Basis")
+    skirt.shape_key_add(name="Step clearance", from_mix=False).data.foreach_set(
+        "co", p.astype("f").ravel()
+    )
     fall = smooth(0.77, 0.32, z)
     bias = np.tanh(x / 0.115)
     forward = np.tanh((0.028 - y) / 0.095)
@@ -816,16 +851,25 @@ def swing(skirt, strides):
     for name, change in [("Lead left", drift), ("Lead right", -drift), ("Bell", flare)]:
         block = skirt.shape_key_add(name=name, from_mix=False)
         block.value = 0.0
-        block.data.foreach_set("co", (p + change).astype("f").ravel())
+        block.data.foreach_set("co", (p - ease + change).astype("f").ravel())
     values = []
     lag = speed = bell = 0.0
-    for stride in strides:
+    # A heel passes the other ankle before the legs reach full extension.
+    # Keep the space open through that crossing, release it at a stop.
+    steps = np.pad(abs(np.asarray(strides)), 8, mode="edge")
+    sweep = np.lib.stride_tricks.sliding_window_view(steps, 17).max(axis=1)
+    for stride, clearing in zip(strides, smooth(0.03, 0.26, sweep)):
         speed = 0.68 * speed + 0.074 * (stride - lag)
         lag += speed
         bell = 0.84 * bell + 0.16 * abs(stride)
         offset = np.clip(lag - stride, -1, 1)
         values.append(
-            [max(0, offset), max(0, -offset), min(1, 0.56 * abs(stride) + 0.44 * bell)]
+            [
+                clearing,
+                max(0, offset),
+                max(0, -offset),
+                min(1, 0.56 * abs(stride) + 0.44 * bell),
+            ]
         )
     return values
 

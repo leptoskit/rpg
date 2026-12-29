@@ -33,11 +33,11 @@ different UV set for this map than for its base colour.
 
 ```sh
 build_dad() {
-  timeout 640 blender -b -t 4 --factory-startup --python-exit-code 1 \
+  timeout 1800 blender -b -t 4 --factory-startup --python-exit-code 1 \
     -P art/blender/dad.py -- out/art --stage "$@"
 }
-build_dad sit
 build_dad walk
+build_dad sit
 build_dad sit1 --size 1024
 build_dad walk1 --size 1024
 build_dad sit2 --size 512
@@ -89,6 +89,24 @@ inspect_dad dad_L0
 inspect_dad dad_seated_L1
 inspect_dad dad_L1
 ```
+
+## Standing and at two screen sizes
+
+Put `target_05-dad-standing.png` and `target_05-dad-turnaround.png` in
+`out/art/targets`. The standing check reopens the walking file, verifies
+the skin settings and places Dad in the relaxed pose of the drawing.
+Compare the roll, the overlap on his left and the fall of the hem from
+all three angles. Use the walking proof above for moving contact.
+
+```sh
+timeout 580 blender -b -t 4 --factory-startup --python-exit-code 1 \
+  -P art/blender/people/standing_proof.py -- out/art/dad-real/dad_L0.glb \
+  --eyes --height 720 --samples 12
+```
+
+The eye sheet uses the portrait camera twice. Both shots render at their
+own size, with the head approximately 400 and 65 pixels high. Check the
+lid shadow, iris colour and glint against the matching front crop.
 
 ## Checking the face
 
@@ -213,14 +231,14 @@ Omit `--workbench` for single-sample Cycles. Use the stills for colour. The full
 The final front crop in the L0 walking sheet uses the turnaround's
 broad sky light to check the brows.
 
-The standing wrap starts as a flat 154 × 77 cm cut of 200 g/m² cotton.
-The 1 cm grid folds back over the upper 3 cm, overlaps at the front and
-settles around the posed body for 2.5 seconds. Reuse that grid at each
+The standing wrap starts as a flat 154 × 91 cm cut of 200 g/m² cotton.
+The 1 cm grid rolls back over the upper 6 cm, overlaps on the left front and
+settles around the body for 2.5 seconds at 60 Hz. Reuse that grid at each
 level. The cache depends on the pattern, collider and solver. The pelvis,
 thighs and calves carry the resulting folds. At lower levels, a tangent normal map
 records the difference between the settled lap and a smoothed version
 of the same drape. Its second UV set is independent of the tiled weave.
-Three shape keys on the wrap add the lag of the free hem and the lift
-over a leading shin. The weight channel in
+Four shape keys on the wrap release the folds behind the heels as a step
+begins, delay the free edge on either side and lift it over the leading shin. The weight channel in
 both walking clips drives them. Recompute those weights if the stride or cadence changes.
 The shoulder piece is a separate drape. Its ends tuck behind the waist.

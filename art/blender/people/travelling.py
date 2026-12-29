@@ -77,9 +77,11 @@ def add(path, arm, take, body, actor, *, finish_clips=None):
             a = doc["accessors"][original]
             view = doc["bufferViews"][a["bufferView"]]
             offset = view.get("byteOffset", 0) + a.get("byteOffset", 0)
+            node = doc["nodes"][c["target"]["node"]]
+            count = len(doc["meshes"][node["mesh"]]["weights"])
             hem = (
                 np.frombuffer(data, dtype="<f4", count=a["count"], offset=offset)
-                .reshape(-1, 3)
+                .reshape(-1, count)
                 .copy()
             )
             values = hem[155:192].copy()
