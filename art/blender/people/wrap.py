@@ -47,9 +47,9 @@ def cotton(out):
         + 0.05 * rng.normal(size=(n, 1))
     )
     rgb = (
-        np.array([0.094, 0.164, 0.307]) + stripe[:, :, None] * [0.252, 0.257, 0.217]
+        np.array([0.322, 0.365, 0.442]) + stripe[:, :, None] * [0.511, 0.484, 0.392]
     ) * grain[:, :, None]
-    rgb[(abs(s - 0.982) < 0.005) & (y % 19 < 10)] = [0.615, 0.494, 0.371]
+    rgb[(abs(s - 0.982) < 0.005) & (y % 19 < 10)] = [0.78, 0.699, 0.58]
     tex = bpy.data.images.new("Indigo strips", n, n, alpha=False)
     tex.pixels.foreach_set(
         np.dstack((np.maximum(rgb, 0), np.ones_like(x))).astype("f").ravel()
@@ -438,14 +438,14 @@ def clearance(o, body, sitting):
     bpy.ops.object.modifier_apply(modifier=fair.name)
     reduce(o, 8100 if sitting else 5900)
     for vertex in o.data.vertices:
-        hit, n, _, _dist = tree.find_nearest(vertex.co, 0.066)
+        hit, n, _, _dist = tree.find_nearest(vertex.co, 0.066 if sitting else 0.11)
         if hit is None:
             continue
         distance = (vertex.co - hit).dot(n)
         if distance < 0.006:
             vertex.co = hit + n * 0.006
         elif not sitting:
-            pull = 0.92 * smooth(1.43, 1.32, vertex.co.z)
+            pull = 0.98 * smooth(1.43, 1.32, vertex.co.z)
             vertex.co = vertex.co.lerp(hit + n * 0.007, pull)
         elif 0.68 < vertex.co.z < 0.98:
             # Let the free edge fall against the upper arm.
@@ -518,13 +518,13 @@ def swing(skirt, strides):
         * fall[:, None]
     )
     flare = (
-        np.column_stack((0.036 * bias, -0.048 * forward, 0.033 * forward**2))
+        np.column_stack((0.027 * bias, -0.036 * forward, 0.02475 * forward**2))
         * fall[:, None]
     )
     # A trailing calf pushes on the rear half even before the two feet
     # are furthest apart. Leave room for the roll from heel onto toe.
     back = smooth(0.02, 0.126, y) * smooth(0.57, 0.35, z)
-    flare[:, 1] += 0.066 * back
+    flare[:, 1] += 0.0495 * back
     for name, change in [("Lead left", drift), ("Lead right", -drift), ("Bell", flare)]:
         block = skirt.shape_key_add(name=name, from_mix=False)
         block.value = 0.0
@@ -532,7 +532,7 @@ def swing(skirt, strides):
     values = []
     lag = speed = bell = 0.0
     for stride in strides:
-        speed = 0.73 * speed + 0.11 * (stride - lag)
+        speed = 0.77 * speed + 0.08 * (stride - lag)
         lag += speed
         bell = 0.79 * bell + 0.21 * abs(stride)
         offset = np.clip(lag - stride, -1, 1)

@@ -383,7 +383,7 @@ def fair_join(mesh, head, influences):
     mesh.update()
 
 
-def sit(rig):
+def sit(rig, cut=(0, 0, 0)):
     bones = rig.pose.bones
     for bone in bones:
         bone.matrix_basis = Matrix.Identity(4)
@@ -444,6 +444,8 @@ def sit(rig):
         x = d.cross(thumb).normalized()
         basis = Matrix((x, d, x.cross(d))).transposed()
         knuckle = Vector((0.176, -0.531, 0.563) if left else (-0.088, -0.500, 0.704))
+        if not left:
+            knuckle += Vector(cut)
         wrist = knuckle - basis @ (
             hand.matrix.to_3x3().inverted() @ (bones["middle_01_" + s].head - hand.head)
         )

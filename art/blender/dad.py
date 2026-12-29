@@ -14,10 +14,21 @@ def main():
     parser.add_argument("art", type=Path)
     parser.add_argument(
         "--stage",
-        choices=["bake", "sit", "sit1", "walk", "walk1"],
+        choices=[
+            "bake",
+            "sit",
+            "sit1",
+            "sit2",
+            "sit3",
+            "walk",
+            "walk1",
+            "walk2",
+            "walk3",
+        ],
         default="sit",
     )
     parser.add_argument("--size", default=2048, type=int, choices=(512, 1024, 2048))
+    parser.add_argument("--output", type=Path, help="Stage GLBs outside the live scene")
     parser.add_argument("--samples", default=12, type=int)
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
     art = args.art.resolve()
@@ -49,11 +60,12 @@ def main():
     sc["fixation"] = [0.0, -1.26, 1.607]
     eyes.portrait(sc, H, L, f, o)
     strands.brows(sc, o, dad.brow_guides(L))
+    args.level = int(args.stage[-1]) if args.stage[-1].isdigit() else 0
     groom = coils.build(
         o,
         L,
         out,
-        int(args.stage.endswith("1")),
+        args.level,
         beard=dad.BEARD,
         growth=growth,
         brow_width=dad.BROW_WIDTH,

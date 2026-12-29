@@ -327,6 +327,7 @@ def build(
         [0.07, 0.22, 0.39, 0.56, 0.71, 0.82, 0.92, 1.0],
         [0.09, 0.38, 0.66, 0.91],
         [0.16, 0.46],
+        [0.22],
     )[level]
     materials = [
         material(
@@ -341,12 +342,13 @@ def build(
     materials.append(material(images, "Loose fibres", 0.214))
     materials.append(material(images, "Brows and lashes", 0.124))
     xyz, faces, uv, slots, paint = [], [], [], [], []
-    lighting, visibility = [], []
+    lighting, visibility, roots = [], [], []
     count = 0
 
-    def append(p, f, tex, material, normal, light, rgba=None):
+    def append(p, f, tex, material, normal, light, rgba=None, bind=None):
         nonlocal count
         xyz.append(p)
+        roots.append(np.zeros_like(p) if bind is None else bind)
         lighting.append(normal)
         visibility.append(np.broadcast_to(light, len(p)))
         paint.append(np.ones((len(p), 4)) if rgba is None else rgba)
@@ -356,7 +358,11 @@ def build(
         count += len(p)
 
     for chin, mask in enumerate([crown, facial] if beard else [crown]):
-        budget = (1680, 980) if close else ((760, 455), (520, 280), (352, 180))[level]
+        budget = (
+            (1680, 980)
+            if close
+            else ((760, 455), (520, 280), (352, 180), (140, 76))[level]
+        )
         p, n, f, near = patch(S, mask, budget[chin], 0.075 if chin else 0.30)
         w = mask[near]
         # Keep the smooth scalp or jaw normal through the entire coat.
@@ -400,8 +406,19 @@ def build(
             # turn on full layers where the reference hides most of the skin.
             density = 0.91 * smooth(0.29, 0.94, w) ** 0.92
         density *= 0.93 + 0.07 * np.cos(611 * x + 309 * y - 87 * z)
+        if chin:
+            # Whiskers overhang the vermilion. Keep each root above
+            # the border even as its tip sweeps down across the lip.
+            lip = landmarks[48:55]
+            above = p[:, 2] - np.interp(p[:, 0], lip[:, 0], lip[:, 2])
+            fringe = smooth(0.028, 0.018, abs(x)) * smooth(0.009, 0.003, above)
+            fringe *= smooth(-0.0008, 0.0004, above) * smooth(0.0, -0.008, y)
+            density = np.maximum(density, 0.91 * fringe)
         for depth in depths:
             layer = p + direction * (0.00056 + depth * height)[:, None]
+            if chin:
+                layer[:, 2] -= (0.0015 + depth * 0.0024) * fringe
+                layer[:, 1] -= 0.0009 * fringe
             shift = np.array([np.sin(16 * depth), np.cos(17 * depth)]) * 0.021
             q = base + shift
             q -= np.floor(q.mean(1))[:, None]
@@ -411,7 +428,16 @@ def build(
                 shade *= 1.32
             rgba = np.column_stack((shade, shade, shade, density))
             band = np.clip(np.floor(2.52 * depth + 0.14 * chin), 0, 2).astype(int)
-            append(layer, f, coords, band, n, 0.12 + 0.85 * depth**1.5, rgba)
+            append(
+                layer,
+                f,
+                coords,
+                band,
+                n,
+                0.12 + 0.85 * depth**1.5,
+                rgba,
+                p if chin else None,
+            )
     if level < 2:
 
         def fibres(root, tip, axis, width, index, normals):
@@ -437,6 +463,7 @@ def build(
                     [[0.37, 0.37, 0.37, 1]] * 2 + [[0.89, 0.89, 0.89, 1]] * 2,
                     (len(root), 1),
                 ),
+                bind=np.repeat(root, 4, axis=0) if chin else None,
             )
 
         for chin, mask in enumerate([crown, facial] if beard else [crown]):
@@ -542,10 +569,21 @@ def build(
                 (len(quads), 1),
             )
             normals = norm((ribbon - landmarks[27]) * [10, 0, 2] + [0, -1, 0])
-            append(ribbon, quads, tex, 4, normals, 0.62)
+            append(
+                ribbon,
+                quads,
+                tex,
+                4,
+                normals,
+                0.62,
+                bind=np.repeat(path[:, 0], 2 * (cuts + 1), axis=0),
+            )
     if sum(len(f) - 2 for f in faces) > (60000 if close else 15000):
         raise ValueError("Groom exceeds its triangle budget")
     o = mesh("Coils", np.vstack(xyz), faces, None, 0)
+    o.data.attributes.new("HairRoot", "FLOAT_VECTOR", "POINT").data.foreach_set(
+        "vector", np.vstack(roots).astype("f").ravel()
+    )
     o.data.uv_layers.new().data.foreach_set("uv", np.vstack(uv).astype("f").ravel())
     colour = o.data.color_attributes.new(
         name="Growth", type="FLOAT_COLOR", domain="POINT"
