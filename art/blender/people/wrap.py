@@ -1058,8 +1058,15 @@ def game_cut(lower, pattern, sitting, level, out):
         # the feet separate, without moving the skinned stride samples.
         binding = shape_hem(rest, -0.08, 0)
         thread_length.constrain(binding, flat)
-        cuts = [("Rest", gather_lap(rest, u, v)), *walking_cuts(rest)]
-        straight_warp(cuts[0][1], flat)
+        # At 16 intervals the 56 mm gathers alias across 96 mm cells.
+        # Carry the open fold used for skinning instead of pinching the
+        # sides through the calves when straightening the hanging threads.
+        if level == 3:
+            neutral = binding.copy()
+        else:
+            neutral = gather_lap(rest, u, v)
+            straight_warp(neutral, flat)
+        cuts = [("Rest", neutral), *walking_cuts(rest)]
         for _, points in cuts[1:]:
             thread_length.constrain(points, flat)
         rest = cuts[0][1]
