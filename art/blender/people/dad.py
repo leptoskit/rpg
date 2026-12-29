@@ -197,14 +197,91 @@ ANATOMY = [
 ]
 
 
+# The three-quarter view exposes more of the near cheek than the sparse
+# anchors suggest. Keep the head fixed while changing the camera.
+CAMERAS = {
+    "front": [2.914, 2.241, 0.735, 2.281, 211.4, 382.0],
+    "three": [34.8, 0.66, 0.426, 2.224, 723.4, 378.6],
+}
+
+
 def relief(p, d):
     d[48:68, 2] += np.clip(4.45 * (1 - (abs(p[48:68, 0]) / 30) ** 2), 0, 4.45)
-    d[49:54, 1] += 1.75
-    d[55:60, 1] -= 0.25
+    # Keep both rims together. Move the whole mouth down before
+    # adding height and anterior volume to the vermilion.
+    d[48:68, 1] -= 1.85
+    d[49:54, 1] += 2.8
+    d[49:54, 2] += 0.5
+    d[55:60, 2] += 0.8
+    d[55:60, 1] -= 1.25
+    d[6:11, 1] -= [0.5, 1.0, 1.55, 1.0, 0.5]
+    d[28:36, 1] -= [0.5, 1.5, 2.85, 2.0, 2.2, 2.3, 2.2, 2.0]
+    d[68:70, 1] -= 2.1
+    wings = [31, 35, 68, 69]
+    d[wings, 0] += np.sign(p[wings, 0]) * 1.8
     d[30, 2] = min(d[30, 2], -2)
     d[68:70, 2] += 2.6
-    d[21:23, 1] -= 1.4
+    # Relax the medial brow and uncover the lid while the globes stay put.
+    d[19:25, 1] += [2.9, 3.1, 2.7, 2.7, 3.1, 2.9]
+    d[[37, 38, 43, 44], 1] -= 0.28
+    d[[37, 38, 43, 44], 2] += 0.64
+    # Project the cheek and jaw controls laterally, fading into the chin.
+    d[:17, 0] += np.sign(p[:17, 0]) * np.interp(
+        np.arange(17),
+        [0, 2, 4, 6, 8, 10, 12, 14, 16],
+        [0.6, 3.1, 3.8, 2.3, 0, 2.3, 3.8, 3.1, 0.6],
+    )
     d[21:23, 2] += 1.6
+    # The detector cannot see depth on the cheek planes. Anchor their
+    # displacement to the neutral cage instead of following the far oval.
+    d[:17, 2] = 0
+
+
+def contour(mm):
+    """Adjust the external ears and globes beyond the facial warp, in eye space."""
+    from sculpt import smooth
+
+    x, y, z = mm[:11248].T
+    ear = smooth(62, 76, abs(x)) * smooth(-50, -74, z) * smooth(59, 38, abs(y))
+    x -= 2.3 * ear * np.sign(x)
+    y += 2.6 * ear
+    # The right-hand edge of the neck already tracks the front crop.
+    nape = smooth(-70, -96, y) * smooth(-142, -110, y) * smooth(-23, -63, z)
+    x -= 1.8 * nape * smooth(-18, -43, x)
+    # Bring each pupil down into the aperture. Translate the globe as
+    # one piece to preserve its radius and the depth of its iris.
+    for start, side in [(21451, 1), (23021, -1)]:
+        mm[start : start + 770] += [side * 0.82, -0.88, 0]
+
+
+def complexion(g, v, L, colour, height, roughness):
+    from skin_detail import pores
+
+    colour, height, roughness = pores(g, v, colour, height, roughness)
+    face = g.mul(g.at("face"), g.ma("SUBTRACT", 1, g.at("lip")))
+    islands = g.mul(face, g.step(0.44, 0.72, g.noise(v, 0.010, 3.4)))
+    colour = g.mix(g.mul(islands, 0.43), colour, g.stretch(colour, 0.57, 0.45, 0.43))
+    dots = g.mul(
+        face,
+        g.mul(
+            g.step(0.125, 0.028, g.vor(v, 0.009)), g.step(0.45, 0.63, g.noise(v, 0.015))
+        ),
+    )
+    colour = g.mix(g.mul(dots, 0.82), colour, (0.028, 0.011, 0.008))
+    # A few raised islands show up in grazing highlights on the forehead.
+    bumps = g.mul(
+        g.at("fore"),
+        g.mul(
+            g.step(0.21, 0.025, g.vor(v, 0.0058)),
+            g.step(0.38, 0.55, g.noise(v, 0.0035)),
+        ),
+    )
+    height = g.add(height, g.mul(dots, 0.21), g.mul(bumps, 0.23))
+    roughness = g.add(roughness, g.mul(bumps, -0.12))
+    roughness = g.add(
+        roughness, g.mul(g.mul(face, g.ma("SUBTRACT", g.noise(v, 0.0035), 0.50)), 0.36)
+    )
+    return colour, height, roughness
 
 
 # x, y, width, height on reference, yaw, eye centre x,y, pixels per mm

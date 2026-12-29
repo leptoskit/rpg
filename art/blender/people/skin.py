@@ -155,6 +155,8 @@ def masks(me, L, ringz, profile):
         "cheek": cheek,
         "fore": fore * front,
         "scalp": scalp,
+        # Let the diffuse undercoat fade in independently of individual roots.
+        "scalp_tint": ss(-0.013, 0.015, p[:, 2] - line) * (1 - ear),
         "beard": beard,
         "chest": np.exp(
             -((p[:, 0] / 0.055) ** 2 + ((p[:, 2] - ringz + 0.085) / 0.055) ** 2)
@@ -286,9 +288,8 @@ def skin(L, profile, projection=()):
             inv(g.step(0.42 * length, 0.5 * length, g.ma("ABSOLUTE", along))),
         )
 
-    scar = stripe(L[19] + [-0.002, 0, 0.001], [-0.38, 0.12, 1], 0.021, 0.002)
     mark = stripe([-0.452, -0.095, 1.19], [0.37, 0.2, 1], 0.029, 0.0024)
-    scars = g.mul(g.add(scar, mark), mature)
+    scars = g.mul(mark, mature)
     # Vary projection across a forearm rather than drawing a straight line.
     x, _y, z = (sep(i) for i in range(3))
     ax = g.ma("ABSOLUTE", x)
@@ -367,7 +368,7 @@ def skin(L, profile, projection=()):
     col = g.n("VectorMath", 0, {"operation": "MULTIPLY"}, _0=col, _1=(1.04, 0.85, 0.78))
     col = g.mix(g.mul(A["lip"], getattr(profile, "LIP_TINT", 1.0)), col, lipc)
     col = g.mix(g.mul(g.at("wet"), 0.69), col, (0.062, 0.017, 0.010))
-    hairy = g.add(g.mul(A["scalp"], 0.80), g.mul(A["beard"], 0.55))
+    hairy = g.add(g.mul(g.at("scalp_tint"), 0.62), g.mul(A["beard"], 0.55))
     col = g.mix(hairy, col, (0.030, 0.016, 0.012))
     temple = g.mul(g.step(0.042, 0.073, ax), g.mul(A["face"], g.at("fore")))
     col = g.mix(g.mul(temple, 0.55), col, (0.068, 0.033, 0.016))
