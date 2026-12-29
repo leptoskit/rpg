@@ -177,6 +177,13 @@ the pictures in the teeth and the creases.
 
 ## Checks for every face
 
+- **Reopen the dressed game file.** Compare the front, three-quarter and
+  side views with the drawing in the same soft light. Check heads at
+  400 pixels and again at 65 pixels. For the boy, measure vertically
+  through each pupil. The upper lid sits about a quarter of an iris
+  width above its centre and the lower lid about half a width below.
+  Both the stand and the walk use the same open rest shape. Check the
+  full blink and the laugh whenever its opening changes.
 - **Start at the front at full size.** Check the neutral face and the
   laugh side by side. The iris should never have white both above and
   below it. Avoid wide eyes with a round mouth. In side light, look for
@@ -328,6 +335,18 @@ reopening the GLB. The dark iris should retain a clear glint. Give
 the teeth and mouth interior occlusion maps too. Check that the
 closed seam stays dark when the head turns into the sun.
 
+The teeth get almost no sky when the lips meet. Baking that pose
+leaves a black opening when the jaw drops. In `game.mouth_shadows`,
+sample the reduced face, gums, tongue and teeth together at half
+laugh. Supply `LAUGH_WEIGHTS` on the profile for a fitted expression.
+Allow at least 35% sky visibility on the incisors, rising to 55% on
+enamel facing out through the opening. Fade the cap to 6% at the
+molars, 12 mm behind the front edge. Leave the tongue, lining and
+gums at their measured visibility. Compare the exported smile at
+43% and 100% under the same sky and sun in both renderers. The glTF
+importer in Blender leaves the occlusion map disconnected from the
+surface, so a Cycles picture alone can miss black teeth in the game.
+
 ## Tie a rectangle of cloth
 
 Start with the [flat pattern](../art/blender/people/cloth.py). Work in metres
@@ -418,6 +437,19 @@ Only the face carries `eyeLook*` shapes. Pupil dilation at level zero
 belongs to the eyes. The audit counts moving shapes across the whole
 character and rejects empty targets on individual meshes.
 
+Check the back of each hand at rest and with the fingers open. Measure
+from the wrist joint to the middle knuckle, then follow the joints to
+the fingertip. On the boy those distances are about 57 and 66 mm. End
+the forearm adjustment at the wrist. If it continues onto the palm the
+skin hides the knuckles and makes the fingers look short. Keep the
+thumb forward and the little finger more bent than the index in `Stand`.
+
+For the boy's game maps, `boy_game.complexion` runs after the portrait
+projection. Where the camera grazes the jaw, replace the stretched
+texels with the outer cheek tone and fine relief in rest space. Keep
+small changes in skin colour below the contrast of the broad patches
+on the arms. Check the result under low side light as well as in shade.
+
 ## Short coils in the game
 
 For close portraits, keep the individual curves. For the game,
@@ -437,7 +469,7 @@ alpha by the common cutoff divided by its own cutoff, preserving coverage
 with one material. Keep the original lighting directions when separating
 moving facial fibres from the rigid crown.
 
-The near, middle and distant grooms have eight, four and two shells.
+The default near, middle and distant grooms have eight, four and two shells.
 Only the first two have separate cards at the edges. The shells share one
 1024-square colour and coverage map and one normal map. Export active vertex
 colours with `export_vertex_color="ACTIVE"`. In glTF the material multiplies
@@ -445,6 +477,27 @@ the texture by `COLOR_0` before the alpha test. Its RGB channels shade each
 layer and its alpha fades the roots along the hairline and cheeks. Inspect
 the reimported GLB under a broad light and against a low sun. Check for
 holes in the crown, solid brows and visible corners on the cards.
+
+For the boy, use `boy_game.curls` to taper the hair at the forehead and
+around the ears. Pass `pigment` to `coils.build` to keep the colour
+independent of the density map. Brightening the thickest clumps makes
+grey streaks in broad light. Give `coils.undercoat` the same `inner_brow`
+as the groom. Pass the `tufts` module to both calls. The ground is a
+69 mm repeat of the portrait locks seen from above. Bake the same hooks
+into the root shadow on the skin. On the two inner layers, the height
+of each lock gives the roll of the normal and the occlusion in the
+hollows. Check this layer in isolation before judging the outer curls.
+
+[tufts.py](../art/blender/people/tufts.py)
+projects sixteen groups of two or three portrait coils from the side into
+the strip used for beard tips on other faces. Check the holes in the loops
+on the alpha map. The shading runs from root to tip and the normal map
+follows each strand. The crossed cards share the scalp normal, with a
+small turn towards each plane. At level zero, 2,250 pairs stand 4 to 6 mm
+above two darker layers. The same curls taper to 2 mm at the temples. At
+level one, use half the pairs, slightly wider. At level two, keep a few
+pairs over a single layer. The last level has just the cap. Check the
+side view against the sky for rows of horizontal strokes.
 
 To customise the cut, pass the same growth fields to both operations.
 

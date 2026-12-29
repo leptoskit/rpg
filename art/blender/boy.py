@@ -119,6 +119,14 @@ def build(args, out):
         sc.cycles.device = "CPU"
     clay = studio.simple("Fitting", (0.24, 0.24, 0.24), 0.60)
     o, H, L, f, R, _, _, _, _, rest = model.build(boy, clay)
+    finish = None
+    if args.stage in ("bake", "export"):
+        import boy_game
+        import face
+
+        H += boy_game.alert()
+        L = H[face.L]
+        finish = boy_game.complexion
     H, L = boy_body.head_size(H), boy_body.head_size(L)
     joints, indices, weights = boy_body.join(o, H)
     clothes = boy_cloth.dress(o, out)
@@ -126,29 +134,44 @@ def build(args, out):
     skin.masks(o.data, L, L[8, 2] - 0.06, boy)
     boy_body.dust(o.data, joints)
     projection = skin_from_target.bind(o.data, L, out / "projection")
-    o.data.materials[0] = skin.skin(L, boy, projection)
+    o.data.materials[0] = skin.skin(L, boy, projection, finish=finish)
     if args.stage in ("export", "bake"):
         import bake
         import coils
+        import tufts
 
         o.modifiers.clear()
         bpy.context.view_layer.update()
-        growth = coils.groom(strands.surface(o), L, beard=boy.BEARD)
-        coils.undercoat(o, L, growth=growth)
+        growth = boy_game.curls(strands.surface(o), L)
+        inner_brow = 0.32
+        coils.undercoat(o, L, growth=growth, inner_brow=inner_brow, tufts=tufts)
         bake.unwrap(o, 14062)
         o.data.materials[0] = bake.maps(o, out, args.size, boy)
         if args.stage == "bake":
             return
     sc["fixation"] = (0, -1.6, 1.16)
     if args.stage == "export":
-        import boy_game
         import game
         import rig
 
         arm, _ = rig.create(sc, out, joints, boy, retarget=False)
         eyes.portrait(sc, H, L, f, o, boy)
-        strands.brows(sc, o, L, boy.BROW_DENSITY)
-        groom = coils.build(o, L, out, args.level, growth=growth, batch=True)
+        brow = L.copy()
+        # Ease the inner ends up and the high point down.
+        brow[17:27, 2] += np.array([0, 0, -1, 0, 2, 2, 0, -1, 0, 0]) * 0.001
+        strands.brows(sc, o, brow, boy.BROW_DENSITY)
+        groom = coils.build(
+            o,
+            L,
+            out,
+            args.level,
+            growth=growth,
+            batch=True,
+            brow_width=0.50,
+            inner_brow=inner_brow,
+            tufts=tufts,
+            pigment=(0.230, 0.209, 0.207),
+        )
         arm.scale = (1.27 / max(v.co.z for v in groom.data.vertices),) * 3
         stand = boy_game.standing_clip(sc, arm)
         game.build(

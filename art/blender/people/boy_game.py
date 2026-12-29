@@ -80,9 +80,9 @@ def standing_clip(sc, arm):
 def resting_pose(arm):
     for side, sign in (("l", 1), ("r", -1)):
         for src, end, target in [
-            ("upperarm", "lowerarm", (0.165 * sign, 0.011, 0.817)),
-            ("lowerarm", "hand", (0.192 * sign, -0.020, 0.61)),
-            ("hand", "middle_01", (0.190 * sign, -0.023, 0.55)),
+            ("upperarm", "lowerarm", (0.160 * sign, 0.020, 0.817)),
+            ("lowerarm", "hand", (0.181 * sign, -0.028, 0.61)),
+            ("hand", "middle_01", (0.183 * sign, -0.033, 0.55)),
         ]:
             bone = arm.pose.bones[src + "_" + side]
             marker = arm.pose.bones[end + "_" + side]
@@ -115,22 +115,173 @@ def relax(bones, side, sign):
     along = (bones["middle_01_" + side].head - wrist.head).normalized()
     across = bones["index_01_" + side].head - bones["pinky_01_" + side].head
     back = sign * across.cross(along).normalized()
-    target = Vector((sign * 0.68, -0.73, 0))
+    target = Vector((sign * 0.94, -0.34, 0))
     angle = np.arctan2(along.dot(back.cross(target)), back.dot(target))
     rotate(wrist, along, angle)
     thumb = bones["thumb_01_" + side]
     tip = bones["thumb_03_" + side].head
     thumb_dir = tip - thumb.head
-    fold = thumb_dir.rotation_difference(Vector((-0.15 * sign, -0.31, -1.0)))
-    rotate(thumb, fold.axis, fold.angle * 0.83)
-    across = bones["index_01_" + side].head - bones["pinky_01_" + side].head
+    fold = thumb_dir.rotation_difference(Vector((-0.11 * sign, -0.23, -1.0)))
+    rotate(thumb, fold.axis, fold.angle * 0.92)
+    across = (
+        bones["index_01_" + side].head - bones["pinky_01_" + side].head
+    ).normalized()
+    # Start each finger near parallel to the middle of the palm. Let the
+    # shorter fingers turn in a little more as the hand hangs loose.
     for index, finger in enumerate(("index", "middle", "ring", "pinky")):
-        for n, bend in enumerate((0.09, 0.24, 0.12), 1):
-            rotate(
-                bones[f"{finger}_0{n}_{side}"],
-                across,
-                -sign * bend * (1 + index * 0.32),
-            )
+        curl = 1 + 0.19 * index
+        tip = along + (index - 1.5) * 0.052 * across
+        for n, bend in enumerate((0.14, 0.32, 0.16), 1):
+            bone = bones[f"{finger}_0{n}_{side}"]
+            if n < 3:
+                next_joint = bones[f"{finger}_0{n + 1}_{side}"].head
+                tip = Quaternion(across, -sign * bend * curl) @ tip
+                aim = (next_joint - bone.head).rotation_difference(tip)
+                rotate(bone, aim.axis, aim.angle)
+            else:
+                rotate(bone, across, -sign * bend * curl)
+
+
+LID_RELEASE = 0.14
+
+
+def alert():
+    """Release the portrait's partial blink for the game camera."""
+    import face
+
+    return (
+        -LID_RELEASE
+        * model.swap(face.delta("eyeBlink_L") + face.delta("eyeBlink_R"))
+        / 1000
+    )
+
+
+def complexion(g, v, landmarks, colour, height, roughness):
+    """Replace stretched portrait texels where the cheek turns away from the lens."""
+    eye = landmarks[36:48].mean(0)
+    x, y, z = (g.n("SeparateXYZ", k, Vector=v) for k in range(3))
+    signed_x = x
+    x = g.ma("ABSOLUTE", x)
+    y = g.add(y, -eye[1])
+    z = g.add(z, -eye[2])
+    # Keep the scratch at the front. The whole jaw and the strip in front
+    # of the ear share the outer cheek colour, with only fine pore relief.
+    side = g.mul(g.step(0.012, 0.034, y), g.step(0.078, 0.053, y))
+    side = g.mul(side, g.step(0.036, 0.054, x))
+    jaw = g.mul(g.step(-0.041, -0.062, z), g.step(0.020, 0.041, x))
+    jaw = g.mul(jaw, g.step(0.085, 0.048, y))
+    flank = g.ma("MAXIMUM", side, jaw)
+    flank = g.mul(flank, g.mul(g.step(-0.114, -0.081, z), g.step(0.038, 0.006, z)))
+    flank = g.mul(flank, g.step(0.92, 0.21, g.at("ear")))
+    colour = g.mix(flank, colour, (0.100, 0.034, 0.018))
+    front = g.step(0.069, 0.018, y)
+    fore = g.mul(front, g.step(0.021, 0.039, z))
+    colour = g.mix(g.mul(fore, 0.80), colour, (0.132, 0.049, 0.035))
+    chin = g.mul(front, g.step(0.047, 0.018, x))
+    chin = g.mul(chin, g.mul(g.step(-0.066, -0.074, z), g.step(-0.106, -0.088, z)))
+    colour = g.mix(g.mul(chin, 0.74), colour, (0.178, 0.072, 0.044))
+    lip = g.at("lip")
+    # In the drawing the rolled lower lip is only a little bluer than
+    # the chin. Keep the warm channels and the upper lip unchanged.
+    seam = (landmarks[62, 2] + landmarks[66, 2]) * 0.5 - eye[2]
+    lower = g.mul(lip, g.step(seam + 0.0003, seam - 0.0016, z))
+    colour = g.mix(lower, colour, g.stretch(colour, 1, 1, 0.66))
+    region = g.ma("MAXIMUM", flank, g.ma("MAXIMUM", fore, chin))
+    grain = g.add(g.noise(v, 0.0013), -0.5)
+    colour = g.n(
+        "VectorMath",
+        0,
+        {"operation": "SCALE"},
+        _0=colour,
+        Scale=g.add(1, g.mul(0.21, g.mul(grain, region))),
+    )
+
+    def blend(mask, a, b):
+        return g.add(a, g.mul(mask, g.ma("SUBTRACT", b, a)))
+
+    height = blend(region, height, g.mul(grain, 0.23))
+    height = g.mul(height, g.add(1, g.mul(lip, -0.65)))
+    roughness = blend(g.mul(region, 0.85), roughness, 0.49)
+    roughness = g.add(roughness, g.mul(g.mul(region, grain), 0.17))
+    roughness = blend(lip, roughness, g.add(0.47, g.mul(g.at("lipin"), -0.14)))
+    # Tiny raised marks above the right brow and a short healed nick at
+    # its tail. They catch the key as the head turns.
+    for cx, cz, width, length in (
+        (-0.019, 0.049, 0.0011, 0.0010),
+        (-0.013, 0.046, 0.0008, 0.0007),
+        (-0.042, 0.026, 0.0008, 0.0031),
+    ):
+        dz = g.add(z, -cz)
+        dx = g.add(signed_x, -cx, g.mul(dz, -0.36))
+        d = g.add(g.mul(g.mul(dx, dx), width**-2), g.mul(g.mul(dz, dz), length**-2))
+        mark = g.mul(front, g.step(1.0, 0, d))
+        height = g.add(height, g.mul(mark, 0.18))
+        colour = g.mix(g.mul(mark, 0.32), colour, (0.22, 0.089, 0.052))
+    # A pore is smaller than a body texel. Keep the broad colour changes,
+    # palm and dust, but attenuate fine relief before sampling the atlas.
+    body = g.ma("SUBTRACT", 1, g.at("face"))
+    warm = g.noise(v, 0.043, 1.0)
+    base = g.mix(warm, (0.106, 0.041, 0.020), (0.146, 0.062, 0.031))
+    base = g.mix(g.mul(0.25, g.at("knuckle")), base, (0.075, 0.026, 0.014))
+    palm = g.at("palm")
+    base = g.mix(g.mul(0.86, palm), base, (0.284, 0.127, 0.094))
+    base = g.mix(g.mul(0.54, g.at("dust")), base, (0.389, 0.175, 0.079))
+    colour = g.mix(g.mul(0.85, body), colour, base)
+    # The three palm folds and joint creases in skin.skin are wider than
+    # pores. Retain more of their relief in the palm and on the knuckles.
+    hand = g.ma("MAXIMUM", g.at("knuckle"), palm)
+    arm = g.step(0.20, 0.31, x)
+    keep = g.add(1, g.mul(body, -0.86), g.mul(arm, 0.18), g.mul(hand, 0.28))
+    height = g.add(g.mul(height, keep), g.mul(g.mul(grain, arm), 0.13))
+    roughness = blend(g.mul(body, 0.83), roughness, g.add(0.50, g.mul(0.09, warm)))
+    return colour, height, roughness
+
+
+def curls(surface, landmarks):
+    """Match the crown against the front outline and grow sparse, short temples."""
+    import coils
+
+    roots, beard, _ = coils.groom(surface, landmarks)
+    x, y, z = (surface[0] - landmarks[36:48].mean(0)).T
+    # Signed distance into the curls. At the side of the forehead the
+    # perimeter turns down, so measure from the temple instead of the brow.
+    front = z - 0.088 + 0.019 * (x / 0.058) ** 2
+    side = y - 0.053 + 0.28 * (z - 0.028)
+    edge = np.maximum(front, side)
+    ripple = 0.0028 * np.sin(476 * x + 238 * y - z * 185)
+    ripple += 0.0021 * np.cos(219 * x - 730 * y + 467 * z)
+    edge += ripple
+    fringe = smooth(-0.016, 0.014, edge)
+    # Continue the hair over the ear without growing on the ear itself.
+    above_ear = smooth(0.003, 0.016, z) * smooth(0.050, 0.065, y)
+    bridge = above_ear * smooth(0.124, 0.107, y)
+    rim = smooth(0.068, 0.075, abs(x)) * smooth(0.018, 0.011, z)
+    rim *= smooth(0.057, 0.068, y) * smooth(0.127, 0.111, y)
+    roots = np.maximum(roots, bridge) * (1 - rim)
+    roots *= 1 - (1 - fringe) * smooth(0.081, 0.055, y)
+    # Carry the short fringe past the denser portrait hairline.
+    down = smooth(-0.024, 0.003, edge) * smooth(0.0, 0.023, z)
+    roots = np.maximum(roots, 0.58 * down * smooth(0.070, 0.046, y))
+    # Continue the temple down in front of the ear. The taper widens
+    # into the hair above the ear rather than ending in a separate spot.
+    temple = smooth(0.042, 0.058, abs(x)) * smooth(0.093, 0.072, y)
+    front_edge = 0.046 - 0.27 * z + 0.58 * ripple
+    lower_edge = -0.010 + 1.04 * abs(y - 0.056) + 0.46 * ripple
+    point = smooth(front_edge - 0.010, front_edge + 0.013, y)
+    point *= smooth(lower_edge - 0.006, lower_edge + 0.015, z)
+    point *= smooth(0.068, 0.039, z) * temple * (1 - rim)
+    roots = np.maximum(roots, 0.85 * point)
+    # The rendered fibres reach about four fifths of this height. Keep
+    # short uneven tips at the hairline and a round, broken silhouette.
+    length = 0.004 + 0.010 * smooth(-0.018, 0.040, z)
+    length += 0.010 * smooth(0.007, 0.086, z)
+    length += 0.002 * np.sin(391 * x + 386 * y + 257 * z)
+    # Keep the front 11 mm flush with the scalp. Only the short hooks
+    # continue to the forehead. Take a few millimetres off above each ear.
+    length *= smooth(0.009, 0.022, edge)
+    length *= 1 - 0.23 * smooth(0.052, 0.073, abs(x)) * smooth(0.091, 0.040, z)
+    length = 0.001 + smooth(0.04, 0.97, roots) * length
+    return roots, beard, length
 
 
 def shapes(H, names, level, out):
@@ -144,7 +295,16 @@ def shapes(H, names, level, out):
     # the standard names, with no extra target to fire or double-count in game.
     weights = {k: v for k, v in boy_laugh.WEIGHTS.items() if k in names}
     neutral = boy_body.PIVOT + (H - boy_body.PIVOT) / boy_body.HEAD_SCALE
-    residual = boy.laugh(neutral) - sum(deltas[k] * w for k, w in weights.items())
+    # Both locomotion clips start from the open lids. Release that offset
+    # for the fitted laugh and take up its travel in a full blink.
+    lift = alert()
+    for side in "LR":
+        deltas["eyeBlink_" + side] *= 1 + LID_RELEASE
+    residual = (
+        boy.laugh(neutral - lift)
+        - lift
+        - sum(deltas[k] * w for k, w in weights.items())
+    )
     energy = sum(w * w for w in weights.values())
     for key, w in weights.items():
         deltas[key] += residual * (w / energy)
@@ -187,6 +347,8 @@ def outfit(clothes, arm, level):
             budget = (0, 2250, 826, 282) if obj == clothes[0] else (0, 168, 76, 30)
             reduce(obj, budget[level])
     fabric, knot, fringe, cord = clothes
+    if not level:
+        reduce(cord, 490)
     pieces = [knot, fringe]
     if level:
         # On distant rigs, tint the cord in the cloth draw using a
