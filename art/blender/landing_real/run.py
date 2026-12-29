@@ -59,7 +59,7 @@ def check(file, entry):
         raise ValueError(f"Bad scan {file.name}")
 
 
-def lock(out, shared, dad=False):
+def lock(out, shared, dad=False, web=False):
     """Seal only the deliverables, after the final labels and reports are written."""
     files = [
         out / name
@@ -78,9 +78,11 @@ def lock(out, shared, dad=False):
         files.extend(sorted(out.glob(pattern)))
     if dad:
         files.append(out / "dad_with_paddle.glb")
-    if shared:
+    for package, enabled in (("shared", shared), ("web", web)):
+        if not enabled:
+            continue
         for pattern in ("*.glb", "*.json", "*.ktx2", "cycles_sky.exr"):
-            files.extend(sorted((out / "shared").glob(pattern)))
+            files.extend(sorted((out / package).glob(pattern)))
     with (out / "locked.sha256").open("w") as manifest:
         for file in files:
             with file.open("rb") as f:
@@ -100,6 +102,8 @@ def main():
     parser.add_argument("--samples", type=int, default=24)
     parser.add_argument("--scans-only", action="store_true")
     parser.add_argument("--shared", action="store_true", help="Also write external KTX2 textures and meshopt GLBs")
+    parser.add_argument("--web", action="store_true", help="Build both shared folders, including the web texture set")
+    parser.add_argument("--bench", type=Path, help="With --web, compare both sets using the release rpg-look binary")
     parser.add_argument(
         "--dad", type=Path, help="Copy the seated Dad GLB with a local paddle pivot and use it in Cycles"
     )
@@ -107,6 +111,9 @@ def main():
         "--reuse-terrain", action="store_true", help="Reuse a completed bake for camera or prop iterations"
     )
     args = parser.parse_args()
+    if args.bench and not args.web:
+        parser.error("--bench requires --web")
+    args.shared |= args.web
     if args.shared and sys.version_info < (3, 14):
         parser.error("--shared requires Python 3.14 for compression.zstd")
     if args.shared and not shutil.which("gltfpack"):
@@ -177,7 +184,13 @@ def main():
         import footprint
 
         footprint.measure(out / "shared")
-    lock(out, args.shared, bool(args.dad))
+    if args.web:
+        import web
+
+        web.build(out)
+        if args.bench:
+            blender("web.py", "--bench", args.bench.resolve())
+    lock(out, args.shared, bool(args.dad), args.web)
 
 
 if __name__ == "__main__":
