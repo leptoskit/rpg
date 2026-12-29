@@ -38,8 +38,9 @@ A clip stores each bone's turn inside its parent, so it fits any body with the s
 11. **Stand about.** An idle clip starts and ends in the last pose of `stop`, named by `rest`. The feet stay where `stop` left them. For most clips we take only what moves about the person's average, and lay it on that pose, because each person stands in their own way. With `own` the clip goes over to the person's own stance for the time between.
 12. **Share the arms.** Two people hold their arms in two ways, and a blend between their clips shows as a shrug. With `leaves` a clip starts with the arms of another clip's last pose, and with `joins` it ends with them. Trunk and legs stay as recorded.
 13. **Shorten a step.** `stride` draws a walk together along the way it goes, so a foot that stood still still does. `heels` lowers how far the heels lift and the feet roll, and the hips bob less. Contacts are read before that, from the recording as it is.
-14. **Breathe.** Markers hardly show a breath. `breaths` lifts chest and shoulders by hand, at a natural pace for the age.
-15. **Keep the arms out of the body.** The check uses rods for trunk and thighs, not the clothes, because the skin under clothes is cut away and the clothes move by themselves.
+14. **Turn a little.** No free recording has someone who stands and turns 45° or 90°: they all go half round, or turn as they walk. So head, back and arms come from a half turn and shrink with the angle, `share`, over a shorter time, `pace`. The steps are made by hand, in `steps`. They start in the feet of `stop` and end in the same feet, turned.
+15. **Breathe.** Markers hardly show a breath. `breaths` lifts chest and shoulders by hand, at a natural pace for the age.
+16. **Keep the arms out of the body.** The check uses rods for trunk and thighs, not the clothes, because the skin under clothes is cut away and the clothes move by themselves.
 
 **Sources that are not BVH.** The people of Notre Dame come as skin markers. `markers.py` finds the joints between them, and levels the floor from the places where they stood. The rigs of Ohio State rest at odd angles, and `sources.py` turns them to a T-pose from a moment where the person stands straight.
 
@@ -55,6 +56,8 @@ Kinder-Gator 2.0 is an optical capture at 120 Hz with toe joints. We read the ta
 | `stop` | child 007 | 1.22 s | 0.30 m | 0.5 / 0.3 mm | 14.4 kB |
 | `turn_left`, 180° | child 007 | 1.50 s | on the spot | 2.0 / 0.4 mm | 16.3 kB |
 | `turn_right`, 180° | the same, mirrored | 1.50 s | on the spot | 2.0 / 0.3 mm | 16.3 kB |
+| `turn_left_45`, `turn_right_45` | child 007, the steps by hand | 1.10 s | on the spot | 0.1 mm worst | 13.7 kB each |
+| `turn_left_90`, `turn_right_90` | the same | 1.45 s | on the spot | 0.3 mm worst | 16.0 kB each |
 | `sit_down` | adult AB01, Notre Dame | 1.96 s | 0.18 m back | 0.2 / 0.2 mm | 31.7 kB |
 | `sit`, loop | the same, with the back, head and arms of child 001 | 8.00 s | on the spot | 0.0 / 0.0 mm | 45.9 kB |
 | `get_up` | adult AB01, Notre Dame | 1.81 s | 0.20 m | 0.1 / 0.1 mm | 30.0 kB |
@@ -70,7 +73,7 @@ Kinder-Gator 2.0 is an optical capture at 120 Hz with toe joints. We read the ta
 
 The slide is that of a flat foot on his skin, read back from the file. No sole goes more than 2.7 mm under the floor.
 
-**How they join.** `set_off` ends and `stop` starts as the left heel comes down, which is the first frame of `walk`. Go from `set_off` to the start of `walk`, and leave `walk` at its end for `stop`. A turn of less than 180° has no clip yet. `sit_down`, `sit` and `get_up` share one pose, and so do `crouch_down`, `crouch` and `crouch_up`: any of them can be left at its end for the next. No bone jumps more than 4°. Stand him with his back to the seat, 0.18 m in front of where his hips will be.
+**How they join.** `set_off` ends and `stop` starts as the left heel comes down, which is the first frame of `walk`. Go from `set_off` to the start of `walk`, and leave `walk` at its end for `stop`. The turns of 45° and 90° start and end in the pose of `stop` to within half a degree, so any idle, or another turn, can follow at once. For a half turn, two of 90° keep the feet cleaner than `turn_left` and `turn_right`. `sit_down`, `sit` and `get_up` share one pose, and so do `crouch_down`, `crouch` and `crouch_up`: any of them can be left at its end for the next. No bone jumps more than 4°. Stand him with his back to the seat, 0.18 m in front of where his hips will be.
 
 The five idles all start and end where `stop` ends. Play `idle` most of the time and one of the others now and then, each once through.
 
@@ -80,7 +83,8 @@ The five idles all start and end where `stop` ends. Play `idle` most of the time
 - the whole arm scratch in `idle_scratch_arm`, both arms and the look down at it. Child 005 only stands and shifts;
 - where the hands land in `idle_scratch_leg`, and the strokes. The person in the recording bends down to her foot with both hands;
 - the feet in `sit`: the left one swings twice, then the right one moves a little;
-- the feet in every idle, which stand as `stop` left them.
+- the feet in every idle, which stand as `stop` left them;
+- every step of the turns of 45° and 90°.
 
 **Hands.** Labels `hand_l` and `hand_r` say when a hand bears on something. In `pick_up` the right hand is on the ground from 1.38 s to 1.52 s and closes there; attach the thing at 1.45 s.
 
@@ -93,7 +97,8 @@ The five idles all start and end where `stop` ends. Play `idle` most of the time
 - The face and eyes do not move.
 - When he bends down to scratch his leg, his back is nearly level. The recorded woman bends from the hips, and a child would sooner lift the leg.
 - In the idles only the heels and balls of the feet are held. His toes never curl or spread.
-- Both turns are the same recording, so they match like a mirror.
+- Turns to the left and to the right are the same recording, so they match like a mirror.
+- In the turns of 180° his heels come 21 mm into each other for a moment, at 0.93 s. He stands narrower than the child who was recorded.
 - The cloth hangs from the bones and does not swing.
 - When he crouches he keeps his heels down, as children do. The grown-up in the recording stood on his toes.
 - When he sits, the cloth over his lap has nothing under it and keeps the shape of a skirt.
@@ -113,6 +118,8 @@ The five idles all start and end where `stop` ends. Play `idle` most of the time
 | `idle_look`, loop | Male 1 | 15.50 s | on the spot | 0.1 / 0.1 mm | 89.1 kB |
 | `turn_left`, 180° | AB01, Notre Dame | 3.05 s | on the spot | 2.1 / 0.4 mm | 25.2 kB |
 | `turn_right`, 180° | AB01 | 3.10 s | 0.08 m | 0.8 / 0.2 mm | 25.2 kB |
+| `turn_left_45`, `turn_right_45` | AB01, the steps by hand | 1.30 s | on the spot | 0.2 mm worst | 14.8 kB each |
+| `turn_left_90`, `turn_right_90` | the same | 1.90 s | on the spot | 0.2 mm worst | 18.5 kB each |
 | `sit_down` | AB01 | 1.96 s | 0.26 m back | 0.3 / 0.2 mm | 31.7 kB |
 | `sit`, loop | AB01, with the back, head and arms of Male 1 | 9.00 s | on the spot | 0.2 / 0.1 mm | 52.8 kB |
 | `sit_look`, loop | the same | 9.00 s | on the spot | 0.1 / 0.1 mm | 54.9 kB |

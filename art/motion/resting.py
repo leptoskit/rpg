@@ -5,7 +5,7 @@ where that one left them. So any of them can follow it, or each other.
 """
 
 import numpy as np
-from retarget import X, Y, about_y, mean_turn, mix
+from retarget import X, Y, about_y, mean_turn, mix, yaw
 from scipy.ndimage import gaussian_filter1d
 from scipy.spatial.transform import Rotation
 from skeleton import SIDES, smooth
@@ -23,6 +23,7 @@ class Pose:
         self.at = {name: at[0, i] for name, i in body.index.items()}
         self.middle = (self.at["thigh_l"] + self.at["thigh_r"]) / 2
         self.ankles = (self.at["foot_l"] + self.at["foot_r"]) / 2
+        self.side = about_y(yaw(self.turn["pelvis"] @ body.rot("pelvis").T)) @ X
 
 
 def rested(pose, body, turns, middle, feet, knees, clock, seconds, own):
