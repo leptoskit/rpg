@@ -391,9 +391,9 @@ def kit_layout(house):
 # --- Output --------------------------------------------------------------
 
 
-def materials(folder, state, grey=False):
-    """The two shared materials and the painted wall's own."""
-    for name in v.MATERIALS:
+def materials(folder, state="half", grey=False, names=("earth", "palm", "painted")):
+    """The shared materials a building asks for, and the painted wall's own."""
+    for name in names:
         if grey:
             material = bpy.data.materials.new(name)
             material.use_nodes = True
@@ -402,7 +402,7 @@ def materials(folder, state, grey=False):
             shader.inputs["Roughness"].default_value = 0.9
             continue
         file = f"painted_{state}" if name == "painted" else name
-        kit.pbr_material(name, kit.load_maps(file, folder), cutout=name == "palm")
+        kit.pbr_material(name, kit.load_maps(file, folder), cutout=name in ("palm", "craft"))
 
 
 def export(objects, path, images=True):

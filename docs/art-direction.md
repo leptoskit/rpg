@@ -89,7 +89,9 @@ All starting values, to be replaced by measured ones.
 ### People
 
 - **Real proportions.** Take height, head size, hands and feet from measured tables for the person's age, build and region. An adult is about 7.5 heads tall and an eight-year-old between 6 and 6.5. Hands and feet are life-size.
-- **Real faces.** Build each face from several photographs of real people from named regions, and never as one private person's likeness. Real faces are uneven. Give no two family members the same head with a new texture.
+- **Real faces.** Build each face from several photographs of real people from named regions. It must never be a real person's likeness, private or public, and that includes actors and musicians. Real faces are uneven. Give no two family members the same head with a new texture.
+- **The boy keeps his face.** The owner likes the face of the first model of him. The realistic boy is that same boy.
+- **Mouths are built, not painted.** Teeth are separate, slightly uneven and right for the person's age: at eight, big new front teeth beside small milk teeth, perhaps with a gap. They sit in gums, shine because they are wet, are never pure white, and have real darkness behind them. **Judge every speaking character smiling as well as neutral**, close up, in both gates.
 - **Skin is not a colour.** It has pores, fine hair, oil, veins, scars and a thin wet line at the eye. See [skin](#skin).
 - **Hair is strands.** Model partings, edges and regrowth as they really grow. [Code My Crown](https://www.unilever.com/files/code-my-crown-dove-unilever-guide.pdf), a free guide to modelling Black hair for games, is required reading before starting any hair. Check its licence before using any of its files.
 - **Each main character is recognisable in solid black**, by posture, hair, cloth and what they carry. Test the elder, mum, dad and the boy side by side.

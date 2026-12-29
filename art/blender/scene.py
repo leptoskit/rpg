@@ -47,6 +47,17 @@ LIGHT = {
         "haze": ("DCE3DE", 2600),
     }
     | {"zenith": "5E93C4", "horizon": "DCE3DE", "cloud": "F2F3EE"},
+    # Half past three. Between the table's noon and golden hour, and ours to judge.
+    "afternoon": {
+        "sun": "FFE0B4",
+        "power": 4.3,
+        "height": 33,
+        "azimuth": 246,
+        "fill": 1.25,
+        "bounce": 1.15,
+        "haze": ("E3D9BE", 2400),
+    }
+    | {"zenith": "6190BC", "horizon": "EFE2C2", "cloud": "F6EBD6"},
 }
 
 # name: (model, light, eye, look at, lens as vertical degrees, size, figures)
@@ -138,12 +149,28 @@ def haze_group(color, reach):
 
 def through_haze(material, group):
     nodes, links = material.node_tree.nodes, material.node_tree.links
+    if material.name.startswith("Forest leaves"):
+        # These pictures do not trace rays, so nothing stands between a leaf and the sky. A leaf deep in
+        # a crown would mirror the whole blue zenith and lose its green. Its neighbours hide most of that.
+        nodes["Principled BSDF"].inputs["Specular IOR Level"].default_value = 0.06
     out = next(n for n in nodes if n.type == "OUTPUT_MATERIAL")
     source = out.inputs[0].links[0].from_socket
     node = nodes.new("ShaderNodeGroup")
     node.node_tree = group
     links.new(source, node.inputs[0])
     links.new(node.outputs[0], out.inputs[0])
+    shader = source.node
+    if shader.type == "BSDF_PRINCIPLED" and shader.inputs["Alpha"].links:
+        # The air in front of a hole in a leaf is the air behind it. Cut the hole last.
+        alpha = shader.inputs["Alpha"].links[0]
+        solid = alpha.from_socket
+        links.remove(alpha)
+        shader.inputs["Alpha"].default_value = 1
+        cut, clear = nodes.new("ShaderNodeMixShader"), nodes.new("ShaderNodeBsdfTransparent")
+        links.new(solid, cut.inputs[0])
+        links.new(clear.outputs[0], cut.inputs[1])
+        links.new(node.outputs[0], cut.inputs[2])
+        links.new(cut.outputs[0], out.inputs[0])
 
 
 def flat(name, color, rough=0.9):

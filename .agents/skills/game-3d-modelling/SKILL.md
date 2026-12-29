@@ -65,9 +65,10 @@ The goal is photoreal. Shapes, colours and proportions come from [docs/art-direc
 
 ## People
 
-- Sculpt from several real people from named places, and no single private person's likeness. Real proportions, life-size hands and feet, uneven faces.
+- Sculpt from several real people from named places. The result must not be any real person's likeness, private or public. Real proportions, life-size hands and feet, uneven faces.
 - Set the average skin colour from the palette, not from a photograph. Take pores, creases and marks from scans. Palms, soles, lips and knuckles differ.
 - Eyes need a wet line at the lid, a cornea with its own highlight, and an iris behind it.
+- Teeth are separate meshes, slightly uneven and right for the age, set in gums, with a wet highlight. Model the tongue and the dark inside of the mouth. Render every speaking head smiling, talking and neutral.
 - Spend time on the roughness map. It is what makes dark skin read.
 - Hair is strands, drawn as cards with real partings, edges and regrowth. Read [Code My Crown](https://www.unilever.com/files/code-my-crown-dove-unilever-guide.pdf) before you begin.
 - **Rig:** at most 75 bones for main characters and 55 for villagers. Same bone names and A-pose for everyone, so that they can share animation.
@@ -104,6 +105,7 @@ Do this from the first character, even before fighting exists. It is cheap now a
 - [ ] Triangles, materials, texture sizes and bones are listed, and within budget.
 - [ ] LODs change without a visible jump.
 - [ ] Bending joints were tested in the four poses.
+- [ ] A speaking head was judged smiling as well as neutral, close up.
 - [ ] Characters have the second UV set and the cut loops.
 - [ ] Period and place were checked against [the "never" list](../../../docs/art-direction.md#never-on-this-coast): no savanna, zinc or plastic in the home village, and no wave-pattern pavement in Lisbon. Anything [out of period](../../../docs/art-direction.md#out-of-period-by-default) is there on purpose, and you said why.
 - [ ] Source, licence, author and hash are in the manifest.

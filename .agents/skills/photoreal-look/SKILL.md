@@ -19,7 +19,7 @@ Render at the target's camera, with the interface off, and **open the image**. D
 4. **Look at the ground contact** under feet, pots and posts. Things should darken, dent and dirty what they touch.
 5. **Look at the edges.** Razor-sharp, dead straight, or showing polygons?
 6. **Look at the air.** Is the distance softened, and does haze glow towards the sun?
-7. **Look at every face**, in colour and in grey. Can you see brow, cheek and jaw? Does the head stand out from what is behind it?
+7. **Look at every face**, in colour and in grey. Can you see brow, cheek and jaw? Does the head stand out from what is behind it? If the person speaks, look again while they smile: teeth, gums and the dark behind them.
 8. **Shrink it to 160 pixels wide.** Can you name the place and the focus?
 9. **Watch two seconds of it moving.** Anything that shimmers, crawls or stands still when the wind blows is wrong.
 10. **Run the numbered rules** in the art direction, with an eyedropper where they give a number.

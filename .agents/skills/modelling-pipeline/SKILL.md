@@ -56,9 +56,14 @@ blend art/blender/scene.py -- out/art/home out/look --shots hut_gold
 - **Place parts, then let `House` join them.** `house.place(part, origin, turn)` puts down walls, corners, doors, roof lengths, posts and benches. `house.build()` bends the whole house by the same slow noise, so the joints stay closed and no two walls match. A new `seed` gives a new house.
 - **Vertex colour carries what belongs to one house**: occlusion, the ground's colour on the lowest 20 cm, soot (`house.smoke`) and trodden earth (`house.paths`). The sheets carry only what every house shares.
 - **A new surface is a strip**, not a new texture. Strips tile every 4 m along U. Paint one in `surfaces.py` and bake it alone with `--only NAME`.
-- **Undersides need help in the engine.** Almost no light comes from below, so a roof's underside and a cut end turn black. `village.py` leans their normals towards the horizon.
+- **Do not bend normals to hide missing light.** The engine has no light from below yet, so a roof's underside and a cut end turn black, and `village.py` leans their normals towards the horizon to hide it. In a rebuild, leave normals true and list the black underside as the renderer's difference.
 - **Judge from 1.2 m, the boy's eye height.** Then look at the `black_` and `lod` pictures.
 - **Furnish it with `belongings()`**, a separate mesh, so the house keeps its budget and the things can move.
+- **The kit also makes** carved posts, clay feet, drums, stools, pegs, canoes, paddles, nets and logs. `mats`, `ceiling` and `verge` take any roof profile. `House.lift` raises a ridge along its length, and `place(warp=…)` pushes one part out of line.
+- **A place in the village**, such as the Shed or the Landing, is a script like `shed.py`. `places.py` stands it on the real map with the home, the trees and the plants. Rebuild both with `python3 art/village_places.py out/art`.
+- **`craft` is a third sheet**, for wood that is carved or floats, nets, traps and mud. It is a stand-in like the other two: sharing one sheet is why posts, stools and poles have the same grain.
+- **Keep ground off a strip's edges.** Fold V between 0.04 and 0.96, not 0 and 1. A small mip mixes a strip with its neighbour and draws a line every metre. Blender's pictures do not show it. The engine does.
+- **Make a net from cord near the player**, and use a sheet with holes only far off. There, give the holes a little alpha. Far off, a mip shows the average. Clear holes pull it under the cut-off and the net vanishes or breaks into rags. At about 0.4 it closes into cloth instead.
 
 ## 2. Look
 
@@ -115,5 +120,6 @@ It prints draws, instances, triangles and clips. Check them against the budget. 
 | A part is missing or see-through | Its winding is inside out. Set `flip` on the patch |
 | Nearly black metal | Its base colour is too dark. Metal has no diffuse colour, so start iron at 0.2 linear |
 | Cut-out edges become solid cards | Either the PNG lost its alpha (`bpy.data.images.new` needs `alpha=True`) or gltfpack made the material opaque, because it cannot see alpha inside KTX2. `gpu_textures.py` prevents the second |
-| Walls turn olive or change colour through a doorway, in EEVEE | Its screen-space ray tracing. Turn it off. The engine has nothing like it |
-| Textures slide or strips bleed after gltfpack, which warned of an error in the texture coordinates | They repeat too far for 12 bits. Add `-vtf`. For a file with no textures inside, add `-kv` too, or it drops the coordinates |
+| Walls turn olive or change colour through a doorway, in EEVEE | Its screen-space ray tracing. Turn it off, or set `trace_max_roughness` to 0.12 so that only water uses it. The engine has nothing like it |
+| Leaves turn blue-white, and wet mud looks like steel | Without traced rays nothing blocks the sky's reflection, so every surface mirrors the whole sky. This is EEVEE's fault, not the material's. Check it in Cycles. Do not lower the specular level or roughen the mud to hide it |
+| Textures slide or strips bleed after gltfpack, which warned of an error in the texture coordinates | They repeat too far for 12 bits. Add `-vtf`. For a file with no textures inside, add `-kv` too, or it drops the coordinates. `-kv` also keeps a second vertex colour that no material uses yet |
