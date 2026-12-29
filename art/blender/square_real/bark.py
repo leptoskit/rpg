@@ -39,7 +39,13 @@ def bake(out):
             )
             colour[ids] += mask[..., None] * (patch - colour[ids])
     png(out / "ceiba_diff.png", colour)
+    # The donor crevices already have darker pigment. Keep micro-occlusion
+    # in proportion to the relief left on this smoother species.
+    depth = 0.25
+    arm = source("arm").copy()
+    arm[:, :, 0] = 1 - (1 - arm[:, :, 0]) * depth
+    png(out / "ceiba_arm.png", arm)
     n = source("nor_gl") * 2 - 1
-    n[:, :, :2] *= 0.25
+    n[:, :, :2] *= depth
     n /= np.linalg.norm(n, axis=-1, keepdims=True).clip(1e-6)
     png(out / "ceiba_nor_gl.png", n * 0.5 + 0.5)

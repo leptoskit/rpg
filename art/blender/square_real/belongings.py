@@ -57,7 +57,7 @@ def stool(wood, name, at, h, level, turn):
 
 def seeds(wood, base, level):
     b = Batch()
-    for piece in board.board(min(2, level)).pieces:
+    for piece in board.board(0 if level < 2 else 2).pieces:
         p = piece["points"]
         f = piece["faces"] + len(b.v)
         b.v.extend(p)
@@ -187,6 +187,7 @@ def broom(wood, level, rng):
 
 def build(out, level):
     rng = np.random.default_rng(942)
+    near = 0 if level == 1 else level
     wood = material("household wood", out, WOOD)
     for name, (x, y, z, angle) in shed.NODES.items():
         seat = name.startswith("seat_")
@@ -194,19 +195,21 @@ def build(out, level):
         node = place(link(name, None), (x, y, shed.STEP if seat else z), angle + 90 * person)
         if seat:
             node["seat_height_m"] = z - shed.STEP
-            stool(wood, name.replace("seat", "stool"), node.location, z - shed.STEP, level, angle + 11)
+            stool(wood, name.replace("seat", "stool"), node.location, z - shed.STEP, near, angle + 11)
         if name == "board":
             seeds(wood, node, level)
-    stool(wood, "stool_guest", (-5.53, 1.09, 0.10), 0.49, level, 29)
-    stool(wood, "stool_low", (-4.71, 1.75, 0.10), 0.37, level, -15)
-    drum(bpy.data.materials["peeled timber"], level)
+    stool(wood, "stool_guest", (-5.53, 1.09, 0.10), 0.49, near, 29)
+    stool(wood, "stool_low", (-4.71, 1.75, 0.10), 0.37, near, -15)
+    drum(bpy.data.materials["peeled timber"], near)
     broom(wood, level, rng)
     for i, at in enumerate(
         [(-1.18, -2.97, 0.18), (-2.48, -2.91, 0.18), (-5.84, 0.71, 0.1), stand(along(59, 1151)) + 1.75 * UP]
     ):
         b = Batch()
-        basket(b, np.zeros(3), 0.26, 0.32, level, rng)
+        basket(b, np.zeros(3), 0.26, 0.32, near if i < 3 else level, rng)
         place(b.make(f"basket_{i + 1}", wood), at)
+    # Weave density must not move fruit when the level changes.
+    rng = np.random.default_rng(1097)
     fruits = material("fallen fruit", rough=0.34)
     for j in range(12):
         point = stand(along(54, 1046) + rng.normal(0, 0.43, 2))

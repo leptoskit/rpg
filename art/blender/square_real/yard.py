@@ -87,7 +87,7 @@ def bake(out):
 
 
 def build(out, level):
-    n = [35, 16, 14, 8][level]
+    n = [34, 15, 14, 8][level]
     x, y = np.meshgrid(np.linspace(-12, 12, 6 * n + 1), np.linspace(-32, 8, 10 * n + 1))
     indices = np.arange(x.size).reshape(x.shape)
     v = indices[:-1, :-1].ravel()
@@ -140,10 +140,10 @@ def scatter(level):
         z = plan.ground(*points.T)
         for (x, y), h in list(zip(points, z))[: count // (level + 1)]:
             a = rng.uniform(0, 6.28)
-            length = 0.027 + 0.131 * rng.random() ** 1.85
-            width = length * rng.uniform(0.12, 0.27)
+            length = 0.025 + 0.108 * rng.random() ** 1.85
+            width = length * rng.uniform(0.085, 0.184)
             d, side = unit(a), unit(a + math.pi / 2)
-            color = srgb(rng.choice(["a36436", "b99768", "7e522e", "936029", "68432a", "56422e", "bd7f36"]))
+            color = srgb(rng.choice(["c88042", "d4ae67", "b77438", "ac7337", "a26028", "b99c55", "cc9136"]))
             fragment = rng.uniform(0.46, 0.92) if rng.random() < 0.63 else 1
             curl = rng.uniform(-0.043, 0.19)
             p = np.array([x, y, h + rng.uniform(0.001, 0.006)])
@@ -153,7 +153,8 @@ def scatter(level):
                 w = width * (0.048 + math.sin(t * math.pi) ** 0.69)
                 twist = side + plan.UP * (0.39 * math.sin(4.6 * t + a))
                 rows.append([c - w * twist + 0.22 * w * plan.UP, c, c + 0.87 * w * twist + 0.17 * w * plan.UP])
-            b.grid(rows, color * np.array([0.83, 1.13, 0.77])[:, None])
+            # Face the open blade upwards. A pale midrib survives at distance.
+            b.grid(np.asarray(rows)[:, ::-1], color * np.array([0.81, 1.45, 0.93])[:, None])
         b.make(name, litter, [*origin, float(plan.ground(*origin))])
     b = Batch()
     xy = rng.uniform([-12, -30], [8, -3], (5100 // (level + 1), 2))

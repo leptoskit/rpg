@@ -96,7 +96,7 @@ def scan(tree, out, key, smooth_bark=False):
     for kind in ("diff", "nor_gl", "arm"):
         tex = tree.nodes.new("ShaderNodeTexImage")
         source = path(out, key, kind)
-        if key == BARK and smooth_bark and kind != "arm":
+        if key == BARK and smooth_bark:
             source = out / f"ceiba_{kind}.png"
         elif key == BARK and kind == "diff":
             source = bark_colour(out)

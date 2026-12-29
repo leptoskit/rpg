@@ -36,6 +36,8 @@ Use `cycles_wide_honest.png` to judge bounced light. The art reference warms the
 
 The [ground material](../docs/engine-steps.md#the-grounds-masks-and-layers) uses the same wet response in `ground.json` and on every tile in `extras.ground`. Green already holds dry roughness in both the embedded 4K texture and the three shared layers. Mix roughness and colour by wetness, specular strength by wetness squared. Rebuild older bakes once without `--reuse-terrain` to get these maps.
 
+The normal map strength comes from the Cycles material. Each export checks it against `normalTexture.scale` before and after packing. Both audits list it by material under `normal_scales`.
+
 The plain glTF material carries the dry value in `KHR_materials_specular.specularFactor`. Thatch, green leaves, fallen leaves and wrack export the share left after their translucent lobe. The creek and pool shaders are Cycles references only.
 
 For a new place put `art/blender` and `art` on `sys.path`. Import meshes, scan materials, palm courses and ground layers from [place](blender/place). Use `place.surface.GROUND_RESPONSE` with the new mask and bounds. The Landing keeps its own light in `landing_real/frame.py`. Call `sky.bake(out)` only in a disposable scene because it resets Blender.
@@ -90,6 +92,10 @@ timeout 1200 python3 art/blender/square_real/compare.py "$out" --bench crates/rp
 Use `shared/look.json` on desktop and `web/look.json` on the web. Both load the same four meshes and 60 tiles. The web set starts at level 1. See [the pivots](../docs/places.md#what-moves-in-the-square) and [the plant kit](../docs/plants.md#square-kit).
 
 The [builder](blender/square_real/build.py) also accepts one stage at a time. Run `sky` and `bake` before rendering. Use `grey` to overlay the layout, `bare` to meter the clay in open sun, `tree` for the ground and crown, and `render` for the whole set. The sky meter integrates the upper half of the actual EXR. There is no change to clay colour for indirect rays. Compare `cycles_wide_sheet.png` and inspect `cycles_post.png`, `cycles_root.png`, `cycles_earth.png` and `cycles_opening.png`.
+
+Run `render --views approach crossing step` to walk from the tree to the game at the boy’s eye height, 1.15 m above the ground. Add `--level 1` to check the web mesh. The builder puts those pictures in `lod1/`. The full build pairs both levels in `cycles_approach_levels.png`, `cycles_crossing_levels.png` and `cycles_step_levels.png`.
+
+The final check compares the pivots of all 84 movable nodes across four levels. It also compares the great tree’s leaf positions, triangles, cutouts and wind data at levels 0 and 1. Run `run.py "$out" --finish` to repeat those checks, rebuild the web set and write new checksums.
 
 Run `render --no-bounce` to keep a second wide frame with zero bounces. The engine comparison draws the packed desktop and web models through [the look bench](../crates/rpg_look/README.md). Read `engine_wide_sheet.png`, `engine_post_sheet.png` and `engine_root_sheet.png` at full size. Only the wide camera has target art. The other two sheets keep it for context.
 

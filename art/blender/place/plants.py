@@ -10,6 +10,8 @@ from . import materials
 from .geometry import Batch, link, unit
 
 UP = np.array([0.0, 0.0, 1.0])
+# The tree already has its own trunk. Start the cutout at the first fork.
+THICKET = (0, 36, 256, 256)
 FAN = (0, 512, 512, 1024)
 SPRAY = (0, 256, 256, 512)
 BLADE = (512, 192, 704, 680)
@@ -74,6 +76,8 @@ def crown(b, g, base, size, rng, level, hero=False, spread=1, forest=False, twig
     """Clusters grow on the ends of real forks, leaving holes between them."""
     count = ([18, 15, 11, 8] if hero else [12, 10, 8, 6])[level]
     per = ([17, 13, 9, 5] if hero else [10, 7, 5, 3])[level]
+    # A vertical leader carries the forks above the end of the parent limb.
+    b.tube([base, base + UP * size * 0.64], [size * 0.024, size * 0.006], [0.63, 0.54, 0.38], 4, caps=False)
     for i in range(count):
         a = i * 2.4 + rng.uniform(-0.25, 0.25)
         joint = base + UP * size * (0.08 + 0.56 * i / count)
@@ -84,8 +88,9 @@ def crown(b, g, base, size, rng, level, hero=False, spread=1, forest=False, twig
             [joint, middle, tip],
             np.array([0.044, 0.025, 0.009]) * size * (0.46 if forest else 1),
             [0.72, 0.64, 0.48],
-            [10, 7, 5, 4][level],
+            [10, 7, 5, 4][level] if twigs else 3,
             0.6,
+            caps=twigs,
             rough=0.06,
         )
         for j in range(per):
@@ -94,6 +99,10 @@ def crown(b, g, base, size, rng, level, hero=False, spread=1, forest=False, twig
             fork = start + size * (unit(side) * rng.uniform(0.15, 0.42) + UP * rng.uniform(-0.24, 0.31))
             if twigs:
                 b.tube([start, fork], [0.011 * size, 0.002 * size], [0.68, 0.63, 0.46], 4, 0.65, caps=False)
+            elif forest and level < 3:
+                # Keep the silhouette connected in L1 with a tapered twig.
+                half = unit(side + math.pi / 2) * size * 0.008
+                b.grid([[start - half, start + half], [fork - half * 0.24, fork + half * 0.24]], [0.68, 0.63, 0.46])
             for k in range(([8, 7, 5, 4] if hero else [8, 6, 4, 3])[level]):
                 angle = side + k * 2.4
                 length = (
@@ -103,12 +112,13 @@ def crown(b, g, base, size, rng, level, hero=False, spread=1, forest=False, twig
                 )
                 # Neighbouring petioles share a fork. A crown has dense
                 # clumps, with daylight between them.
-                cluster = 1.13 if forest else 0.38
+                cluster = 0.16 if forest else 0.38
                 p = fork + cluster * length * (unit(angle) * rng.uniform(0.03, 0.46) + UP * rng.uniform(-0.32, 0.41))
                 color = np.array([0.49, 0.61, 0.41]) * rng.uniform(0.48, 1.37)
                 if forest:
                     color = 0.67 * color * [0.4, 0.47, 0.51] + np.array([0.069, 0.092, 0.083])
-                fan(g, p, angle, length, rng.uniform(-0.84, 1.03), color, FAN if hero or forest else SPRAY)
+                cell = THICKET if forest and length > 1.6 else FAN if hero or forest else SPRAY
+                fan(g, p, angle, length, rng.uniform(-0.84, 1.03), color, cell)
 
 
 def tree(level, seed):
@@ -116,21 +126,25 @@ def tree(level, seed):
     b, g = Batch(), Batch()
     height = rng.uniform(5.0, 8.0)
     base = np.array([rng.uniform(-0.9, 0.9), 0, height])
-    b.tube(
-        [[0, 0, -0.34], [0.11, 0.17, 0.52], base * 0.48, base, base + UP * 3],
-        [0.41, 0.26, 0.175, 0.114, 0.056],
-        [0.71, 0.65, 0.53],
-        9 - level,
-        0.56,
-        rough=0.09,
-    )
     if level == 3:
+        # The upper end is inside the foliage and the foot is buried.
+        b.tube([[0, 0, -0.34], base * 0.48, base + UP * 3], [0.36, 0.175, 0.056], [0.71, 0.65, 0.53], 4, caps=False)
         # Three intersecting groups of sprays, visible from every bearing.
         for i in range(3):
             h = unit(i * math.pi / 3) * 4.67
             mid = base - UP * 1.6 + unit(2.4 * i) * 0.86
-            g.grid([[mid - h, mid + h], [mid - h + UP * 8.4, mid + h + UP * 8.4]], [0.21, 0.29, 0.18], uv(FAN, 2, 2))
+            g.grid(
+                [[mid - h, mid + h], [mid - h + UP * 8.4, mid + h + UP * 8.4]], [0.21, 0.29, 0.18], uv(THICKET, 2, 2)
+            )
     else:
+        b.tube(
+            [[0, 0, -0.34], [0.11, 0.17, 0.52], base * 0.48, base, base + UP * 3],
+            [0.41, 0.26, 0.175, 0.114, 0.056],
+            [0.71, 0.65, 0.53],
+            9 - level,
+            0.56,
+            rough=0.09,
+        )
         crown(b, g, base, 5.41, rng, level, spread=0.692, forest=True)
     return b, g
 
@@ -165,10 +179,11 @@ def palm(level, seed):
         if level < 3:
             b.tube(path, np.linspace(0.066, 0.008, len(t)), [0.8, 0.69, 0.33], 5 if level == 0 else 3, caps=False)
         color = np.array([0.36, 0.48, 0.51]) * rng.uniform(0.54, 1.21)
-        if level == 0:
+        if level <= 1:
             # Two ranks of irregular, drooping pinnae on each side.
-            for j in range(102):
-                k = 0.085 + 0.905 * j / 102
+            pairs = 102 if level == 0 else 36
+            for j in range(pairs):
+                k = 0.085 + 0.905 * j / pairs
                 p = (
                     top
                     + k * reach * axis
@@ -180,7 +195,7 @@ def palm(level, seed):
                     shoulder = sign * side * length * 0.59 + axis * (0.14 + 0.25 * k)
                     mid = p + shoulder * 0.69 + UP * (0.115 * (j % 2) - 0.03)
                     tip = p + shoulder - UP * length * rng.uniform(0.54, 0.96)
-                    w = axis * rng.uniform(0.012, 0.026)
+                    w = axis * rng.uniform(0.012, 0.026) * (1 if level == 0 else 2.02)
                     g.grid(
                         [[p - w, p + w], [mid - w, mid + w], [tip - 0.06 * w, tip + 0.06 * w]], color, uv(BLADE, 2, 3)
                     )
@@ -191,13 +206,28 @@ def palm(level, seed):
                 color,
                 uv(FROND, 3, len(t)),
             )
-    # Spent fronds stay on the lower crown, broken and hanging down.
-    for i in range([9, 7, 5, 3][level]):
-        angle = i * 2.4
-        t = np.linspace(0, 1, 6 - level)
+    # Old fronds hang from separate heels. Some have lost their tips
+    # or an entire rank of leaflets. Leave the gaps open to the light.
+    dry = np.random.default_rng(seed + 305)
+    for i in range([8, 7, 5, 3][level]):
+        angle = i * 2.4 + dry.uniform(-0.42, 0.42)
         axis, side = unit(angle), unit(angle + math.pi / 2)
-        spine = top + np.outer(0.21 + t * (1.72 - t), axis) - np.outer(0.42 + 2.74 * t**1.49, UP)
-        g.grid([[q - 0.48 * side, q + 0.48 * side] for q in spine], [0.58, 0.218, 0.178], uv(FROND, 2, len(t)))
+        span = dry.uniform(0.57, 1.5)
+        drop = dry.uniform(1.7, 3.6)
+        stop = (1, 0.31, 0.73, 0.48, 1, 0.93, 0.28, 0.61)[i]
+        t = np.linspace(0, stop, 8 - level)
+        spine = top + np.outer(0.18 + t * (2.9 - 1.84 * t) * span, axis) - np.outer(0.34 + drop * t**1.39, UP)
+        spine += np.outer(t**2 * dry.uniform(-0.63, 0.63), side)
+        b.tube(spine, 0.036 * (1.03 - 0.88 * t), [0.63, 0.38, 0.21], 4, caps=False)
+        for hand in (-1, 1):
+            if i == 6 or (i in (1, 3, 5) and hand > 0):
+                continue
+            edge = spine + np.outer(0.29 + 0.34 * np.sin(math.pi * t), hand * side) - np.outer(t * 0.42, UP)
+            edge += np.outer(dry.uniform(-0.13, 0.16, len(t)), axis)
+            coords = uv(FROND, 3, len(t))[:, :2].copy()
+            coords[:, :, 0] = coords[:, ::-1, 0]
+            coords[:, :, 1] *= stop
+            g.grid(np.stack((spine, edge), axis=1), np.array([0.49, 0.226, 0.132]) * dry.uniform(0.57, 1.21), coords)
     for i in range([180, 90, 45, 16][level]):
         a = 2.4 * i
         h = (i + 0.5) / [180, 90, 45, 16][level]

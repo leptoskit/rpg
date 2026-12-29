@@ -136,8 +136,9 @@ def posts(b, level):
             * (
                 1.03
                 - 0.032 * z
-                + 0.036 * np.cos(a * 6 + z)
-                + 0.011 * np.sin(a * 19 + z)
+                + 0.055 * np.cos(a * 6 + z)
+                + 0.016 * np.sin(a * 19 + z * 1.4)
+                + 0.009 * np.cos(31 * a + 2.38 * z + index)
                 + 0.018 * np.sin(10 * z + index)
             )
             + 1.36 * cut
@@ -151,9 +152,15 @@ def posts(b, level):
             ),
             axis=-1,
         )
-        tone = (0.33 + 0.67 * smoothstep(0.19, 0.55, z)) * (1 + cut * 43) * (0.91 + 0.08 * np.sin(6 * a + index))
-        uv = np.stack((a * rad * 0.94 + 0.18 * index, z * 0.69), -1)
-        b.grid(p, tone[..., None] * [1.0, 0.81, 0.56], uv)
+        tone = (
+            (0.33 + 0.67 * smoothstep(0.19, 0.55, z))
+            * np.maximum(0.12, 1 + cut * 67)
+            * (0.91 + 0.08 * np.sin(6 * a + index))
+        )
+        # The stain follows the grain. The oiled cuts darken more than the face.
+        tone *= 0.91 + 0.137 * np.sin(23 * a + z * 2.1 + 0.8 * index) + 0.088 * np.cos(53 * a + z)
+        uv = np.stack((a * rad * 1.23 + 0.18 * index, z * 0.87), -1)
+        b.grid(p, tone[..., None] * [0.47, 0.69, 0.87], uv)
 
 
 def thatch(level, straw, frame):
@@ -166,24 +173,26 @@ def thatch(level, straw, frame):
         vertices[obj.data.name] = np.array([v.co for v in obj.data.vertices])
         bpy.data.objects.remove(obj, do_unlink=True)
     # Each of four overlapping mats has two runs of dried palm tied to it.
-    rows = 8
+    courses = 4
     count = [35, 32, 27, 20][level]
     for side in (-1, 1):
-        for j in range(rows):
-            t = j / rows
+        for j in range(2 * courses):
+            course, outside = divmod(j, 2)
+            t = max(0, (course - (0.07 if outside else 0.02)) / courses)
+            heel = (course + 1) / courses
             for k in range(count):
                 u = (k + rng.uniform(0.22, 0.74)) / count
-                pos = roof(u, t, side) + UP * (0.045 * math.sin(65 * u + t) + rng.uniform(-0.042, 0.042))
-                down = Vector(roof(u, t + 1 / rows, side) - pos)
+                pos = roof(u, t, side) + UP * (0.029 * math.sin(55 * u + t) + rng.uniform(-0.022, 0.022))
+                down = Vector(roof(u, heel, side) - pos)
                 along = Vector(roof(u + 0.01, t, side) - roof(u, t, side)).normalized() * side
                 normal = along.cross(down).normalized()
                 # Bundle local Y runs down the roof and local Z points out.
                 basis = Matrix([down.normalized().cross(normal), down.normalized(), normal]).transposed()
                 o = link("palm_course", proto[rng.integers(len(proto))])
-                o.location = Vector(pos) + normal * (rng.uniform(0.055, 0.154) + 0.148 * (j % 2))
+                o.location = Vector(pos) + normal * (rng.uniform(0.036, 0.071) + 0.118 * outside)
                 o.rotation_mode = "QUATERNION"
                 o.rotation_quaternion = basis.to_quaternion()
-                o.scale = (rng.uniform(0.94, 1.13) * 35 / count, rng.uniform(0.94, 1.11), 1.48)
+                o.scale = (rng.uniform(0.94, 1.13) * 35 / count, down.length * rng.uniform(1.27, 1.34), 1.17)
                 # Pull projecting stalks in under the last binding. This keeps
                 # linked bundles whole and leaves an uneven fringe at all LODs.
                 p = vertices[o.data.name] * np.asarray(o.scale) @ np.asarray(basis).T + np.array(o.location)
@@ -192,8 +201,15 @@ def thatch(level, straw, frame):
                 o.location.x += max(0, -7.08 + margin - lo[0]) - max(0, hi[0] - 5.52 + margin)
                 o.location.y += max(0, -3.90 + margin - lo[1]) - max(0, hi[1] - 3.90 + margin)
                 o.location.z -= max(0, hi[2] - 8.27)
-            if j % 2 == 0:
-                path = [roof(u, t, side) + UP * (0.261 + 0.043 * math.cos(39 * u + j)) for u in np.linspace(0, 1, 67)]
+            if outside:
+                # The lashing bears across each mat before the loose fringe.
+                path = []
+                for u in np.linspace(0, 1, 67):
+                    row = (course + 0.68 + 0.023 * math.cos(39 * u + j)) / courses
+                    bound = roof(u, row, side)
+                    along = side * (roof(u + 0.01, row, side) - bound)
+                    normal = np.cross(along, roof(u, row + 0.01, side) - bound)
+                    path.append(bound + normal * 0.34 / np.linalg.norm(normal))
                 frame.tube(path, 0.044, [1.0, 0.73, 0.44], 7 - level, rough=0.063)
                 if level == 0:
                     for knot in range(1, 66, 2):

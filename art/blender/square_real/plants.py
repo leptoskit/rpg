@@ -221,13 +221,25 @@ def village(out, level):
     stems.tube([trunk - 0.23 * UP, trunk + 5.13 * UP, elbow], [0.44, 0.25, 0.168], [0.72, 0.64, 0.52], 9)
     for i in range(5):
         tip = np.array([-7.7 + i * 1.87, -6.12 + 0.61 * np.cos(i), 11.9 + 0.67 * np.sin(i)])
-        stems.tube([elbow, tip], [0.175, 0.048], 0.6, 6)
-        kit.crown(stems, greens, tip, 2.62, rng, min(3, cover + 1), spread=0.245, forest=True, twigs=level != 1)
+        # The limbs sweep north over the ridge. Keep an opening between
+        # the low sprays and the end forks so the sun can reach the game.
+        crook = (elbow + tip) / 2 + unit(i * 2.4) * 0.71 + [0, 1.14, 0.48 + 0.62 * np.cos(i)]
+        stems.tube([elbow, crook, tip], [0.175, 0.097, 0.048], 0.6, 6)
+        for j in range(6):
+            pivot = crook + (tip - crook) * (j / 9)
+            end = pivot + unit(2.4 * j) * 0.61 + [0, 0.48, 0.43 * math.cos(i + j * 1.2)]
+            stems.tube([pivot, end], [0.043, 0.009], [0.56, 0.55, 0.44], 3, caps=False)
+            for k in range(7):
+                kit.fan(greens, end, k * 2.4 + j, 0.73, np.sin(j + k * 2.4), [0.21, 0.33, 0.19])
+        kit.crown(stems, greens, tip, 2.62, rng, min(3, cover + 1), spread=0.173, forest=True, twigs=level != 1)
     # Branches from the near edge droop across the path. Each spray has
     # a twig and individual blades, so the edge also holds up from below.
     for d, c, hand in [(12.6, -94, 1), (16.7, 1780, -1)]:
         root = at(d, c) + 4.9 * UP
         toward = noon.RIGHT * hand
+        foot = root - 1.53 * toward
+        foot[2] = ground(*foot[:2]) - 0.13
+        stems.tube([foot, foot + UP * 3.8, root], [0.19, 0.15, 0.079], 0.77, 7)
         end = root + 2.52 * toward + 0.27 * UP
         stems.tube([root, root + toward * 1.4 - 0.18 * UP, end], [0.09, 0.061, 0.019], 0.72, 8 - level)
         for i in range([33, 21, 13, 7][cover]):
@@ -239,7 +251,7 @@ def village(out, level):
                 v = (j + 1) / [10, 8, 5, 3][cover]
                 at_leaf = start + v * (tip - start)
                 angle = j * 2.4 + i
-                length = rng.uniform(0.129, 0.245)
+                length = rng.uniform(0.075, 0.149)
                 blade = unit(angle) * length
                 side = unit(angle + math.pi / 2) * length * 0.26
                 lift = UP * length * rng.uniform(-0.94, 0.46)
@@ -267,7 +279,17 @@ def village(out, level):
         tip = pivot - v * 5.2 + UP * 1.83
         if i == 17:
             tip += [2.6, -1.6, 0.85]
-        stems.tube([foot, foot + UP * 5.2, pivot, tip], [0.43, 0.26, 0.17, 0.066], [0.63, 0.63, 0.47], 7 - level)
+        knee = foot + UP * 5.2
+        stems.tube([foot, knee, pivot, tip], [0.43, 0.26, 0.17, 0.066], [0.63, 0.63, 0.47], 7 - level)
+        for j in range(4):
+            branch = pivot + (tip - pivot) * (j * 0.22)
+            axis = unit(2.4 * j + a)
+            end = branch + 1.47 * axis - UP * (0.34 + 0.57 * math.cos(i + j))
+            stems.tube([branch, end], [0.075, 0.027], [0.66, 0.61, 0.44], 4, caps=False)
+            for k in range(6):
+                kit.fan(
+                    greens, end, 2.4 * k + i, 1.42 + 0.28 * math.sin(k + j), math.cos(k * 3.1 + i), [0.29, 0.38, 0.22]
+                )
         kit.crown(
             stems,
             greens,
@@ -280,15 +302,15 @@ def village(out, level):
             twigs=level != 1,
         )
     # Exposed shafts at three depths in the space above the compounds.
-    for i, (depth, col) in enumerate([(59, 872), (72, 1298), (88, 1128), (81, 1540), (68, 1210), (92, 971)]):
+    for i, (depth, col) in enumerate([(99, 862), (112, 1288), (118, 1128), (105, 1540), (109, 1210), (102, 971)]):
         p = at(depth, col)
         lean = unit(i * 2.4)
-        top = p + UP * (10.2 + 3.87 * np.sin(1.5 * i)) + lean * 0.67
-        stems.tube([p, (p + top) / 2, top], [0.24, 0.136, 0.079], [0.97, 0.86, 0.67], 7 - level)
+        top = p + UP * (14.7 + 3.87 * np.sin(1.5 * i)) + lean * 0.67
+        stems.tube([p, (p + top) / 2 - lean * 0.57, top], [0.24, 0.136, 0.079], [0.67, 0.62, 0.48], 7 - level)
         for hand in (-1, 1):
             end = top + hand * lean * 1.53 + 2.2 * UP
             stems.tube([top - UP, end], [0.093, 0.036], 0.86, 5)
-            kit.crown(stems, greens, end, 1.63, rng, 3, spread=0.48, forest=True, twigs=False)
+            kit.crown(stems, greens, end, 3.21, rng, 3, spread=0.67, forest=True, twigs=False)
     for i, (x, y) in enumerate(
         [(-4.53, -22.16), (-3.96, -23.61), (-2.35, -26.47), (-9.23, -25.55), (-9.84, -23.48), (-3.12, -25.98)]
     ):
@@ -315,11 +337,39 @@ def village(out, level):
                 + UP * edge.uniform(9.8 if distant else 5.6, 13.9 if distant else 10.7)
                 + normal * edge.uniform(-1.7, 1.7)
             )
+            # The low tier meets the raised roots, even on the far ridge.
+            if j % 2:
+                low -= UP * (3.1 if distant else 1.63)
+                top -= UP * 2.8
             side = normal * w + direction * edge.uniform(-1.85, 1.85)
             greens.grid(
                 [[low - side, low + side], [top - side, top + side]],
                 np.array([0.23, 0.32, 0.21]) * edge.uniform(0.61, 1.15),
-                kit.uv(kit.FAN, 2, 2),
+                kit.uv(kit.THICKET, 2, 2),
+            )
+        # Uneven brush between the trunks leaves a winding edge to the road.
+        if 0.29 < a < 0.82:
+            for j in range(7):
+                shrub = centre + direction * (43 + 4 * math.sin(i * 1.2) + j * 1.3) + normal * (j - 3)
+                shrub[2] = ground(*shrub[:2]) - 0.38
+                top = shrub + UP * (1.64 + 0.65 * math.sin(2.4 * j + i))
+                for k in range(3):
+                    side = unit(a + k * 1.05) * 1.47
+                    greens.grid(
+                        [[shrub - side, shrub + side], [top - side, top + side]],
+                        [0.36, 0.43, 0.24],
+                        kit.uv(kit.THICKET, 2, 2),
+                    )
+        # Loose shrubs break up the foot of the tall forest.
+        for j in range(3):
+            base = pos - direction * (5.8 + 1.3 * j) + normal * (2.7 * (j - 1))
+            base[2] = ground(*base[:2]) - 0.32
+            h = 1.79 + 0.46 * math.cos(2.4 * i + j)
+            side = normal * h
+            greens.grid(
+                [[base - side, base + side], [base + UP * h * 1.35 - side, base + UP * h * 1.35 + side]],
+                [0.29, 0.37, 0.23],
+                kit.uv(kit.THICKET, 2, 2),
             )
     stems.make("understorey_stems", grove.bark)
     kit.wind(greens.make("understorey", grove.green))
