@@ -186,7 +186,12 @@ fn stamp(image: &mut RgbaImage, camera: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn must_be_named(path: &Path, prefix: &str) -> Result<(), String> {
+/// A picture says what made it, in its name too.
+///
+/// # Errors
+///
+/// The name of `path` does not start with `prefix`.
+pub fn must_be_named(path: &Path, prefix: &str) -> Result<(), String> {
     if is_named(path, prefix) {
         Ok(())
     } else {

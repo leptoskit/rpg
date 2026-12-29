@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
-# Its own workspace: it needs the engine, and nothing else here does.
-exclude = ["crates/rpg_look"]
+# These need the engine, and nothing else here does. They share a workspace of their own.
+exclude = ["crates/rpg_look", "crates/rpg_game"]
 
 [workspace.package]
 version = "0.1.0"
