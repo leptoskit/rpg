@@ -422,6 +422,16 @@ def skin(L, profile, projection=()):
     h = g.add(h, g.mul(tear, 0.28))
     col = g.mix(g.mul(tear, 0.48), col, (0.093, 0.045, 0.037))
     nrm = g.bump(g.add(h, g.mul(laugh_folds(g, v, L), -0.19)), 0.95)
+    coat = g.mul(oil, g.mul(g.step(0.54, 0.63, br), 0.35))
+    gloss = 0.30
+    if hasattr(profile, "LIP_COAT"):
+        # The moist inner roll catches a tighter reflection at rest.
+        laugh = g.n(
+            "Attribute", 2, {"attribute_type": "OBJECT", "attribute_name": "laugh"}
+        )
+        film = g.mul(A["lipin"], inv(laugh))
+        coat = g.add(coat, g.mul(film, profile.LIP_COAT))
+        gloss = g.add(gloss, g.mul(film, -0.17))
     b = g.n(
         "BsdfPrincipled",
         0,
@@ -440,8 +450,8 @@ def skin(L, profile, projection=()):
         Subsurface_Scale=g.add(
             getattr(profile, "SCATTER_DEPTH", 0.0013), g.mul(g.at("ear"), 0.002)
         ),
-        Coat_Weight=g.mul(oil, g.mul(g.step(0.54, 0.63, br), 0.35)),
-        Coat_Roughness=0.30,
+        Coat_Weight=coat,
+        Coat_Roughness=gloss,
         Coat_IOR=1.40,
         Coat_Normal=nrm,
     )

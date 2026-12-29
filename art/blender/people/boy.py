@@ -494,6 +494,7 @@ NOSE_SPECULAR = 0.145
 GRAIN_ROUGHNESS = -2.0
 SCATTER_DEPTH = 0.00074
 LIP_TINT = 0.16
+LIP_COAT = 0.47
 LANDING_FILL = 27
 
 
@@ -524,7 +525,10 @@ def complexion(g, v, landmarks, colour, height, roughness):
     # lighting setup so the same albedo works on the water at sunset.
     skin = g.stretch(colour, 1.01, 0.93, 0.98)
     t_zone = g.add(g.at("fore"), g.at("nose"))
-    skin = g.mix(g.at("fore"), skin, g.stretch(skin, 0.88, 0.94, 1.14))
+    hair_edge = g.add(z, g.mul(8.5, g.mul(x, x)))
+    fringe = g.step(eye[2] + 0.042, eye[2] + 0.059, hair_edge)
+    brow = g.mul(g.at("fore"), g.ma("SUBTRACT", 1, fringe))
+    skin = g.mix(brow, skin, g.stretch(skin, 0.88, 0.94, 1.14))
     skin = g.mix(g.mul(0.28, g.at("dark")), skin, (0.047, 0.017, 0.012))
     seam = (landmarks[62, 2] + landmarks[66, 2]) * 0.5
     lower = g.step(seam + 0.0006, seam - 0.0018, z)
@@ -562,6 +566,9 @@ def complexion(g, v, landmarks, colour, height, roughness):
     # grain beyond its coverage and leave the coarser body relief intact.
     grain = g.add(g.noise(v, 0.00059, 2.4), -0.50)
     uncovered = g.ma("MAXIMUM", g.step(0.88, 0.05, projected), g.at("dark"))
+    # The source is cut back below the hair even where the mesh faces
+    # the lens. Bring up the same fine grain through this transition.
+    uncovered = g.ma("MAXIMUM", uncovered, fringe)
     height = g.add(
         g.mul(height, g.add(1, g.mul(g.at("face"), -0.89))),
         g.mul(mark, 0.15),
@@ -573,6 +580,7 @@ def complexion(g, v, landmarks, colour, height, roughness):
         g.mul(mark, 0.047),
         g.mul(g.at("lip"), 0.15),
         g.mul(t_zone, -0.084),
+        g.mul(g.mul(fringe, g.at("fore")), 0.14),
         g.mul(g.at("cheek"), -0.017),
         g.mul(g.mul(vermilion, g.mul(lower, roll)), -0.092),
         g.mul(philtrum, 0.21),
@@ -667,7 +675,8 @@ def closeup(folder, view, warp, matte):
         rose = np.clip(chroma / [2.04, 0.74, 0.56], 0.55, 1.34)
         tint[:] += (1 + (rose - 1) * 0.17 - tint) * lip[:, :, None]
         # The measured line is redder and deeper than the surrounding skin.
-        tint[:] += (tint - 1) * (1 - scratch)[:, :, None] * 1.84
+        flecks = smooth(-0.08, 0.08, grain)
+        tint[:] += (tint - 1) * ((1 - scratch) * (2.65 - 1.35 * flecks))[:, :, None]
         tint[:] *= 1 - (marks * smooth(-0.12, -0.7, local) * 0.87)[:, :, None]
         np.maximum(tint, 0.12, out=tint)
     else:
@@ -752,6 +761,7 @@ def resting():
         2.08 * np.exp(-(((line - 4.6) / 4.2) ** 2))
         + 1.65 * np.exp(-(((line + 5.6) / 5.0) ** 2))
         + 1.68 * np.exp(-(((line + 14) / 9.4) ** 2))
+        + 1.10 * np.exp(-(((line + 16.8) / 5.5) ** 2))
     )
     # Narrow the upper aperture by about 1 mm. The paired blink also
     # follows the curve of the eyeball.
@@ -760,6 +770,7 @@ def resting():
     # both loops together, tapering continuously across the cheeks.
     margin = smooth(43, 22, u) * smooth(-2, 9, z) * np.exp(-((line / 14) ** 4))
     changes[:11248, 0] += margin * (0.005 * x + 0.64)
+    changes[:11248, 1] += 1.18 * margin * smooth(10, 23, u) * smooth(32, 24, u)
     # Fit both lip loops together. Dip at the centre, turn the line up at
     # each side of the bow and tuck the corners back.
     bow = np.exp(-(((u - 7.3) / 4.9) ** 2))
@@ -789,12 +800,20 @@ def resting():
     cheek = np.exp(-(((y + 19) / 24) ** 2))
     changes[:11248, 0] += np.sign(x) * side * (1.75 * jaw - 2.45 * cheek)
     changes[:11248, 2] += side * (1.15 * jaw - 1.50 * cheek)
-    # Roll the cheek into the mouth corners over a 40 mm span.
-    cushion = np.exp(-(((u - 32) / 12) ** 2) - ((y + 67) / 20) ** 2)
-    changes[:11248, 2] += 2 * cushion * smooth(-19, 5, z)
+    # Roll the cheek into the mouth corners over a 37 mm span.
+    cushion = np.exp(-(((u - 31) / 12) ** 2) - ((y + 67) / 18.5) ** 2)
+    changes[:11248, 2] += 2.50 * cushion * smooth(-19, 5, z)
     changes[:11248] += contours(False)
     blink = face.delta("eyeBlink_L") + face.delta("eyeBlink_R")
     changes[:11248] += blink[:11248] * (0.074 * smooth(-35, -12, y))[:, None]
+    # Compress the band between the lashes and the fold. Keep every
+    # layer of the upper lid in order as the outer corner rises.
+    lid = smooth(14, 25, u) * smooth(50, 40, u) * smooth(-14, -5, z)
+    lid *= smooth(-12, -5, y) * smooth(20, 12, y)
+    above = y - (4.9 - 0.017 * (u - 31) ** 2)
+    outer = smooth(31, 43, u)
+    changes[:11248, 1] += lid * (0.37 + 0.89 * outer - 2.12 * smooth(0.3, 5.8, above))
+    changes[:11248, 2] -= 0.52 * lid * np.exp(-(((above - 2.3) / 2.6) ** 2))
     return changes
 
 
