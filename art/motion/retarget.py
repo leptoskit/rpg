@@ -85,13 +85,14 @@ class Source:
         return Source(self.names, at, turn[:, None] @ self.turn, self.step)
 
 
-def cycle(source, start, end, frames, settle):
+def cycle(source, start, end, frames, settle, upper):
     """One loop from `start` to `end` seconds along +Z, at one speed.
 
     The path is what is left when one whole stride is averaged away, so the
     sway stays in the body and the curve of the room goes. The last `settle`
     of the loop turns into the end of the stride before, which runs into the
-    first frame without a seam.
+    first frame without a seam. Trunk and arms take the last `upper` for it:
+    they may change slowly, but a foot has to land where this stride puts it.
     """
     length = end - start
     width = max(3, round(length / source.step))
@@ -108,21 +109,61 @@ def cycle(source, start, end, frames, settle):
     phase = np.arange(frames) / frames
     now = straight.cut(start + phase * length)
     before = straight.cut(start + (phase - 1) * length)
-    w = smooth((phase - 1 + settle) / settle)
-    at = now.at + (before.at - now.at) * w[:, None, None]
-    turn = mix(now.turn, before.turn, np.repeat(w[:, None], at.shape[1], 1))
+    low = ("Hips", "Leg", "Foot", "ToeBase", "Foot_end", "ToeBase_end")
+    share = np.array([settle if n.endswith(low) else upper for n in source.names])
+    w = smooth((phase[:, None] - 1 + share) / share)
+    at = now.at + (before.at - now.at) * w[..., None]
+    turn = mix(now.turn, before.turn, w)
     step = length / frames
-    one = Source(source.names, at, turn, step)
-    return one, travel
+    return Source(source.names, at, turn, step), travel
 
 
-def stretch(source, start, end, frames, heading=None, origin=None):
-    """A piece of a take that is not a loop, turned so that it sets off along +Z from the origin."""
-    piece = source.cut(np.linspace(start, end, frames))
-    first = yaw(piece.turns("Hips")[:1])[0] if heading is None else np.radians(heading)
-    turn = np.repeat(about_y(np.array(-first))[None], frames, 0)
-    place = piece["Hips"][0] * [1, 0, 1] if origin is None else np.asarray(origin)
-    return piece.moved(turn, np.repeat(-(turn[0] @ place)[None], frames, 0))
+def stretch(source, start, end, frames, pad, ahead):
+    """A piece of a take that is not a loop, set down at the origin.
+
+    `ahead` says what points along +Z: "travel" is the way it goes from start
+    to end, "mean" the way the hips look on average, and "face" the way they
+    look at the start. `pad` more frames on each side give the feet something to
+    come from and go to.
+    """
+    step = (end - start) / frames
+    piece = source.cut(start + (np.arange(frames + 2 * pad + 1) - pad) * step)
+    hips = piece["Hips"]
+    if ahead == "travel":
+        way = hips[pad + frames] - hips[pad]
+        heading = np.arctan2(way[0], way[2])
+    else:
+        face = np.unwrap(yaw(piece.turns("Hips")[pad : pad + frames]))
+        heading = face.mean() if ahead == "mean" else face[0]
+    turn = np.repeat(about_y(np.array(-heading))[None], len(hips), 0)
+    place = -(turn[0] @ (hips[pad] * [1, 0, 1]))
+    return piece.moved(turn, np.repeat(place[None], len(hips), 0))
+
+
+def turned_to(piece, first, last, angle):
+    """A turn on the spot brought to `angle` degrees, a little in every frame where it turns."""
+    face = np.unwrap(yaw(piece.turns("Hips")))
+    done = np.clip((face - face[first]) / (face[last] - face[first]), 0, 1)
+    more = np.radians(angle) - (face[last] - face[first])
+    turn = about_y(gaussian_filter1d(done, 0.05 / piece.step) * more)
+    spot = piece["Hips"][first : last + 1].mean(0) * [1, 0, 1]
+    return piece.moved(turn, spot - turn @ spot)
+
+
+def mirrored(take):
+    """The same take done with the other hand and foot."""
+    other = [
+        n.replace("Left", "?").replace("Right", "Left").replace("?", "Right")
+        for n in take.names
+    ]
+    order = [take.names.index(n) for n in other]
+    flip = np.diag([-1.0, 1.0, 1.0])
+    return Source(
+        take.names,
+        take.at[:, order] @ flip,
+        flip @ take.turn[:, order] @ flip,
+        take.step,
+    )
 
 
 class Standing:
@@ -174,6 +215,43 @@ def trunk(source, body, standing, keep):
     return out
 
 
+def straighten(body, turns, over):
+    """Hips, chest and head of a loop that look along the path on average.
+
+    The engine takes the average way the hips look as the way a loop goes, and
+    a person who ran past a camera with their head turned would do it for ever.
+    A lasting lean to one side goes too. Every sway about the average stays.
+    """
+    fix = {}
+    for bone in ("pelvis", "spine_03", "Head"):
+        mean = mean_turn((turns[bone] @ body.rot(bone).T)[over])
+        level = about_y(np.array(-yaw(mean))) @ mean
+        ahead = level @ Z
+        still = frame(ahead, Y) @ frame(Z, Y).T
+        fix[bone] = (
+            about_y(np.array(-yaw(mean))) if bone == "pelvis" else still @ mean.T
+        )
+    between = lambda a, b, t: mix(fix[a][None], fix[b][None], np.array([t]))[0]
+    fix["spine_01"] = between("pelvis", "spine_03", 0.33)
+    fix["spine_02"] = between("pelvis", "spine_03", 0.67)
+    fix["neck_01"] = between("spine_03", "Head", 0.5)
+    for bone in turns:
+        turns[bone] = fix.get(bone, fix["spine_03"]) @ turns[bone]
+
+
+def look(body, turns, pitch, over, nods=0.5):
+    """Tip head and neck so that the head looks `pitch` degrees up on average.
+
+    `nods` is how much of its nodding about that average stays.
+    """
+    head = turns["Head"] @ body.rot("Head").T
+    now = np.degrees(np.arcsin(head[:, 1, 2]))
+    more = np.radians((now - now[over].mean()) * (1 - nods) + now[over].mean() - pitch)
+    for bone, share in (("neck_01", 0.5), ("Head", 1.0)):
+        axis = head[:, :, 0] * more[:, None] * share
+        turns[bone] = Rotation.from_rotvec(axis).as_matrix() @ turns[bone]
+
+
 def arms(source, body):
     """Upper arm, forearm and hand along the captured directions, hinged at the captured elbow."""
     out = {}
@@ -202,16 +280,65 @@ def arms(source, body):
     return out
 
 
-def curl(body, turn, amount):
-    """Fingers bent toward the palm. `amount` is 0 for the bind pose and 1 for a fist, per frame."""
+def palm_of(body, side):
+    """Along the hand, out of the palm and toward the thumb, in the bind pose."""
+    along = unit(body.at("middle_01_" + side) - body.at("hand_" + side))
+    across = unit(body.at("index_01_" + side) - body.at("pinky_01_" + side))
+    palm = unit(np.cross(along, across) * (1 if side == "l" else -1))
+    return along, palm, unit(across - (across @ along) * along)
+
+
+def rest_hands(body, turns, free, kept=0.35):
+    """Hands that hang: the palm to the thigh, in line with the forearm.
+
+    A capture of the body has two markers on a hand, and its roll drifts by
+    tens of degrees. So a free hand takes its roll from how arms hang, and
+    keeps `kept` of how the captured wrist moves about its own average.
+    `free` is 1 for a hand with nothing to do, for each side and frame.
+    """
+    chest = turns["spine_03"] @ body.rot("spine_03").T
+    for s in SIDES:
+        name = "hand_" + s
+        amount = np.broadcast_to(np.asarray(free[s], float), (len(chest),))
+        if not amount.any():
+            continue
+        along, palm, _ = palm_of(body, s)
+        elbow = turns["lowerarm_" + s] @ body.rot("lowerarm_" + s).T
+        down = unit(elbow @ (body.at(name) - body.at("lowerarm_" + s)))
+        # The palm looks at the thigh and a little back.
+        thigh = chest @ unit(np.array([-1.0 if s == "l" else 1.0, 0, -0.3]))
+        looks = unit(thigh - (thigh * down).sum(-1, keepdims=True) * down)
+        # Fingers fall a few degrees toward the palm.
+        along_now = unit(down + np.tan(np.radians(8)) * looks)
+        calm = frame(along_now, looks) @ frame(along, palm).T @ body.rot(name)
+        away = Rotation.from_matrix(np.swapaxes(calm, 1, 2) @ turns[name]).as_rotvec()
+        away = (away - away.mean(0)) * kept
+        size = np.linalg.norm(away, axis=1, keepdims=True)
+        most = np.radians(12)
+        away *= most * np.tanh(size / most) / np.maximum(size, 1e-9)
+        calm = calm @ Rotation.from_rotvec(away).as_matrix()
+        turns[name] = mix(turns[name], calm, amount)
+    return turns
+
+
+def curl(body, turn, amount, gather=0.9):
+    """Fingers bent toward the palm and drawn together.
+
+    `amount` is 0 for the bind pose and 1 for a fist, per frame or fixed.
+    """
     amount = np.broadcast_to(np.asarray(amount, float), (len(turn),))
     most = np.radians([74, 88, 52])
     for s in SIDES:
         hand = body.index["hand_" + s]
-        along = unit(body.at("middle_01_" + s) - body.at("hand_" + s))
-        across = unit(body.at("index_01_" + s) - body.at("pinky_01_" + s))
-        palm = np.cross(along, across) * (1 if s == "l" else -1)
+        along, palm, across = palm_of(body, s)
         axis = np.cross(along, palm)
+
+        # How far each finger points aside, about the palm.
+        fan = {}
+        for finger in FINGERS:
+            way = body.at(f"{finger}_03_{s}") - body.at(f"{finger}_01_{s}")
+            fan[finger] = np.arctan2(way @ np.cross(palm, along), way @ along)
+
         for n, finger in enumerate(FINGERS):
             above = hand
             for k in range(1, 4):
@@ -227,11 +354,13 @@ def curl(body, turn, amount):
                             palm - 0.8 * across,
                         )
                     )
-                rest = (
-                    body.rest[above].T
-                    @ Rotation.from_rotvec(about * angle[:, None]).as_matrix()
-                    @ body.rest[i]
-                )
+                bend = Rotation.from_rotvec(about * angle[:, None]).as_matrix()
+                if k == 1:
+                    aside = (fan["middle"] - fan[finger]) * gather
+                    if finger == "thumb":
+                        aside *= 0.4
+                    bend = bend @ Rotation.from_rotvec(palm * aside).as_matrix()
+                rest = body.rest[above].T @ bend @ body.rest[i]
                 turn[:, i] = turn[:, above] @ rest
                 above = i
 
