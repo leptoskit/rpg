@@ -19,9 +19,9 @@ EDGE_TARGET = (-0.128, 24.36, -1.052)
 EDGE_FOV = 42.0
 EXPOSURE = 0.50
 LOOK = "AgX - Medium High Contrast"
-SUN_COLOUR = (1.0, 0.6, 0.285)
-SUN_POWER = 8.8
-SKY_POWER = 2.24
+SUN_COLOUR = (1.0, 0.652, 0.262)
+SUN_POWER = 11.55
+SKY_POWER = 1.94
 
 
 def write(out):

@@ -80,7 +80,7 @@ def wrap(batch, at, r, level, turns=4, cord=0.010, skew=0.016):
 
 def mat_of_leaves(rng, level):
     leaves = Batch()
-    count = [21, 11, 5, 2][level]
+    count = [18, 11, 5, 2][level]
     for i in range(count):
         x = 0.32 * ((i + rng.uniform(-0.34, 0.34)) / count - 0.5)
         width = rng.uniform(0.016, 0.025) * 30 / count
@@ -125,7 +125,7 @@ def roof(out, level):
     for x, z in [(-1.23, 3.33), (-2.67, 1.925), (-0.36, 2.19)]:
         pole(timber, (x, 5.77, z), (x - 0.026, 9.96, z - 0.04), 0.047, rng, level)
     fiber = material("twisted raffia", rough=0.79)
-    straw = material("dried palm", rough=0.77, transmission=0.24)
+    straw = material("dried palm", rough=0.77, transmission=0.395)
     sources = [mat_of_leaves(rng, level).make(f"leaflets_{i}", straw) for i in range(24)]
     lining = Batch()
     for side, reach in [(-1, 2.65), (1, 1.37)]:

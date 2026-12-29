@@ -7,7 +7,7 @@ import layout as L
 import numpy as np
 from geometry import Batch, link
 from kit import noise, smoothstep
-from materials import BARK, WOOD, material
+from materials import BARK, HULL, material
 from mathutils import Euler
 from shelter import cable, pole, wrap
 
@@ -48,20 +48,22 @@ def hull(name, spec, level, wood):
     z = keel[:, None] + (rail - keel)[:, None] * height + 0.064 * inset * (1 - height)
     points = np.stack([x, y, z], -1)
     marks = noise(points.reshape(-1, 3) * [0.5, 1.2, 1.4], 15, spec["seed"]).reshape(x.shape)
-    y += 0.004 * marks + 0.008 * np.sin(x * 2.9)
+    y += 0.0051 * marks + 0.008 * np.sin(x * 2.9)
     z += 0.004 * marks + 0.003 * np.cos(7 * x + 3 * y)
     points = np.stack([x, y, z], -1)
     age = spec["age"]
     tint = (0.52 + 0.32 * age) * np.array([1, 0.86, 0.7])
     flakes = noise(points.reshape(-1, 3), 19, 101).reshape(x.shape)
-    stain = 1 - 0.74 * smoothstep(0.66 * spec["depth"], 0.55 * spec["depth"], z + 0.029 * marks)
-    wear = smoothstep(0.32, 0.69, flakes + 0.16 * marks) * (0.83 + 0.88 * age) * stain
+    stain = 1 - 0.87 * smoothstep(0.64 * spec["depth"], 0.48 * spec["depth"], z + 0.039 * marks)
+    wear = smoothstep(0.18, 0.58, flakes + 0.23 * marks) * (0.83 + 0.88 * age) * stain
     colour = tint * stain[..., None] * (1 + 0.26 * marks[..., None]) + wear[..., None] * [0.8, 0.69, 0.51]
     colour[:, height >= 1] *= np.array([2.34, 2.03, 1.82])
-    uv = (
-        np.stack([np.cumsum(np.linalg.norm(np.diff(points, axis=1, prepend=points[:, :1]), axis=-1), axis=1), x], -1)
-        * 2.35
-    )
+    # Anchor the UVs to the rail. A running sum by row previously bent
+    # the grain through a full turn as the bow narrowed.
+    span = np.linalg.norm(np.diff(points, axis=1, prepend=points[:, :1]), axis=-1)
+    arc = np.cumsum(span, axis=1)
+    arc -= arc[:, across : across + 1].copy()
+    uv = np.stack([arc, x], -1)
     b = Batch()
     b.grid(points, colour, uv)
     for end in (0, -1):
@@ -149,7 +151,7 @@ def bail(water):
 
 
 def build(out, level):
-    wood = material("blackened dugout", out, WOOD)
+    wood = material("blackened dugout", out, HULL)
     for name, (_, spec) in L.CANOES.items():
         hull(name, spec, level, wood)
     stakes, line = Batch(), Batch()

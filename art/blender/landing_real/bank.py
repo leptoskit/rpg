@@ -12,16 +12,28 @@ from kit import noise, smoothstep
 
 def steps():
     rng = np.random.default_rng(117)
-    for start, angle, count, stride in [((0.427, 2.89), 1.45, 9, 0.398), ((3.41, 6.88), 2.21, 5, 0.35)]:
+    for start, angle, count, stride in [((0.401, 2.93), 1.467, 9, 0.366), ((3.41, 6.88), 2.21, 5, 0.35)]:
         for i in range(count):
             side = (-1) ** i
             p = np.array(start) + unit(angle)[:2] * (stride * i + rng.normal(0, 0.028))
             p += unit(angle + np.pi / 2)[:2] * (side * 0.081 + rng.normal(0, 0.018))
-            yield (*p, angle + side * rng.uniform(0.03, 0.25), side, rng.uniform(0.79, 0.94), rng.uniform(0.54, 1))
+            yield (*p, angle + side * rng.uniform(0.03, 0.25), side, rng.uniform(0.91, 1.04), rng.uniform(0.97, 1.43))
 
 
 PRINTS = list(steps()) + [(-0.984, 23.91, 1.85, 1, 1.32, 1.1), (-1.168, 24.42, 1.61, -1, 1.23, 1.12)]
 POOLS = (7.29, 8.1, 8.81, 10.1, 11.45, 13.4)
+
+
+# Hollows in the trampled strip. Half-axes follow where a keel was hauled.
+HOLLOWS = [
+    (1.37, 3.85, 0.31, 0.137),
+    (1.14, 4.0, 0.137, 0.094),
+    (0.91, 4.67, 0.091, 0.043),
+    (1.52, 5.08, 0.334, 0.124),
+    (1.08, 5.32, 0.21, 0.077),
+    (0.856, 5.83, 0.193, 0.123),
+    (2.31, 4.62, 0.23, 0.085),
+]
 
 
 def layout(level):
@@ -39,6 +51,9 @@ def layout(level):
         detail = np.minimum(near, np.maximum(abs(x - 3.67) - 1.0, abs(y - 7.35) - 1.1))
         step = np.where((dist < 1.0 + size * 2) | (detail < size * 2), 0.03125, 0.125)
         step = np.where((dist < 0.3 + size * 2) & (abs(y) < 10), 0.015625, step)
+        for x0, y0, rx, ry in HOLLOWS:
+            inside = (abs(x - x0) < rx + ry + size * 2) & (abs(y - y0) < ry + size * 2)
+            step = np.where(inside, 0.015625, step)
         step = np.where((dist > 10) & (detail > size * 2), 0.25, step)
         for px, py, angle, *_ in PRINTS:
             ca, sa = math.cos(angle), math.sin(angle)
@@ -49,6 +64,8 @@ def layout(level):
                 (0.001953125 if py > 23 else 0.00390625),
                 step,
             )
+        if level >= 3:
+            step = np.maximum(step, 0.0078125 if level == 3 else 0.015625)
         split = size > step * 2**level
         tiles.append((size, cells[~split]))
         if not split.any():
@@ -73,13 +90,30 @@ def layout(level):
         border = split.any(1)
         centre = (q[:, 0] + q[:, 2]) // 2
         extra.append(centre[border])
-        for i in range(4):
-            a, b, m = q[:, i], ends[:, i], mids[:, i]
-            for use, u, v in ((border & ~split[:, i], a, b), (split[:, i], a, m), (split[:, i], m, b)):
-                faces.append(np.column_stack([u[use], v[use], centre[use]]))
+        # A print can refine by more than one level across a shared edge.
+        # Walk the dyadic subdivisions all the way to the neighbouring corners.
+        a, b = q[border].ravel(), ends[border].ravel()
+        hub = np.repeat(centre[border], 4)
+        while len(a):
+            mid = (a + b) // 2
+            divide = np.isin(mid, keys, kind="sort") & (mid != a) & (mid != b)
+            faces.append(np.column_stack([a[~divide], b[~divide], hub[~divide]]))
+            a, b = np.r_[a[divide], mid[divide]], np.r_[mid[divide], b[divide]]
+            hub = np.tile(hub[divide], 2)
     keys = np.unique(np.concatenate([keys, *extra]))
     xy = np.column_stack([keys // 32768, keys % 32768]) / 512 - [18, 5]
-    return xy, np.searchsorted(keys, np.concatenate(faces))
+    triangles = np.searchsorted(keys, np.concatenate(faces))
+    # Every open edge must lie on the outside rectangle, even where an
+    # impression reaches the border of a tile.
+    a = triangles.ravel()
+    b = np.roll(triangles, 1, axis=1).ravel()
+    pair = np.minimum(a, b) * len(keys) + np.maximum(a, b)
+    edge, count = np.unique(pair, return_counts=True)
+    first, last = np.divmod(edge[count == 1], len(keys))
+    x, y = ((xy[first] + xy[last]) * 0.5).T
+    if (count > 2).any() or ((x > -18) & (x < 14) & (y > -5) & (y < 35)).any():
+        raise ValueError("Unmatched or non-manifold bank edge")
+    return xy, triangles
 
 
 def press(x, y, z):
@@ -105,9 +139,11 @@ def press(x, y, z):
         for i in range(5):
             r = 0.0117 - i * 0.00151
             d = np.minimum(d, ellipse(0.099 - 0.00125 * i * i, -0.037 + 0.022 * i, r * 1.08, r * 0.93))
+        broken = np.sin(219 * u + 31 * v) * np.cos(411 * v - 36 * u)
+        d += 0.079 * broken + 0.041 * np.sin(298 * v)
         depth[mask] += force * (
             (0.010 + 0.005 * smoothstep(-0.015, -0.065, u)) * smoothstep(1.08, 0.56, d)
-            - 0.006 * np.exp(-(((d - 1.16) / 0.235) ** 2))
+            - (0.0045 + 0.0029 * broken) * np.exp(-(((d - 1.16) / 0.235) ** 2))
         )
     return depth
 
@@ -118,8 +154,10 @@ def tile_name(i, j):
 
 class Bank:
     def __init__(self, out):
+        materials.prepare(out)
         self.dry = materials.relief(out, materials.CLAY)
         self.wet = materials.relief(out, materials.MUD)
+        self.hollows = [(*h, float(plan.ground(*h[:2])) - 0.009) for h in HOLLOWS]
 
     def surface(self, xy, prints=True):
         x, y = xy.T
@@ -147,7 +185,22 @@ class Bank:
         )
         edge = plan.shore(y) - x
         patch = smoothstep(1.87, 1.13, abs(y - 24.21))
-        z = base - depth + (z - base + depth) * (1 - 0.83 * patch)
+        z = base - depth + (z - base + depth) * (1 - 0.78 * patch)
+        # Only break the outer lip of the shoal. The nearly flat shelf
+        # preserves half-filled toe impressions just a handspan inland.
+        lip = patch * smoothstep(0.16, 0.045, abs(edge + 0.035))
+        z += lip * (0.105 * ragged + 0.0017 * grit)
+        churn = tide * smoothstep(7.3, 5.55, y) * smoothstep(3.25, 2.68, x)
+        lumps = noise(p, 8.1, 105)
+        z += churn * (0.009 * grit + 0.009 * lumps + 0.007 * noise(p, 4.65, 106))
+        # The wash climbs over rough silt tongues at the main bend.
+        wash = smoothstep(6.1, 7.6, y) * smoothstep(15, 11, y) * smoothstep(1.3, 0.29, abs(edge))
+        z += wash * (0.017 * grit + 0.037 * lumps + 0.068 * noise(p, 3.8, 107))
+        for x0, y0, rx, ry, h in self.hollows:
+            bowl = ((x - x0 + 0.64 * (y - y0)) / rx) ** 2 + ((y - y0) / ry) ** 2
+            sink = smoothstep(1.31, 0.37, bowl + grit * 0.73 + ragged * 19 + lumps * 0.84)
+            z += (h - 0.015 - z + 0.006 * grit) * sink
+            depth = np.maximum(depth, np.where(bowl < 1.43, h - z + 0.007, 0))
         mud = mud * (1 - patch) + patch * smoothstep(0.43, 0.116, edge + ragged)
         for y0 in POOLS:
             x0 = float(plan.shore(y0)) - 0.68
@@ -155,9 +208,9 @@ class Bank:
             z -= 0.043 * smoothstep(1, 0.37, bowl)
         # Water collects where the press or a slow dragging keel left a hollow.
         wet = np.maximum(smoothstep(plan.HIGH, plan.WATER + 0.028, z + ragged), smoothstep(0.001, 0.010, depth) * 0.67)
-        wet = np.maximum(wet, tide * np.clip(0.40 + ragged * 6 - grit * 0.21, 0, 1))
+        wet = np.maximum(wet, tide * np.clip(0.41 + ragged * 7 - grit * 0.38, 0, 1))
         wet = wet * (1 - patch) + patch * np.maximum(
-            smoothstep(0.44, 0.058, edge + 0.48 * ragged), smoothstep(0.001, 0.01, depth)
+            smoothstep(0.36, 0.081, edge + 0.61 * ragged), smoothstep(0.001, 0.01, depth)
         )
         return z, uv, wet, mud, depth
 
@@ -197,8 +250,14 @@ class Bank:
             u, v = np.meshgrid(np.linspace(-0.129, 0.083, 18), np.linspace(-0.062, 0.062, 11))
             xy = np.array([px, py]) + scale * (u[..., None] * unit(a)[:2] + v[..., None] * unit(a + np.pi / 2)[:2])
             unpressed = self.surface(xy.reshape(-1, 2), prints=False)[0].reshape(u.shape)
-            waterline = unpressed - 0.007 - 0.006 * smoothstep(-0.04, 0.062, u)
+            waterline = unpressed - 0.005 - 0.006 * smoothstep(-0.04, 0.062, u)
+            if py > 23:
+                waterline = np.minimum(unpressed - 0.002, np.full_like(u, unpressed.mean() - 0.0042))
             pools.grid(np.dstack([xy, waterline]), 1)
+        for x0, y0, rx, ry, h in self.hollows:
+            u, v = np.meshgrid(np.linspace(-1.36, 1.36, 17), np.linspace(-1.36, 1.36, 13))
+            bed = h - 0.079 * smoothstep(1.04, 1.62, u * u + v * v)
+            pools.grid(np.dstack([x0 + rx * u - 0.64 * ry * v, y0 + ry * v, bed]), 1)
         # Trapped pockets sit a little above the retreating tide.
         for y0 in POOLS:
             x0 = float(plan.shore(y0)) - 0.68
@@ -220,7 +279,8 @@ class Bank:
         silt = scene.flat("silt in prints", (0.45, 0.32, 0.17), 0.065)
         puddle = silt.node_tree.nodes["Principled BSDF"]
         puddle.inputs["IOR"].default_value = 1.333
-        puddle.inputs["Transmission Weight"].default_value = 0.89
+        puddle.inputs["Transmission Weight"].default_value = 0.94
+        puddle.inputs["Specular IOR Level"].default_value = 0.69
         pools.make("cycles_pools", silt)
 
     def scatter(self, level):
@@ -230,17 +290,23 @@ class Bank:
         y = rng.uniform(4.6, 20, n)
         edge = np.column_stack([plan.shore(y) - rng.normal(0.59, 0.50, n), y])
         xy = np.concatenate((xy, edge, rng.uniform([-1.75, 22.67], [-0.76, 25.16], (n // 12, 2))))
+        y = rng.uniform(23.45, 25.12, n // 7)
+        tideline = np.column_stack([plan.shore(y) + rng.normal(0.019, 0.045, len(y)), y])
+        strip = rng.uniform([0.89, 3.15], [2.8, 5.96], (n // 4, 2))
+        xy = np.vstack([xy, tideline, strip])
         z, _, wet, _, depth = self.surface(xy)
         worn = plan.trodden(*xy.T)
         batch = Batch()
         for k, (x, y) in enumerate(xy):
-            if depth[k] > 0.001 or rng.random() < 0.9 * worn[k]:
+            if depth[k] > 0.001 or rng.random() < (0.30 if wet[k] > 0.41 else 0.92) * worn[k]:
                 continue
-            r = rng.lognormal(-4.35, 0.54) * (0.34 if y > 22 else 1.0)
+            r = rng.lognormal(-4.35, 0.54) * (0.44 if y > 22 else 1.25 if wet[k] > 0.45 else 0.64)
+            if r < 0.0078 and y < 22:
+                continue
             a = rng.uniform(0, 6.28)
             d = unit(a) * r
             b = unit(a + 1.57) * r * rng.uniform(0.38, 0.91)
-            center = np.array([x, y, z[k] - 0.003])
+            center = np.array([x, y, z[k] - (0.0021 if y > 22 else 0.003)])
             tint = np.array([0.103, 0.062, 0.032]) * rng.uniform(0.45, 1.5) * (1 - wet[k] * 0.58)
             ring = np.linspace(0, 2 * np.pi, 6)
             base = np.cos(ring)[:, None] * d + np.sin(ring)[:, None] * b
@@ -279,7 +345,7 @@ def wrack(bank, level):
         u = unit(a) * rng.uniform(0.047, 0.106)
         v = unit(a + 1.57) * rng.uniform(0.008, 0.024)
         rows = []
-        curl = rng.uniform(0.002, 0.025)
+        curl = rng.uniform(0.003, 0.032)
         for t in np.linspace(0, 1, 8):
             w = 0.005 + math.sin(math.pi * t) ** 0.7
             q = p + (t - 0.5) * u + [0, 0, curl * (t * 2 - 1) ** 2]

@@ -41,6 +41,8 @@ def inspect(path):
     tiles = [meshes[n["mesh"]] for name, n in nodes.items() if name.startswith("landing_ground")]
     if len(tiles) != 80:
         raise ValueError("Expected 80 ground tiles")
+    level = int(path.stem[-1])
+    tile_limit = 51200 // 4**level
     for ground in tiles:
         for primitive in ground["primitives"]:
             attrs = primitive["attributes"]
@@ -49,8 +51,8 @@ def inspect(path):
             mat = document["materials"][primitive["material"]]
             if mat["normalTexture"].get("texCoord") != 1 or mat["extras"]["ground"]["mask"] != "landing_mask.ktx2":
                 raise ValueError("Missing tile normal or surface mask")
-            if sum(document["accessors"][p["indices"]]["count"] // 3 for p in ground["primitives"]) > 51200:
-                raise ValueError("Tile exceeds 51,200 triangles")
+            if sum(document["accessors"][p["indices"]]["count"] // 3 for p in ground["primitives"]) > tile_limit:
+                raise ValueError(f"Tile exceeds {tile_limit:,} triangles at level {level}")
 
     def triangles(m):
         return sum(document["accessors"][p["indices"]]["count"] // 3 for p in m["primitives"])
@@ -77,7 +79,7 @@ def inspect(path):
             else:
                 near += triangles(m)
         views[name] = {"near": near, "far": far}
-        scale = 1 if path.stem.endswith("lod0") else 2
+        scale = 1 if level == 0 else 2
         if near * scale > 1200000 or far * scale > 600000 or bank * scale > 250000:
             raise ValueError(f"Over budget at {name}: {near} near, {far} far, {bank} ground")
     report = {

@@ -21,11 +21,13 @@ def spray(batch, base, angle, size, lod, rng):
         length = rng.uniform(0.11, 0.185) * size
         start = base
         tilt = rng.uniform(-0.48, 0.27) + i / count * 0.69
+        if size < 0.75:
+            length = rng.uniform(0.081, 0.119) / math.hypot(1, tilt)
         end = start + (axis + UP * tilt) * length
         across = unit(a + math.pi / 2) + UP * rng.uniform(-0.51, 0.51)
-        tint = srgb(rng.choice(["526b27", "74903a", "415622", "758939", "9dab4d"])) * rng.uniform(0.62, 1.37)
+        tint = srgb(rng.choice(["526b27", "74903a", "415622", "758939", "9dab4d"])) * rng.uniform(0.99, 1.85)
         rows = []
-        for t in [0, 0.22, 0.56, 0.81, 1] if lod == 0 else [0, 0.57, 1]:
+        for t in ([0, 0.22, 0.56, 0.81, 1], [0, 0.32, 0.7, 1], [0, 0.57, 1], [0, 0.57, 1])[lod]:
             p = start * (1 - t) + end * t + UP * (t * (1 - t) * 0.56 * length)
             width = (0.008 + 0.251 * math.sin(t * math.pi) ** 0.76) * length
             rim = UP * width * 0.37
@@ -37,7 +39,7 @@ def spray(batch, base, angle, size, lod, rng):
         batch.grid(rows, tint)
 
 
-def tree(seed, lod):
+def tree(seed, lod, close=False):
     b, leaves = Batch(), Batch()
     rng = np.random.default_rng(seed)
     bark = np.array([0.40, 0.35, 0.29])
@@ -81,11 +83,11 @@ def tree(seed, lod):
             start = mid * 0.55 + tip * 0.45 if j % 2 else tip
             p = start + unit(fork) * rng.uniform(0.41, 1.08) + UP * rng.uniform(-0.56, 0.84)
             b.tube([start, p], [0.036, 0.012], bark, 4, caps=False)
-            for k in range([3, 3, 2, 2][lod]):
+            for k in range([4, 3, 2, 2][lod]):
                 q = p + unit(k * 2.4 + a) * rng.uniform(0.06, 0.51) + UP * rng.uniform(-0.24, 0.43)
                 if lod <= 1:
                     b.tube([p, q], [0.013, 0.004], bark, 3, caps=False)
-                spray(leaves, q, fork, [2.29, 3.09, 4.12, 5.36][lod], lod, rng)
+                spray(leaves, q, fork, 0.69 if close else [1.29, 1.69, 3.15, 6.08][lod], lod, rng)
     return b, leaves
 
 
@@ -111,14 +113,14 @@ def palm(seed, lod):
 def forest(out, level):
     rng = np.random.default_rng(270)
     bark = material("tidal bark", out, BARK)
-    green = material("wax leaf", rough=0.48, transmission=0.51)
+    green = material("wax leaf", rough=0.44, transmission=0.65)
     sources = {}
 
     def plant(x, y, scale, lod, oil=False):
         lod = min(3, lod + level)
-        key = (oil, lod, int(rng.integers(0, 3)))
+        key = (oil, lod, int(rng.integers(0, 3)), x < 0 and y < 10 and level == 0)
         if key not in sources:
-            wood, leaves = (palm if oil else tree)(89 + key[2], lod)
+            wood, leaves = palm(89 + key[2], lod) if oil else tree(89 + key[2], lod, key[3])
             sources[key] = [wood.make("roots", bark), leaves.make("crown", green)]
         rot = rng.uniform(-math.pi, math.pi)
         size = (scale, scale, scale * rng.uniform(0.8, 1.16))
@@ -129,16 +131,17 @@ def forest(out, level):
             o.rotation_euler.z = rot
             o.scale = size
 
+    near_sprays(bark, green, level)
     for i in range(10):
         y = 5.84 + i * 3.09
         plant(
             -6.07 - 0.075 * y - (2.2 if y > 13 else 0) + rng.normal(0, 0.37),
             y,
             rng.uniform(0.74, 0.96),
-            0 if i < 2 else 2,
+            0 if i < 2 else (1 if i < 4 else 2),
         )
-    plant(-6.34, 9.14, 0.89, 2)
-    plant(-6.61, 13.6, 0.82, 2)
+    plant(-6.34, 9.14, 0.89, 1)
+    plant(-6.61, 13.6, 0.82, 1)
     for i in range(12):
         y = 15 + i * 2.35
         plant(10.9 + 0.105 * y + rng.normal(0, 1.2), y, rng.uniform(0.6, 0.99), 2 if y > 22 else 1)
@@ -164,6 +167,11 @@ def forest(out, level):
         for x in np.arange(-42, 93, 3.85):
             scale = 0.79 + min(abs(x - 21) / 19, 1) * 1.42
             plant(x, 136 + rng.uniform(-4, 5), scale, 3)
+    # A narrow island behind the second berth. Keep the low sun clear
+    # between the outermost prop roots when seen from the path.
+    for x, y, scale in [(-3.8, 32.9, 1.03), (-2.31, 31.71, 0.86), (9.48, 27.11, 0.77)]:
+        plant(x, y, scale, 2)
+    reflections(bark, green, level)
     bank = Batch()
     xs = np.linspace(-102, 102, 214)
     bank.grid(
@@ -201,7 +209,7 @@ def overhang(out, level):
             [-0.81, 6.61, 3.4],
             [-0.29, 6.78, 2.97],
             [0.24, 6.89, 2.45],
-            [0.62, 7.18, 2.15],
+            [0.45, 7.18, 2.27],
         ]
     )
     wood.tube(path, np.geomspace(0.24, 0.009, len(path)), [0.51, 0.46, 0.39], 10, rough=0.055)
@@ -234,13 +242,13 @@ def rosette(twigs, leaves, base, tip, rng):
         p = (1 - t) * base + t * tip + UP * (0.008 * (1 - abs(2 * t - 1)))
         long = unit(a) + UP * rng.uniform(-0.31, 0.6)
         cross = unit(a + math.pi / 2) + UP * rng.uniform(-0.52, 0.46)
-        length = rng.uniform(0.115, 0.19)
+        length = rng.uniform(0.081, 0.119) / np.linalg.norm(long)
         colour = srgb(rng.choice(["59702c", "5e732c", "778535", "465b20", "93a438"]))
         rows = []
         tint = []
         width = rng.uniform(0.146, 0.223)
         bend = rng.uniform(0.42, 1.18)
-        for u in np.linspace(0, 1, 12):
+        for u in np.linspace(0, 1, 8):
             c = p + long * length * u + UP * (bend * u * (1 - u) * length)
             r = length * width * (0.026 + math.sin(u * math.pi) ** 0.74) * rng.uniform(0.94, 1.04)
             left = c - r * cross + UP * r * 0.37
@@ -261,3 +269,54 @@ def rosette(twigs, leaves, base, tip, rng):
             light = 1 + 0.33 * u + rng.uniform(-0.09, 0.09)
             tint.append(np.array([1.15, 1.48, 1.61, 0.92, 1.06, 0.78, 0.87, 1.15])[:, None] * colour * light)
         leaves.grid(rows, tint)
+
+
+def near_sprays(bark, green, level):
+    """Low branches that frame the gable. Preserve pairs of 6–12 cm blades."""
+    rng = np.random.default_rng(150)
+    b, leaves = Batch(), Batch()
+    for base, end in [
+        ((-5.34, 4.43, 1.31), (-2.21, 5.86, 3.23)),
+        ((-4.93, 4.34, 2.79), (-2.35, 4.68, 2.16)),
+        ((-6.34, 9.14, 1.7), (-1.59, 10.63, 2.84)),
+        ((-6.34, 9.14, 1.94), (-2.7, 9.72, 1.82)),
+    ]:
+        start = np.array(base)
+        finish = np.array(end)
+        mid = start * 0.51 + finish * 0.49 + UP * 0.37
+        b.tube([start, mid, finish], [0.076, 0.051, 0.012], [0.51, 0.47, 0.38], 7, rough=0.079)
+        for i in range(14 // (level + 1)):
+            u = rng.uniform(0.06, 1.0)
+            branch = mid + u * (finish - mid)
+            angle = rng.uniform(-1.3, 1.3)
+            tip = branch + unit(angle) * rng.uniform(0.27, 0.64) + UP * rng.uniform(-0.38, 0.43)
+            b.tube([branch, tip], [0.017, 0.006], [0.42, 0.32, 0.27], 5, caps=False)
+            for k in range(6 - level):
+                a = k * 2.4 + i
+                p = tip + unit(a) * rng.uniform(0.09, 0.25) + UP * rng.uniform(-0.144, 0.234)
+                b.tube([tip, p], [0.005, 0.0018], [0.32, 0.24, 0.17], 3, caps=False)
+                spray(leaves, p, a, 0.642, level, rng)
+    b.make("gable spray stems", bark)
+    leaves.make("gable spray leaves", green)
+
+
+def reflections(bark, green, level):
+    """Leaning limbs from the two outer trees at the second mooring."""
+    rng = np.random.default_rng(311)
+    stems, blades = Batch(), Batch()
+    for base, end in [((-2.31, 31.71, 1.36), (2.46, 32.31, 1.58)), ((9.48, 27.11, 1.13), (5.51, 29.68, 2.25))]:
+        trunk, tip = np.array(base), np.array(end)
+        elbow = trunk * 0.53 + tip * 0.47 + UP * 0.53
+        stems.tube([trunk, elbow, tip], [0.136, 0.085, 0.022], [0.41, 0.36, 0.28], 6)
+        for k in range(22 // (level + 1)):
+            t = rng.uniform(0.26, 1)
+            p = elbow * (1 - t) + tip * t
+            a = k * 2.4
+            q = p + unit(a) * rng.uniform(0.39, 0.97) + UP * rng.uniform(-0.46, 0.58)
+            stems.tube([p, q], [0.032, 0.007], [0.37, 0.28, 0.22], 4, caps=False)
+            for i in range(7 - level):
+                v = q + unit(i * 2.4) * rng.uniform(0.16, 0.48) + UP * rng.uniform(-0.27, 0.34)
+                stems.tube([q, v], [0.009, 0.003], [0.31, 0.24, 0.18], 3, caps=False)
+                spray(blades, v, a, 1.48, min(3, level + 2), rng)
+    stems.make("low branches at the mooring", bark)
+    blades.make("low crowns at the mooring", green)
