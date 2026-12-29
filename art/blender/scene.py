@@ -21,6 +21,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy
 import kit
+from home import HOME_PATHS
 from kit import srgb
 from mathutils import Vector
 
@@ -81,11 +82,11 @@ SHOTS = {
     "court": (
         "home_lod0",
         "noon",
-        (-3.5, -1.05, 1.30),
-        (1.6, 0.75, 1.75),
+        (-2.7, -1.45, 1.30),
+        (1.9, 1.15, 1.55),
         62,
         (1600, 900),
-        [(1.9, 0.5, ADULT), (1.2, 0.25, BOY)],
+        [(3.55, 0.55, ADULT), (0.9, 1.1, BOY)],
     ),
     "wall_boy": ("home_lod0", "gold", (-12.9, 0.6, 1.15), (-8.0, 0.0, 1.22), 48, (1600, 900), []),
     "wall_scale": (
@@ -206,21 +207,22 @@ def sky(light):
     return world
 
 
-def yard(textures):
-    """Swept ground from the shared sheet's own strip, in plates that repeat."""
+def yard(paths):
+    """Swept ground from the shared sheet's own strip, with `paths` worn across it."""
     from surfaces import STRIPS
     from village import Part
 
     part = Part()
     for y in np.arange(-24, 24):
-        x = np.linspace(-30, 30, 31)
-        points = np.stack([np.stack([x, np.full(31, q), 0 * x], 1) for q in (y, y + 1.0)])
-        part.grid(points, x, STRIPS["ground"].v([0, 1]), "ground", smooth="yard")
+        x = np.linspace(-30, 30, 121)
+        points = np.stack([np.stack([x, np.full(len(x), q), 0 * x], 1) for q in np.linspace(y, y + 1.0, 3)])
+        part.grid(points, x, STRIPS["ground"].v([0, 0.5, 1]), "ground", smooth="yard")
     from village import House
 
     house = House(3, seed=2)
     house.place(part, bent=False)
     house.bend = lambda p: p
+    house.paths = paths
     house.build(shade=False)
 
 
@@ -286,7 +288,7 @@ def shoot(name, options):
         for sheet in ("earth", "palm", "painted"):
             file = f"painted_{options.state}" if sheet == "painted" else sheet
             kit.pbr_material(sheet, kit.load_maps(file, os.path.join(options.models, "textures")), sheet == "palm")
-        yard(options.models)
+        yard(HOME_PATHS if model.startswith("home") else [])
     else:
         bpy.ops.mesh.primitive_plane_add(size=120)
         bpy.context.object.data.materials.append(flat("floor", (0.35, 0.35, 0.35)))

@@ -114,6 +114,16 @@ def ring_sag(w, d, long_sag, short_sag):
     return sag
 
 
+# Where feet go: in from the street, through the door, across the court, and
+# along the west side to the painted wall and the creek.
+HOME_PATHS = [
+    [(-15.0, -17.0), (-9.0, -12.6), (-4.4, -9.6), (-3.0, -7.4), (-3.0, -2.6), (-1.2, -0.6), (3.0, 1.0)],
+    [(-1.2, -0.6), (-2.8, 1.9)],
+    [(-9.0, -12.6), (-10.6, -8.0), (-10.4, 0.0), (-14.0, 5.0), (-26.0, 9.0)],
+    [(-10.4, 0.0), (-8.8, 0.6)],
+    [(-4.4, -9.6), (4.0, -9.4), (24.0, -12.0)],
+]
+
 # --- The family home -----------------------------------------------------
 
 
@@ -196,7 +206,7 @@ def home(level):
                 house.place(v.post(level, 60 + k * 7 + n, height=2.14), side.at(x, -0.52), side.turn)
     # The court's floor, swept in strips a metre wide.
     if level < 3:
-        part, columns = v.Part(), np.linspace(-3.85, 3.85, (5, 3, 2)[level])
+        part, columns = v.Part(), np.linspace(-3.85, 3.85, (9, 3, 2)[level])
         for y in np.linspace(-1.85, 0.925, 4):
             points = np.stack(
                 [np.stack([columns, np.full(len(columns), q), np.full(len(columns), 0.02)], 1) for q in (y, y + 0.925)]
@@ -207,6 +217,11 @@ def home(level):
         house.place(
             v.slab([(-4, -2, 0.02), (4, -2, 0.02), (4, 2, 0.02), (-4, 2, 0.02)], "ground", 8.0, [0, 1], smooth="court")
         )
+
+    house.paths = HOME_PATHS
+    house.smoke = [(4.2, 2.1, 2.7, 0.92)]
+    if level < 2:
+        belongings(house, south, west, court)
 
     street_roof(house, w, d)
     ridges(house, w, d)
@@ -220,8 +235,29 @@ def home(level):
     if level < 3:
         house.place(v.bench(4.0, level), south.at(6.7), 0)
         house.place(v.bench(2.0, level), south.at(1.55), 0)
-        house.place(v.bench(3.0, level), court[2].at(3.0), 0)
+        house.place(v.bench(2.2, level), court[2].at(3.9), 0)
     return house
+
+
+def belongings(house, south, west, court):
+    """What a family has left about. A mesh of its own, so the game can move it."""
+    level, floor = house.level, v.FLOOR
+
+    def put(part, at, turn, height=floor, tint=1.0):
+        house.place(part, at + (0, 0, height), turn, name="things", tint=tint)
+
+    # Mum's place at the wall: a mat, and a bowl each of white and black.
+    put(v.floor_mat(level), west.at(4.3, -0.62), west.turn + 6)
+    put(v.bowl(level, "cloth", 1.0), west.at(5.55, -0.22), 0)
+    put(v.bowl(level, "timber", 0.5), west.at(5.78, -0.30), 40)
+    # By the street door.
+    put(v.broom(level), south.at(3.92, -0.42), 0)
+    put(v.jar(level, 0.50), south.at(6.28, -0.30), 20)
+    # The cooking side of the court.
+    put(v.hearth(level), court[2].at(7.75, -1.05), 0, 0.02)
+    put(v.jar(level, 0.56, 0.75), court[2].at(8.35, -0.33), 0)
+    put(v.jar(level, 0.40, 0.95), court[3].at(1.02, -0.30), 70)
+    put(v.firewood(level), court[3].at(3.74, 0.02), court[3].turn)
 
 
 def ridges(house, w, d):

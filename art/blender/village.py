@@ -40,8 +40,8 @@ POST_IN = -0.95  # posts stand this far outside the wall
 
 # What each level of detail keeps.
 DETAIL = [
-    {"across": 4, "street": 5, "court": 4, "court_across": 2, "wall": 2, "rows": (0, 0.14, 0.55, 1.25, 2.0, 2.5)},
-    {"across": 2, "street": 5, "court": 3, "court_across": 2, "wall": 1, "rows": (0, 0.14, 1.0, 2.0, 2.5)},
+    {"across": 3, "street": 5, "court": 4, "court_across": 2, "wall": 2, "rows": (0, 0.14, 0.55, 1.30, 2.5)},
+    {"across": 2, "street": 5, "court": 3, "court_across": 2, "wall": 1, "rows": (0, 0.14, 1.2, 2.5)},
     {"across": 1, "street": 3, "court": 2, "court_across": 1, "wall": 1, "rows": (0, 2.0, 2.5)},
     {"across": 1, "street": 1, "court": 1, "court_across": 1, "wall": 1, "rows": (0, 2.5)},
 ]
@@ -176,17 +176,14 @@ def court_corner(level):
     return wall_path(path, normals, level)
 
 
-def opening(half, height):
-    """The outline of a doorway, from the left foot over the top to the right foot."""
-    return np.array(
-        [
-            (-half, height - 0.30),
-            (-0.72 * half, height - 0.06),
-            (0, height),
-            (0.72 * half, height - 0.06),
-            (half, height - 0.30),
-        ]
-    )
+ARCH = 0.42  # a doorway's top starts to round over this far below its highest point
+
+
+def opening(half, height, level):
+    """The outline of a doorway's top, from the left shoulder to the right one."""
+    a = np.linspace(np.pi, 0, (9, 5, 3, 3)[level])
+    x, z = np.cos(a), np.sin(a)
+    return np.stack([half * np.sign(x) * np.abs(x) ** 0.80, height - ARCH + ARCH * z**0.80], 1)
 
 
 def doorway(level, half=0.5, height=1.80, depth=0.34, hanging=None, frame=0.09):
@@ -206,11 +203,9 @@ def doorway(level, half=0.5, height=1.80, depth=0.34, hanging=None, frame=0.09):
         ]
         return part.merge(slab(corners, "timber", 1.0, [0, 1], smooth="way", tint=0.45))
     part = Part()
-    rows = [z for z in DETAIL[level]["rows"] if z < height - 0.32]
-    rows = np.array([*rows, height - 0.30])
-    arch = opening(half, height)
-    if level > 1:
-        arch = arch[[0, 2, 4]]
+    rows = [z for z in DETAIL[level]["rows"] if z < height - ARCH - 0.02]
+    rows = np.array([*rows, height - ARCH])
+    arch = opening(half, height, level)
 
     def face(x, z):
         return np.stack([x + 1.0, wall_inset(z), FLOOR + z], -1)
@@ -220,10 +215,8 @@ def doorway(level, half=0.5, height=1.80, depth=0.34, hanging=None, frame=0.09):
         gx, gz = np.meshgrid(x, rows)
         part.grid(face(gx, gz), x + 1, wall_v(rows), "wall", smooth="wall", track="wall")
     # Over the opening, from the arch up to the wall's own rows.
-    lower = np.concatenate([[(-1.0, height - 0.30)], arch, [(1.0, height - 0.30)]])
-    uppers = [np.stack([lower[:, 0], np.full(len(lower), z)], 1) for z in (2.0, WALL_TOP)]
-    points = np.stack([lower, *(uppers if level < 2 else uppers[1:])])
-    points[1:, 1, 0], points[1:, -2, 0] = -half, half
+    lower = np.concatenate([[(-1.0, height - ARCH)], arch, [(1.0, height - ARCH)]])
+    points = np.stack([lower, np.stack([lower[:, 0], np.full(len(lower), WALL_TOP)], 1)])
     part.grid(
         face(points[..., 0], points[..., 1]),
         points[..., 0] + 1,
@@ -244,9 +237,17 @@ def doorway(level, half=0.5, height=1.80, depth=0.34, hanging=None, frame=0.09):
         # A roll of clay, wider at its feet.
         away = np.gradient(line, axis=0)
         away = np.stack([-away[:, 1], away[:, 0]], 1) / np.linalg.norm(away, axis=1, keepdims=True)
-        section = [(-0.015, 0.02), (0.0, -0.075), (frame, -0.085), (frame * 1.55, 0.02)]
+        section = [
+            (-0.015, 0.03),
+            (-0.012, -0.045),
+            (0.30 * frame, -0.085),
+            (1.05 * frame, -0.070),
+            (1.55 * frame, 0.02),
+        ]
         if level:
-            section = [section[0], (frame * 0.7, -0.09), section[3]]
+            section = [section[0], (frame * 0.7, -0.09), section[-1]]
+        elif frame < 0.1:
+            section = [section[0], (0.0, -0.070), (0.85 * frame, -0.082), section[-1]]
         ring = np.zeros((len(section), len(line), 3))
         for k, (out, deep) in enumerate(section):
             spread = line + away * out * (1 + 0.15 * np.exp(-line[:, 1:] / 0.3))
@@ -282,9 +283,7 @@ def door_leaf(level, half=0.55, height=1.86):
     """The carved door. It hangs from its left edge, which is the origin."""
     part = Part()
     strip = STRIPS["door"]
-    line = np.concatenate([[(-half, 0)], opening(half, height), [(half, 0)]]) * (1, 0.99)
-    if level > 1:
-        line = line[[0, 1, 3, 5, 6]]
+    line = np.concatenate([[(-half, 0)], opening(half, height, level), [(half, 0)]]) * (1, 0.99)
     foot = np.stack([line[:, 0], np.full(len(line), 0.02)], 1)
     for side, flip in ((-0.03, False), (0.03, True)):
         outline = np.stack([foot[1:-1], line[1:-1]])
@@ -345,7 +344,7 @@ def thatch(length, level, profile, eave, count, columns, seed=0, rafters=True):
     if level < 3:
         soffit(part, x, eave, level)
     if level < 2:
-        fringe(part, x[:: max(1, columns // 2)] if len(x) > 2 else x, eave, level)
+        fringe(part, np.linspace(0, length, max(1, round(length / (level + 1))) + 1), eave, level)
     if rafters and level == 0:
         for k in range(round(length)):
             part.merge(rafter(eave, seed + k), (k + 0.5, 0, 0))
@@ -375,7 +374,7 @@ def soffit(part, x, eave, level):
 def fringe(part, x, eave, level):
     """Leaf tips hanging from the lower lip, cut out by alpha: two thin layers."""
     d, z = eave
-    for back, drop, shift in ((0.0, 0.23, 0.0), (0.07, 0.20, 1.7))[: 2 - level]:
+    for back, drop, shift in ((0.0, 0.23, 0.0), (0.07, 0.20, 1.7))[: 2 - level if eave is STREET_EAVE else 1]:
         points = np.zeros((2, len(x), 3))
         points[..., 0] = x
         points[0, :, 1:], points[1, :, 1:] = (d + back - 0.05, z + 0.055 - drop), (d + back - 0.012, z + 0.055)
@@ -553,7 +552,7 @@ def ridge_end(level):
     """A bound knot of leaf over the place where ridges meet."""
     part = Part()
     top = STREET_ROOF[-1][1]
-    sides = (8, 6, 4, 3)[level]
+    sides = (7, 5, 4, 3)[level]
     a = np.linspace(0, 2 * np.pi, sides + 1)
     rows = [(0.44, -0.40), (0.30, 0.02), (0.13, 0.20), (0.0, 0.26)] if level < 2 else [(0.42, -0.36), (0.0, 0.22)]
     points = np.stack([np.stack([r * np.cos(a), r * np.sin(a), np.full(len(a), top + z)], 1) for r, z in rows])
@@ -667,22 +666,159 @@ def plate(length, level, eave):
 
 
 def bench(length, level):
-    """A clay seat grown out of the wall, with ends that slope into it."""
+    """A clay seat grown out of the wall. Its ends round over and die into it."""
     part = Part()
-    x = (
-        np.array([0.0, 0.16, length - 0.16, length])
-        if level
-        else np.array([0.0, 0.07, 0.24, length / 2, length - 0.24, length - 0.07, length])
-    )
-    full = np.array([0.05, 0.85, 1, 1, 1, 0.85, 0.05]) if not level else np.array([0.05, 1, 1, 0.05])
-    rows = [(-0.47, 0.0), (-0.44, 0.31), (-0.36, 0.40), (0.06, 0.42)]
-    if level > 1:
-        rows = [rows[0], rows[2], rows[3]]
-    points = np.stack(
-        [np.stack([x, np.where(full < 0.5, 0.05 + (d - 0.05) * 0.7, d), FLOOR - 0.01 + z * full], 1) for d, z in rows]
-    )
-    v = STRIPS["burnished"].v(np.linspace(0.02, 0.98, len(rows)))
+    ends = [(0.0, 0.02, 0.07, 0.14, 0.24), (0.0, 0.06, 0.22), (0.0, 0.16), (0.0, 0.16)][level]
+    x = np.array([*ends, *(length - e for e in ends[::-1])])
+    if level == 0:
+        x = np.insert(x, len(ends), length / 2)
+    full = np.sqrt(1 - np.clip(1 - np.minimum(x, length - x) / ends[-1], 0, 1) ** 2)
+    rows = [(-0.45, 0.0), (-0.475, 0.16), (-0.45, 0.32), (-0.39, 0.40), (-0.28, 0.425), (0.06, 0.42)]
+    if level:
+        rows = [rows[0], rows[2], rows[4], rows[5]] if level < 2 else [rows[0], rows[3], rows[5]]
+    walked = np.concatenate([[0], np.cumsum([math.dist(a, b) for a, b in zip(rows, rows[1:])])])
+    points = np.stack([np.stack([x, 0.06 + (d - 0.06) * full, FLOOR - 0.01 + z * full**0.45], 1) for d, z in rows])
+    v = STRIPS["burnished"].v(0.02 + 0.96 * walked / walked[-1])
     part.grid(points, x, v, "burnished", smooth=f"bench{length}")
+    return part
+
+
+# Things people leave about. They use the same two materials.
+
+
+def lathe(part, profile, sides, strip, v, **options):
+    """A turned shape from (radius, height) rows, foot first."""
+    a = np.linspace(0, 2 * np.pi, sides + 1)
+    points = np.stack([np.stack([r * np.cos(a), r * np.sin(a), np.full(len(a), z)], 1) for r, z in profile])
+    widest = max(r for r, _ in profile)
+    part.grid(points, a * widest, STRIPS[strip].v(v), strip, **options)
+
+
+def jar(level, height=0.52, tint=0.85):
+    """A coiled water jar, dark with use, and the water in it."""
+    part = Part()
+    profile = np.array([(0.20, 0.0), (0.40, 0.17), (0.49, 0.42), (0.42, 0.68), (0.24, 0.85), (0.22, 0.92), (0.30, 1.0)])
+    if level:
+        profile = profile[[0, 2, 3, 4, 6]]
+    v = np.linspace(0.10, 0.95, len(profile))
+    lathe(part, profile * height, (12, 7)[min(level, 1)], "burnished", v, smooth=f"jar{height}", tint=tint)
+    mouth = np.array([(0.30, 1.0), (0.21, 0.90), (0.0, 0.84)]) * height
+    lathe(part, mouth, (12, 7)[min(level, 1)], "burnished", [0.9, 0.8, 0.7], smooth=f"mouth{height}", tint=0.45)
+    return part
+
+
+def bowl(level, inside, tint):
+    """A small bowl of paint: `inside` is the strip the paint is taken from."""
+    part = Part()
+    sides = (9, 6)[min(level, 1)]
+    lathe(
+        part,
+        [(0.045, 0.0), (0.085, 0.035), (0.095, 0.065)],
+        sides,
+        "burnished",
+        [0.3, 0.6, 0.9],
+        smooth="bowl",
+        tint=0.7,
+    )
+    a = np.linspace(0, 2 * np.pi, sides + 1)
+    rim, middle = (
+        np.stack([r * np.cos(a), r * np.sin(a), np.full(len(a), z)], 1) for r, z in ((0.095, 0.065), (0.0, 0.048))
+    )
+    where = STRIPS[inside]
+    part.grid(
+        np.stack([rim, middle]),
+        where.u(0.55 + 0.02 * np.cos(a)),
+        where.v(0.27),
+        inside,
+        smooth="paint",
+        fixed=True,
+        tint=tint,
+    )
+    return part
+
+
+def broom(level):
+    """Palm ribs bound in a bunch. It leans on the wall behind it."""
+    part = Part()
+    sides = (7, 5)[min(level, 1)]
+    lathe(
+        part,
+        [(0.13, 0.0), (0.075, 0.34), (0.030, 0.62), (0.024, 1.02), (0.0, 1.03)],
+        sides,
+        "thatch_b",
+        [0, 0.34, 0.6, 0.98, 1],
+        smooth="broom",
+        tint=0.8,
+    )
+    lathe(part, [(0.040, 0.56), (0.040, 0.64)], sides, "rope", [0, 1], smooth="binding", tint=0.7)
+    for piece in part.pieces:
+        x, y, z = piece["points"].T
+        piece["points"] = np.stack([x, y * 0.62 + z * 0.24, z], 1)
+    return part
+
+
+def firewood(level, seed=0):
+    """Split mangrove, stacked against a wall. Its ends face along the wall."""
+    part = Part()
+    rng = np.random.default_rng(6000 + seed)
+    for row, count in enumerate((5, 4, 2)):
+        for k in range(count):
+            r = rng.uniform(0.045, 0.065)
+            y = -0.10 - 0.115 * (k + 0.5 * row) + rng.normal(0, 0.008)
+            z = 0.06 + row * 0.098
+            a, b = (
+                (rng.normal(0, 0.03), y, z),
+                (0.72 + rng.normal(0, 0.05), y + rng.normal(0, 0.02), z + rng.normal(0, 0.006)),
+            )
+            sides, turn = (5, 4)[min(level, 1)], rng.uniform(0, 2)
+            part.merge(stick(a, b, r, turn, sides, tip=1.0))
+            ring = turn + np.linspace(0, 2 * np.pi, sides, endpoint=False)
+            for end, way in ((a, -1), (b, 1)):
+                cap = np.array(end) + np.stack([0 * ring, np.cos(ring) * r, np.sin(ring) * r], 1)
+                fan = [(0, i, i + 1)[::way] for i in range(1, sides - 1)]
+                v = STRIPS["timber"].v(0.5 + 0.12 * np.cos(ring))
+                part.add(cap, fan, 0.3 + 0.03 * np.sin(ring), v, "timber", smooth="log_end", bend=((way, 0, 0.6), 0.5))
+    return part
+
+
+def hearth(level):
+    """Three clay stones that hold a pot over the fire, and its ash."""
+    part = Part()
+    if level == 0:
+        for k in range(3):
+            a = k * 2 * np.pi / 3 + 0.4
+            stone = Part()
+            lathe(
+                stone,
+                [(0.105, 0.0), (0.095, 0.12), (0.055, 0.19), (0.0, 0.20)],
+                7,
+                "burnished",
+                [0.2, 0.5, 0.8, 0.9],
+                smooth=f"stone{k}",
+                tint=0.42,
+            )
+            part.merge(stone, (0.21 * math.cos(a), 0.21 * math.sin(a), 0))
+        lathe(
+            part,
+            [(0.42, 0.004), (0.24, 0.022), (0.0, 0.03)],
+            9,
+            "ground",
+            [0.1, 0.3, 0.5],
+            smooth="ash",
+            tint=[[0.80]] * 10 + [[0.38]] * 10 + [[0.25]] * 10,
+        )
+    return part
+
+
+def floor_mat(level, length=1.75):
+    """A sleeping mat left out. One corner has curled."""
+    part = Part()
+    x, y = np.linspace(0, length, (5, 2)[min(level, 1)]), np.array([-0.46, 0.0, 0.46])
+    gx, gy = np.meshgrid(x, y)
+    curl = 0.10 * smoothstep(length - 0.35, length, gx) * smoothstep(-0.1, 0.46, gy)
+    strip = STRIPS["mat"]
+    points = np.stack([gx - 0.4 * curl, gy, 0.018 + curl], -1)
+    part.grid(points, strip.u(gx / 2.05), strip.v(1 - np.abs(gy) / 0.46 * 0.98), "mat", smooth="floor_mat", fixed=True)
     return part
 
 
@@ -729,6 +865,8 @@ class House:
         self.sag = sag  # function of plan position: how far the ridge drops, in metres
         self.lean = lean
         self.placed, self.cursors = [], {}
+        self.smoke = []  # (x, y, radius, amount): what a fire below has blackened
+        self.paths = []  # lines of (x, y) that feet have kept pale
         self.count = 0
 
     def place(self, part, origin=(0, 0, 0), turn=0.0, ring=None, mitre=None, tint=1.0, name="house", bent=True):
@@ -860,6 +998,7 @@ class House:
             "tint": np.concatenate([p["tint"] for p in self.placed])[:, 0],
             "weld": weld,
             "palm": np.repeat([p["material"] == 1 for p in self.placed], sizes),
+            "earth": np.repeat([p["material"] == 0 for p in self.placed], sizes),
         }
 
     def build(self, rays=48, shade=True):
@@ -873,11 +1012,32 @@ class House:
         grey = 0.45 * smoothstep(-0.05, 0.7, noise(p + (0, 0, self.seed * 5), 0.30, 72)) * data["palm"]
         rgb = np.stack([color * drift] * 3, 1)
         rgb *= 1 - grey[:, None] * np.array([0.15, 0.17, 0.08])
+        for x, y, radius, amount in self.smoke:
+            away = np.hypot(p[:, 0] - x, p[:, 1] - y) + 0.25 * noise(p, 1.4, 73)
+            soot = amount * (1 - smoothstep(0.25 * radius, radius, away)) * smoothstep(0.4, 1.7, p[:, 2])
+            rgb *= 1 - soot[:, None] * np.array([0.93, 0.86, 0.80])  # soot takes the red out
+        if self.paths:
+            # Feet keep the ground pale. What they miss is a little darker.
+            low, high = STRIPS["ground"].v(0), STRIPS["ground"].v(1)
+            floor = data["earth"] & (data["uv"][:, 1] >= low - 1e-6) & (data["uv"][:, 1] <= high + 1e-6)
+            missed = smoothstep(0.30, 0.95, distance_to(self.paths, p) + 0.20 * noise(p, 1.1, 74))
+            rgb *= 1 - (floor * missed)[:, None] * np.array([0.17, 0.20, 0.22])
         objects = {}
         for name in dict.fromkeys(data["names"]):
             keep = data["names"] == name
             objects[name] = make_mesh(name, data, np.clip(rgb, 0, 1), keep)
         return objects
+
+
+def distance_to(lines, points):
+    """How far each point is, in plan, from the nearest of some bent lines."""
+    nearest = np.full(len(points), np.inf)
+    for line in lines:
+        line = np.asarray(line, float)
+        for a, b in zip(line, line[1:]):
+            along_line = np.clip((points[:, :2] - a) @ (b - a) / ((b - a) @ (b - a)), 0, 1)
+            nearest = np.minimum(nearest, np.linalg.norm(points[:, :2] - a - along_line[:, None] * (b - a), axis=1))
+    return nearest
 
 
 def occlusion(data, rays, reach=2.2, strength=0.82, darkest=0.45):

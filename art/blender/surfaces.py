@@ -303,17 +303,48 @@ def plaster(x, y, texel, seed=100):
     return height, color, rough
 
 
-def burnished(x, y, _texel, seed=140):
-    """Benches, sills, door frames, platform edges. Dust at the bottom."""
+def burnished(x, y, texel, seed=140):
+    """Benches, sills, door frames, kerbs: the wall's own clay, rubbed and used.
+
+    From the bottom: dust, a line of damp, hand-smoothed clay with chips, and
+    at the top the part that people sit and step on.
+    """
     broad = fbm2(x, y, 1, 1.5, seed, 3)
-    streak = fbm2(x, y, 2.5, 34, seed + 1, 3)
-    height = 0.0022 * broad + 0.0005 * streak
-    color = blend(BURNISHED, BURNISHED * 1.22, np.clip(0.45 + 0.5 * broad + 0.4 * streak, 0, 1))
-    worn = smoothstep(0.15, 0.6, fbm2(x, y, 1.25, 3, seed + 2, 3))
-    color = blend(color, WALL, 0.45 * worn)
-    rough = 0.52 + 0.07 * streak + 0.16 * worn
-    foot = 1 - smoothstep(0.02, 0.15, y + 0.04 * fbm2(x, y * 0, 3, 1, seed + 3, 3))
-    return height, blend(color, DUST * 0.9, 0.9 * foot), rough + (0.92 - rough) * foot
+    middle = fbm2(x, y, 5, 6, seed + 4, 3)
+    fine = fbm2(x, y, 28, 30, seed + 5, 3)
+    smear, tone = hand_smears(x, y, seed + 6, 90, texel, reach=(0.12, 0.34))
+    height = 0.0030 * broad + 0.0022 * middle + 0.0005 * fine + 0.9 * smear
+    color = blend(BURNISHED, WALL, np.clip(0.30 + 0.55 * broad + 0.22 * tone + 0.25 * middle, 0, 0.85))
+    color = blend(color, DAMP, np.clip(-0.05 - 0.6 * middle - 0.15 * tone, 0, 0.45))
+    rough = 0.74 + 0.05 * fine + 0.05 * tone
+
+    # Use polishes it, and leaves it paler, in patches a body wide.
+    worn = smoothstep(0.0, 0.5, fbm2(x, y * 0.5, 1.5, 2, seed + 2, 3) + 0.9 * (y - 0.27))
+    color = blend(color, WALL_LIGHT, 0.38 * worn)
+    rough = rough - 0.20 * worn
+    height = height * (1 - 0.45 * worn)
+
+    # Chips knocked out down to the raw, strawy clay. Edges take most of them.
+    exposed = 0.09 * np.exp(-(((y - 0.21) / 0.07) ** 2))
+    knock = fbm2(x, y, 14, 15, seed + 7, 4) + exposed
+    chip = smoothstep(0.47, 0.55, knock)
+    height -= 0.0040 * chip * (0.7 + 0.6 * fine)
+    raw = blend(DUST * 0.92, WALL_DARK, np.clip(0.35 + 0.8 * fine, 0, 1))
+    color = blend(color, raw, 0.62 * chip)
+    color = blend(color, WALL_DARK * 0.8, 0.30 * np.exp(-(((knock - 0.46) / 0.02) ** 2)))
+    rough = rough + (0.92 - rough) * chip
+    chaff = chopped_straw(x.shape, texel, seed + 8, 110)
+    color = blend(color, srgb("d3a06f"), 0.5 * chaff)
+    height += 0.0007 * chaff
+
+    # Damp climbs from the ground and leaves a pale tide line where it stops.
+    climb = 0.095 + 0.050 * fbm2(x, y * 0, 2.5, 1, seed + 9, 4)
+    damp = 1 - smoothstep(-0.012, 0.010, y - climb)
+    color = blend(color, DAMP * 0.80, 0.72 * damp)
+    color = blend(color, DUST, 0.24 * np.exp(-(((y - climb - 0.012) / 0.009) ** 2)))
+    rough = rough - 0.10 * damp
+    foot = 1 - smoothstep(0.012, 0.055, y + 0.03 * fbm2(x, y * 0, 4, 1, seed + 3, 3))
+    return height, blend(color, DUST * 0.86, 0.85 * foot), rough + (0.92 - rough) * foot
 
 
 def ground(x, y, texel, seed=160):
@@ -442,20 +473,36 @@ def thatch(seed, age):
 
 
 def cut_ends(seed=230):
-    """The eave seen from the front: many layers of tips, one over another."""
+    """The eave's thick lip: the butts of tied bundles, packed tight and cut by hand."""
     bundle = Bundle(PERIOD, STRIPS["cut"].metres, False)
-    bundle.backing(THATCH_OLD[2] * 0.6)
+    bundle.backing(THATCH_OLD[2] * 0.22)
     rng = np.random.default_rng(seed)
-    for level in np.arange(-0.04, bundle.height + 0.06, 0.060):
-        x = 0.0
+    a = np.array([-1.0, -0.5, 0.0, 0.5, 1.0])
+    round_top = np.sqrt(1 - 0.9 * a**2)
+    for level in np.arange(-0.03, bundle.height + 0.04, 0.026):
+        # A bundle is about a hand wide. Each was cut, and has aged, its own way.
+        x, end = 0.0, 0.0
         while x < PERIOD:
-            length, half = rng.uniform(0.13, 0.20), rng.uniform(0.011, 0.024)
-            tip = level + rng.normal(0, 0.014)
-            hue = leaf_hue(rng, 0.35) * 1.04
-            bundle.leaf(
-                x, tip + length, length, half, rng.normal(0, 0.09), 0.030, rng.uniform(0, 0.006), hue, rng, 0.010
-            )
-            x += rng.uniform(0.007, 0.015)
+            if x >= end:
+                end = x + rng.uniform(0.07, 0.15)
+                age, sink, drop, lean = (
+                    rng.random(),
+                    rng.uniform(-0.007, 0.004),
+                    rng.normal(0, 0.012),
+                    rng.normal(0, 0.10),
+                )
+            half, length = rng.uniform(0.0028, 0.0060), rng.uniform(0.045, 0.080)
+            tip = level + drop + rng.normal(0, 0.007)
+            t = np.array([0.0, 0.88, 1.0, 1.0])[:, None]  # up the strand, over its cut end, and into the dark
+            points = np.zeros((4, 5, 3))
+            points[..., 0] = x + (a * half)[None] + lean * length * t
+            points[..., 1] = tip + length * (1 - t)
+            points[..., 2] = sink + 0.016 * t + half * round_top[None] + rng.uniform(-0.002, 0.003)
+            points[3, :, 2] = -0.004
+            shade = np.array([0.45, 0.85, 1.12, 0.35])[:, None, None]
+            hue = leaf_hue(rng, 0.25 + 0.6 * age) * (0.62 + 0.20 * rng.random())
+            bundle.sheet(points[::-1], (shade * hue)[::-1], 0.86)
+            x += half * rng.uniform(1.3, 1.9)
     return bundle
 
 

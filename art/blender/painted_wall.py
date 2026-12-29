@@ -408,32 +408,62 @@ def hand(x, y, at, length, angle, mirror):
 
 
 def wet_patch(p, prints):
-    """Fresh clay smoothed on at a child's shoulder height."""
-    cut = p.window(np.array([PATCH]), 0.45)
+    """Fresh clay at a child's shoulder height, wiped on with the flat of a hand.
+
+    It is a pile of short strokes. Each is four fingers wide, thins as it
+    goes, and stops where that finger stopped, so its edge says who made it.
+    """
+    cut = p.window(np.array([PATCH]), 0.55)
     x, y = p.x[cut], p.y[cut]
-    dx, dy = (x - PATCH[0]) / 0.33, (y - PATCH[1]) / 0.235
-    edge = (np.abs(dx) ** 2.6 + np.abs(dy) ** 2.6) ** (1 / 2.6) - 1 + 0.10 * fbm2(x, y, 5, 5, 600, 3, px=99)
-    mask = 1 - smoothstep(-0.05, 0.02, edge)
-    sweep = np.cos((y + 0.5 * (x - PATCH[0]) ** 2 - 0.25 * x) * 2 * np.pi / 0.026 + 7 * noise2(x, y, 4, 4, 601, px=99))
-    height = (
-        0.0045
-        + 0.0007 * sweep * (0.4 + 0.6 * noise2(x, y, 4, 4, 602, px=99))
-        + 0.0016 * np.exp(-(((edge + 0.09) / 0.05) ** 2))
-    )
-    color = blend(WET_CLAY, WET_CLAY * 1.30, np.clip(0.40 + 0.06 * sweep + 0.6 * fbm2(x, y, 4, 4, 603, 3, px=99), 0, 1))
-    rough = 0.30 + 0.07 * noise2(x, y, 14, 14, 604, px=99)
+    rng = np.random.default_rng(600)
+    mask, height, tone, thin = (np.zeros(x.shape) for _ in range(4))
+    rows = [
+        (0.0, 0.0, 0.30),
+        (0.05, 0.150, 0.17),
+        (-0.04, -0.150, 0.18),
+        (-0.05, 0.080, 0.27),
+        (0.06, -0.075, 0.27),
+        (0.02, 0.020, 0.24),
+    ]
+    for ax, ay, reach in rows:
+        angle, bow, way = rng.uniform(-0.16, 0.16), rng.uniform(-0.5, 0.5), rng.choice([-1, 1])
+        c, s = np.cos(angle), np.sin(angle)
+        u = ((x - PATCH[0] - ax) * c + (y - PATCH[1] - ay) * s) * way
+        w = -(x - PATCH[0] - ax) * s + (y - PATCH[1] - ay) * c + bow * (u**2 - reach**2 / 3)
+        shade = rng.uniform(-0.25, 0.25)
+        for finger in range(4):
+            start = -reach * rng.uniform(0.72, 1.02)
+            stop = reach * (0.84, 1.08, 1.0, 0.72)[finger] * rng.uniform(0.94, 1.08)
+            across = w - (finger - 1.5) * 0.0255 + 0.003 * noise2(u, w * 0, 7, 1, 610 + finger, px=99)
+            beyond = np.maximum(np.maximum(start - u, u - stop), 0)
+            d = np.hypot(across, beyond) + 0.0012 * noise2(x, y, 60, 60, 620, px=99)
+            t = np.clip((u - start) / (stop - start), 0, 1)
+            wide = 0.0148 - 0.0040 * smoothstep(0.6, 1.0, t)
+            laid = 1 - smoothstep(wide - 0.003, wide, d)
+            # It drags at the end, and the wall shows through.
+            drag = noise2(across + 3, u, 210, 7, 630 + finger, px=99)
+            laid = laid * (1 - 0.9 * smoothstep(0.70, 1.05, t + 0.16 * drag))
+            groove = 0.0046 * (1 - 0.6 * t) - 0.0016 * (across / 0.0148) ** 2 + 0.0004 * drag
+            height = height * (1 - laid) + groove * laid
+            tone = tone * (1 - laid) + (shade + 0.12 * drag) * laid
+            thin = thin * (1 - laid) + smoothstep(0.55, 1.0, t) * laid
+            mask = np.maximum(mask, laid)
+    color = blend(WET_CLAY, WET_CLAY * 1.32, np.clip(0.42 + tone + 0.35 * fbm2(x, y, 4, 4, 603, 3, px=99), 0, 1))
+    color = blend(color, WALL_DARK * 1.05, 0.55 * thin)  # the thin ends are already drying
+    rough = 0.34 + 0.07 * noise2(x, y, 14, 14, 604, px=99) + 0.35 * thin
     if prints:
-        for at, length, angle, mirror in (((2.965, 0.815), 0.158, 0.14, 1), ((3.195, 0.770), 0.094, -0.20, -1)):
+        for at, length, angle, mirror in (((2.965, 0.815), 0.158, 0.14, 1), ((3.165, 0.775), 0.094, -0.20, -1)):
             d = hand(x, y, at, length, angle, mirror)
             deep = smoothstep(0.004, -0.006, d)
             rim = np.exp(-(((d - 0.006) / 0.005) ** 2))
-            height = height * (1 - deep) + (0.0045 - 0.0065) * deep + 0.0022 * rim
+            height = height * (1 - deep) + (0.0050 - 0.0070) * deep + 0.0022 * rim
             color = blend(color, WET_CLAY * 0.66, 0.80 * deep)
             color = blend(color, WET_CLAY * 1.55, 0.40 * rim)
             rough = rough - 0.06 * deep
     # A damp halo where water has crept into the dry wall.
-    halo = np.exp(-np.maximum(edge, 0) / 0.10) * (1 - mask)
-    p.color[cut] = blend(p.color[cut], p.color[cut] * 0.68, 0.8 * halo)
+    out = np.hypot((x - PATCH[0]) / 0.33, (y - PATCH[1]) / 0.24)
+    halo = (1 - smoothstep(0.75, 1.35, out + 0.2 * fbm2(x, y, 4, 4, 608, 2, px=99))) * (1 - mask)
+    p.color[cut] = blend(p.color[cut], p.color[cut] * 0.76, 0.7 * halo)
     p.color[cut] = blend(p.color[cut], color, mask)
     p.rough[cut] = p.rough[cut] * (1 - mask) + rough * mask
     p.height[cut] = p.height[cut] * (1 - 0.8 * mask) + height * mask
