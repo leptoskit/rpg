@@ -3,59 +3,11 @@
 
 mod common;
 
-use common::{act, content, finish, is, lines, player, reload, scenario, wait, wait_until};
+use common::{
+    act, content, finish, has_done, is, lines, on_the_way, player, put, reload, scenario, touch, wait, wait_until,
+};
 use rpg_core::autoplay::{Player, Style};
-use rpg_core::{Content, Event, HERO, Scenario, TimeOfDay, Vec3, ticks};
-
-/// Puts somebody down somewhere, with nothing on their mind.
-fn put(game: &mut Scenario, who: &str, x: f64, y: f64) {
-    let person = game.state.cast.get_mut(who).expect(who);
-
-    person.at = Vec3::new(x, y, 0.0);
-    person.going = None;
-    person.sits_on = None;
-}
-
-/// Looks at something and does it, for as long as it takes.
-fn touch(game: &mut Scenario, content: &Content, verb: &str, on: &str) -> Vec<Event> {
-    act(game, content, &format!("look at {on}"));
-
-    let prompts = game.state.prompts(content);
-    let prompt = prompts.iter().find(|prompt| prompt.verb == verb);
-    let hold = prompt.unwrap_or_else(|| panic!("nobody offers to {verb} {on}: {prompts:?}")).hold_ticks;
-
-    if hold == 0 {
-        return act(game, content, &format!("use {verb}"));
-    }
-
-    let before = game.history.events.len();
-    act(game, content, &format!("hold {verb}"));
-
-    for _ in 0..hold {
-        game.step(content, None);
-    }
-
-    game.history.events[before..].iter().map(|happened| happened.event.clone()).collect()
-}
-
-/// Whether anybody has done this to this.
-fn has_done(game: &Scenario, by: &str, verb: &str, thing: &str) -> bool {
-    game.history.events.iter().any(|happened| {
-        matches!(&happened.event, Event::Did { who, verb: word, on, .. } if who == by && word == verb && on == thing)
-    })
-}
-
-/// On the way to the Landing with the parcel, and Uyai three steps behind.
-fn on_the_way(content: &Content, x: f64, y: f64) -> Scenario {
-    let mut game = scenario("quest2-palm", content);
-    common::play_until(&mut game, content, &player(Style::Careful, &[]), "done q2_the_parcel");
-    act(&mut game, content, "stop");
-    game.history = rpg_core::History::default();
-    put(&mut game, HERO, x, y);
-    put(&mut game, "uyai", x + 1.6, y);
-
-    game
-}
+use rpg_core::{Event, HERO, TimeOfDay, Vec3, ticks};
 
 // ---------------------------------------------------------------- The general pieces
 
@@ -107,7 +59,7 @@ fn a_stone_in_his_hand_is_nothing_to_do_by_itself() {
 fn there_is_never_more_than_one_thing_in_his_hand() {
     let content = content();
     let mut game = scenario("quest2-parcel", &content);
-    put(&mut game, HERO, 34.7, 93.9);
+    put(&mut game, HERO, 38.0, 93.4);
 
     touch(&mut game, &content, "carry", "beach_stone");
     touch(&mut game, &content, "carry", "better_stone");
@@ -188,15 +140,15 @@ fn a_canoe_only_leaves_on_a_falling_tide() {
     let content = content();
 
     for (light, tide, leaves) in [(TimeOfDay::HotNoon, "high", false), (TimeOfDay::GoldenHour, "falling", true)] {
-        let mut game = on_the_way(&content, 30.0, 97.4);
+        let mut game = on_the_way(&content, 26.6, 84.4);
         game.state.time_of_day = light;
         assert!(is(&game, &content, &format!("tide {tide}")));
 
-        touch(&mut game, &content, "untie", "efiongs_canoe");
+        touch(&mut game, &content, "untie", "efiongs_rope");
         assert!(is(&game, &content, "is efiongs_canoe untied"));
         wait(&mut game, &content, 4.0);
         assert_eq!(is(&game, &content, "is efiongs_canoe adrift"), leaves, "at {tide} tide");
-        assert_eq!(game.state.locate(&content, "efiongs_canoe").expect("a canoe").x < 28.0, leaves);
+        assert_eq!(game.state.locate(&content, "efiongs_canoe").expect("a canoe").x < 24.0, leaves);
     }
 }
 
@@ -384,16 +336,13 @@ fn a_root_answers() {
 fn dad_says_lower() {
     let content = content();
     let mut game = scenario("quest2-parcel", &content);
-    put(&mut game, "uyai", 33.0, 94.0);
+    put(&mut game, "uyai", 39.4, 93.4);
 
     for (stone, prompt, is_now) in
         [("beach_stone", "Throw it.", "ringed"), ("better_stone", "Throw it low.", "skipped")]
     {
-        put(&mut game, HERO, 32.0, 93.0);
-        act(&mut game, &content, &format!("look at {stone}"));
-        put(&mut game, HERO, 34.6, 93.9);
+        put(&mut game, HERO, 38.0, 93.4);
         touch(&mut game, &content, "carry", stone);
-        put(&mut game, HERO, 31.0, 92.0);
         act(&mut game, &content, "look at open_water");
         assert_eq!(game.state.prompt(&content).map(|offered| offered.text).as_deref(), Some(prompt));
 
@@ -411,9 +360,9 @@ fn dad_says_lower() {
 #[test]
 fn a_kingfisher_comes_back() {
     let content = content();
-    let mut game = on_the_way(&content, 34.6, 93.9);
+    let mut game = on_the_way(&content, 38.0, 93.4);
     touch(&mut game, &content, "carry", "beach_stone");
-    put(&mut game, HERO, 30.0, 86.0);
+    put(&mut game, HERO, 30.5, 85.5);
     touch(&mut game, &content, "throw", "kingfisher");
     assert!(is(&game, &content, "is kingfisher gone"));
     wait(&mut game, &content, 31.0);
@@ -426,16 +375,16 @@ fn efiong_goes_after_his_canoe() {
 
     // Whether or not anybody stays to hear what he has to say about it.
     for stays in [true, false] {
-        let mut game = on_the_way(&content, 30.0, 97.4);
-        touch(&mut game, &content, "untie", "efiongs_canoe");
+        let mut game = on_the_way(&content, 26.6, 84.4);
+        touch(&mut game, &content, "untie", "efiongs_rope");
 
         if !stays {
             put(&mut game, HERO, 54.0, 115.0);
         }
 
-        wait_until(&mut game, &content, "is efiongs_canoe tied_to_the_trap");
+        wait_until(&mut game, &content, "is efiongs_canoe tied_to_dads_canoe");
         assert_eq!(lines(&game).contains(&"Q2-459"), stays);
-        assert!(is(&game, &content, "near efiong by_the_trap 1"));
+        assert!(is(&game, &content, "near efiong by_dads_canoe 1"));
         assert!(finish(&mut game, &content, &player(Style::Careful, &[])));
     }
 }
@@ -488,7 +437,7 @@ fn a_drawing_gets_a_tail_and_the_tide_takes_it() {
 #[test]
 fn dad_asks_who_is_wet() {
     let content = content();
-    let mut game = on_the_way(&content, 29.6, 93.4);
+    let mut game = on_the_way(&content, 36.4, 93.4);
     touch(&mut game, &content, "splash", "shallows");
     wait_until(&mut game, &content, "is shallows muddier");
     common::play_until(&mut game, &content, &player(Style::Careful, &[]), "done q2_which_of_you_is_wet");

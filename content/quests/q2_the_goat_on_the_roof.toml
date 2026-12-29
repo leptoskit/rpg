@@ -45,7 +45,7 @@ beats = [
   { order = "mum", route = ["west_wall"], look = "painted_wall", doing = "painting, white to the elbow", why = "To finish one wall, exactly as she sees it, before the rains take it." },
   { order = "uyai", enters = "under_the_paint", route = ["under_the_paint"], look = "mum", doing = "sitting against the wall with a painted nose", why = "It is the best place to watch from." },
   { order = "dad", enters = "by_the_net", route = ["by_the_net"], look = "gift", doing = "carving something long, with his thumb along the wood", why = "It was promised for yesterday." },
-  { order = "efiong", enters = "efiong_canoe", route = ["path_bend", "shed_turn", "shed_corner", "home_south_east", "home_south_west", "efiong_canoe"], doing = "singing, off key", why = "Nobody has ever told him." },
+  { order = "efiong", enters = "efiong_canoe", route = ["path_bend", "shed_turn", "shed_corner", "home_south_east", "home_south_west", "nearly_home", "path_home", "dad_seat", "efiong_canoe"], doing = "singing, off key", why = "Nobody has ever told him." },
 ]
 
 # ---------------------------------------------------------------- Speaking to Mum
@@ -344,21 +344,77 @@ then = [
 
 # ---------------------------------------------------------------- What they noticed at the Landing
 
-# None of this stops the story, and each of them waits for a moment when nobody is speaking.
+# None of this stops the story, and each of them waits for a moment when nobody is speaking. It has to
+# be here, though: at home, with a goat on the roof, nobody is thinking about baskets. So each asks
+# whether whoever says it is still at the Landing.
 
 [[scene]]
 id = "q2_dad_says_lower"
-when = ["done q2_a_net", "not is open_water still", "near hero dad 14", "not quest q2 listen"]
+when = ["done q2_a_net", "not is open_water still", "near hero dad 14", "near dad landing 16", "not quest q2 listen"]
 beats = [
   { line = "Q2-456", who = "dad", says = "Lower. Then the water carries it." },
 ]
 
 [[scene]]
 id = "q2_which_of_you_is_wet"
-when = ["done q2_a_net", "did uyai splash_the_shallows 1", "near hero dad 5", "near uyai dad 9", "not quest q2 listen"]
+when = ["done q2_a_net", "did uyai splash_the_shallows 1", "near hero dad 5", "near uyai dad 9", "near dad landing 16", "not quest q2 listen"]
 beats = [
   { line = "Q2-457", who = "dad", says = "Which of you is wet?" },
   { line = "Q2-458", who = "uyai", says = "Me.", how = "proudly" },
+]
+
+# Everything round his stump is a joke to one of them, and somebody's house to the other.
+
+[[scene]]
+id = "q2_put_the_roof_back"
+when = ["done q2_a_net", "did hero roll_the_log 1", "near hero dad 8", "near dad landing 16", "not quest q2 listen"]
+beats = [
+  { line = "Q2-441", who = "dad", says = "Put the roof back. Somebody lives under that." },
+]
+
+[[scene]]
+id = "q2_the_other_eye"
+when = ["done q2_a_net", "did hero sight_along_the_paddle 1", "near hero dad 8", "near dad landing 16", "not quest q2 listen"]
+beats = [
+  { line = "Q2-442", who = "dad", says = "The other eye." },
+]
+
+[[scene]]
+id = "q2_that_net_had_feet"
+when = ["done q2_a_net", "did hero hide_in_the_net 1", "near hero dad 8", "near dad landing 16", "not quest q2 listen"]
+beats = [
+  { line = "Q2-443", who = "dad", says = "That net had feet.", how = "to nobody" },
+]
+
+[[scene]]
+id = "q2_how_it_split"
+when = ["done q2_a_net", "did hero slide_down_the_canoe 1", "near hero dad 10", "near dad landing 16", "not quest q2 listen"]
+beats = [
+  { line = "Q2-444", who = "dad", says = "That is how it split." },
+]
+
+# There is nothing like a boat for teaching somebody to wait.
+[[scene]]
+id = "q2_it_takes_three_men"
+when = ["done q2_a_net", "did hero pull_the_long_canoe 1", "near hero dad 16", "near dad landing 16", "not quest q2 listen"]
+beats = [
+  { line = "Q2-445", who = "dad", says = "It takes three men to bring that in." },
+  { line = "Q2-446", who = "hero", says = "I did it slowly." },
+]
+
+[[scene]]
+id = "q2_mine"
+when = ["did uyai tip_out_the_crabs 1", "near uyai hero 6", "near uyai landing 16", "not quest q2 listen"]
+beats = [
+  { line = "Q2-447", who = "uyai", says = "Mine.", how = "holding up one finger, with a crab on it" },
+  { line = "Q2-448", who = "hero", says = "You haven't got him. He's got you." },
+]
+
+[[scene]]
+id = "q2_which_way_it_is_going"
+when = ["done q2_a_net", "is tide_twig high_and_dry", "near hero dad 14", "near dad landing 16", "not quest q2 listen"]
+beats = [
+  { line = "Q2-449", who = "dad", says = "Now you know which way it's going.", how = "looking at a twig" },
 ]
 
 # He opens his eyes at the end of the verse, and there is no canoe.
@@ -367,22 +423,22 @@ id = "q2_it_was_here"
 when = ["quest q1 done", "near efiong efiong_canoe 1.5", "is efiongs_canoe adrift", "near hero efiong 20"]
 beats = [
   { line = "Q2-459", who = "efiong", says = "It was here. I was *singing* to it!" },
-  { order = "efiong", route = ["by_the_trap"], pace = "run", look = "efiongs_canoe", doing = "going along the bank after his own canoe", why = "He isn't done owing for it." },
+  { order = "efiong", route = ["by_dads_canoe"], pace = "run", look = "efiongs_canoe", doing = "going along the bank after his own canoe", why = "He isn't done owing for it." },
 ]
 
 # If nobody is there to hear that, he goes all the same.
 [[scene]]
 id = "q2_after_the_canoe"
-when = ["quest q1 done", "near efiong efiong_canoe 1.5", "is efiongs_canoe at_the_trap", "not done q2_it_was_here"]
+when = ["quest q1 done", "near efiong efiong_canoe 1.5", "is efiongs_canoe against_dads_canoe", "not done q2_it_was_here"]
 beats = [
-  { order = "efiong", route = ["by_the_trap"], pace = "run", look = "efiongs_canoe", doing = "going along the bank after his own canoe", why = "He isn't done owing for it." },
+  { order = "efiong", route = ["by_dads_canoe"], pace = "run", look = "efiongs_canoe", doing = "going along the bank after his own canoe", why = "He isn't done owing for it." },
 ]
 
 [[scene]]
 id = "q2_the_canoe_is_caught"
-when = ["near efiong by_the_trap 1", "is efiongs_canoe at_the_trap"]
+when = ["near efiong by_dads_canoe 1", "is efiongs_canoe against_dads_canoe"]
 beats = [
-  { becomes = "tied_to_the_trap", on = "efiongs_canoe" },
+  { becomes = "tied_to_dads_canoe", on = "efiongs_canoe" },
   { order = "efiong", look = "efiongs_canoe", doing = "singing again, with one hand on the rope", why = "It likes that one." },
 ]
 
@@ -539,6 +595,15 @@ when = ["quest q2 back", "not near hero dad 15"]
 beats = [
   { take = "missed_fish" },
   { order = "dad", route = ["path_home", "nearly_home"], look = "home", doing = "walking home with an empty parcel", why = "The light is going." },
+]
+
+# Whatever he throws comes down on somebody.
+[[scene]]
+id = "q2_wood_in_her_hair"
+when = ["quest q2 back", "did uyai toss_the_curls 1", "near hero mum 7", "near uyai mum 10"]
+beats = [
+  { line = "Q2-895", who = "mum", says = "There is wood in your sister's hair.", how = "painting" },
+  { line = "Q2-896", who = "hero", says = "It was there before." },
 ]
 
 # He can step back from the wall. From right under it, nobody can see the roof.

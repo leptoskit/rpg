@@ -44,7 +44,7 @@ fn every_option_can_be_picked_and_every_line_is_heard() {
     let both_ways: BTreeSet<_> =
         options.iter().flat_map(|id| [(false, (*id).to_owned()), (true, (*id).to_owned())]).collect();
 
-    assert_eq!(written.len(), 59 + 121);
+    assert_eq!(written.len(), 59 + 132);
     assert_eq!(heard, written);
     assert_eq!(picked, both_ways);
 }
@@ -140,10 +140,12 @@ fn he_is_never_held_for_long() {
 /// Games saved by older builds. The first five are from before Quest 2 existed:
 /// at the board, just sent off, after a fright at the spring, showing the leaf,
 /// and finished. The next seven are from when he had to stand still for all of
-/// it, and each is in the middle of a scene that has changed since. The last
+/// it, and each is in the middle of a scene that has changed since. The next
 /// three are from before there was anything to touch: with the button down, with
-/// a leaf in his hands, and on the way to the Landing with Uyai behind him.
-const OLD_SAVES: [(&str, &str); 15] = [
+/// a leaf in his hands, and on the way to the Landing with Uyai behind him. The
+/// last two are from before the Landing was laid out like its model, with
+/// Efiong's canoe on the loose and then caught.
+const OLD_SAVES: [(&str, &str); 17] = [
     ("listening", include_str!("saves/listening.json")),
     ("sent", include_str!("saves/sent.json")),
     ("startled", include_str!("saves/startled.json")),
@@ -159,6 +161,8 @@ const OLD_SAVES: [(&str, &str); 15] = [
     ("pressing", include_str!("saves/pressing.json")),
     ("with_a_leaf", include_str!("saves/with_a_leaf.json")),
     ("on_the_way", include_str!("saves/on_the_way.json")),
+    ("adrift", include_str!("saves/adrift.json")),
+    ("caught", include_str!("saves/caught.json")),
 ];
 
 /// Finishes every one of them, played like this.

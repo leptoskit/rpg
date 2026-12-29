@@ -8,7 +8,7 @@ use rpg_core::{Action, Condition, Content, Event, HERO, Happened, Recording, Sce
 use serde_json::{Value, json};
 
 use crate::files::{self, Library};
-use crate::{Command, Out, Span, map, words};
+use crate::{Command, Out, Span, map, models, words};
 
 /// How long the automatic player gets, in seconds of the game.
 const PATIENCE: f64 = 1800.0;
@@ -110,8 +110,13 @@ fn check(folder: Option<PathBuf>, scenarios: Vec<String>) -> Result<Answer, Stri
 
     if is_everything && problems.is_empty() {
         let unnoticed = library.content.unnoticed().into_iter();
+        let unshown = library.content.unshown().into_iter();
 
-        problems = find_boredom(&library.content, &library.read(BEGINNING)?);
+        problems = models::check(&library);
+        problems.extend(find_boredom(&library.content, &library.read(BEGINNING)?));
+        problems.extend(unshown.map(|(id, how)| {
+            format!("nobody can draw {id} when it is \"{how}\". Say what that looks like under its `shows`")
+        }));
         problems.extend(unnoticed.map(|id| format!("nothing ever notices {id}. Let something ask `did hero {id} 1`")));
     }
 
