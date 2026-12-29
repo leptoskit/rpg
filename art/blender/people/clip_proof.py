@@ -86,6 +86,42 @@ def write(output, doc, binary):
     )
 
 
+def weight_range(keys, strip):
+    """Allow the complete signed range of an imported morph track."""
+    # Blender 5.1's glTF importer sets the slider limits from only the
+    # first sample. A later negative weight then silently plays as zero.
+    blocks = {b.path_from_id("value"): b for b in keys.key_blocks}
+    channels = strip.action.layers[0].strips[0].channelbag(strip.action_slot)
+    for curve in channels.fcurves:
+        block = blocks.get(curve.data_path)
+        if block is None or not curve.keyframe_points:
+            continue
+        weights = [p.co.y for p in curve.keyframe_points]
+        block.slider_min = min(block.slider_min, min(weights))
+        block.slider_max = max(block.slider_max, max(weights))
+
+
+def select_clip(sc, arm, name):
+    """Activate an imported action and its morph slots on this actor."""
+    track = arm.animation_data.nla_tracks[name]
+    strip = track.strips[0]
+    arm.animation_data.action = strip.action
+    arm.animation_data.action_slot = strip.action_slot
+    for obj in arm.children_recursive:
+        if obj.type != "MESH" or not obj.data.shape_keys:
+            continue
+        keys = obj.data.shape_keys
+        data = keys.animation_data
+        if data is None or name not in data.nla_tracks:
+            continue
+        strip = data.nla_tracks[name].strips[0]
+        weight_range(keys, strip)
+        data.action = strip.action
+        data.action_slot = strip.action_slot
+    sc.frame_set(0)
+    return arm.animation_data.action.frame_range[1]
+
+
 def load(sc, file, motion, names):
     with TemporaryDirectory() as directory:
         glb = Path(directory) / "test.glb"
