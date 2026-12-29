@@ -9,7 +9,7 @@ oiio.attribute("threads", 4)
 def cracks(height):
     # Perturb the edges with the original grain. Distances wrap at both ends.
     rng = np.random.default_rng(701)
-    n = 21
+    n = 14
     offsets = rng.uniform(0.08, 0.92, (n, n, 2)).astype(np.float32)
     size = 1024
     u = (np.arange(size, dtype=np.float32) + 0.5) * n / size
@@ -26,13 +26,14 @@ def cracks(height):
             d = np.hypot(x - a - q[:, :, 0], y - b - q[:, :, 1])
             second = np.minimum(second, np.maximum(first, d))
             first = np.minimum(first, d)
-    crack = np.clip(1 - (second - first) * 29, 0, 1)
     # Keep unbroken islands of packed earth where the scan holds moisture.
     field = grain.copy()
     for axis in (0, 1):
         for stride in (1, 2, 4, 8):
             field = (np.roll(field, stride, axis) + 2 * field + np.roll(field, -stride, axis)) * 0.25
-    edge = crack * np.clip(0.34 + grain * 2.3 + field * 6.3, 0, 1)
+    width = np.clip(0.023 + field * 0.13 + grain * 0.029, 0.005, 0.046)
+    crack = np.clip(1 - (second - first) / width, 0, 1)
+    edge = crack * np.clip(0.24 + grain * 1.4 + field * 6.8, 0, 1)
     # Interpolate on the torus so the two sides of a repeat agree.
     for axis in (0, 1):
         fraction = np.linspace(0, 1, 4, endpoint=False, dtype=np.float32)
@@ -62,6 +63,8 @@ def compact(out, source):
     height = read("disp")[:, :, 0]
     cut = cracks(height)
     bed = 0.77 * smooth(height) + 0.23 * height - 0.125 * cut
+    # A thin lifted lip where the drying clay pulls apart.
+    bed += 0.058 * np.maximum(np.roll(cut, 3, 0) - cut, 0)
     save("disp", bed[:, :, None])
     rgb = read("diff")[:, :, :3]
     compressed = np.empty_like(rgb)

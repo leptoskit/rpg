@@ -38,6 +38,20 @@ def inspect(path):
     )
     if missing := required - nodes.keys():
         raise ValueError(f"Missing {sorted(missing)}")
+    # Apply the actual glTF quaternion to a character's local +Z.
+    for name, yaw in {"dad_carve": 17, "dad_kneel": 32, "seat_dad": 189, "seat_boy": 189, "path_home": 180}.items():
+        node = nodes[name]
+        x, y, z, w = node.get("rotation", [0, 0, 0, 1])
+        forward = (2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y))
+        angle = math.radians(yaw)
+        if math.dist(forward, (math.sin(angle), 0, math.cos(angle))) > 1e-5:
+            raise ValueError(f"Wrong character heading on {name}")
+        height = node.get("extras", {}).get("seat_height_m")
+        if name in ("dad_carve", "seat_boy", "seat_dad"):
+            if height is None or not math.isclose(height, 0.41, abs_tol=1e-6):
+                raise ValueError(f"Missing seat height on {name}")
+        elif height is not None:
+            raise ValueError(f"Unexpected seat height on {name}")
     tiles = [meshes[n["mesh"]] for name, n in nodes.items() if name.startswith("landing_ground")]
     if len(tiles) != 80:
         raise ValueError("Expected 80 ground tiles")

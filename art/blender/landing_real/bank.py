@@ -141,9 +141,20 @@ def press(x, y, z):
             d = np.minimum(d, ellipse(0.099 - 0.00125 * i * i, -0.037 + 0.022 * i, r * 1.08, r * 0.93))
         broken = np.sin(219 * u + 31 * v) * np.cos(411 * v - 36 * u)
         d += 0.079 * broken + 0.041 * np.sin(298 * v)
+        # The return wash takes the seaward lip. Pieces survive on the
+        # landward side where the foot has forced up drier clay.
+        p = np.column_stack([x[mask], y[mask], z[mask]])
+        squeeze = noise(p, 16, 926) + 0.16 * noise(p, 53, 927)
+        rim = smoothstep(-0.46, 0.27, squeeze + 0.34 * np.tanh(33 * v))
+        # A wider, lower ridge passes behind the ball of the foot. Only
+        # occasional grains hold together at the outer ends of the toes.
+        lip = np.exp(-(((d - 1.20 - 0.064 * squeeze) / (0.39 + 0.13 * squeeze)) ** 2))
+        rim *= (0.42 + 0.58 * smoothstep(-0.089, 0.048, u)) * smoothstep(0.101, 0.072, u)
+        if py > 23:
+            rim *= smoothstep(0.012, -0.031, x[mask] - px + 0.22 * (y[mask] - py))
         depth[mask] += force * (
             (0.010 + 0.005 * smoothstep(-0.015, -0.065, u)) * smoothstep(1.08, 0.56, d)
-            - (0.0045 + 0.0029 * broken) * np.exp(-(((d - 1.16) / 0.235) ** 2))
+            - rim * (0.0042 + 0.00072 * broken) * lip
         )
     return depth
 
@@ -189,7 +200,7 @@ class Bank:
         # Only break the outer lip of the shoal. The nearly flat shelf
         # preserves half-filled toe impressions just a handspan inland.
         lip = patch * smoothstep(0.16, 0.045, abs(edge + 0.035))
-        z += lip * (0.105 * ragged + 0.0017 * grit)
+        z += lip * (0.092 * ragged + 0.00092 * grit - 0.0014)
         churn = tide * smoothstep(7.3, 5.55, y) * smoothstep(3.25, 2.68, x)
         lumps = noise(p, 8.1, 105)
         z += churn * (0.009 * grit + 0.009 * lumps + 0.007 * noise(p, 4.65, 106))
@@ -201,7 +212,7 @@ class Bank:
             sink = smoothstep(1.31, 0.37, bowl + grit * 0.73 + ragged * 19 + lumps * 0.84)
             z += (h - 0.015 - z + 0.006 * grit) * sink
             depth = np.maximum(depth, np.where(bowl < 1.43, h - z + 0.007, 0))
-        mud = mud * (1 - patch) + patch * smoothstep(0.43, 0.116, edge + ragged)
+        mud = mud * (1 - patch) + patch * smoothstep(0.53, 0.148, edge + ragged)
         for y0 in POOLS:
             x0 = float(plan.shore(y0)) - 0.68
             bowl = ((x - x0 + 0.63 * (y - y0)) / 0.23) ** 2 + ((y - y0) / 0.16) ** 2
@@ -300,13 +311,15 @@ class Bank:
         for k, (x, y) in enumerate(xy):
             if depth[k] > 0.001 or rng.random() < (0.30 if wet[k] > 0.41 else 0.92) * worn[k]:
                 continue
-            r = rng.lognormal(-4.35, 0.54) * (0.44 if y > 22 else 1.25 if wet[k] > 0.45 else 0.64)
+            r = rng.lognormal(-4.35, 0.54) * (0.34 if y > 22 else 1.25 if wet[k] > 0.45 else 0.64)
+            if y > 22:
+                r = min(0.013, r)
             if r < 0.0078 and y < 22:
                 continue
             a = rng.uniform(0, 6.28)
             d = unit(a) * r
             b = unit(a + 1.57) * r * rng.uniform(0.38, 0.91)
-            center = np.array([x, y, z[k] - (0.0021 if y > 22 else 0.003)])
+            center = np.array([x, y, z[k] - (0.0024 if y > 22 else 0.003)])
             tint = np.array([0.103, 0.062, 0.032]) * rng.uniform(0.45, 1.5) * (1 - wet[k] * 0.58)
             ring = np.linspace(0, 2 * np.pi, 6)
             base = np.cos(ring)[:, None] * d + np.sin(ring)[:, None] * b
@@ -337,6 +350,7 @@ def wrack(bank, level):
     heights = bank.surface(xy)[0]
     leaves = Batch()
     twigs = Batch()
+    worn = np.random.default_rng(2902)
     for (x, y), z in zip(xy, heights):
         if any(abs(x - px) < 0.144 and abs(y - py) < 0.20 for px, py, *_ in PRINTS):
             continue
@@ -346,16 +360,39 @@ def wrack(bank, level):
         v = unit(a + 1.57) * rng.uniform(0.008, 0.024)
         rows = []
         curl = rng.uniform(0.003, 0.032)
-        for t in np.linspace(0, 1, 8):
+        torn = worn.choice([-1, -1, 2, 4, 5])
+        if y > 22 and worn.random() < 0.43:
+            p[2] -= 0.007
+            u[2] = worn.uniform(-0.018, 0.023)
+        for j, t in enumerate(np.linspace(0, 1, 8)):
             w = 0.005 + math.sin(math.pi * t) ** 0.7
             q = p + (t - 0.5) * u + [0, 0, curl * (t * 2 - 1) ** 2]
-            rows.append([q - v * w + [0, 0, 0.006 * w], q, q + v * w + [0, 0, 0.008 * w]])
+            rows.append([q - v * w * (0.22 if j == torn else 1) + [0, 0, 0.006 * w], q, q + v * w + [0, 0, 0.008 * w]])
         leaves.grid(
-            rows, srgb(rng.choice(["aa721b", "956227", "bd8c24", "715c23", "a3852e"])) * rng.uniform(0.66, 1.26)
+            rows,
+            srgb(rng.choice(["aa721b", "956227", "bd8c24", "715c23", "a3852e"]))
+            * rng.uniform(0.66, 1.26)
+            * worn.uniform(0.45, 1.23, (8, 3, 1)),
         )
         if level == 0:
             twigs.tube([row[1] + [0, 0, 0.002] for row in rows], 0.0009, [0.44, 0.34, 0.11], 3, caps=False)
         if rng.random() < 0.19:
             twigs.tube([p - u * 0.6, p + v, p + u * 0.85], [0.0034, 0.004, 0.002], srgb("583b21"), 4)
+    # A split husk and seed cases strand against sticks in the wrack.
+    spots = np.array([[-0.732, 23.83], [-0.906, 24.38], [-0.956, 24.67]])
+    for (x, y), z in zip(spots, bank.surface(spots)[0]):
+        p = np.array([x, y, max(plan.WATER, z) + 0.002])
+        u = unit(worn.uniform(0, 6.28))
+        v = np.array([-u[1], u[0], 0])
+        t = np.linspace(0, 1, 10 - level)
+        a = np.linspace(-1.2, 1.2, 8 - level)
+        husk = []
+        for s in t:
+            radius = 0.017 * math.sin(np.pi * s) ** 0.55
+            mid = p + u * 0.062 * (s - 0.5) + [0, 0, 0.005 * np.cos(5 * s)]
+            husk.append([mid + v * radius * np.sin(r) + [0, 0, radius * (1 - np.cos(r))] for r in a])
+        twigs.grid(husk, worn.uniform(0.58, 1.22, (len(t), 1, 1)) * srgb("804118"))
+    p = np.array([-0.51, 23.61, plan.WATER + 0.002])
+    twigs.tube([p, p + [0.037, -0.041, 0.001], p + [0.118, -0.088, -0.003]], [0.003, 0.004, 0.002], srgb("82562d"), 5)
     leaves.make("wrack", materials.material("spent leaves", rough=0.46, transmission=0.12))
     twigs.make("twigs", materials.material("petioles"))

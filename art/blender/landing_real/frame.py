@@ -159,7 +159,19 @@ def creek():
         l.new(bump.outputs[0], shader.inputs["Normal"])
 
 
-def figures():
+def seated_dad(path):
+    # All scene roots must travel together. The cloth, paddle, knife and
+    # shavings live outside the skeleton in the separate character export.
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=str(path.resolve()))
+    bpy.context.view_layer.update()
+    transform = bpy.data.objects["dad_carve"].matrix_world.copy()
+    for obj in set(bpy.data.objects) - before:
+        if obj.parent is None:
+            obj.matrix_world = transform @ obj.matrix_world
+
+
+def figures(dad=None):
     mat = scene.flat("grey figures", (0.118, 0.118, 0.118), 0.65)
 
     def oval(a, b, r, w=None):
@@ -182,8 +194,13 @@ def figures():
     v = np.array([-0.26, 0, 0.96])
     w = 0.121 * np.sin(np.linspace(0, np.pi, 19)) ** 0.66
     oar.grid([p + u * s + np.outer([-r, 0, r], v) for s, r in zip(t, w)], 0.21)
-    oar.make("cycles_paddle", mat)
+    if dad:
+        seated_dad(dad)
+    else:
+        oar.make("cycles_paddle", mat)
     for boy, (x, y) in enumerate([plan.DAD, plan.BOY]):
+        if dad and not boy:
+            continue
         z = float(plan.ground(x, y))
 
         def at(u, v, h, x=x, y=y, z=z):

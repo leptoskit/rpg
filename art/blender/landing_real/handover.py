@@ -71,7 +71,7 @@ def write(out):
             "clip": "Intersect with the bank and subtract the dugout interiors.",
         },
         "not_in_export": [
-            "Grey scale figures",
+            "Scale figures, characters and their tools",
             "Reference creek, pools and ripples",
             "Camera haze and environment lighting",
             "Continuous ground material blend and leaf transmission",

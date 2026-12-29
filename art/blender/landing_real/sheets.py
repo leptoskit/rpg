@@ -1,6 +1,7 @@
 """Label the ungraded frames and pair them without rescaling the render."""
 
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -107,6 +108,7 @@ def final(out):
         frame = out / f"cycles_{source}.png"
         target = targets / f"target_{ref}.png"
         name = f"cycles_{camera}"
+        shutil.copyfile(frame, out / f"{name}_plain.png")
         if target.is_file():
             compare(out, frame, name, target, "CYCLES    /    " + camera.upper())
         else:

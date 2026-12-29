@@ -128,12 +128,21 @@ def material(name, out=None, key=None, rough=0.7, transmission=0):
         l.new(normal, mapping.inputs["Color"])
         l.new(mapping.outputs[0], shader.inputs["Normal"])
         grain = channels(tree, arm)[1]
+        if key == HULL:
+            grain = mix(tree, grain, (0.19, 0.19, 0.19, 1), attribute(tree, "hull_wet"))
         if key == CLAY:
             grain = mix(tree, grain, (0.75, 0.75, 0.75, 1), 0.75)
             grain = mix(tree, grain, (0.258, 0.258, 0.258, 1), wet)
             shader.inputs["Specular IOR Level"].default_value = 0.48
             # Wet, mud and wear remain separate from albedo in the GLB.
             base = mix(tree, base, mix(tree, base, (0.77, 0.72, 0.65, 1), 1, "MULTIPLY"), wet)
+            # Warm return from sunlit red clay beneath the eaves. Limit the
+            # lift to indirect diffuse paths. The bench gets the same sun,
+            # camera and sky and a dry base layer for its own lighting.
+            indirect = n.new("ShaderNodeLightPath").outputs["Is Diffuse Ray"]
+            bounced = mix(tree, base, (3.12, 2.58, 1.97, 1), 1, "MULTIPLY")
+            bounced.node.use_clamp = True
+            base = mix(tree, base, bounced, indirect)
             # Silt scatters light through the grains. Reserve strong Fresnel
             # reflections for the tiny flooded pockets and the creek itself.
             dull = n.new("ShaderNodeBsdfDiffuse")

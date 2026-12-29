@@ -80,23 +80,30 @@ def place_of(name):
     return x, y, WATER - spec["depth"] * 0.39, angle, 0, 0.02
 
 
-def nodes():
+def nodes(bank):
     x, y, angle = LOG
 
     def seat(distance):
-        return (
-            x + distance * cos(radians(angle)),
-            y + distance * sin(radians(angle)),
-            float(ground(x, y)) + 0.41,
-            angle + 90,
-        )
+        return (x + distance * cos(radians(angle)), y + distance * sin(radians(angle)), angle + 90, 0.41)
 
-    points = {
+    # glTF +Z is Blender -Y. The layout angles are measured from Blender
+    # +X, hence the quarter turn for figures. Props retain their own axes.
+    people = {
         "seat_dad": seat(-0.52),
         "seat_boy": seat(0.46),
-        "dad_carve": (*DAD, float(ground(*DAD)) + 0.41, -73),
-        "dad_kneel": (-2.16, 6.51, float(ground(-2.16, 6.51)), -58),
-        "path_home": (0, 0, 0, 90),
+        "dad_carve": (*DAD, -73, 0.41),
+        "dad_kneel": (-2.16, 6.51, -58, None),
+        "path_home": (0, 0, 90, None),
+    }
+    heights = bank.surface(np.array([p[:2] for p in people.values()]))[0]
+    for (name, (px, py, facing, height)), z in zip(people.items(), heights, strict=True):
+        node = link(name, None)
+        node.location = (px, py, z)
+        node.rotation_euler.z = radians(facing + 90)
+        if height is not None:
+            node["seat_height_m"] = height
+
+    points = {
         "under_net": (*SPEAR[:2], float(ground(*SPEAR[:2])) + REST, SPEAR[2]),
     }
     for key, ((x, y, angle), spec) in CANOES.items():
