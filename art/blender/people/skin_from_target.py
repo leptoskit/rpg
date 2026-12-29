@@ -34,7 +34,11 @@ def prepare(profile, folder):
     o, H, L, f, R, *_, cameras, _rest = model.build(profile, skin)
     eye = L[36:48].mean(0)
     studio.portrait_cameras(sc, cameras, R, getattr(profile, "CAMERAS", {}))
-    sc["fixation"] = (eye + np.array(sc["front_axes"])[:, 2] * 1.32).tolist()
+    sc["fixation"] = (
+        eye
+        + np.array(sc["front_axes"])[:, 2] * 1.32
+        + getattr(profile, "FIXATION_OFFSET", 0)
+    ).tolist()
     sc.render.film_transparent = True
     sc.render.image_settings.file_format = "OPEN_EXR"
     sc.render.image_settings.color_mode = "RGBA"
@@ -90,7 +94,7 @@ def prepare(profile, folder):
     sc.render.film_transparent = False
     sc.render.image_settings.file_format = "PNG"
     o.data.materials[0] = skin
-    eyes.portrait(sc, H, L, f, o)
+    eyes.portrait(sc, H, L, f, o, profile)
     expression.mouth(H, f, profile)
     for view in VIEWS:
         studio.shoot(
@@ -103,7 +107,7 @@ def prepare(profile, folder):
         )
 
 
-def register(folder, target, model):
+def register(folder, target, model, width=0):
     """Compute the inverse pixel correspondence with the pinned offline matcher."""
     import face_match
     from PIL import Image
@@ -118,7 +122,13 @@ def register(folder, target, model):
             if view != "side":
                 actual = Image.open(folder / f"cycles_{view}_guide.png")
                 ref = image.crop((x, y, x + w, y + h))
-                b, a, _ = face_match.detect(model, [ref, actual])
+                size = (width, round(width * h / w)) if width else (w, h)
+                b, a, _ = face_match.detect(
+                    model,
+                    [im.resize(size, Image.Resampling.LANCZOS) for im in (ref, actual)],
+                )
+                b *= np.array([w, h]) / size
+                a *= np.array([w, h]) / size
                 # Use the measured ears and temples beyond the detector's oval.
                 peripheral = guide[:, 0] < a[:, 0].min() - 3
                 peripheral |= guide[:, 0] > a[:, 0].max() + 3
@@ -220,7 +230,7 @@ def unlight(ref, white):
     return np.dstack((colour, 0.5 + relief * valid)).astype("f")
 
 
-def process(folder, target):
+def process(folder, target, profile):
     from sculpt import smooth
 
     image = pixels(target)
@@ -229,10 +239,14 @@ def process(folder, target):
     for view in VIEWS:
         with np.load(folder / f"{view}_mesh.npz") as mesh:
             x, y, w, h = mesh["crop"]
-            with np.load(folder / f"{view}_warp.npz") as warp:
-                aligned = sample(image[y : y + h, x : x + w, :3], warp["xy"])
             matte = pixels(folder / f"cycles_{view}_matte.exr")
-            fields[view + "_map"] = unlight(aligned, matte)[::-1]
+            with np.load(folder / f"{view}_warp.npz") as warp:
+                ref = image[y : y + h, x : x + w, :3]
+                if hasattr(profile, "closeup"):
+                    result = profile.closeup(target.parent, view, warp["xy"], matte)
+                else:
+                    result = unlight(sample(ref, warp["xy"]), matte)
+            fields[view + "_map"] = result[::-1]
             if "source" in fields and not np.array_equal(
                 fields["source"], mesh["source"]
             ):
@@ -246,7 +260,12 @@ def process(folder, target):
                 smooth(0.002, 0.04, edge) * np.maximum(mesh["cosine"], 0) ** 5
             )
     w = np.stack(weights, axis=1)
-    fields["weights"] = (w / np.maximum(w.sum(1, keepdims=True), 0.23)).astype("f")
+    if hasattr(profile, "coverage"):
+        w = profile.coverage(w)
+        fields["masked_closeups"] = True
+    else:
+        w = w / np.maximum(w.sum(1, keepdims=True), 0.23)
+    fields["weights"] = w.astype("f")
     print("Projected points by view", (w > 0.1).sum(0), flush=True)
     np.savez_compressed(folder / "skin.npz", **fields)
 
@@ -269,17 +288,20 @@ def bind(mesh, L, folder):
         return values
 
     use = mask("face") * (1 - mask("scalp")) * (1 - mask("beard")) * (1 - mask("lip"))
-    for edge, radius in [
-        (L[17:22] + [0, 0, 0.002], 0.016),
-        (L[22:27] + [0, 0, 0.002], 0.016),
-        (L[36:42], 0.009),
-        (L[42:48], 0.009),
-        (L[48:60], 0.006),
-        (L[31:36], 0.004),
-    ]:
-        use *= smooth(0.46 * radius, radius, seg(p, edge))
+    # A close-up includes its own per-texel guard around overhanging
+    # lashes and hair. A second, wider vertex mask leaves a smooth halo.
     images = []
     with np.load(folder / "skin.npz") as data:
+        if "masked_closeups" not in data:
+            for edge, radius in [
+                (L[17:22] + [0, 0, 0.002], 0.016),
+                (L[22:27] + [0, 0, 0.002], 0.016),
+                (L[36:42], 0.009),
+                (L[42:48], 0.009),
+                (L[48:60], 0.006),
+                (L[31:36], 0.004),
+            ]:
+                use *= smooth(0.46 * radius, radius, seg(p, edge))
         ids = data["source"]
         order = np.argsort(ids)
         ix = order[np.minimum(np.searchsorted(ids[order], source), len(ids) - 1)]
@@ -300,11 +322,13 @@ def bind(mesh, L, folder):
     return images
 
 
-def apply(g, images, colour, height, roughness):
+def apply(g, images, colour, height, roughness, profile=None):
     base = colour
     for name, image in images:
         uv = g.at(name, 1)
         weight = g.n("SeparateXYZ", 2, Vector=uv)
+        if name == "portrait_front" and hasattr(profile, "front_weight"):
+            weight = profile.front_weight(g, weight)
         tex = g.n("TexImage", 0, {"image": image, "extension": "EXTEND"}, Vector=uv)
         delta = g.n("VectorMath", 0, {"operation": "SUBTRACT"}, _0=tex, _1=(1, 1, 1))
         change = g.n("VectorMath", 0, {"operation": "MULTIPLY"}, _0=base, _1=delta)
@@ -312,7 +336,9 @@ def apply(g, images, colour, height, roughness):
         colour = g.n("VectorMath", 0, {"operation": "ADD"}, _0=colour, _1=change)
         grain = g.mul(g.add(tex.node.outputs["Alpha"], -0.5), weight)
         height = g.add(height, g.mul(grain, 0.60))
-        roughness = g.add(roughness, g.mul(grain, -0.91))
+        roughness = g.add(
+            roughness, g.mul(grain, getattr(profile, "GRAIN_ROUGHNESS", -0.91))
+        )
     return colour, height, roughness
 
 
@@ -343,15 +369,16 @@ def main():
             str(folder),
             str(target),
             str(matcher / "face_landmarker.task"),
+            str(getattr(profile, "MATCH_WIDTH", 0)),
         ],
         check=True,
         timeout=90,
     )
-    process(folder, target)
+    process(folder, target, profile)
 
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--register"]:
-        register(*map(Path, sys.argv[2:]))
+        register(*map(Path, sys.argv[2:5]), int(sys.argv[5]))
     else:
         main()

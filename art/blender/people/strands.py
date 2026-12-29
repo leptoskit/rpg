@@ -260,7 +260,7 @@ def brows(sc, o, X, density=1.0):
 
     rng = np.random.default_rng(18)
     bvh = BVHTree.FromObject(o, bpy.context.evaluated_depsgraph_get())
-    hm = materials.hairmat() if density == 1 else materials.hairmat(0.84)
+    hm = materials.hairmat() if density == 1 else materials.hairmat(0.99, 0.43)
     # brows: short, nearly flat, sweeping out
     out = []
     for idx, s in ((range(17, 22), -1), (range(26, 21, -1), 1)):
@@ -300,26 +300,43 @@ def brows(sc, o, X, density=1.0):
             ]
         )
         if density < 1:
-            dr[:, 2] += 0.75 * u**5
+            # Sparse brows have more upright hairs at the nose and a short tail.
+            c[:, 0] -= s * (0.0018 + 0.0027 * (1 - u) ** 2)
+            c[:, 2] += 0.0016 * (1 - u) ** 2 - 0.0013 * u
+            dr[:, 2] += 1.36 * u**4 + rng.normal(0, 0.15, m)
             dr = norm(dr)
         sz = np.linspace(0, 1, 9)
         hs = np.zeros((m, 9, 3))
         le = rng.uniform(0.004, 0.0076, m)
+        if density < 1:
+            bend = rng.normal(0.0012, 0.00068, m)
         for a, q in enumerate(sz):
             w = (
                 c
                 + dr * (le * q)[:, None]
                 + np.c_[np.zeros((m, 2)), -0.0012 * q * q * (1 - u)]
             )
+            if density < 1:
+                # The root leaves the skin upright before the tip rolls out.
+                arc = bend * q * (1 - q) * 3.2
+                w[:, 0] -= s * dr[:, 2] * arc
+                w[:, 2] += abs(dr[:, 0]) * arc
             for b in range(m):
                 h = bvh.ray_cast((w[b, 0], w[b, 1] - 0.04, w[b, 2]), (0, 1, 0))
                 hs[b, a] = h[0] if h[0] else w[b]
                 hs[b, a, 1] -= 0.00010 + 0.00067 * math.sin(q * 2.6)
         keep = np.abs(c[:, 0] + 0.037 - (c[:, 2] - X[19, 2]) * 0.38) > 0.0011
         if density < 1:
-            keep &= rng.random(m) > 0.53 * u**5 + 0.4 * (1 - u) ** 4
+            keep = rng.random(m) > 0.49 * u**8 + 0.83 * (1 - u) ** 2
         out.append(hs[keep])
-    curves(sc, "hair_brows", np.vstack(out), 0.000042, hm, 0.25)
+    curves(
+        sc,
+        "hair_brows",
+        np.vstack(out),
+        0.000042 if density == 1 else 0.000059,
+        hm,
+        0.25,
+    )
 
 
 def crown(sc, o, X):

@@ -128,7 +128,7 @@ def eyeball():
         ),
         g.step(6.5, 10.5, r),
     )
-    c = g.mix(g.step(6.0, 11.0, r), (0.29, 0.241, 0.18), (0.143, 0.083, 0.044))
+    c = g.mix(g.step(6.0, 11.0, r), (0.19, 0.161, 0.142), (0.105, 0.073, 0.056))
     c = g.mix(g.mul(ve, 0.34), c, (0.135, 0.026, 0.018))
     c = g.mix(g.ma("SUBTRACT", 1.0, g.step(5.1, 5.65, r)), c, (0.045, 0.023, 0.013))
     c = g.n(
@@ -136,12 +136,20 @@ def eyeball():
         0,
         {"operation": "MULTIPLY"},
         _0=c,
-        _1=g.n(
-            "AmbientOcclusion", 0, {"samples": 8}, Color=(1.0, 1.0, 1.0), Distance=0.006
+        _1=g.mix(
+            0.70,
+            (1.0, 1.0, 1.0),
+            g.n(
+                "AmbientOcclusion",
+                0,
+                {"samples": 8},
+                Color=(1.0, 1.0, 1.0),
+                Distance=0.006,
+            ),
         ),
     )
     c = g.mix(
-        g.mul(0.78, g.step(0.20, 3.1, g.n("SeparateXYZ", 1, Vector=e))),
+        g.mul(0.78, g.at("lid_shadow")),
         c,
         (0.018, 0.009, 0.005),
     )
@@ -167,7 +175,7 @@ def eyeball():
     return g.done(g.n("MixShader", _0=g.step(4.95, 5.35, r), _1=co, _2=w))
 
 
-def iris():
+def iris(fibre=None):
     g = N("iris")
     e = g.at("eye", 1)
     x, y, r = (g.n("SeparateXYZ", k, Vector=e) for k in range(3))
@@ -179,7 +187,9 @@ def iris():
         Z=g.mul(r, 0.5),
     )
     f = g.n("TexNoise", 0, Vector=p, Scale=1.6, Detail=5.0, Roughness=0.65)
-    c = g.mix(g.step(0.35, 0.68, f), (0.010, 0.0046, 0.0022), (0.038, 0.017, 0.006))
+    c = g.mix(
+        g.step(0.35, 0.68, f), (0.010, 0.0046, 0.0022), fibre or (0.038, 0.017, 0.006)
+    )
     c = g.mix(g.step(3.8, 5.05, r), c, (0.010, 0.0045, 0.003))
     c = g.mix(g.ma("SUBTRACT", 1.0, g.step(1.6, 2.5, r)), c, (0.018, 0.007, 0.0035))
     c = g.mix(g.mul(0.63, g.step(0.65, 3.6, y)), c, (0.004, 0.003, 0.002))

@@ -94,6 +94,8 @@ def render(profile, args, d, views, pose, label):
     eye = L[36:48].mean(0)
     studio.portrait_cameras(sc, cameras, R, getattr(profile, "CAMERAS", {}))
     sc["fixation"] = (eye + np.array(sc["front_axes"])[:, 2] * 1.32).tolist()
+    if pose == "neutral" and hasattr(profile, "FIXATION_OFFSET"):
+        sc["fixation"] = (np.array(sc["fixation"]) + profile.FIXATION_OFFSET).tolist()
     if pose == "smile":
         sc["fixation"] = [0.02, -0.64, 1.22]
     neutral = L
@@ -124,7 +126,7 @@ def render(profile, args, d, views, pose, label):
     if stage not in ("hands", "fit", "warp", "laugh_clay") or (
         stage == "laugh_clay" and getattr(profile, "CLAY_EYES", False)
     ):
-        eyes.portrait(sc, H, L, f, o)
+        eyes.portrait(sc, H, L, f, o, profile)
     elif stage != "hands":
         for a, b, start, end in [
             (21451, 22221, 21496, 22296),
