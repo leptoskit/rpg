@@ -1,4 +1,4 @@
-"""Retarget-free checks of the final dressed skin against the shared adult clips."""
+"""Retarget-free checks of the final dressed skin against the shared clips."""
 
 import json
 import struct
@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from close_hair import read
 
 
-def stage(file, motion, output, names):
+def stage(file, motion, output, names, *, scaled=False):
     """Copy only the requested tracks into a scratch GLB, remapping by joint name."""
     _, actor, mesh = read(file)
     _, clips, data = read(motion)
@@ -32,13 +32,29 @@ def stage(file, motion, output, names):
 
     person, source = joints(actor, mesh), joints(clips, data)
     if person.keys() != source.keys():
-        raise ValueError("Different joint names in adult motion and actor")
+        raise ValueError("Different joint names in motion and actor")
+    factors = np.ones(16)
+    if scaled:
+        # The boy's height is set at the crown. The library uses his
+        # skeleton at unit scale. Check the same two factors on every
+        # inverse bind so a different rest pose still fails the test.
+        root, _ = person["root"]
+        (parent,) = (n for n in actor["nodes"] if root in n.get("children", ()))
+        scale = parent["scale"][0]
+        if not np.allclose(parent["scale"], scale) or scale <= 0:
+            raise ValueError("Expected a uniformly scaled armature")
+        factors[:12] = 1 / scale
+        factors[12:15] = np.linalg.norm(person["pelvis"][1][12:15]) / np.linalg.norm(
+            source["pelvis"][1][12:15]
+        )
+        data = bytearray(data)
     for name, (_, inverse) in person.items():
-        if not np.allclose(inverse, source[name][1], atol=1e-5):
+        if not np.allclose(inverse, factors * source[name][1], atol=1e-5):
             raise ValueError(f"Rest frame mismatch at {name}")
     tracks = [a for a in clips["animations"] if a["name"] in names]
     if len(tracks) != len(names):
-        raise ValueError(f"Missing adult clip in {names}")
+        raise ValueError(f"Missing clip in {names}")
+    rescaled = set()
     for track in tracks:
         for c in track["channels"]:
             target = c["target"]
@@ -58,6 +74,26 @@ def stage(file, motion, output, names):
                 target["node"] = node
             else:
                 target["node"] = person[name][0]
+            if scaled and (name, target["path"]) == ("pelvis", "translation"):
+                index = track["samplers"][c["sampler"]]["output"]
+                if index not in rescaled:
+                    a = clips["accessors"][index]
+                    view = clips["bufferViews"][a["bufferView"]]
+                    if (
+                        a["componentType"] != 5126
+                        or a["type"] != "VEC3"
+                        or "byteStride" in view
+                    ):
+                        raise ValueError("Expected packed float pelvis translations")
+                    offset = 8 + view.get("byteOffset", 0) + a.get("byteOffset", 0)
+                    values = np.frombuffer(
+                        data, "<f4", count=3 * a["count"], offset=offset
+                    )
+                    values /= scale
+                    for key in ("min", "max"):
+                        if key in a:
+                            a[key] = [v / scale for v in a[key]]
+                    rescaled.add(index)
         for sampler in track["samplers"]:
             for field in ("input", "output"):
                 sampler[field] += len(actor["accessors"])
@@ -112,7 +148,19 @@ def select_clip(sc, arm, name):
             continue
         keys = obj.data.shape_keys
         data = keys.animation_data
-        if data is None or name not in data.nla_tracks:
+        if data is None:
+            continue
+        if name not in data.nla_tracks:
+            # A walk without a cloth track must release the previous
+            # run's hem. Leave controls outside that action alone.
+            if data.action and data.action_slot:
+                strip = data.action.layers[0].strips[0]
+                curves = strip.channelbag(data.action_slot).fcurves
+                paths = {curve.data_path for curve in curves}
+                data.action = None
+                for block in keys.key_blocks:
+                    if block.path_from_id("value") in paths:
+                        block.value = 0.0
             continue
         strip = data.nla_tracks[name].strips[0]
         weight_range(keys, strip)
@@ -122,9 +170,9 @@ def select_clip(sc, arm, name):
     return arm.animation_data.action.frame_range[1]
 
 
-def load(sc, file, motion, names):
+def load(sc, file, motion, names, *, scaled=False):
     with TemporaryDirectory() as directory:
         glb = Path(directory) / "test.glb"
-        stage(file, motion, glb, names)
+        stage(file, motion, glb, names, scaled=scaled)
         bpy.ops.import_scene.gltf(filepath=str(glb))
     return next(o for o in sc.objects if o.type == "ARMATURE")

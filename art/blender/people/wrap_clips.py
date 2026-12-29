@@ -23,7 +23,7 @@ def ankles(arm):
     )
 
 
-def sample(sc, arm, clip, doc, binary, scale):
+def sample(sc, arm, clip, doc, binary, scale, foot_weights):
     """Keep the source keys, including their exact final time."""
     data = arm.animation_data
     strip = data.nla_tracks[clip["name"]].strips[0]
@@ -47,11 +47,23 @@ def sample(sc, arm, clip, doc, binary, scale):
     values = []
     for frame in times.astype(float) * sc.render.fps / sc.render.fps_base:
         sc.frame_set(int(frame), subframe=frame % 1)
-        values.append(cloth.foot_weights(*ankles(arm), scale=scale))
+        values.append(foot_weights(*ankles(arm), scale=scale))
     return index, np.asarray(values, dtype="<f4")
 
 
-def build(sc, actor, source, output, scale=1.0):
+def build(
+    sc,
+    actor,
+    source,
+    output,
+    scale=1.0,
+    *,
+    mesh_name="Lap wrap",
+    include=None,
+    foot_weights=cloth.foot_weights,
+    scaled=False,
+):
+    """Add only the requested tracks. Unselected clips and arm layers stay intact."""
     if output.resolve() in {actor.resolve(), source.resolve()}:
         raise ValueError(
             "The output must be separate from the actor and motion library"
@@ -61,10 +73,18 @@ def build(sc, actor, source, output, scale=1.0):
     _, doc, payload = read(source)
     if doc.get("meshes"):
         raise ValueError("Expected a motion library with just a skeleton")
-    clips = doc["animations"]
-    arm = clip_proof.load(sc, actor, source, [c["name"] for c in clips])
+    clips = [
+        c
+        for c in doc["animations"]
+        if not c.get("extras", {}).get("layer")
+        and (include is None or c["name"] in include)
+    ]
+    if not clips or (include is not None and len(clips) != len(include)):
+        raise ValueError("Expected a full body clip for each requested cloth track")
+    selected = {c["name"] for c in clips}
+    arm = clip_proof.load(sc, actor, source, selected, scaled=scaled)
     meshes = [o for o in sc.objects if o.type == "MESH"]
-    wrap = next(o for o in meshes if o.data.name == "Lap wrap")
+    wrap = next(o for o in meshes if o.data.name == mesh_name)
     names = [k.name for k in wrap.data.shape_keys.key_blocks[1:]]
     if names != list(cloth.HEM_SHAPES):
         raise ValueError(f"Unexpected cloth controls {names}")
@@ -98,7 +118,7 @@ def build(sc, actor, source, output, scale=1.0):
     zero = store(np.zeros((3, 3)), "VEC3")
     doc["meshes"] = [
         {
-            "name": "Lap wrap",
+            "name": mesh_name,
             "extras": {"targetNames": names},
             "weights": [0.0] * len(names),
             "primitives": [
@@ -110,10 +130,10 @@ def build(sc, actor, source, output, scale=1.0):
         }
     ]
     node = len(doc["nodes"])
-    doc["nodes"].append({"name": "Lap wrap", "mesh": 0})
+    doc["nodes"].append({"name": mesh_name, "mesh": 0})
     doc["scenes"][doc["scene"]]["nodes"].append(node)
     for clip in clips:
-        timeline, weights = sample(sc, arm, clip, doc, payload[8:], scale)
+        timeline, weights = sample(sc, arm, clip, doc, payload[8:], scale, foot_weights)
         if (
             weights.shape[1] != len(names)
             or not np.isfinite(weights).all()
@@ -140,6 +160,10 @@ def build(sc, actor, source, output, scale=1.0):
     if result[8 : len(raw)] != raw[8:]:
         raise ValueError("The shared binary samples changed")
     for old, new in zip(before["animations"], after["animations"], strict=True):
+        if old["name"] not in selected:
+            if new != old:
+                raise ValueError(f"Changed unselected clip {old['name']}")
+            continue
         for key in ("channels", "samplers"):
             if new[key][:-1] != old[key]:
                 raise ValueError(f"Changed {key} in {old['name']}")
