@@ -224,6 +224,9 @@ BEARD_REGIONS = {
     ],
 }
 BODY = [-1.9, -1.9, 0.2, -0.3]
+# The standing reference measures 2.5 head widths across the upper arms.
+# Scale about the pupils, preserving the reach and shape of the hands.
+HEAD_SCALE = 1.14
 BLINK = 0.047
 TURNAROUND = "target_05-dad-turnaround.png"
 LAUGH = "target_04-boy-laughing.png"

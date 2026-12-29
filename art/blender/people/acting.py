@@ -31,6 +31,7 @@ def main():
     eye = Vector(L[36:48].mean(0))
     sc = studio.new(args.samples)
     sc.cycles.transparent_max_bounces = 48
+    sc["portrait_scale"] = dad.HEAD_SCALE
     studio.portrait_cameras(sc, cameras, rotation, dad.CAMERAS)
     bpy.ops.import_scene.gltf(filepath=str(file))
     for obj in sc.objects:

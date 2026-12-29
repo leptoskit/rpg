@@ -51,6 +51,7 @@ def sheet(path, panels):
 
 def eyes(sc, profile, path, fit):
     centre, rotation, cameras = fit
+    sc["portrait_scale"] = profile.HEAD_SCALE
     studio.portrait_cameras(sc, cameras, rotation, profile.CAMERAS)
     target = path.parent.parent / "targets" / profile.TURNAROUND
     panels = []
