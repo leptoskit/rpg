@@ -7,11 +7,12 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use leptoskit_game::glam::Vec3;
+use leptoskit_game::glam::{Quat, Vec3};
 use leptoskit_game::leptoskit_3d::{Asset, Backdrop, PostProcessConfig, ShadowConfig, ToneMapper};
 use leptoskit_game::{Camera3d, DirectionalLight3d, Mesh3d, PointLight3d, Render3dSettings, Transform3d, World};
 
 use crate::look::{Camera, Look};
+use crate::nodes;
 
 /// Luminance of the light the engine's built-in studio puts on level ground, in
 /// the engine's units, with `ambient` at 1. Integrated from `radiance` in
@@ -39,18 +40,40 @@ impl Switches {
     pub(crate) const ALL: Self = Self { shadows: true, post: true };
 }
 
-/// Reads the scene's model.
-pub(crate) fn load(look: &Look) -> Result<Arc<Asset>, String> {
-    let path = look.model();
-    let bytes = std::fs::read(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let asset = Asset::from_slice(&bytes).map_err(|error| format!("{}: {error}", path.display()))?;
-    Ok(Arc::new(asset))
+/// A model, and where it stands.
+#[derive(Debug)]
+pub(crate) struct Placed {
+    pub(crate) asset: Arc<Asset>,
+    pub(crate) place: Transform3d,
+}
+
+/// Reads the scene's model, and its figures.
+pub(crate) fn load(look: &Look) -> Result<Vec<Placed>, String> {
+    let read = |path: &Path| {
+        let failed = |error: &dyn std::fmt::Display| format!("{}: {error}", path.display());
+        let bytes = std::fs::read(path).map_err(|error| failed(&error))?;
+        let asset = Asset::from_slice(&bytes).map_err(|error| failed(&error))?;
+        Ok::<_, String>((bytes, Arc::new(asset)))
+    };
+    let (scene, asset) = read(&look.model())?;
+    let mut models = vec![Placed { asset, place: Transform3d::IDENTITY }];
+
+    for figure in &look.file.figures {
+        let (_, asset) = read(&look.folder.join(&figure.model))?;
+        let (_, turn, at) = nodes::place(&scene, &figure.at)?.to_scale_rotation_translation();
+        let mut place = Transform3d::IDENTITY;
+        place.translation = at + Vec3::from(figure.offset);
+        place.rotation = turn * Quat::from_rotation_y(figure.turn_degrees.to_radians());
+        models.push(Placed { asset, place });
+    }
+
+    Ok(models)
 }
 
 /// The scene as the game would hold it, with one camera.
-pub(crate) fn world(look: &Look, asset: Arc<Asset>, camera: &Camera, switches: Switches) -> Result<World, String> {
+pub(crate) fn world(look: &Look, models: &[Placed], camera: &Camera, switches: Switches) -> Result<World, String> {
     let mut world = World::new();
-    fill(&mut world, look, asset, camera, switches)?;
+    fill(&mut world, look, models, camera, switches)?;
     Ok(world)
 }
 
@@ -58,13 +81,17 @@ pub(crate) fn world(look: &Look, asset: Arc<Asset>, camera: &Camera, switches: S
 pub(crate) fn fill(
     world: &mut World,
     look: &Look,
-    asset: Arc<Asset>,
+    models: &[Placed],
     camera: &Camera,
     switches: Switches,
 ) -> Result<(), String> {
     world.insert(settings(look, switches)?);
     let _ = world.spawn((sun(look),));
-    let _ = world.spawn((Transform3d::IDENTITY, Mesh3d::new(asset)));
+
+    for model in models {
+        let _ = world.spawn((model.place, Mesh3d::new(Arc::clone(&model.asset))));
+    }
+
     let _ = world.spawn(eye(camera));
     Ok(())
 }
@@ -80,9 +107,13 @@ pub(crate) fn settings(look: &Look, switches: Switches) -> Result<Render3dSettin
     })
 }
 
-/// The engine's curve of the same name as Blender's.
+/// Blender's name for the contrast that the engine has a fit of.
+const CONTRAST: &str = "AgX - Medium High Contrast";
+
+/// The engine's curve for Blender's.
 fn curve(look: &Look) -> Result<ToneMapper, String> {
     match look.file.view_transform.as_str() {
+        "AgX" if look.file.look == CONTRAST => Ok(ToneMapper::AgXMediumHighContrast),
         "AgX" => Ok(ToneMapper::AgX),
         "Khronos PBR Neutral" => Ok(ToneMapper::PbrNeutral),
         other => {
@@ -148,11 +179,13 @@ pub(crate) fn conversions(look: &Look) -> Vec<String> {
             file.sun.angle_degrees.to_radians() / 2.0,
             (LUX / 1.2).log2() - file.exposure_ev,
         ),
-        format!(
-            "Curve: the engine's own {}. Blender's is a separate fit, and adds the look “{}”, which the engine \
-             does not have.",
-            file.view_transform, file.look,
-        ),
+        if file.look == CONTRAST {
+            format!(
+                "Curve: the engine's fit of Blender's “{CONTRAST}”. Greys agree, and pure blues and reds the least."
+            )
+        } else {
+            format!("Curve: the engine's own {}. Blender's is a separate fit.", file.view_transform)
+        },
     ]
 }
 
@@ -167,8 +200,11 @@ pub(crate) fn not_drawn(look: &Look) -> Vec<String> {
         ),
         "Haze: the engine has none.".to_owned(),
         format!("Sun's width: {}°. Shadows have one softness, whatever cast them.", file.sun.angle_degrees),
-        format!("Contrast: “{}”.", file.look),
     ];
+
+    if file.look != CONTRAST && !matches!(file.look.as_str(), "" | "None") {
+        missing.push(format!("Contrast: “{}”.", file.look));
+    }
 
     if let Some(water) = &file.water {
         missing.push(format!(
@@ -219,7 +255,7 @@ pub(crate) mod tests {
     /// The Landing's light, with a card in place of its model.
     pub(crate) const LIGHT: &str = r#"{
         "model": "", "cameras": { "card": {
-            "eye": [0, 0, 0], "target": [0, 0, -1], "fov_degrees": 20, "target_image": "target_", "cycles_image": "cycles_"
+            "eye": [0, 0, 0], "target": [0, 0, -1], "fov_degrees": 20
         } },
         "sun": {
             "direction_to_sun": [0.14724695, 0.08715574, -0.98525236], "colour": [1, 0.6, 0.285],
@@ -242,14 +278,13 @@ pub(crate) mod tests {
         let camera = look.camera("card").expect("it is there");
 
         let white = ProceduralMaterial::new().roughness(1.0).specular(0.0, [1.0; 3]);
-        let card = Arc::new(Asset::plane(4.0, 4.0, 1, white));
-        let mut world = world(&look, card, camera, Switches::ALL).expect("the curve is known");
+        let mut place = Transform3d::IDENTITY;
+        place.rotation = Quat::from_rotation_arc(Vec3::Y, normal);
+        let card = Placed { asset: Arc::new(Asset::plane(4.0, 4.0, 1, white)), place };
+        let mut world = world(&look, &[card], camera, Switches::ALL).expect("the curve is known");
         world.for_each::<&mut DirectionalLight3d>(|light| {
             light.intensity *= f32::from(u8::from(sun));
             light.ambient *= f32::from(u8::from(ambient));
-        });
-        world.for_each::<(&mut Transform3d, &Mesh3d)>(|(place, _)| {
-            place.rotation = leptoskit_game::glam::Quat::from_rotation_arc(Vec3::Y, normal);
         });
 
         let mut linear = [0.0; 3];

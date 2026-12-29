@@ -48,7 +48,7 @@ pub(crate) fn open(look: Look, camera: &str, size: Size) -> Result<(), String> {
 
     let mut app = GameApp::new();
     let world = app.world_mut();
-    stage::fill(world, &look, stage::load(&look)?, start, settings.switches)?;
+    stage::fill(world, &look, &stage::load(&look)?, start, settings.switches)?;
     world.insert(flight);
     world.insert(settings);
     stage::report(&look)?;
@@ -298,7 +298,7 @@ mod tests {
     use super::*;
 
     fn camera(eye: [f32; 3], target: [f32; 3]) -> Camera {
-        Camera { eye, target, fov_degrees: 40.0, target_image: "target_".into(), cycles_image: "cycles_".into() }
+        Camera { eye, target, fov_degrees: 40.0, target_image: None, cycles_image: None }
     }
 
     #[test]

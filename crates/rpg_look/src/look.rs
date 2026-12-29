@@ -23,6 +23,9 @@ pub(crate) struct Look {
 #[derive(Debug, Deserialize)]
 pub(crate) struct LookFile {
     pub(crate) model: PathBuf,
+    /// Models that stand in it.
+    #[serde(default)]
+    pub(crate) figures: Vec<Figure>,
     pub(crate) cameras: IndexMap<String, Camera>,
     pub(crate) sun: Sun,
     pub(crate) sky: Sky,
@@ -37,14 +40,29 @@ pub(crate) struct LookFile {
     pub(crate) not_in_export: Vec<String>,
 }
 
+/// Another model, put at a node of the scene's.
+#[derive(Debug, Deserialize)]
+pub(crate) struct Figure {
+    pub(crate) model: PathBuf,
+    /// The name of the node.
+    pub(crate) at: String,
+    /// Turned left from the node, about its own upright.
+    #[serde(default)]
+    pub(crate) turn_degrees: f32,
+    /// Metres from the node, along the scene's axes.
+    #[serde(default)]
+    pub(crate) offset: [f32; 3],
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub(crate) struct Camera {
     pub(crate) eye: [f32; 3],
     pub(crate) target: [f32; 3],
     /// From the top of the picture to the bottom.
     pub(crate) fov_degrees: f32,
-    pub(crate) target_image: PathBuf,
-    pub(crate) cycles_image: PathBuf,
+    /// What it has to match, where there is one yet.
+    pub(crate) target_image: Option<PathBuf>,
+    pub(crate) cycles_image: Option<PathBuf>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -81,9 +99,13 @@ impl Look {
         let path = folder.join("look.json");
         let text = std::fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
         let look = Self::parse(folder, &text).map_err(|error| format!("{}: {error}", path.display()))?;
-        let model = look.model();
 
-        if model.is_file() { Ok(look) } else { Err(format!("{}: model: no file {}", path.display(), model.display())) }
+        let missing = look.models().find(|model| !model.is_file());
+
+        match missing {
+            None => Ok(look),
+            Some(model) => Err(format!("{}: model: no file {}", path.display(), model.display())),
+        }
     }
 
     pub(crate) fn parse(folder: &Path, text: &str) -> Result<Self, String> {
@@ -105,6 +127,12 @@ impl Look {
         self.folder.join(&self.file.model)
     }
 
+    /// The scene's model, then its figures'.
+    fn models(&self) -> impl Iterator<Item = PathBuf> {
+        let figures = self.file.figures.iter().map(|figure| self.folder.join(&figure.model));
+        std::iter::once(self.model()).chain(figures)
+    }
+
     pub(crate) fn camera(&self, name: &str) -> Result<&Camera, String> {
         self.file.cameras.get(name).ok_or_else(|| {
             let names: Vec<_> = self.file.cameras.keys().map(String::as_str).collect();
@@ -112,17 +140,19 @@ impl Look {
         })
     }
 
-    /// Which export is drawn: its name, size and time, because it changes.
+    /// Which exports are drawn: their names, sizes and times, because they change.
     pub(crate) fn export(&self) -> Result<String, String> {
-        let path = self.model();
-        let about = std::fs::metadata(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-        let when = about.modified().map_err(|error| format!("{}: {error}", path.display()))?;
-        Ok(format!(
-            "{}, {:.1} MB, written {}",
-            self.file.model.display(),
-            about.len() as f64 / 1e6,
-            humantime::format_rfc3339_seconds(when),
-        ))
+        let about = self.models().map(|path| {
+            let failed = |error: std::io::Error| format!("{}: {error}", path.display());
+            let about = std::fs::metadata(&path).map_err(failed)?;
+            Ok(format!(
+                "{}, {:.1} MB, written {}",
+                path.file_name().unwrap_or_default().display(),
+                about.len() as f64 / 1e6,
+                humantime::format_rfc3339_seconds(about.modified().map_err(failed)?),
+            ))
+        });
+        Ok(about.collect::<Result<Vec<_>, String>>()?.join("; "))
     }
 }
 
@@ -149,7 +179,7 @@ impl LookFile {
             for (key, image, prefix) in
                 [("target_image", &camera.target_image, "target_"), ("cycles_image", &camera.cycles_image, "cycles_")]
             {
-                if !is_named(image, prefix) {
+                if let Some(image) = image.as_ref().filter(|image| !is_named(image, prefix)) {
                     return Err(format!("{}: {} must be named `{prefix}…`", field(key), image.display()));
                 }
             }
@@ -159,6 +189,13 @@ impl LookFile {
         let toward = Vec3::from(sun.direction_to_sun);
 
         for (field, good, rule) in [
+            (
+                "figures",
+                self.figures
+                    .iter()
+                    .all(|figure| figure.turn_degrees.is_finite() && Vec3::from(figure.offset).is_finite()),
+                "must be placed with numbers",
+            ),
             ("sun.direction_to_sun", toward.is_finite() && toward.length() > 1e-4, "must point somewhere"),
             ("sun.colour", sun.colour.iter().all(|value| *value >= 0.0), "must not be negative"),
             ("sun.power_cycles", sun.power_cycles >= 0.0, "must not be negative"),

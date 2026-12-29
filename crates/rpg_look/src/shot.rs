@@ -1,25 +1,23 @@
 //! Draws one frame, or a sheet of them beside what they have to match.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use image::imageops::{self, FilterType};
 use image::{ImageFormat, RgbaImage};
 use leptoskit_game::GameRenderer3d;
-use leptoskit_game::leptoskit_3d::Asset;
 
 use crate::Size;
 use crate::label::{Pen, plate};
 use crate::look::{Camera, Look, is_named};
-use crate::stage::{self, Switches};
+use crate::stage::{self, Placed, Switches};
 
 /// How wide each picture is on a sheet. Cycles draws at this size.
 const PANEL: u32 = 960;
 const MARGIN: u32 = 16;
 
 /// Draws `camera` once with the renderer the game uses.
-fn draw(look: &Look, asset: &Arc<Asset>, camera: &Camera, size: Size) -> Result<RgbaImage, String> {
-    let mut world = stage::world(look, Arc::clone(asset), camera, Switches::ALL)?;
+fn draw(look: &Look, models: &[Placed], camera: &Camera, size: Size) -> Result<RgbaImage, String> {
+    let mut world = stage::world(look, models, camera, Switches::ALL)?;
     let pixels = GameRenderer3d::new()
         .and_then(|mut renderer| renderer.render_frame(&mut world, None, size.width, size.height))
         .map_err(|error| error.to_string())?;
@@ -58,16 +56,21 @@ pub(crate) fn sheet(
         must_be_named(&old.image, "engine_")?;
     }
 
-    let asset = stage::load(look)?;
+    let models = stage::load(look)?;
     let round = round.map_or_else(String::new, |round| format!("{round}_"));
 
     for (name, camera) in look.file.cameras.iter().filter(|(name, _)| only.is_none_or(|only| only == *name)) {
         let new = out.join(format!("engine_{round}{name}.png"));
-        let picture = draw(look, &asset, camera, size)?;
-        let mut panels = vec![
-            Panel::open("TARGET, generated", &look.folder.join(&camera.target_image))?,
-            Panel::open("CYCLES, offline in Blender", &look.folder.join(&camera.cycles_image))?,
-        ];
+        let picture = draw(look, &models, camera, size)?;
+        let mut panels = Vec::new();
+
+        for (made_by, image) in
+            [("TARGET, generated", &camera.target_image), ("CYCLES, offline in Blender", &camera.cycles_image)]
+        {
+            if let Some(image) = image {
+                panels.push(Panel::open(made_by, &look.folder.join(image))?);
+            }
+        }
 
         for old in before.iter().filter(|old| old.camera == *name) {
             panels.push(Panel::open("ENGINE, before", &old.image)?);
@@ -133,7 +136,7 @@ fn compose(look: &Look, camera: &str, panels: &[Panel]) -> Result<RgbaImage, Str
     let (title, text) = (Pen::new(22.0)?, Pen::new(17.0)?);
     let fitted: Vec<_> = panels.iter().map(Panel::fitted).collect();
     let tallest = fitted.iter().map(RgbaImage::height).max().unwrap_or(0);
-    let columns = if panels.len() == 3 { 3 } else { 2 };
+    let columns = if panels.len() == 4 { 2 } else { u32::try_from(panels.len()).unwrap_or(3).min(3) };
     let cell = (PANEL + MARGIN, title.line() + tallest + MARGIN);
     let width = cell.0 * columns + MARGIN;
 

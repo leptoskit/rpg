@@ -3,6 +3,7 @@
 
 mod label;
 mod look;
+mod nodes;
 mod open;
 mod shot;
 mod stage;
