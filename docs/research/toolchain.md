@@ -4,7 +4,7 @@
 
 ## Recommendation
 
-**Make the models in Blender, from scripts.** It is the only tool here that did every job: rounded earth, real straw, painted surfaces, unwrapping, baking, a rig, a retargeted walk and face shapes. Use **Sculta** as an optional fast start for hard-edged things such as cannons, guns and machines, once its security review passes, and finish those in Blender. Keep **vork** for trailers and posters.
+**Make the models in Blender, from scripts.** It is the only tool here that did every job: rounded earth, real straw, painted surfaces, unwrapping, baking, a rig, a retargeted walk and face shapes. Use **Sculta** as an optional fast start for hard-edged things such as cannons, guns and machines, and finish those in Blender. Sculta [passed its security review](tool-safety.md) with limits: one version, run only in our sandbox. Keep **vork** for trailers and posters.
 
 **Is vork better than Sculta?** They do different jobs. For making models, no: Sculta is better at shapes, and much faster to write and run. For surfaces and pictures, yes: vork paints textures and renders finished frames, and Sculta does neither. Neither replaces Blender, because neither can bake a detailed model on to a simple one or rig a character.
 
