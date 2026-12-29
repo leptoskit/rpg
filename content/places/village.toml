@@ -15,6 +15,12 @@ afternoon = "falling"
 golden_hour = "falling"
 night = "rising"
 
+# The model of the whole Landing: the spot its own (0, 0, 0) is at, and which way it looks, in degrees
+# from north through east. A thing's `node` is a node in it. Both are in docs/places.md.
+[model.landing]
+origin = "path_home"
+bearing = 238.5
+
 # --- The eleven landmarks. `radius` is how close counts as being there. ---
 
 [[landmark]]
@@ -279,18 +285,18 @@ id = "nearly_home"
 name = "the last of the path home"
 at = [54, 115]
 
-# The Landing. These are where docs/places.md and art/blender/landing.py put them.
+# The Landing, where the model has it: see docs/places.md. Dad stands on the path side of the spear.
 
 [[spot]]
 id = "by_the_net"
 name = "the ground by the net"
-at = [33.7, 91.6]
+at = [39.88, 92.2]
 radius = 0.3
 
 [[spot]]
 id = "dad_seat"
 name = "Dad's end of the log"
-at = [31.2, 85.25]
+at = [34.01, 84.42]
 radius = 0.2
 
 [[spot]]
@@ -303,13 +309,13 @@ at = [34, 30, 6]
 [[spot]]
 id = "efiong_canoe"
 name = "the bow of Efiong's canoe"
-at = [29.2, 96.2]
+at = [25.9, 84.1]
 
 [[spot]]
-# As far as a canoe gets by itself, on this tide.
-id = "by_the_trap"
-name = "the bank by the fish trap"
-at = [29.6, 80.5]
+# As far as Efiong's canoe gets by itself, on this tide.
+id = "by_dads_canoe"
+name = "the bank by Dad's canoe"
+at = [24.67, 81.71]
 
 [[spot]]
 # Where a leaf ends up, if it is floated across the pool.
@@ -333,6 +339,10 @@ id = "home_to_landing"
 spots = ["home_west", "nearly_home", "path_home", "by_the_net"]
 
 [[path]]
+id = "along_the_landing"
+spots = ["by_the_net", "dad_seat", "efiong_canoe", "by_dads_canoe"]
+
+[[path]]
 id = "shed_to_etebom"
 spots = ["south_of_shed", "road_to_etebom", "etebom_step"]
 
@@ -340,6 +350,12 @@ spots = ["south_of_shed", "road_to_etebom", "etebom_step"]
 #
 # `state` is one word for how a thing is now, if that can change. `range` is how far away it can
 # be seen, 12 m unless it says so. `loose = true` is for a thing that can be moved about.
+#
+# `node` is what it is in the model, from the table in docs/places.md, and `rpg check` compares the two.
+# `shows` says what each state looks like, in the few things a model can do: `moved`, `turned`, `hidden`,
+# `wet` and a `mark` left on it. A list with nothing in it is the model as it rests, and so is the first
+# state unless it is here too. The fields are explained in crates/rpg_core/src/show.rs.
+#
 # What can be done to a thing is in the [[verb]] entries: at the end of this file if it is always so,
 # and in a quest's file if it belongs to the quest.
 
@@ -400,6 +416,13 @@ id = "wall_clay"
 name = "the clay beside Mum's paint"
 at = [62, 127.0, 0.9]
 state = "dry"
+shows.wet = [{ wet = true }]
+shows.pressed = [{ wet = true }]
+shows.printed = [{ wet = true, mark = { what = "handprint", size = 0.14 } }]
+shows.two_prints = [
+  { mark = { what = "handprint", size = 0.14 } },
+  { mark = { what = "small_handprint", size = 0.09, from = [0, 0.2, -0.1] } },
+]
 
 [[thing]]
 id = "home_roof"
@@ -410,20 +433,26 @@ at = [64, 127.0, 5.8]
 # bare, covered when he sees the boy coming, and noticed if the boy looks closer.
 id = "gift"
 name = "the long thing on two forked sticks"
-at = [33.05, 92.75, 0.64]
+at = [39.22, 91.55, 0.62]
+node = "spear"
 state = "bare"
+shows.bare = [{ node = "spear_net", hidden = true }]
+shows.covered = []
+shows.noticed = [{ node = "spear_net", moved = [0, 0, 0.04] }]
 
 [[thing]]
 id = "log"
 name = "the log, beside Dad"
-at = [31.67, 86.1, 0.41]
+at = [33.37, 85.17, 0.41]
+node = "log"
 
 [[thing]]
 id = "kingfisher"
 name = "a kingfisher on the fish trap"
-at = [24.3, 81.1, 1.2]
+at = [20.92, 92.43, 1.2]
 state = "perched"
-range = 14
+range = 16
+shows.gone = [{ hidden = true }]
 
 [[thing]]
 id = "the_sea"
@@ -445,18 +474,30 @@ id = "hollow_step"
 name = "the hollow end of the step"
 at = [92.7, 123.2, 0.15]
 state = "dusty"
+shows.printed = [{ mark = { what = "two_palm_prints", size = 0.3 } }]
 
 [[thing]]
 id = "nkoyo_clay"
 name = "the swept clay in front of Mma Nkoyo's house"
 at = [112, 137.4]
 state = "swept"
+shows.scuffed = [{ mark = { what = "heel_curve", size = 0.7 } }]
+shows.scuffed_twice = [
+  { mark = { what = "heel_curve", size = 0.7 } },
+  { mark = { what = "wobbly_heel_curve", size = 0.4, from = [0.5, 0.1, 0] } },
+]
+shows.swept_again = []
 
 [[thing]]
 id = "home_clay"
 name = "the swept clay by Mum's door"
 at = [59.6, 122]
 state = "swept"
+shows.scuffed = [{ mark = { what = "heel_curve", size = 0.7 } }]
+shows.scuffed_twice = [
+  { mark = { what = "heel_curve", size = 0.7 } },
+  { mark = { what = "wobbly_heel_curve", size = 0.4, from = [0.1, -0.5, 0] } },
+]
 
 # Silk-cotton pods, as long as his foot. They lie on the path itself, so a kicked one stays ahead of
 # him, and he can kick it all the way.
@@ -467,6 +508,7 @@ name = "a seed pod by the Shed"
 at = [91.6, 127.6]
 state = "whole"
 loose = true
+shows.split = [{ mark = { what = "white_fluff", size = 1.5 } }]
 
 [[thing]]
 id = "bend_pod"
@@ -474,6 +516,7 @@ name = "a seed pod by the spring path"
 at = [129.5, 147.5]
 state = "whole"
 loose = true
+shows.split = [{ mark = { what = "white_fluff", size = 1.5 } }]
 
 [[thing]]
 id = "home_pod"
@@ -481,18 +524,23 @@ name = "a seed pod on the path home"
 at = [52.6, 112.1]
 state = "whole"
 loose = true
+shows.split = [{ mark = { what = "white_fluff", size = 1.5 } }]
 
 [[thing]]
 id = "brown_hen"
 name = "a brown hen"
 at = [73, 115.8]
 state = "pecking"
+shows.flapping = [{ moved = [0, 0, 0.3] }]
+shows.on_the_roof = []
 
 [[thing]]
 id = "grey_hen"
 name = "a grey hen"
 at = [56.6, 113.4]
 state = "pecking"
+shows.flapping = [{ moved = [0, 0, 0.3] }]
+shows.on_the_roof = []
 
 [[thing]]
 # The lowest bit of the painted wall, under where Mum has got to.
@@ -500,6 +548,15 @@ id = "low_wall"
 name = "the bottom of the wall, where nobody is looking"
 at = [62, 126.2, 0.5]
 state = "bare"
+shows.marked = [{ mark = { what = "charcoal_goat", size = 0.25 } }]
+shows.marked_twice = [
+  { mark = { what = "charcoal_goat", size = 0.25 } },
+  { mark = { what = "nose_print", size = 0.03, from = [0, 0.25, 0] } },
+]
+shows.kept = [
+  { mark = { what = "charcoal_goat", size = 0.25 } },
+  { mark = { what = "painted_edge", size = 0.45 } },
+]
 
 [[thing]]
 # Where the spring runs out over the end of the path. The leaves are three steps further on.
@@ -507,18 +564,28 @@ id = "stepping_stones"
 name = "the stepping stones"
 at = [144.6, 152.6]
 state = "dry"
+shows.wet = [{ wet = true }]
+shows.soaked = [{ wet = true, mark = { what = "puddle", size = 1.5 } }]
 
 [[thing]]
 id = "fallen_leaf"
 name = "a big fallen leaf, curled up at the edges"
 at = [149.8, 155.9]
 state = "fallen"
+shows.floating = [{ moved = [0.43, 0.41, -0.05] }]
+shows.sailing = []
+shows.ashore = [{ wet = true }]
+shows.eaten = [{ hidden = true }]
 
 [[thing]]
 id = "pool_water"
 name = "the middle of the pool"
 at = [152, 158]
 state = "still"
+# The rings are ripples. By the time anybody could draw them here, they have gone.
+shows.ringed = []
+shows.skipped = []
+shows.settled = []
 
 [[thing]]
 # One of the flat roots of a smaller silk-cotton. It stands up beside the path like a wall.
@@ -526,35 +593,148 @@ id = "hollow_root"
 name = "a root as tall as he is"
 at = [48.2, 105.4, 1.1]
 state = "mossy"
+shows.scraped = [{ mark = { what = "toe_scrape", size = 0.2 } }]
 
 [[thing]]
 id = "shallows"
 name = "the shallows, up to his ankles"
-at = [28.9, 93.2]
+at = [35.7, 94.14, -0.82]
 state = "clear"
+shows.muddy = [{ mark = { what = "stirred_silt", size = 1.2 } }]
+shows.muddier = [{ mark = { what = "stirred_silt", size = 2 } }]
 
 [[thing]]
+# Past the long canoe.
 id = "open_water"
 name = "the open water"
-at = [19, 92]
+at = [30.5, 98.42, -0.82]
 state = "still"
 range = 20
+shows.ringed = []
+shows.skipped = []
+shows.settled = []
 
 [[thing]]
 id = "log_mud"
 name = "the smooth mud in front of the log"
-at = [32.5, 85.6]
+at = [32.66, 84.55]
 state = "smooth"
+shows.a_fish = [{ mark = { what = "fish_in_one_line", size = 0.6 } }]
+shows.a_fish_and_something_round = [
+  { mark = { what = "fish_in_one_line", size = 0.6 } },
+  { mark = { what = "something_round", size = 0.35, from = [-0.4, 0.3, 0] } },
+]
+shows.a_fish_with_a_tail = [{ mark = { what = "fish_with_a_tail", size = 0.75 } }]
+shows.washed = []
 
 [[thing]]
-# The only one afloat today. The others are up on the beach.
+# Black and new, and afloat. Its bow is a step from the bank.
 id = "efiongs_canoe"
 name = "Efiong's canoe"
-at = [29, 97, 0.4]
+at = [24.52, 88.24, -0.4]
+node = "canoe_efiong"
 state = "tied"
 range = 40
+shows.untied = []
+shows.adrift = [{ turned = [0, 0, -20] }]
+shows.against_dads_canoe = [{ turned = [0, 0, -30] }]
+shows.tied_to_dads_canoe = [{ turned = [0, 0, -30] }]
 
-# One by the spring path, and three on the beach.
+[[thing]]
+# What holds it there.
+id = "efiongs_rope"
+name = "the rope on Efiong's canoe"
+at = [25.42, 84.51, -0.41]
+node = "painter_efiong"
+state = "tied"
+shows.untied = [{ moved = [0, 0, -0.1], wet = true }]
+
+[[thing]]
+# Nine metres of canoe on the end of it. Afloat, that weighs nothing, for anybody who can wait.
+id = "long_rope"
+name = "the rope on the long canoe"
+at = [37.35, 97.69, -0.41]
+node = "painter_long"
+state = "taut"
+shows.slack = [{ moved = [0, 0, -0.12], wet = true }, { node = "canoe_long", moved = [0.28, 0.21, 0] }]
+shows.taut_again = []
+
+[[thing]]
+# The line that the water left behind it, along the whole bank.
+id = "tide_twig"
+name = "a straight twig, where the water stops"
+at = [36.72, 94.2, -0.8]
+node = "twigs"
+state = "lying"
+shows.standing = [{ mark = { what = "standing_twig", size = 0.25 } }]
+shows.high_and_dry = [{ wet = true, mark = { what = "standing_twig", size = 0.25 } }]
+shows.carried_off = []
+
+[[thing]]
+# Somebody's supper, until he gets to it.
+id = "crab_basket"
+name = "a basket that is scratching"
+at = [37.74, 91.97, -0.25]
+node = "basket_creek"
+state = "full"
+shows.tipped = [
+  { turned = [-77, -47, 0] },
+  { mark = { what = "crab_tracks", size = 1.2, from = [-0.47, 0.77, -0.2] } },
+]
+shows.standing_again = []
+
+[[thing]]
+# What Dad puts his feet on. It has been there since the last rains.
+id = "loose_log"
+name = "a short log, by Dad's stump"
+at = [42.49, 93.58, 0.17]
+node = "loose_log"
+state = "settled"
+shows.rolled = [
+  { moved = [0.16, 0.51, 0], turned = [-172, 53, 0] },
+  { mark = { what = "damp_hollow", size = 0.85, from = [0, 0, -0.17] } },
+]
+shows.rolled_back = []
+
+[[thing]]
+# This is what he says he is carving. In the model it is across his knees.
+id = "paddle"
+name = "a new paddle, across Dad's stump"
+at = [41.78, 93.41, 0.47]
+node = "Paddle"
+state = "right_side_up"
+shows.right_side_up = [{ moved = [-0.31, -0.16, 0.03] }]
+shows.other_side_up = [{ moved = [-0.31, -0.16, 0.03], turned = [-135, 119, 0] }]
+
+[[thing]]
+# A hundred of them, from something longer than a paddle.
+id = "wood_curls"
+name = "a heap of pale wood curls"
+at = [42.05, 93.89]
+node = "adze curls"
+state = "in_a_heap"
+shows.everywhere = [{ hidden = true }, { mark = { what = "scattered_curls", size = 2.6 } }]
+
+[[thing]]
+id = "hanging_net"
+name = "a net, hung up to dry"
+at = [43.25, 92.53, 1]
+node = "rack_a_nets"
+state = "hanging"
+shows.with_feet = [{ moved = [0.1, 0.12, 0] }]
+shows.tangled = [{ turned = [0, 0, 12] }]
+shows.straight_again = []
+
+[[thing]]
+# Upside down, with its split sewn shut.
+id = "mended_canoe"
+name = "the mended canoe, upside down"
+at = [44.47, 89.97, 0.58]
+node = "canoe_mended"
+state = "dusty"
+shows.polished = [{ mark = { what = "rubbed_stripe", size = 1.2 } }]
+
+# One by the spring path, two where Dad can see him throw them, and one on the way to Efiong.
 
 [[thing]]
 id = "path_stone"
@@ -565,19 +745,19 @@ loose = true
 [[thing]]
 id = "beach_stone"
 name = "a flat stone"
-at = [34.6, 94.2]
+at = [38.24, 93.83]
 loose = true
 
 [[thing]]
 id = "better_stone"
 name = "an even flatter stone"
-at = [34.9, 93.6]
+at = [37.56, 93.89]
 loose = true
 
 [[thing]]
 id = "round_stone"
 name = "a round stone"
-at = [31.6, 90.4]
+at = [29.27, 85.11]
 loose = true
 
 # --- Shy leaves. The rules for how they fold are in crates/rpg_core/src/shy.rs. ---
@@ -595,11 +775,31 @@ leaves = [
   [147.9, 154.7],
 ]
 
-# --- What a body cannot walk through. box = [west, south, east, north], circle = [x, y, radius]. ---
+# --- What a body cannot walk through. box = [west, south, east, north], circle = [x, y, radius], or
+# outline = [[x, y], …] for anything else with straight sides. ---
 
 [[obstacle]]
 name = "the creek"
-box = [0, 0, 28, 200]
+box = [0, 0, 28, 45]
+water = true
+
+[[obstacle]]
+# The bank from [41.17, 110.68] to [14.64, 71.67] is the edge of the water in the model of the Landing.
+# The rest joins it to the map.
+name = "the creek at the Landing"
+outline = [
+  [0, 45], [0, 126], [28, 126], [38, 118],
+  [41.17, 110.68], [39.33, 107.93], [38.91, 104.79], [38.35, 101.87], [37.92, 98.74], [37.89, 96.89],
+  [37.36, 95.84], [36.86, 94.73], [36.11, 94.04], [34.69, 92.53], [33.21, 91.13], [31.7, 89.76],
+  [30.52, 87.86], [29.32, 86], [27.49, 85.15], [26.3, 85.17], [25.57, 84.45], [24.82, 83.76],
+  [24.51, 82.36], [23.26, 80.57], [21.84, 79.06], [18.65, 76.61], [14.64, 71.67],
+  [14, 60], [28, 45],
+]
+water = true
+
+[[obstacle]]
+name = "the creek, north of the Landing"
+box = [0, 126, 28, 200]
 water = true
 
 [[obstacle]]
@@ -656,6 +856,10 @@ name = "Efiong's house"
 box = [41, 79.5, 47, 84.5]
 
 [[obstacle]]
+name = "the mended canoe's hull"
+outline = [[41.84, 89.97], [46.99, 89.2], [47.1, 89.97], [41.96, 90.74]]
+
+[[obstacle]]
 name = "a smoke house"
 box = [52, 60, 56, 64]
 
@@ -682,6 +886,8 @@ box = [156, 41, 164, 43]
 # --- What can be done to things, whatever the story is up to. ---
 #
 # `hands` is for whoever animates it: what his hands do, or his feet, from start to finish.
+# `ripple` in a `then` says where the water is touched, how wide and how fast, in metres and metres a
+# second: see crates/rpg_core/src/ripple.rs. `it` is whatever the verb is done to.
 # `copied` is how it goes when Uyai does it after him. She follows him in Quest 2, and she copies
 # everything. Nobody is ever told about it.
 #
@@ -779,11 +985,20 @@ verb = "splash"
 prompt = "Splash across."
 hands = "Both feet together, from stone to stone and back again, and the last one misses on purpose. Water goes up to his chin. The shy leaves feel it."
 becomes = "wet"
-then = [{ startle = "leaf_patch" }, { startle = "shy_leaf" }]
+then = [
+  { startle = "leaf_patch" },
+  { startle = "shy_leaf" },
+  { ripple = "it", radius = 0.35, speed = -3, after = 1.2 },
+]
 [verb.copied]
 hands = "She doesn't use the stones. She stamps in the water beside them until there is more of it on her than under her."
 becomes = "soaked"
-then = [{ startle = "leaf_patch" }]
+then = [
+  { startle = "leaf_patch" },
+  { ripple = "it", radius = 0.2, speed = -2 },
+  { ripple = "it", radius = 0.2, speed = -2, after = 0.4 },
+  { ripple = "it", radius = 0.2, speed = -2, after = 0.8 },
+]
 
 [[change]]
 on = "stepping_stones"
@@ -809,6 +1024,7 @@ from = "floating"
 after = 2
 becomes = "sailing"
 at = [151.2, 157.4]
+then = [{ ripple = "it", radius = 0.12, speed = -0.1 }]
 
 [[change]]
 on = "fallen_leaf"
@@ -861,6 +1077,7 @@ hands = "Overarm, with his whole body and one foot off the ground. It goes high,
 when = ["not done q2_dad_says_lower"]
 reach = 14
 becomes = "ringed"
+then = [{ ripple = "it", radius = 0.2, speed = -5, after = 1.1 }]
 [verb.copied]
 hands = "She finds a smaller one, throws it with both hands and her eyes shut, and it lands on her own foot. She watches the water, and waits."
 
@@ -874,6 +1091,13 @@ hands = "Sideways and low, with one knee bent and a flick of the wrist. It touch
 when = ["done q2_dad_says_lower"]
 reach = 14
 becomes = "skipped"
+then = [
+  { ripple = "it", radius = 0.1, speed = -1.6, away = 3, short = 3.6, after = 0.5 },
+  { ripple = "it", radius = 0.1, speed = -1.4, away = 2.5, short = 2.3, after = 0.7 },
+  { ripple = "it", radius = 0.09, speed = -1.2, away = 2, short = 1.2, after = 0.87 },
+  { ripple = "it", radius = 0.08, speed = -1, away = 1.5, short = 0.4, after = 1 },
+  { ripple = "it", radius = 0.12, speed = -0.8, after = 1.1 },
+]
 [verb.copied]
 hands = "She lies flat on the ground, because that is lower, and rolls hers along the mud with one finger."
 
@@ -889,9 +1113,10 @@ on = "kingfisher"
 verb = "throw"
 prompt = "Throw it at the fish trap."
 hands = "One eye shut, his tongue between his teeth, and a short hard throw. It clacks off the trap. He only wanted to see it fly."
-when = ["is it perched"]
+when = ["is it perched", "not quest q2 listen"]
 reach = 14
 becomes = "gone"
+then = [{ ripple = "it", radius = 0.15, speed = -3, short = 0.6, after = 0.9 }]
 [verb.copied]
 hands = "She throws nothing at all, very hard, and then waves to the bird."
 
@@ -903,6 +1128,14 @@ after = 30
 becomes = "perched"
 then = [{ hear = "kingfisher", sound = "a dry rattle, and not a friendly one" }]
 
+# It has never minded Dad, when he sits still. So it is there when he asks what the boy can hear.
+[[change]]
+on = "kingfisher"
+from = "gone"
+after = 2.5
+when = ["near dad dad_seat 0.3"]
+becomes = "perched"
+
 # --- The shallows. Water up to the ankles, and somebody will have to dry them both.
 
 [[verb]]
@@ -912,9 +1145,20 @@ verb = "splash"
 prompt = "Splash."
 hands = "Three running steps along the edge, knees up to his chest. The last one is a jump, with both feet."
 becomes = "muddy"
+then = [
+  { ripple = "it", radius = 0.2, speed = -1.5 },
+  { ripple = "it", radius = 0.2, speed = -1.5, after = 0.3 },
+  { ripple = "it", radius = 0.2, speed = -1.5, after = 0.6 },
+  { ripple = "it", radius = 0.45, speed = -3, after = 1.1 },
+]
 [verb.copied]
 hands = "She sits down in it, all at once, and hits the water with both hands until she can't see."
 becomes = "muddier"
+then = [
+  { ripple = "it", radius = 0.4, speed = -2 },
+  { ripple = "it", radius = 0.15, speed = -2.5, after = 0.6 },
+  { ripple = "it", radius = 0.15, speed = -2.5, after = 0.9 },
+]
 
 [[change]]
 on = "shallows"
@@ -926,7 +1170,7 @@ becomes = "clear"
 
 [[verb]]
 id = "untie_the_canoe"
-on = "efiongs_canoe"
+on = "efiongs_rope"
 verb = "untie"
 prompt = "Untie it."
 hands = "He crouches with his back to Efiong, picks at the wet knot with his nails and then his teeth, and lays the rope down as if it might wake somebody."
@@ -934,24 +1178,191 @@ when = ["is it tied", "not has hero shy_leaf"]
 reach = 1.5
 hold = 1.5
 becomes = "untied"
+then = [
+  { becomes = "untied", on = "efiongs_canoe" },
+  { ripple = "it", radius = 0.12, speed = -0.6 },
+]
 [verb.copied]
 hands = "She waves it goodbye, with her whole arm, for as long as she can see it."
 
-# On a falling tide it goes. On any other it only bumps against the bank.
+# On a falling tide it goes, towards the sea. On any other it only bumps against the bank.
 [[change]]
 on = "efiongs_canoe"
 from = "untied"
 after = 3
 when = ["tide falling"]
 becomes = "adrift"
-at = [24, 92, 0.4]
+at = [23.2, 86.2, -0.4]
+then = [{ ripple = "efiongs_rope", radius = 0.5, speed = 0.2 }]
 
+# Dad's is in the way.
 [[change]]
 on = "efiongs_canoe"
 from = "adrift"
 after = 14
-becomes = "at_the_trap"
-at = [26, 80.6, 0.4]
+becomes = "against_dads_canoe"
+at = [22.3, 83.6, -0.4]
+then = [
+  { hear = "it", sound = "one canoe, knocking on another" },
+  { ripple = "it", radius = 0.6, speed = 0.4 },
+]
+
+# --- The long canoe. Pull hard and nothing happens. Pull for long enough, and all of it comes.
+
+[[verb]]
+id = "pull_the_long_canoe"
+on = "long_rope"
+verb = "pull"
+prompt = "Pull it in."
+hands = "Both hands on the rope, his heels in the mud, and the parcel in his teeth if he still has it. He leans back until he is nearly sitting down. Nothing happens for as long as it takes to feel silly. Then nine metres of canoe begin to come, and they don't want to stop."
+when = ["not is it slack", "not has hero shy_leaf"]
+reach = 1.7
+hold = 2
+becomes = "slack"
+then = [{ ripple = "it", radius = 0.5, speed = 0.3, away = -0.3 }]
+[verb.copied]
+hands = "She takes the very end of the rope and leans so far back that she is lying down. She goes on pulling, at the sky."
+
+[[change]]
+on = "long_rope"
+from = "slack"
+after = 9
+becomes = "taut_again"
+then = [{ ripple = "it", radius = 0.5, speed = -0.2 }]
+
+# --- The edge of the water. It moves, but never while anybody is looking.
+
+[[verb]]
+id = "stand_a_twig_up"
+on = "tide_twig"
+verb = "stand"
+prompt = "Stand it up at the edge."
+hands = "Two fingers pull it out of the wet leaves. He squats, and his thumb pushes it into the mud exactly where the water stops. Then he puts his cheek down beside it, and waits for the water to do something."
+when = ["is it lying", "not has hero shy_leaf"]
+becomes = "standing"
+[verb.copied]
+hands = "She plants a leaf beside it, and pats the mud round it with both hands, so that it will grow."
+
+[[change]]
+on = "tide_twig"
+from = "standing"
+after = 20
+when = ["tide falling"]
+becomes = "high_and_dry"
+
+[[change]]
+on = "tide_twig"
+from = ["standing", "high_and_dry"]
+after = 20
+when = ["tide rising"]
+becomes = "carried_off"
+
+# --- A basket of crabs, on the slope, where they can smell the water.
+
+[[verb]]
+id = "tip_out_the_crabs"
+on = "crab_basket"
+verb = "tip"
+prompt = "Tip it out."
+hands = "One finger hooked over the rim, a quick tug, and a much longer step back. A dozen small crabs come out sideways and go down to the water. The last of them stops, and shows him both claws."
+when = ["not is it tipped", "not has hero shy_leaf"]
+becomes = "tipped"
+[verb.copied]
+hands = "She picks up the last one by the wrong end, and doesn't let go of it. Neither does the crab."
+
+[[change]]
+on = "crab_basket"
+from = "tipped"
+after = 30
+when = ["not near hero it 8"]
+becomes = "standing_again"
+
+# --- Round Dad's stump. Everything here is his, and he is always within earshot.
+
+[[verb]]
+id = "roll_the_log"
+on = "loose_log"
+verb = "roll"
+prompt = "Roll it."
+hands = "One bare foot on top of it, and a shove that starts at his shoulders. It goes over once and stops. Where it was, the clay is dark and damp, and a great many legs are leaving."
+when = ["not is it rolled"]
+hold = 0.6
+becomes = "rolled"
+[verb.copied]
+hands = "She squats over the damp place with her hands on her knees, and waves to all of them."
+
+[[verb]]
+id = "roll_the_log_back"
+on = "loose_log"
+verb = "roll"
+prompt = "Roll it back."
+hands = "The same foot, and much slower. He bends down first, to make sure that nobody is in the way."
+when = ["is it rolled"]
+hold = 0.6
+becomes = "rolled_back"
+
+# If he doesn't do it, Dad does.
+[[change]]
+on = "loose_log"
+from = "rolled"
+after = 45
+when = ["not near hero it 8"]
+becomes = "rolled_back"
+
+[[verb]]
+id = "sight_along_the_paddle"
+on = "paddle"
+verb = "sight"
+prompt = "Look along it."
+hands = "One hand lifts the end of it to his face, the way Dad does. He shuts an eye, turns the paddle over, and frowns at the far bank as if that were what was crooked."
+when = ["not has hero shy_leaf"]
+hold = 1
+becomes = "other_side_up"
+[verb.copied]
+hands = "She puts both hands over both eyes, and then her nose on the wood."
+
+[[verb]]
+id = "toss_the_curls"
+on = "wood_curls"
+verb = "toss"
+prompt = "Throw them in the air."
+hands = "Two hands under the heap and straight up with it, as high as they go. He stands with his face turned up and his mouth shut until the last one is down."
+when = ["is it in_a_heap", "not has hero shy_leaf"]
+becomes = "everywhere"
+[verb.copied]
+hands = "She throws one, and then sits down in the rest and rubs them into her hair."
+
+[[verb]]
+id = "hide_in_the_net"
+on = "hanging_net"
+verb = "hide"
+prompt = "Hide in it."
+hands = "Sideways into the folds, chin down, arms flat against his sides. From the knees down he is not hidden at all. When he comes out, he has to do it twice."
+when = ["not has hero shy_leaf"]
+hold = 2
+meanwhile = "with_feet"
+becomes = "tangled"
+[verb.copied]
+hands = "She stands in front of it with her eyes shut tight, and is invisible."
+
+[[change]]
+on = "hanging_net"
+from = "tangled"
+after = 25
+becomes = "straight_again"
+
+[[verb]]
+id = "slide_down_the_canoe"
+on = "mended_canoe"
+verb = "slide"
+prompt = "Slide down it."
+hands = "Up one end on his fingers and toes, a leg over the keel, and down the side of it on his back with both arms in the air. Where he has been, it shines."
+when = ["not has hero shy_leaf"]
+reach = 1.4
+hold = 0.8
+becomes = "polished"
+[verb.copied]
+hands = "She gets one knee up, and slides down that much of it, eleven times."
 
 # --- The mud in front of the log. A toe is as good as a finger.
 

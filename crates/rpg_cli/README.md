@@ -40,7 +40,7 @@ rpg act  out/palm.json hold --until 'is wall_clay two_prints'
 | Command | What it does |
 | --- | --- |
 | `rpg list` | Lists the scenarios that ship |
-| `rpg check [scenario…]` | Checks all the content, and every scenario or the ones you name. With no names it also plays the story, and fails if he goes 15 seconds with nothing in reach, or if nothing ever notices something he can do |
+| `rpg check [scenario…]` | Checks all the content, and every scenario or the ones you name. With no names it also plays the story, and fails if he goes 15 seconds with nothing in reach, if nothing ever notices something he can do, if nobody has said how a thing looks in one of its states, or if a thing isn't where its model is in the [table of what moves](../../docs/places.md#what-moves-at-the-landing) |
 | `rpg start <scenario> <file>` | Starts a scenario, or a copy of a saved game. `--seed` changes chance |
 | `rpg step <file>` | Lets time pass: `--ticks`, `--seconds`, or `--until <condition>` |
 | `rpg act <file> <action>` | Does something, then lets time pass the same way. One tick by default |
@@ -52,7 +52,7 @@ rpg act  out/palm.json hold --until 'is wall_clay two_prints'
 | `rpg record <file>` | Prints everything the player did |
 | `rpg replay <scenario> <recording>` | Does it all again |
 | `rpg autoplay [scenario]` | Finishes the story so far by itself. `--pick <option>`, `--hasty`, `--curious`, or `--all` for every option in every style, with how long he had to stand still and how long he had nothing in reach |
-| `rpg verbs` | Lists everything that can be done, what the hands do, and what Uyai makes of it, for animators |
+| `rpg verbs` | Lists everything that can be done, what the hands do, what it does to the water, and what Uyai makes of it, for animators |
 | `rpg bench` | Measures how fast the simulation runs |
 
 - `--json` works on all of them, errors included.
@@ -80,7 +80,7 @@ rpg act  out/palm.json hold --until 'is wall_clay two_prints'
 | Where | What |
 | --- | --- |
 | `content/cast.toml`, `items.toml` | People, animals, and what can be carried |
-| `content/places/` | Maps: landmarks, spots, paths, obstacles, leaves, things, the tide, what can be done to things, and what time does to them |
+| `content/places/` | Maps: landmarks, spots, paths, obstacles, leaves, things and how they look, the tide, what can be done to things, and what time does to them |
 | `content/quests/` | Quests: steps, scenes, lines, choices, and the verbs that belong to them |
 | `content/scenarios/` | Moments to start from |
 

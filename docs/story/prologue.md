@@ -304,6 +304,31 @@ The tales are in [belief-and-medicine.md](belief-and-medicine.md#three-tales). T
 **If he unties Efiong's canoe.** The tide takes it, and Efiong opens his eyes at the end of the verse.
 - `Q2-459` · **Efiong** · It was here. I was *singing* to it!
 
+**If he pulls the long canoe in.** Nine metres of it, on one rope. Nothing happens until he has stopped expecting it to.
+- `Q2-445` · **Dad** · It takes three men to bring that in.
+- `Q2-446` · **Boy** · I did it slowly.
+
+**If he stands a twig up where the water stops,** and the water leaves it behind
+- `Q2-449` · **Dad** · Now you know which way it's going. · (looking at a twig)
+
+**If he tips out the crabs,** and Uyai has picked one up
+- `Q2-447` · **Uyai** · Mine. · (holding up one finger, with a crab on it)
+- `Q2-448` · **Boy** · You haven't got him. He's got you.
+
+**If he touches what is round Dad's stump.** Every one of these is a joke to one of them, and somebody's house or somebody's work to the other.
+
+He rolls the short log over, and a great many legs leave.
+- `Q2-441` · **Dad** · Put the roof back. Somebody lives under that.
+
+He looks along the new paddle, the way Dad does.
+- `Q2-442` · **Dad** · The other eye.
+
+He hides in the net that is hung up to dry. From the knees down he isn't hidden.
+- `Q2-443` · **Dad** · That net had feet. · (to nobody)
+
+He slides down the canoe that has been sewn shut.
+- `Q2-444` · **Dad** · That is how it split.
+
 *[Give him the parcel.]*
 
 **If he ran with it,** Dad opens it first.
@@ -389,6 +414,12 @@ The tales are in [belief-and-medicine.md](belief-and-medicine.md#three-tales). T
 - `Q2-810` · **Dad** · Go on. One more day. Just like that.
 
 ### Back to Mum
+
+**If he threw the wood curls in the air,** and she sat down in the rest
+- `Q2-895` · **Mum** · There is wood in your sister's hair. · (painting)
+- `Q2-896` · **Boy** · It was there before.
+
+*[Rejoin.]*
 
 - `Q2-900` · **Boy** · He said, the goat needs one more day.
 - `Q2-910` · **Mum** · One more day! It was one more day *yesterday*!

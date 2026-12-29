@@ -73,6 +73,8 @@ The four levels keep the same root names. Coordinates below are glTF metres (X, 
 
 Sizes are approximate level 0 dimensions in metres, rounded from the meshes. Baskets give diameter × height, hulls give length × beam and lines give the span of the tied assembly. Weight classes are estimates for handling the empty props. Light takes one hand, medium needs two, heavy can be rolled or dragged, and fixed is anchored or needs help to move. These are animation notes. The simulation decides which actions are available.
 
+**`rpg check` reads this table.** A thing in `content/places/village.toml` names its node, and has to stand within half a metre of it on the map. The check finds the row by the names between backquotes, and the place by the last three numbers in brackets under Pivot, in glTF metres from the Landing's origin. When a rebuild moves something, change it here, and the check says which things have to follow. How each one looks after somebody has touched it is beside the thing, under `shows`. Heights are not compared.
+
 | Root node | What a hand can do | Pivot | Size (m) | Weight | Rest and what stays behind |
 | --- | --- | --- | --- | --- | --- |
 | `basket_path` | Lift by the lip, tip over | Base (−2.620, 0.003, −5.060) | 0.45 × 0.36 | Light | Path beside the stool. Closed bottom over clay. |
@@ -85,13 +87,14 @@ Sizes are approximate level 0 dimensions in metres, rounded from the meshes. Bas
 | `log` | Lean on, roll with help | Base (−4.750, −0.009, −16.900) | 2.73 × 0.45 | Heavy | Creek seat. Splinters travel with it. Move `seat_dad` and `seat_boy` separately. |
 | `painter_long` | Pull, slacken or untie | Post wrap (4.300, −0.407, −7.040) | 0.82 span | Light | From stake to long bow. Both wraps travel with the line. Stake and hull remain. |
 | `painter_efiong` | Pull, slacken or untie | Post wrap (−0.330, −0.407, −24.330) | 0.84 span | Light | At Efiong's shoal. Both complete stakes belong to `moorings`, one fixed group at Scene. |
-| `Paddle` | Take by shaft, turn for carving | Base in Dad (−0.195, 0.442, 0.472) | 1.13 × 0.18 | Light | Across Dad's lap. The hands stay, so change the grip pose. |
+| `Paddle` | Take by shaft, turn for carving | Base in Dad (−0.195, 0.442, 0.472). At `dad_carve` that is (−1.689, 0.449, −5.152) | 1.13 × 0.18 | Light | Across Dad's lap. The hands stay, so change the grip pose. |
 | `Handle`, `Knife` | Grip handle, guide edge | Dad | 0.13 and 0.08 | Light | Two roots make one tool in Dad's hand. Move them together. |
 | `Shaving`, `Shaving.001`, `Shaving.002` | Brush away individually | Dad | 0.02 each | Light | At the knife edge. Tool and paddle remain intact. |
 | `spear_net` | Lift a skirt, pull off | Scene | 1.37 × 1.48 footprint | Medium | Draped over the shaft. Lifting reveals the complete spear. |
 | `spear` | Grip the shaft, draw out | Scene. Grip at `under_net` (−1.910, 0.624, −8.650) | 1.50 long | Light | Two forks. Replace the taut net with a collapsed one if the spear goes first. |
 | `rest` | Brace against either fork | Scene | 0.99 × 0.79 | Fixed | Both forks together in clay. The shaft and cloth are independent. |
-| `rack_a_nets`, `rack_b_nets` | Gather, lift or untie each net | Scene | 1.36 × 1.79 and 1.70 × 1.43 | Medium | Front and rear frames. Ties belong to each net. |
+| `rack_a_nets` | Gather, lift or untie | Scene. Middle (−3.180, 1.000, −4.700) | 1.36 × 1.79 | Medium | Front frame. Its ties belong to it. |
+| `rack_b_nets` | Gather, lift or untie | Scene | 1.70 × 1.43 | Medium | Rear frame. Its ties belong to it. |
 | `rack_a`, `rack_b` | Steady a crossbar | Scene | 1.82 × 2.03 and 2.16 × 1.68 | Fixed | Each rack is one frame in the bank. Remove its net too. |
 | `canoe_long` | Grip rail, push off | Keel (3.850, −0.990, −12.250) | 9.40 × 1.23 | Heavy | Afloat by the near stake. Free the painter. |
 | `canoe_efiong` | Pull to shore, push off | Keel (2.950, −0.984, −22.920) | 6.30 × 0.82 | Heavy | Afloat by the shoal. Free the painter. |
@@ -101,9 +104,9 @@ Sizes are approximate level 0 dimensions in metres, rounded from the meshes. Bas
 | `canoe_dad_net` | Lift the bundle | Scene | 1.28 × 0.52 | Medium | Inside Dad's canoe. The dugout is complete underneath. |
 | `trap_door` | Slide up along +Y | Sill (8.400, −0.820, −25.084) | 0.63 × 1.92 | Medium | Opens the trap entrance. The pen remains. |
 | `trap` | Steady the pen | Scene | 4.85 × 4.91 footprint | Fixed | Pen and wings together in the creek bed. Hide the door too when removing. |
-| `adze curls` | Sweep away as a group | Scene | 1.98 × 1.26 patch | Light | 108 chips at level 0 on the clay at Dad's feet. |
+| `adze curls` | Sweep away as a group | Scene. Middle of the heap (−1.400, 0.000, −5.020) | 1.98 × 1.26 patch | Light | 108 chips at level 0 on the clay at Dad's feet. |
 | `fallen leaves`, `crumbs` | Clear each group | Scene | 5.53 × 4.61 and 10.69 × 23.14 patches | Light | Surface litter over the path and bank. Individual pieces are merged. |
-| `wrack`, `twigs` | Clear each group | Scene | Both span about 20 | Light | Tide line. Wet relief remains on the bed. |
+| `wrack`, `twigs` | Clear each group | Scene. Nearest the stones, the line is at (1.660, −0.800, −9.400) | Both span about 20 | Light | Tide line. Wet relief remains on the bed. |
 | `lashings` | Hold a tie, hide all ties together | Scene | 4.11 × 3.63 spread | Fixed | One group of ropes around `shelter`. The poles and instanced thatch remain. |
 
 Each canoe includes its seats and repairs. Move its `mooring_*` anchor, any tether still attached and the water cutout with the hull. The bank or creek bed beneath each hull is continuous.

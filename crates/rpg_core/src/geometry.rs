@@ -92,7 +92,7 @@ impl From<Vec3> for [f64; 3] {
 }
 
 /// The outline of something solid, seen from above.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Shape {
     /// A rectangle that lines up with the compass.
     Box {
@@ -108,15 +108,45 @@ pub enum Shape {
         /// From the middle to the edge.
         radius: f64,
     },
+    /// Anything else with straight sides, such as a shore.
+    Outline {
+        /// Its corners, in order. The last one joins the first.
+        corners: Vec<[f64; 2]>,
+        /// The south-west corner of the box around it. Most people are nowhere
+        /// near it, and the box is enough to know.
+        min: [f64; 2],
+        /// The north-east corner of that box.
+        max: [f64; 2],
+    },
 }
 
 impl Shape {
+    /// An outline with these corners.
+    #[must_use]
+    pub fn outline(corners: Vec<[f64; 2]>) -> Self {
+        let (mut min, mut max) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+
+        for corner in &corners {
+            for axis in 0..2 {
+                min[axis] = min[axis].min(corner[axis]);
+                max[axis] = max[axis].max(corner[axis]);
+            }
+        }
+
+        Self::Outline { corners, min, max }
+    }
+
     /// Whether a point is inside the outline, or on it.
     #[must_use]
     pub fn contains(&self, at: Vec3) -> bool {
-        match *self {
-            Self::Box { min, max } => at.x >= min[0] && at.x <= max[0] && at.y >= min[1] && at.y <= max[1],
-            Self::Circle { centre, radius } => at.distance(Vec3::new(centre[0], centre[1], 0.0)) <= radius,
+        match self {
+            Self::Box { min, max } => is_in_box(at, *min, *max, 0.0),
+            Self::Circle { centre, radius } => at.distance(Vec3::new(centre[0], centre[1], 0.0)) <= *radius,
+            // Going east from inside, there is an odd number of sides to cross.
+            Self::Outline { corners, min, max } => {
+                is_in_box(at, *min, *max, 0.0)
+                    && sides(corners).filter(|(one, other)| is_west_of(at, *one, *other)).count() % 2 == 1
+            }
         }
     }
 
@@ -157,6 +187,9 @@ impl Shape {
 
                 middle.distance(from.along(way, part)) <= radius + room
             }
+            Self::Outline { ref corners, .. } => {
+                self.contains(from) || sides(corners).any(|(one, other)| gap(from, to, one, other) <= room)
+            }
         }
     }
 
@@ -164,6 +197,18 @@ impl Shape {
     /// it only ever moves straight out, a body pushed into a wall slides along it.
     fn push_out(&self, at: Vec3) -> Vec3 {
         let (nearest, gap) = match *self {
+            Self::Outline { min, max, .. } if !is_in_box(at, min, max, BODY_RADIUS) => return at,
+            Self::Outline { ref corners, .. } => {
+                let Some(shore) = nearest_on_sides(corners, at) else {
+                    return at;
+                };
+
+                if self.contains(at) {
+                    return at.direction_to(shore).map_or(at, |out| shore.along(out, BODY_RADIUS));
+                }
+
+                (shore, BODY_RADIUS)
+            }
             Self::Box { min, max } if self.contains(at) => return leave_box(at, min, max),
             Self::Box { min, max } => {
                 (Vec3::new(at.x.clamp(min[0], max[0]), at.y.clamp(min[1], max[1]), at.z), BODY_RADIUS)
@@ -181,6 +226,53 @@ impl Shape {
     }
 }
 
+/// Whether a point is in a box, or no further from it than `room`.
+fn is_in_box(at: Vec3, min: [f64; 2], max: [f64; 2], room: f64) -> bool {
+    at.x >= min[0] - room && at.x <= max[0] + room && at.y >= min[1] - room && at.y <= max[1] + room
+}
+
+/// Each side of an outline, from corner to corner.
+fn sides(corners: &[[f64; 2]]) -> impl Iterator<Item = (Vec3, Vec3)> {
+    let point = |[x, y]: &[f64; 2]| Vec3::new(*x, *y, 0.0);
+
+    corners.iter().zip(corners.iter().cycle().skip(1)).map(move |(one, other)| (point(one), point(other)))
+}
+
+/// Whether somebody going due east from here would cross a side.
+fn is_west_of(at: Vec3, one: Vec3, other: Vec3) -> bool {
+    (one.y > at.y) != (other.y > at.y) && at.x < one.x + (at.y - one.y) / (other.y - one.y) * (other.x - one.x)
+}
+
+/// The point on a side that is closest to here.
+fn nearest_on(at: Vec3, one: Vec3, other: Vec3) -> Vec3 {
+    let side = Vec3::new(other.x - one.x, other.y - one.y, 0.0);
+    let length = side.agrees(side);
+    let part = if length > 0.0 { Vec3::new(at.x - one.x, at.y - one.y, 0.0).agrees(side) / length } else { 0.0 };
+
+    Vec3::new(one.x + side.x * part.clamp(0.0, 1.0), one.y + side.y * part.clamp(0.0, 1.0), at.z)
+}
+
+fn nearest_on_sides(corners: &[[f64; 2]], at: Vec3) -> Option<Vec3> {
+    let far = |to: Vec3| (to.x - at.x) * (to.x - at.x) + (to.y - at.y) * (to.y - at.y);
+
+    sides(corners).map(|(one, other)| nearest_on(at, one, other)).min_by(|one, other| far(*one).total_cmp(&far(*other)))
+}
+
+/// How far apart two straight lines are at their closest. 0 if they cross.
+fn gap(from: Vec3, to: Vec3, one: Vec3, other: Vec3) -> f64 {
+    // Which side of a line a point is on: more or less than 0.
+    let side = |a: Vec3, b: Vec3, at: Vec3| (b.x - a.x) * (at.y - a.y) - (b.y - a.y) * (at.x - a.x);
+    let is_split = |a: Vec3, b: Vec3, c: Vec3, d: Vec3| side(a, b, c) * side(a, b, d) < 0.0;
+
+    if is_split(from, to, one, other) && is_split(one, other, from, to) {
+        return 0.0;
+    }
+
+    let ends = [(from, one, other), (to, one, other), (one, from, to), (other, from, to)];
+
+    ends.into_iter().map(|(at, a, b)| at.distance(nearest_on(at, a, b))).fold(f64::INFINITY, f64::min)
+}
+
 /// Takes a body whose middle is inside a box out through the closest side.
 fn leave_box(at: Vec3, min: [f64; 2], max: [f64; 2]) -> Vec3 {
     let west = Vec3::new(min[0] - BODY_RADIUS, at.y, at.z);
@@ -196,13 +288,13 @@ fn leave_box(at: Vec3, min: [f64; 2], max: [f64; 2]) -> Vec3 {
 /// Where a body ends up when it tries to stand at `at`: outside every shape,
 /// and inside the map.
 pub(crate) fn settle<'a>(at: Vec3, shapes: impl Iterator<Item = &'a Shape> + Clone, size: [f64; 2]) -> Vec3 {
-    let mut settled = at;
+    let push_out = |from: Vec3| shapes.clone().fold(from, |at, shape| shape.push_out(at));
+    let mut settled = push_out(at);
 
-    // Twice, because leaving one wall of a corner can push into the other.
-    for _ in 0..2 {
-        for shape in shapes.clone() {
-            settled = shape.push_out(settled);
-        }
+    // Again, because leaving one wall of a corner can push into the other. If
+    // nothing was in the way, nothing is now.
+    if settled != at {
+        settled = push_out(settled);
     }
 
     Vec3::new(settled.x.clamp(0.0, size[0]), settled.y.clamp(0.0, size[1]), settled.z)

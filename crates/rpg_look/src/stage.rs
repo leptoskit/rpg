@@ -266,10 +266,11 @@ pub(crate) const fn dim_lamp() -> PointLight3d {
     PointLight3d { color: [1.0; 3], intensity: 1e-3, range: 1.0 }
 }
 
-/// How the numbers in `look.json` became the engine's.
+/// The scene's notes, then how the numbers in `look.json` became the engine's.
 pub(crate) fn conversions(look: &Look) -> Vec<String> {
     let file = &look.file;
-    let mut lines = sky(look).map_or_else(|| studio_light(look), |sky| outdoor_light(look, &sky));
+    let mut lines = file.notes.clone();
+    lines.extend(sky(look).map_or_else(|| studio_light(look), |sky| outdoor_light(look, &sky)));
     lines.push(if file.look == CONTRAST {
         format!("Curve: the engine's fit of Blender's “{CONTRAST}”. Greys agree, and pure blues and reds the least.")
     } else {

@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use serde::Serialize;
 
-use crate::{Character, Content, HERO, Heading, Leaf, Pace, State, TICKS_PER_SECOND, TimeOfDay, Vec3, shy};
+use crate::{Character, Content, HERO, Heading, Leaf, Pace, Shown, State, TICKS_PER_SECOND, TimeOfDay, Vec3, shy};
 
 /// How far away something can be and still be looked at, in metres, unless the
 /// map says otherwise.
@@ -103,6 +103,10 @@ pub struct ThingView {
     pub is: Option<String>,
     /// Where it is.
     pub at: Vec3,
+    /// The node that shows it, if it has one.
+    pub node: Option<String>,
+    /// What to do to that node, and to the ground there.
+    pub shows: Vec<Shown>,
 }
 
 /// A quest that has begun.
@@ -292,10 +296,15 @@ impl State {
 
         ids.into_iter()
             .filter_map(|id| {
+                let is = self.how_is(content, id);
+                let thing = things.get(id);
+
                 Some(ThingView {
                     id: id.clone(),
-                    is: self.how_is(content, id).map(str::to_owned),
+                    is: is.map(str::to_owned),
                     at: self.locate(content, id)?,
+                    node: thing.and_then(|thing| thing.node.clone()),
+                    shows: thing.map_or(&[][..], |thing| thing.shown(is)).to_vec(),
                 })
             })
             .collect()

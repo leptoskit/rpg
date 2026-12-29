@@ -18,7 +18,7 @@ use crate::condition::Test;
 use crate::geometry::Shape;
 use crate::scene::{Beat, Hold, Line, Scene};
 use crate::verb::Verb;
-use crate::{HERO, Pace, State, TICKS_PER_SECOND, TimeOfDay, Vec3};
+use crate::{HERO, Pace, Ripple, Shown, State, TICKS_PER_SECOND, TimeOfDay, Vec3};
 
 /// Something wrong with a content or scenario file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -142,6 +142,8 @@ pub struct Place {
     pub size: [f64; 2],
     /// What the tide does in each light. The light is the story's clock.
     pub tide: BTreeMap<TimeOfDay, String>,
+    /// Whole places that have been modelled, and where each stands.
+    pub models: BTreeMap<String, Model>,
     /// Named points, landmarks included.
     pub spots: BTreeMap<String, Spot>,
     /// Lines of spots.
@@ -152,6 +154,17 @@ pub struct Place {
     pub patches: BTreeMap<String, Patch>,
     /// What a body cannot walk through.
     pub obstacles: Vec<Obstacle>,
+}
+
+/// Where the model of a whole place stands on the map.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Model {
+    /// The spot its own (0, 0, 0) is at.
+    pub origin: String,
+    /// Which way its far side is: degrees from north, through east. In glTF that
+    /// is its local -Z.
+    pub bearing: f64,
 }
 
 /// A named point.
@@ -196,6 +209,21 @@ pub struct Thing {
     /// Whether it can be moved.
     #[serde(default)]
     pub loose: bool,
+    /// The node that shows it in the model of its place, if it has one yet.
+    #[serde(default)]
+    pub node: Option<String>,
+    /// How it looks in each state. See [`Thing::shown`].
+    #[serde(default)]
+    pub shows: BTreeMap<String, Vec<Shown>>,
+}
+
+impl Thing {
+    /// What to do to its model when it is like this. Nothing, if that is how the
+    /// model rests.
+    #[must_use]
+    pub fn shown(&self, is: Option<&str>) -> &[Shown] {
+        is.and_then(|is| self.shows.get(is)).map_or(&[], Vec::as_slice)
+    }
 }
 
 fn across_the_yard() -> f64 {
@@ -226,6 +254,8 @@ pub struct Doing<'a> {
     pub prompt: &'a str,
     /// What his hands do, or his feet.
     pub hands: &'a str,
+    /// How it disturbs the water.
+    pub ripples: Vec<&'a Ripple>,
     /// How long the button has to stay down.
     pub hold_seconds: f64,
     /// How it goes when somebody copies him.
@@ -427,6 +457,16 @@ impl Content {
         for (id, patch) in &place.patches {
             report.check(id, self.check_item(&patch.gives));
         }
+
+        for (id, model) in &place.models {
+            report.check(id, self.check_spot(&model.origin));
+        }
+
+        for (id, thing) in &place.things {
+            for how in thing.shows.keys() {
+                report.check(id, self.check_how(id, how));
+            }
+        }
     }
 
     fn check_verb(&self, verb: &Verb, report: &mut Report<'_>) {
@@ -492,9 +532,15 @@ impl Content {
     /// something in his hands, or else a scene, another verb or time asks about
     /// it.
     fn is_noticed(&self, verb: &Verb) -> bool {
-        let copied = verb.copied.as_ref().and_then(|copied| copied.becomes.as_deref());
-        let leaves = [verb.becomes.as_deref(), verb.meanwhile.as_deref(), copied];
-        let is_left_like = |how: &str| leaves.contains(&Some(how));
+        let copied = verb.copied.as_ref().and_then(|copied| copied.becomes.as_ref());
+        let states = [verb.becomes.as_ref(), verb.meanwhile.as_ref(), copied].into_iter().flatten();
+        // It may be something else that is different: a rope is let go, and it is
+        // the canoe that anybody misses.
+        let others = verb.then.iter().filter_map(|beat| match beat {
+            Beat::Becomes { on, is, .. } => Some((on, is)),
+            _ => None,
+        });
+        let leaves: Vec<(&String, &String)> = states.map(|how| (&verb.on, how)).chain(others).collect();
         let matters =
             |beat: &Beat| matches!(beat, Beat::Quest { .. } | Beat::Give(_) | Beat::Take(_) | Beat::Startle(_));
 
@@ -510,11 +556,13 @@ impl Content {
 
         verb.then.iter().any(matters)
             || ["take", "carry"].contains(&verb.verb.as_str())
-            || self.changes.iter().any(|change| change.on == verb.on && change.from.iter().any(|how| is_left_like(how)))
+            || self.changes.iter().any(|change| change.from.iter().any(|how| leaves.contains(&(&change.on, how))))
             || asked.any(|condition| match condition.question() {
                 (Test::Did { verb: id, .. }, _) => *id == verb.id,
                 // "Is it still as it was?" is a way of asking, too.
-                (Test::Is { what, how }, is_not) => *what == verb.on && (is_left_like(how) || is_not),
+                (Test::Is { what, how }, is_not) => {
+                    leaves.contains(&(what, how)) || (is_not && leaves.iter().any(|(on, _)| *on == what))
+                }
                 _ => false,
             })
     }
@@ -540,7 +588,9 @@ impl Content {
                 Beat::Give(item) | Beat::Take(item) => report.check(at, self.check_item(item)),
                 Beat::Becomes { on, .. } => report.check(at, self.check_findable(on)),
                 Beat::Startle(plant) => report.check(at, self.check_plant(plant)),
-                Beat::Hear { from: place, .. } | Beat::See { at: place, .. } => {
+                Beat::Hear { from: place, .. }
+                | Beat::See { at: place, .. }
+                | Beat::Ripple(Ripple { at: place, .. }) => {
                     report.check(at, self.check_findable(place));
                 }
                 Beat::Holds(hold) => report.check(at, self.check_hold(hold)),
@@ -581,30 +631,45 @@ impl Content {
     pub(crate) fn check_how(&self, id: &str, how: &str) -> Result<(), String> {
         self.check_findable(id)?;
 
+        exists(self.states(id).any(|known| known == how), || format!("\"{id}\" is never \"{how}\""))
+    }
+
+    /// Every way something can be, starting with how it is at first. Some come up
+    /// more than once.
+    fn states<'a>(&'a self, id: &'a str) -> impl Iterator<Item = &'a str> {
         let at_first = self.places.values().filter_map(|place| place.things.get(id)?.state.as_deref());
         let beats = self.scenes.iter().flat_map(|scene| &scene.beats);
         let copied = self.verbs.iter().filter_map(|verb| verb.copied.as_ref());
         let beats = beats.chain(self.verbs.iter().flat_map(|verb| &verb.then));
         let beats = beats.chain(copied.flat_map(|copied| &copied.then));
         let beats = beats.chain(self.changes.iter().flat_map(|change| &change.then));
-        let by_a_beat = beats.filter_map(|beat| match beat {
+        let by_a_beat = beats.filter_map(move |beat| match beat {
             Beat::Becomes { on, is, .. } if on == id => Some(is.as_str()),
             _ => None,
         });
-        let on_it = self.verbs.iter().filter(|verb| verb.on == id);
+        let on_it = self.verbs.iter().filter(move |verb| verb.on == id);
         let by_a_verb = on_it.flat_map(|verb| {
             [&verb.meanwhile, &verb.becomes].into_iter().chain(verb.copied.as_ref().map(|copied| &copied.becomes))
         });
-        let by_time = self.changes.iter().filter(|change| change.on == id).map(|change| change.becomes.as_str());
+        let by_time = self.changes.iter().filter(move |change| change.on == id).map(|change| change.becomes.as_str());
 
-        exists(
-            at_first
-                .chain(by_a_beat)
-                .chain(by_a_verb.filter_map(Option::as_deref))
-                .chain(by_time)
-                .any(|known| known == how),
-            || format!("\"{id}\" is never \"{how}\""),
-        )
+        at_first.chain(by_a_beat).chain(by_a_verb.filter_map(Option::as_deref)).chain(by_time)
+    }
+
+    /// Every state that nobody has said the look of, with the thing it is about.
+    /// How a thing is at first is how its model rests, unless it says otherwise.
+    #[must_use]
+    pub fn unshown(&self) -> BTreeSet<(&str, &str)> {
+        let things = self.places.values().flat_map(|place| &place.things);
+
+        things
+            .flat_map(|(id, thing)| {
+                let is_at_first = |how: &str| thing.state.as_deref() == Some(how);
+                let states = self.states(id).filter(move |how| !is_at_first(how) && !thing.shows.contains_key(*how));
+
+                states.map(move |how| (id.as_str(), how))
+            })
+            .collect()
     }
 
     pub(crate) fn check_person(&self, id: &str) -> Result<(), String> {
@@ -699,6 +764,7 @@ impl Content {
                 on: self.verbs.iter().filter(|other| other.id == verb.id).map(|verb| verb.on.as_str()).collect(),
                 prompt: &verb.prompt,
                 hands: &verb.hands,
+                ripples: verb.then.iter().filter_map(Beat::ripple).collect(),
                 hold_seconds: f64::from(verb.ticks) / f64::from(TICKS_PER_SECOND),
                 copied: verb.copied.as_ref().map(|copied| copied.hands.as_str()),
             })

@@ -70,6 +70,11 @@ pub enum Event {
     /// There is something to see, there. It is not only for those who cannot
     /// hear, but it has to be enough for them.
     Seen { at: String, sight: String },
+    /// Something has touched the water, or will after this many `seconds`. The
+    /// ring is `radius` metres from its middle to its edge. `speed` is metres a
+    /// second, up, and less than 0 for something going in. `velocity` is metres a
+    /// second, east and north.
+    Rippled { at: Vec3, radius: f64, speed: f64, velocity: [f64; 2], seconds: f64 },
     /// The light starts to turn into this.
     LightChanged { to: TimeOfDay },
     /// Somebody was given something to do.

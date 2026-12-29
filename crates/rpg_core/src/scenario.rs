@@ -6,11 +6,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::content::{Problem, Problems};
-use crate::{Action, Content, Event, HERO, Happened, Heading, Plants, State};
+use crate::geometry::settle;
+use crate::{Action, Content, Event, HERO, Happened, Heading, Plants, State, Vec3};
 
 /// The version of the format this crate reads and writes. Raise it when an old
 /// file would be misread, and teach [`Scenario::parse`] to bring old ones up.
-pub const VERSION: u32 = 1;
+///
+/// In version 1 the Landing was laid out for an older model, with its shore, its
+/// log and its canoes in other places.
+pub const VERSION: u32 = 2;
 
 /// What is in a scenario file.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -78,15 +82,21 @@ impl Scenario {
         let mut json: Value = serde_json::from_str(text).map_err(|error| one(error.to_string()))?;
         let version = json.get("version").and_then(Value::as_u64);
 
-        if version != Some(u64::from(VERSION)) {
+        if version.is_none_or(|version| !(1..=u64::from(VERSION)).contains(&version)) {
             let found = version.map_or("has no version".to_owned(), |found| format!("is version {found}"));
 
-            return Err(one(format!("this file {found}, and this build reads version {VERSION}")));
+            return Err(one(format!("this file {found}, and this build reads version 1 to {VERSION}")));
         }
 
         find_named_spots(&mut json, content).map_err(|(who, text)| Problems(vec![problem(Some(&who), text)]))?;
 
         let mut scenario: Self = serde_json::from_value(json).map_err(|error| one(error.to_string()))?;
+
+        if version == Some(1) {
+            scenario.state.move_to_the_new_landing(content);
+            scenario.version = VERSION;
+        }
+
         let problems: Vec<Problem> =
             scenario.state.check(content).into_iter().map(|(at, text)| problem(Some(&at), text)).collect();
 
@@ -198,6 +208,27 @@ fn find_named_spots(json: &mut Value, content: &Content) -> Result<(), (String, 
 }
 
 impl State {
+    /// Brings a game up from version 1. Whoever is in the water now steps out of
+    /// it, whoever sits on something goes with it, and a thing that was in a state
+    /// it no longer has is as it was at first.
+    fn move_to_the_new_landing(&mut self, content: &Content) {
+        let Some(place) = content.places.get(&self.place) else {
+            return;
+        };
+
+        self.things.retain(|id, thing| thing.is.as_ref().is_none_or(|how| content.check_how(id, how).is_ok()));
+
+        for person in self.cast.values_mut() {
+            let seat = person.sits_on.as_ref().and_then(|seat| place.things.get(seat));
+
+            if let Some(seat) = seat {
+                person.at = Vec3::new(seat.at.x, seat.at.y, person.at.z);
+            } else if person.at.z <= 0.0 {
+                person.at = settle(person.at, place.obstacles.iter().map(|obstacle| &obstacle.shape), place.size);
+            }
+        }
+    }
+
     /// Adds what a hand-written scenario may leave out.
     fn fill_in(&mut self, content: &Content) {
         for (id, patch) in &content.place(self).patches {
