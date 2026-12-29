@@ -96,8 +96,8 @@ def relaxed_arm(arm, side, sign):
         bpy.context.view_layer.update()
 
     upper, elbow, hand = (bone(name) for name in ("upperarm", "lowerarm", "hand"))
-    aim(upper, elbow.head - upper.head, (sign * 0.039, 0.032, -0.30))
-    aim(elbow, hand.head - elbow.head, (sign * 0.034, -0.084, -0.26))
+    aim(upper, elbow.head - upper.head, (sign * 0.052, 0.032, -0.30))
+    aim(elbow, hand.head - elbow.head, (sign * 0.046, -0.043, -0.26))
     aim(hand, bone("middle_01").head - hand.head, (0, -0.016, -0.088))
     across = bone("index_01").head - bone("pinky_01").head
     aim(hand, across, (-0.19 * sign, -1, 0.18))

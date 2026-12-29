@@ -9,6 +9,35 @@ from sculpt import smooth
 from strands import norm
 
 
+def reach(body, joints):
+    """Lower the outer clavicles and lengthen the arms without scaling the hands."""
+    vertices = body.data.vertices
+    xyz = np.array([v.co[:] for v in vertices])
+    bones = swap(np.array(list(joints.values())))
+    points = np.vstack((xyz, bones))
+    movement = np.zeros_like(points)
+    x, _, z = points.T
+    for side, sign in (("l", 1), ("r", -1)):
+        shoulder, elbow, wrist = swap(
+            np.array([joints[side + "_" + key] for key in ("uparm", "lowarm", "wrist")])
+        )
+        # Keep the base of the neck and the ribs below the armpit fixed.
+        arm = smooth(0.055, 0.17, sign * x) * np.maximum(
+            smooth(1.15, 1.365, z), smooth(0.205, 0.29, sign * x)
+        )
+        arm *= smooth(0.83, 0.95, z)
+        movement[:, 2] -= 0.044 * arm
+        for start, end, extra in ((shoulder, elbow, 0.026), (elbow, wrist, 0.013)):
+            line = end - start
+            along = np.clip((points - start) @ line / (line @ line), 0, 1)
+            movement += (arm * along * extra)[:, None] * line / np.linalg.norm(line)
+    points += movement
+    vertices.foreach_set("co", points[: len(xyz)].astype("f").ravel())
+    body.data.update()
+    for key, (x, y, z) in zip(joints, points[len(xyz) :], strict=True):
+        joints[key] = np.array([x, z, -y])
+
+
 def sculpt(body, joints, landmarks):
     me = body.data
     p = np.array([v.co for v in me.vertices])
@@ -117,6 +146,7 @@ def prepare(sc, o, H, L, joints, out, size):
     import skin_from_target
     import strands
 
+    reach(o, joints)
     sculpt(o, joints, L)
     nails = hands.build(sc, o, joints)
     skin.masks(o.data, L, L[8, 2] - 0.060, dad)
