@@ -39,8 +39,8 @@ This is the owner's vision, written down so every contributor works from the sam
 
 1. **The hero's name.** Undecided. Call him "the boy" in documents and `hero` in code.
 2. **The game's name.** "RPG" for now.
-3. **The period.** The brief says Lisbon in the 1600s and also the first ship to reach this part of Africa. Portuguese ships reached the West African coast in the mid to late 1400s. Until the owner decides, the village sits on a *fictional* stretch of coast that no European ship has charted, and Lisbon is in the 1600s.
-4. **Which people of the Nigerian coast the village draws on.** The region is decided. Research recommends a people; the owner picks.
+3. **The period.** The working answer is Lisbon in the 1600s, a coast no European ship has charted, and the prologue in 1612, as [world.md](story/world.md) proposes. Portuguese ships really reached the West African coast in the mid to late 1400s, so the uncharted coast is *fictional*.
+4. **The story choices still waiting.** They are in the table [Decisions for the owner](story/world.md#decisions-for-the-owner). Each has a recommendation, and none is decided yet.
 
 ## Decided
 
@@ -53,6 +53,9 @@ This is the owner's vision, written down so every contributor works from the sam
 | Traditional medicine, religion and elders' stories are a pillar | 29 December 2026 |
 | The first-choice voices in [voices.md](research/voices.md) are the starting cast, and may change | 29 December 2026 |
 | The repository is licensed under Apache-2.0 | 29 December 2026 |
+| There are several invented peoples who deal with each other, and each is free to blend real African cultures | 29 December 2026 |
+| An interesting game matters more than strict historical accuracy | 29 December 2026 |
+| Village life is harsh, and people are lost to illness, injury and animals. Lisbon's medicine visibly advances, with some inventions pulled forward in time | 29 December 2026 |
 
 ## How we treat the subject
 
@@ -61,4 +64,4 @@ This is the owner's vision, written down so every contributor works from the sam
 **Enemies are people with reasons.** Neither Africans nor Europeans are a faceless horde.
 
 
-The people in this game are people. The village is a particular place with its own names, food, music, architecture, politics and jokes. "Tribal" as a look is not a design direction. The Atlantic slave trade was under way in this period and place, so the story has to know about it even where the game does not dwell on it, and a child aboard a ship is written with that in mind.
+The people in this game are people. The village is a particular place with its own names, food, music, architecture, politics and jokes. So is the home of every other people in the game. Each people is invented and may blend several real cultures, but they must never blur into one. "Tribal" as a look is not a design direction. The Atlantic slave trade was under way in this period and place, so the story has to know about it even where the game does not dwell on it, and a child aboard a ship is written with that in mind.

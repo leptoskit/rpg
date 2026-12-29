@@ -16,7 +16,7 @@ The simulation, the CLI and the studio share one **scenario** format: a place, a
 ## Milestones
 
 1. **Foundations.** Research, a game frame drawn to a real surface in the browser and in a window, and an asset taken from source to screen.
-2. **The village.** A small, beautiful, complete slice: the village at golden hour, the boy with a third-person camera, the elder, mum and dad with voices, and the herb errand from start to finish. Playable on web and desktop, with keyboard, controller and touch. This is where the look and the frame budget are proven.
+2. **The village.** A small, beautiful, complete slice: the village at golden hour, the boy with a third-person camera, the elder, mum and dad with voices, and the herb errand ([Quest 1](story/prologue.md#quest-1-the-shy-leaf)) from start to finish. Playable on web and desktop, with keyboard, controller and touch. This is where the look and the frame budget are proven.
 3. **The fight.** A small arena with the grown hero: punch, roll, dodge, spear and bow against two kinds of enemy, with hits that land, blood, and a camera that sells it. Built beside the village rather than after the whole prologue, because combat is the riskiest thing to get right and everything later depends on it.
 4. **The beach and the ship.** Exploring, stowing away, and the voyage.
 5. **Lisbon.** The first district, the first lessons, and firearms.
@@ -24,6 +24,8 @@ The simulation, the CLI and the studio share one **scenario** format: a place, a
 7. **Living characters.** AI-driven conversation and missions.
 
 Quality before quantity: milestone 4 does not start until the owner is happy with how the village looks and how the fight feels.
+
+The story behind these milestones starts in [world.md](story/world.md), which links to the rest.
 
 ## Starting targets
 
