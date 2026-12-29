@@ -1,0 +1,22 @@
+# Every capture we build from, pinned. `fetch.py` downloads and checks them.
+
+[[source]]
+name = "Kinder-Gator 2.0"
+page = "https://zenodo.org/records/4079507"
+url = "https://zenodo.org/api/records/4079507/files/Kinder_Gator_MIG2020.zip/content"
+md5 = "7081f1c5ff79e47ffd059bd5dee474e9" # of the whole archive, as the page gives it
+licence = "CC-BY-4.0"
+author = "Dong, Aristidou, Shamir, Mahler and Jain"
+
+[[source.file]]
+path = "kinder/bvh/child/POSE-child008-kick_left-002.bvh"
+offset = 594428531
+packed = 357214
+sha256 = "bc5ed30bd018a2291d778bd728d8390df33ffe9929cde0cbe4ec8e306b91dc25"
+
+[[source.file]]
+path = "kinder/bvh/child/POSE-child008-walk-003_02.bvh"
+offset = 610360253
+packed = 264978
+sha256 = "158df30ea3b5ba12690c76f242f170af16729ad938db4addc6eddab533ef252a"
+
