@@ -361,7 +361,10 @@ def eyes(H, level, profile):
         corners = smooth(0.006, 0.013, abs(x - c[0]))
         sclera = smooth(0.33, 0.51, th.ravel())
         stain = 1 - corners[:, None] * np.array([0.16, 0.39, 0.51])
-        falloff = 1 - 0.72 * shadow[:, None]
+        if hasattr(profile, "sclera_stain"):
+            stain = profile.sclera_stain(x, c[0], corners)
+        lid = getattr(profile, "SCLERA_SHADOW", 1.0)
+        falloff = 1 - 0.72 * lid * shadow[:, None]
         color = 1 + (profile.SCLERA * falloff * stain - 1) * sclera[:, None]
         rgba = np.column_stack((color, np.ones(th.size)))
         o.data.color_attributes.new(
@@ -382,7 +385,7 @@ def eyes(H, level, profile):
         )
         # The lid hides the sky at the top of the iris. Let its reflection
         # recover sooner over the convex cornea than at the recessed corners.
-        cover = 0.58 * shadow**2 * (1 - sclera) + 0.89 * shadow * sclera
+        cover = 0.58 * shadow**2 * (1 - sclera) + 0.89 * lid * shadow * sclera
         occlusion.visibility(
             o.data,
             1 - cover,
@@ -830,7 +833,9 @@ def build(
     hem_motion,
     offset,
     motion_path=None,
+    finish_clips=None,
 ):
+    """Run finish_clips after a travelling cycle is built, before file inspection."""
     level = args.level
     sitting = args.stage.startswith("sit")
     pose = "sit" if sitting else "walk"
@@ -997,7 +1002,9 @@ def build(
             export_vertex_color="ACTIVE",
             use_selection=True,
             export_animations=not sitting,
-            export_animation_mode="ACTIONS" if "Stand" in clips else "ACTIVE_ACTIONS",
+            export_animation_mode="ACTIONS"
+            if "Stand" in clips and not finish_clips
+            else "ACTIVE_ACTIONS",
             export_current_frame=sitting,
             export_force_sampling=False,
             export_optimize_animation_size=False,
@@ -1010,7 +1017,9 @@ def build(
         if "Walk take" in clips:
             import travelling
 
-            travelling.add(pending, arm, walk, body, profile.NAME)
+            travelling.add(
+                pending, arm, walk, body, profile.NAME, finish_clips=finish_clips
+            )
         inspect(pending, expected_clips=clips, profile=profile)
         pending.replace(path)
         pending.with_suffix(".json").replace(path.with_suffix(".json"))
