@@ -145,7 +145,21 @@ def render(sc, arm, out, frame, width, seat, side=False, close=False):
     bpy.data.objects.remove(camera, do_unlink=True)
 
 
-def contacts(sc, arm, file):
+def select_clip(sc, arm, name):
+    """Activate matching slots for the skeleton and all animated shape keys."""
+    for obj in [arm, *bpy.data.shape_keys]:
+        data = obj.animation_data
+        if data is None:
+            continue
+        track = data.nla_tracks[name]
+        strip = track.strips[0]
+        data.action = strip.action
+        data.action_slot = strip.action_slot
+    sc.frame_set(0)
+    return arm.animation_data.action.frame_range[1]
+
+
+def contacts(sc, arm, file, cycle=False):
     """Measure actual sole vertices during flat-foot holds in the imported take."""
     body = next(
         o for o in sc.objects if o.type == "MESH" and o.data.name in ("dad", "Body")
@@ -188,10 +202,19 @@ def contacts(sc, arm, file):
         obj.data.vertices.foreach_get("co", points.ravel())
         return BVHTree.FromPolygons(points, faces)
 
-    end = int(max(a.frame_range[1] for a in bpy.data.actions))
+    end = select_clip(sc, arm, "Walk" if cycle else "Walk take")
+    pelvis = arm.pose.bones["pelvis"]
+    start = arm.matrix_world @ pelvis.head
+    sc.frame_set(int(end), subframe=end % 1)
+    stride = arm.matrix_world @ pelvis.head - start
+    if cycle:
+        assert stride.y < -0.5 and max(abs(stride.x), abs(stride.z)) < 0.0001
+    # Include the midpoints between keys to test interpolation through contact.
+    intervals = 72 if cycle else round(end)
     graph = bpy.context.evaluated_depsgraph_get()
-    for frame in range(end + 1):
-        sc.frame_set(frame)
+    for frame in range(intervals + 1):
+        t = end * frame / intervals
+        sc.frame_set(int(t), subframe=t % 1)
         obj = body.evaluated_get(graph)
         verts = obj.data.vertices
         cloth = skirt.evaluated_get(graph)
@@ -206,7 +229,19 @@ def contacts(sc, arm, file):
     marked = []
     for s in "lr":
         heel, ball = (np.asarray(world[s, k]) for k in ("heel", "ball"))
-        for side, a, b in [("l", 88, 108), ("r", 77, 145), ("r", 199, 245)]:
+        if cycle:
+
+            def repeat(p):
+                assert np.linalg.norm(p[-1] - p[0] - stride) < 0.0001
+                return np.vstack(
+                    [p[:-1] + i * np.array(stride) for i in range(3)]
+                    + [p[-1] + 2 * np.array(stride)]
+                )
+
+            heel, ball = repeat(heel), repeat(ball)
+        for side, a, b in (
+            [] if cycle else [("l", 88, 108), ("r", 77, 145), ("r", 199, 245)]
+        ):
             if side != s:
                 continue
 
@@ -227,9 +262,12 @@ def contacts(sc, arm, file):
         for a, b in zip(np.flatnonzero(changes == 1), np.flatnonzero(changes == -1)):
             if b - a < 6:
                 continue
-            # Ignore the first and last sample of each foot roll.
-            q = (heel[a + 1 : b - 1, :2] + ball[a + 1 : b - 1, :2]) * 0.5
-            slip = 1000 * np.linalg.norm(q - q[0], axis=1).max()
+            # In the take the trailing heel pivots around a planted ball.
+            # In the cycle measure every sample of the flat stance, even
+            # when it starts and ends in different repetitions.
+            stance = slice(a, b) if cycle else slice(a + 1, b - 1)
+            q = (heel[stance, :2] + ball[stance, :2]) * 0.5
+            slip = 1000 * np.linalg.norm(q[:, None] - q, axis=2).max()
             spells.append([s, int(a), int(b - 1), round(float(slip), 2)])
     report = {
         "checks": marked,
@@ -237,8 +275,48 @@ def contacts(sc, arm, file):
         "flat_plants": spells,
         "lowest_mm": round(float(min(heights) * 1000), 2),
     }
+
+    if cycle:
+        report.update(
+            stride_m=-stride.y,
+            seconds=end / sc.render.fps,
+            repeats=3,
+            samples_per_stride=intervals,
+        )
     print("Contacts", report, flush=True)
-    file.with_suffix(".contacts.json").write_text(json.dumps(report, indent=2))
+    file.with_suffix(".cycle.json" if cycle else ".contacts.json").write_text(
+        json.dumps(report, indent=2)
+    )
+    if cycle:
+        for foot in "lr":
+            plants = [slip for side, _, _, slip in spells if foot == side]
+            if len(plants) < 3 or max(plants) >= 5:
+                raise ValueError(
+                    f"Unstable {foot} foot across three strides: {plants} mm"
+                )
+    if intersections:
+        raise ValueError(f"Lap wrap crosses a calf at samples {sorted(intersections)}")
+
+
+def carving(sc, arm, file):
+    """Check the grip and the return of the blade in the imported four-second action."""
+    end = select_clip(sc, arm, "Carve")
+    positions = []
+    for frame in range(round(end) + 1):
+        sc.frame_set(frame)
+        positions.append(
+            [arm.matrix_world @ arm.pose.bones["hand_" + side].head for side in "lr"]
+        )
+    p = np.asarray(positions, dtype=float)
+    travel = np.ptp(p, axis=0) * 1000
+    report = {
+        "left_wrist_mm": travel[0].round(2).tolist(),
+        "right_wrist_mm": travel[1].round(2).tolist(),
+        "seam_mm": round(float(np.linalg.norm(p[0] - p[-1]) * 1000), 3),
+    }
+    print("Carve", report, flush=True)
+    file.with_suffix(".carve.json").write_text(json.dumps(report, indent=2))
+    assert np.max(travel[0]) < 0.1 and travel[1, 0] > 25 and report["seam_mm"] < 0.1
 
 
 def main():
@@ -254,7 +332,10 @@ def main():
     print("Imported bones", len(arm.pose.bones), flush=True)
     portrait_world = sc.world.copy()
     landing(sc, out.parent / "landing-real")
-    if not seat:
+    if seat:
+        carving(sc, arm, file)
+    else:
+        contacts(sc, arm, file, cycle=True)
         contacts(sc, arm, file)
         bpy.ops.mesh.primitive_plane_add(size=20, location=(0, 0, 0))
         bpy.context.object.data.materials.append(
@@ -343,4 +424,5 @@ def main():
     )
 
 
-main()
+if __name__ == "__main__":
+    main()

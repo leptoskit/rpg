@@ -162,6 +162,8 @@ def build(target, clay, fit_only=False):
         bmesh.ops.smooth_vert(
             bm, verts=sv, factor=0.5, use_axis_x=True, use_axis_y=True, use_axis_z=True
         )
+    if hasattr(target, "relax_collar"):
+        target.relax_collar(bm, C[1])
     bmesh.ops.recalc_face_normals(
         bm, faces=[q for q in bm.faces if q[bm.faces.layers.int["part"]] == 0]
     )

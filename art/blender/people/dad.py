@@ -279,7 +279,7 @@ def relief(p, d):
     d[68:70, 2] += 2.6
     # Relax the medial brow and uncover the lid while the globes stay put.
     d[19:25, 1] += [2.9, 3.1, 2.7, 2.7, 3.1, 2.9]
-    d[[37, 38, 43, 44], 1] -= 0.28
+    d[[37, 38, 43, 44], 1] += 0.77
     d[[37, 38, 43, 44], 2] += 0.64
     # Project the cheek and jaw controls laterally, fading into the chin.
     d[:17, 0] += np.sign(p[:17, 0]) * np.interp(
@@ -336,6 +336,28 @@ def contour(mm):
         mm[start : start + 770] += [side * 0.82, -0.88, 0]
 
 
+def relax_collar(bm, eye):
+    """Ease the compressed quads just above Dad’s front neck bridge."""
+    import bmesh
+
+    collar = [
+        v
+        for v in bm.verts
+        if eye - 0.195 < v.co.z < eye - 0.141
+        and abs(v.co.x) < 0.057
+        and v.co.y < -0.042
+    ]
+    for _ in range(6):
+        bmesh.ops.smooth_vert(
+            bm,
+            verts=collar,
+            factor=0.45,
+            use_axis_x=True,
+            use_axis_y=True,
+            use_axis_z=True,
+        )
+
+
 def brow_guides(L):
     """Keep the measured roots. Lower the peak and lift the outer tip."""
     guide = L.copy()
@@ -378,7 +400,49 @@ def shape_beard(x, y, z, measured):
         * smooth(0.044, 0.031, abs(x))
     )
     measured *= 1 - 0.57 * below - 0.21 * corners
-    return measured
+    # Follow the turn of the upper lip out to both commissures.
+    end = smooth(0.014, 0.021, abs(x)) * smooth(0.032, 0.025, abs(x))
+    arch = -0.043 - 0.014 * smooth(0.01, 0.03, abs(x))
+    wings = end * smooth(0.008, 0.003, abs(z - arch)) * smooth(0.003, -0.008, y)
+    # Join the upper lip to the sideburns along the fitted jaw. The
+    # guide is in millimetres relative to the midpoint of Dad’s eyes.
+    from skin import seg
+
+    points = np.column_stack((abs(x), y, z))
+    jaw = seg(
+        points,
+        np.array(
+            [
+                [63, 43, -4],
+                [62, 41, -26],
+                [60, 35, -43],
+                [53, 26, -60],
+                [43, 13, -74],
+                [32, 0, -81],
+                [18, -13, -88],
+            ]
+        )
+        * 0.001,
+    )
+    join = seg(
+        points,
+        np.array(
+            [
+                [19, -22, -44],
+                [28, -11, -53],
+                [32, -6, -63],
+                [32, 1, -77],
+            ]
+        )
+        * 0.001,
+    )
+    cheek = smooth(0.004, -0.056, z)
+    fall = smooth(0.011 + 0.008 * cheek, 0.003 + 0.002 * cheek, jaw)
+    fall *= smooth(0.061, 0.052, y) * smooth(0.072, 0.065, abs(x))
+    ends = smooth(0.010, 0.003, join) * smooth(0.022, 0.030, abs(x))
+    arch = smooth(-0.033, -0.040, z) * smooth(-0.049, -0.043, z)
+    philtrum = arch * smooth(0.018, 0.009, abs(x)) * smooth(-0.021, -0.027, y)
+    return np.maximum.reduce([measured, wings, fall * 0.92, ends * 0.94, philtrum])
 
 
 def complexion(g, v, L, colour, height, roughness):
@@ -426,11 +490,16 @@ def complexion(g, v, L, colour, height, roughness):
     lower = g.mul(
         g.at("lip"), g.step(float(L[62, 2]) + 0.002, float(L[62, 2]) - 0.004, z)
     )
+    chin = g.mul(
+        face,
+        g.mul(g.step(eye - 0.063, eye - 0.073, z), g.step(eye - 0.103, eye - 0.087, z)),
+    )
     for zone, gain in [
         (forehead, (1.22, 0.93, 1.18)),
         (bridge, (1.42, 1.46, 1.49)),
-        (cheek, (1.53, 1.26, 1.19)),
-        (throat, (1.59, 1.27, 0.73)),
+        (cheek, (1.51, 1.28, 1.18)),
+        (chin, (0.91, 0.78, 0.70)),
+        (throat, (1.52, 1.25, 0.74)),
         (chest, (1.32, 1.08, 1.05)),
         (g.at("lip"), (1.23, 1.10, 1.19)),
         (lower, (1.58, 1.55, 1.92)),

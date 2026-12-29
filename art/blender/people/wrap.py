@@ -54,6 +54,7 @@ def cotton(out):
     t = m.node_tree
     bs = t.nodes["Principled BSDF"]
     bs.inputs["Sheen Weight"].default_value = 0.0
+    bs.inputs["Specular IOR Level"].default_value = 0.15
     image = t.nodes.new("ShaderNodeTexImage")
     image.image = tex
     t.links.new(image.outputs[0], bs.inputs["Base Color"])
@@ -113,7 +114,12 @@ def drape(body, m, sitting):
     if not sitting:
         # The ends meet inside the folded waistband. Keep the outside of
         # the cloth close to the ribs as it passes under the arm.
-        x *= 1 - 0.19 * smooth(0.25, 0.78, t)
+        # Hang the inner edge on the bias. A pleat slackens between
+        # clavicle and hip, then disappears inside the wrapped waist.
+        drape = smooth(0.08, 0.3, t) * smooth(0.94, 0.69, t)
+        z -= 0.039 * np.sin(np.pi * u) * drape
+        y += np.sign(v) * (0.015 + 1.28 * r) * drape
+        x *= 1 - 0.14 * smooth(0.25, 0.78, t)
         y *= 1 - 0.091 * smooth(0.18, 0.74, t)
         z -= 0.029 * fall
         # Draw in the fabric where it tucks into the opposite hip.
@@ -380,6 +386,54 @@ def clear_calves(p):
     p[:, 0] -= 0.76 * waist * np.sign(x) * np.maximum(abs(x) - 0.189, 0)
     heel = smooth(0.083, 0.148, y) * smooth(0.69, 0.5, z)
     p[:, 1] += 0.023 * heel * smooth(0.11, 0.178, abs(x))
+    # Only the cloth immediately behind the heel needs the full depth.
+    # Bound both sides of the fold so an inward pleat clears the heel
+    # and the adjacent outward pleat does not stand out like a sail.
+    rear = smooth(0.036, 0.109, y) * smooth(0.63, 0.465, z)
+    low = (
+        0.184
+        - 0.034 * smooth(0.135, 0.222, abs(x))
+        - 0.018 * smooth(0.06, 0.008, abs(x))
+    )
+    high = 0.205 - 0.031 * smooth(0.112, 0.235, abs(x))
+    p[:, 1] += (
+        0.5
+        * rear
+        * (low + high - 2 * y + np.hypot(y - low, 0.016) - np.hypot(y - high, 0.016))
+    )
+
+
+def turn_waist(points, angle):
+    """Roll the pinned edge back over the gathered cotton after settling."""
+    rows = points.reshape(-1, len(angle), 3)
+    front = np.cos(angle)
+    overlap = smooth(5.35, 6.98, angle)
+    tuck = np.exp(-(((angle - 6.46) / 0.36) ** 2))
+    height = 1.034 + 0.012 * np.sin(angle + 0.4) - 0.015 * front + 0.014 * tuck
+    # A continuous rounded cross-section. The two ends overlap underneath
+    # the left edge of the sash. The lower lip turns back into the pleats.
+    for i, (r, h) in enumerate(
+        [
+            (0, -0.026),
+            (0.002, -0.002),
+            (0.015, 0.004),
+            (0.027, -0.005),
+            (0.031, -0.022),
+            (0.024, -0.038),
+            (0.029, -0.047),
+            (0.016, -0.058),
+        ]
+    ):
+        rim = r + 0.008 * overlap + 0.006 * tuck + 0.0027 * np.sin(7 * angle + i * 0.7)
+        rows[i, :, 0] = (0.14 + rim) * np.sin(angle)
+        rows[i, :, 1] = 0.009 - (0.107 + rim + 0.012 * front) * front
+        rows[i, :, 2] = height + h + 0.003 * np.cos(3 * angle + i * 0.64)
+    for i in range(8, 11):
+        rows[i] = (
+            rows[7]
+            + ((i - 7) / 4) * (rows[11] - rows[7])
+            + 0.014 * (rows[i] - rows[i].mean(axis=0)) * np.array([1, 1, 0])
+        )
 
 
 def settle(sc, arm, o, skirt, sash, offset, joints, indices, weights, sitting, profile):
@@ -503,7 +557,7 @@ def settle(sc, arm, o, skirt, sash, offset, joints, indices, weights, sitting, p
         p = np.array([v.co for v in skirt.data.vertices])
         x, y, z = p.T
         ease = 0.043 * smooth(0.039, 0.121, y) * smooth(0.682, 0.497, z)
-        p[:, 1] += ease
+        p[:, 1] += ease * (0.26 + 0.74 * smooth(0.055, 0.135, abs(x)))
         p[:, 0] += 0.38 * ease * np.tanh(x / 0.12)
         # A bias-cut point hangs between the shins. Keep the deep
         # folds clear of the leading knee as the support leg changes.
@@ -518,6 +572,7 @@ def settle(sc, arm, o, skirt, sash, offset, joints, indices, weights, sitting, p
         p[:, 1] -= np.cos(angle) * arc
         p[:, 2] -= v**4 * (0.031 * np.sin(4 * angle + 0.5) + 0.028 * np.cos(angle) ** 8)
         clear_calves(p)
+        turn_waist(p, angle[:85])
         skirt.data.vertices.foreach_set("co", p.astype("f").ravel())
         skirt.data.update()
     bpy.context.view_layer.objects.active = sash
@@ -542,15 +597,25 @@ def clearance(o, body, sitting):
     bpy.ops.object.modifier_apply(modifier=fair.name)
     reduce(o, 8100 if sitting else 5900)
     for vertex in o.data.vertices:
-        hit, n, _, _dist = tree.find_nearest(vertex.co, 0.066 if sitting else 0.11)
+        if not sitting and vertex.co.y > 0:
+            # Keep the back selvedge on the rib cage, away from the arm.
+            x, y, z = vertex.co
+            reach = -0.095 + 0.4 * (y - 0.07)
+            vertex.co.x += max(reach - x, 0) * smooth(1.32, 1.19, z)
+        hit, n, _, _dist = tree.find_nearest(vertex.co, 0.066 if sitting else 0.14)
         if hit is None:
             continue
         distance = (vertex.co - hit).dot(n)
         if distance < 0.006:
             vertex.co = hit + n * 0.006
         elif not sitting:
-            pull = 0.98 * smooth(1.43, 1.32, vertex.co.z)
-            vertex.co = vertex.co.lerp(hit + n * 0.007, pull)
+            x, _y, z = vertex.co
+            slack = smooth(1.018, 1.16, z) * smooth(1.43, 1.35, z)
+            line = x - 0.78 * (z - 1.17) + 0.036 * np.sin(9.4 * z + 5 * x)
+            fold = 0.53 + 0.38 * np.cos(line * 89) + 0.09 * np.sin(line * 149)
+            gap = 0.007 + (0.009 + 0.032 * fold) * slack
+            pull = smooth(1.455, 1.359, z)
+            vertex.co = vertex.co.lerp(hit + n * gap, pull)
         elif 0.68 < vertex.co.z < 0.98:
             # Let the free edge fall against the upper arm.
             fall = (
@@ -628,7 +693,11 @@ def swing(skirt, strides):
     # A trailing calf pushes on the rear half even before the two feet
     # are furthest apart. Leave room for the roll from heel onto toe.
     back = smooth(0.02, 0.126, y) * smooth(0.57, 0.35, z)
-    flare[:, 1] += 0.0495 * back
+    # Only the heel underneath lifts its own fold. Let the central
+    # panels fall vertically instead of inflating behind the legs.
+    outer = smooth(0.045, 0.128, abs(x))
+    flare[:, 1] += back * (0.086 * outer - 0.039)
+    flare[:, 2] -= 0.016 * back
     for name, change in [("Lead left", drift), ("Lead right", -drift), ("Bell", flare)]:
         block = skirt.shape_key_add(name=name, from_mix=False)
         block.value = 0.0
@@ -636,9 +705,9 @@ def swing(skirt, strides):
     values = []
     lag = speed = bell = 0.0
     for stride in strides:
-        speed = 0.77 * speed + 0.08 * (stride - lag)
+        speed = 0.68 * speed + 0.074 * (stride - lag)
         lag += speed
-        bell = 0.79 * bell + 0.21 * abs(stride)
+        bell = 0.84 * bell + 0.16 * abs(stride)
         offset = np.clip(lag - stride, -1, 1)
         values.append(
             [max(0, offset), max(0, -offset), min(1, 0.56 * abs(stride) + 0.44 * bell)]

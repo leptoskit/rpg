@@ -39,7 +39,15 @@ build_dad sit
 build_dad walk
 build_dad sit1 --size 1024
 build_dad walk1 --size 1024
+build_dad sit2 --size 512
+build_dad walk2 --size 512
+build_dad sit3 --size 512
+build_dad walk3 --size 512
 ```
+
+When a scene is using the files, add `--output out/art/dad-release` to
+each build. This stages the new versions beside the live directory. Run
+the checks on those files before publishing the new ones.
 
 Each build checks the serialized mesh budgets, the joint count, neutral
 weights, helper exclusions and face controls. Its JSON report beside the
@@ -47,6 +55,23 @@ GLB gives triangle counts by mesh and shape names by part. Level 0 has
 57 distinct face controls. Level 1 keeps 25 for the jaw, cheeks, lips,
 eyes and brows. A control can move more than one part. Set it by name
 on every part that has it. Do not depend on the order of targets.
+Levels 2 and 3 use no expression shapes. The skin retains the same bind
+skeleton at all levels. Level 2 weights the lower face to the jaw helper.
+The level 3 walk drops finger tracks.
+
+| Level | Max triangles | Skin atlas | Face shapes |
+| --- | ---: | ---: | ---: |
+| 0 | 80,000 | 2048 | 57 |
+| 1 | 25,000 | 1024 | 25 |
+| 2 | 8,000 | 512 | 0 |
+| 3 | 2,500 | 512 | 0 |
+
+[Vertex ordering](../art/blender/people/vertex_cache.py) changes only
+the order of triangles within each primitive. It keeps the original
+winding and vertex numbers, so both UV sets, weights and sparse shapes
+continue to use the same indices. The log reports simulated FIFO misses
+per distinct vertex for a 32-entry cache before and after ordering.
+These numbers measure index locality. Use the engine to time a frame.
 
 The round trip needs the Landing's `look.json` and `cycles_sky.exr` in
 `out/art/landing-real`. It imports only the exported character into a fresh
@@ -65,6 +90,20 @@ inspect_dad dad_L1
 ```
 
 ## Checking the face
+
+To inspect the five expressions, load the actual walking file in the
+rest pose and drive every part using the same named weights. For a
+close shot, build the separate groom against that file. Substitute its
+`Coils` and `Whiskers` meshes together, sharing the rig and driving the
+whiskers with the same expression weights. The root of each eyelash,
+eyebrow hair and whisker follows the skin under it.
+
+```sh
+timeout 580 blender -b -t 4 --factory-startup --python-exit-code 1 \
+  -P art/blender/people/acting.py -- out/art/dad-real/dad_L0.glb
+timeout 580 blender -b -t 4 --factory-startup --python-exit-code 1 \
+  -P art/blender/people/close_hair.py -- out/art
+```
 
 Build the walking mesh first. The portrait check keeps its two pieces of
 cloth, rebuilds the head and exports a separate static crop with more
@@ -94,11 +133,22 @@ approximates the softness of the sun.
 Place the origin on the ground below the pelvis. Forward is +Z and up
 is +Y in glTF. The seated version includes the paddle, knife and shavings.
 `Carve` animates the working smile, lowered gaze and blink over four seconds.
-The grip and blade position stay fixed. The seated cloth settles against
-the posed body before the covered skin is removed. Inspect the close camera
+The left hand holds the paddle. The right arm moves the blade along the
+grain and lifts it on the return. The seated cloth settles against
+the posed body before the covered skin is removed. The wrist report checks
+that the grip stays fixed, the cutting hand travels at least 25 mm and
+both hands return to the first pose. Inspect the close camera
 for chest intersections, the seam at the base of the neck and brow coverage.
 
-`Walk` retains the captured travel and turn. The armature uses the motion
+`Walk` is a travelling two-step cycle. The source interval is 155 to
+191 inclusive at 30 Hz. The last eight intervals blend into 147 to 155.
+The pelvis travels along glTF +Z, following the foot in contact with the
+ground. The distance divided by the speed in `content/cast.toml` sets
+the duration. Drive the phase by distance and subtract the forward
+travel when placing the figure. `Walk take` keeps the original stop,
+turn and travel at 30 Hz.
+
+The armature uses the motion
 study's names and local axes. Dad's limb lengths set the inverse binds.
 An analytic two-bone solve follows the cleaned ankle paths, lowers the
 hips for reach and locks the ball of the foot through the pivot. The
@@ -109,26 +159,35 @@ skeletal animation channels.
 The walk proof samples the skinned heel and forefoot vertices on every
 frame. Its contacts report separates ball travel from heel travel in the
 turn. A flat-foot centre can move substantially while the heel sweeps
-around a planted ball. Inspect the turn on film as well as the numbers.
+around a planted ball. For `Walk`, the separate `.cycle.json` report
+measures each flat foot in world space over three continuous strides.
+It includes the samples between successive keys and the stance across
+the loop boundary. Each row gives the side, first and last sample
+indices and maximum horizontal separation in millimetres. Check for
+less than 5 mm of travel and an empty list of calf intersections.
 
-For a six-second check, run the following after the walking export.
+For a ten-second check, run the following after the walking export.
 
 ```sh
 timeout 880 blender -b -t 4 --factory-startup --python-exit-code 1 \
   -P art/blender/people/film.py -- out/art/dad-real/dad_L0.glb --workbench
 ```
 
-This needs FFmpeg with drawtext. Both panels use the same 90 samples,
-starting at frame 14, every other frame of the capture. Each panel measures
-1280 by 720 pixels. The camera follows a moving average of the pelvis.
-Ticks stay in world space. The film identifies Workbench on the picture.
+This needs FFmpeg with drawtext. The two 1280 × 720 panels show three
+strides at game speed followed by three in slow motion. The camera moves
+at constant speed within each section. The marks stay on the ground
+at quarter-metre intervals across the loop boundary. The film identifies
+Workbench on the picture.
 Omit `--workbench` for single-sample Cycles. Use the stills for colour. The full-body views use the Landing light.
 The final front crop in the L0 walking sheet uses the turnaround's
 broad sky light to check the brows.
 
 The standing wrap starts as a flat cotton cut with an overlap at the front.
 Blender settles it over a collision copy of the body. The pelvis, thighs and
-calves carry the resulting folds. Three shape keys on the wrap add the lag
+calves carry the resulting folds. At lower levels, a tangent normal map
+records the difference between the settled lap and a smoothed version
+of the same drape. Its second UV set is independent of the tiled weave.
+Three shape keys on the wrap add the lag
 of the free hem and the lift over a leading shin. The weight channel in
-`Walk` drives them. Recompute those weights if the stride or cadence changes.
+both walking clips drives them. Recompute those weights if the stride or cadence changes.
 The shoulder piece is a separate drape. Its ends tuck behind the waist.

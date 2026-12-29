@@ -20,8 +20,8 @@ def tile_floor(collection):
     # but the ticks never follow a foot while it is planted.
     points = []
     faces = []
-    for x in np.arange(-2.7, 0.75, 0.25):
-        for y in np.arange(-2.4, 2.4, 0.25):
+    for x in np.arange(-1.65, 1.65, 0.25):
+        for y in np.arange(-12, 1.625, 0.25):
             for a, b in [(0.021, 0.0016), (0.0016, 0.021)]:
                 i = len(points)
                 points.extend(
@@ -53,15 +53,19 @@ def pair(sc):
         for source in list(o.users_collection):
             source.objects.unlink(o)
         take.objects.link(o)
-    tile_floor(take)
+    floor = bpy.data.collections.new("Quarter metre marks")
+    tile_floor(floor)
     copies = []
-    for name, angle in [("Three quarter", 145), ("Side", 90)]:
+    for name, angle in [("Front", 0), ("Side", 90)]:
         instance = bpy.data.objects.new(name, None)
         instance.instance_type = "COLLECTION"
         instance.instance_collection = take
         sc.collection.objects.link(instance)
         instance.rotation_euler[2] = math.radians(angle)
-        copies.append(instance)
+        ticks = instance.copy()
+        ticks.instance_collection = floor
+        sc.collection.objects.link(ticks)
+        copies.append((instance, ticks))
     cam = bpy.data.cameras.new("Walk")
     cam.type = "ORTHO"
     cam.ortho_scale = 7.04
@@ -73,14 +77,16 @@ def pair(sc):
     return copies
 
 
-def encode(folder, file, sc):
+def encode(folder, file, sc, split):
     text = "Cycles" if sc.render.engine == "CYCLES" else "Blender Workbench"
     title = "fontsize=24:fontcolor=white:box=1:boxcolor=black@0.65:boxborderw=8:y=18"
     filters = "drawbox=x=1279:y=0:w=2:h=ih:color=black@.4:t=fill"
-    for x, view in [(19, "front three-quarter"), (1299, "side")]:
+    for x, view in [(19, "front"), (1299, "side")]:
         filters += (
             f",drawtext=text='{text}   /   {view}   /   {file.stem}':{title}:x={x}"
         )
+        filters += f",drawtext=text='3 strides  /  real time':{title}:x={x + 870}:enable='lt(n,{split})'"
+        filters += f",drawtext=text='3 strides  /  slow motion':{title}:x={x + 870}:enable='gte(n,{split})'"
     path = file.parent / f"cycles_{file.stem}_walk.mp4"
     subprocess.run(
         [
@@ -96,7 +102,7 @@ def encode(folder, file, sc):
             "-i",
             str(folder / "%03d.png"),
             "-frames:v",
-            "90",
+            "150",
             "-an",
             "-filter_threads",
             "2",
@@ -125,7 +131,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("file", type=Path)
     parser.add_argument("--workbench", action="store_true")
-    parser.add_argument("--frames", type=int, default=90, choices=range(1, 91))
+    parser.add_argument("--frames", type=int, default=150, choices=range(1, 151))
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
     file = args.file.resolve()
     sc = studio.new(1)
@@ -138,14 +144,16 @@ def main():
         if bs is not None:
             mat.diffuse_color = bs.inputs["Base Color"].default_value
     arm = next(o for o in sc.objects if o.type == "ARMATURE")
-    # Filter just the camera track. Keep the imported animation untouched.
-    centres = []
-    for i in range(205):
-        sc.frame_set(i)
-        centres.append(np.array(arm.matrix_world @ arm.pose.bones["pelvis"].head))
-    centres = np.array(centres)
-    print("Travel", np.ptp(centres, axis=0), flush=True)
-    assert np.ptp(centres, axis=0).max() > 1
+    from proof import select_clip
+
+    end = select_clip(sc, arm, "Walk")
+    pelvis = arm.pose.bones["pelvis"]
+    start = arm.matrix_world @ pelvis.head
+    sc.frame_set(int(end), subframe=end % 1)
+    stride = arm.matrix_world @ pelvis.head - start
+    assert stride.y < -0.5 and max(abs(stride.x), abs(stride.z)) < 0.0001
+    split = round(3 * end / sc.render.fps * 15)
+    print("Stride", stride, "real time frames", split, flush=True)
     copies = pair(sc)
     sc.render.resolution_x, sc.render.resolution_y = 2560, 720
     sc.render.resolution_percentage = 100
@@ -176,19 +184,22 @@ def main():
     folder.mkdir(exist_ok=True)
     start = time.monotonic()
     for i in range(args.frames):
-        frame = 14 + i * 2
-        sc.frame_set(frame)
-        x, y, _ = centres[frame - 6 : frame + 7].mean(0)
-        for copy, centre in zip(copies, (-1.76, 1.76)):
-            copy.location = Vector(
-                (centre, 0, 0)
-            ) - copy.rotation_euler.to_matrix() @ Vector((x, y, 0))
+        # A steady dolly keeps the weight shift and fore-aft sway visible.
+        # Advance the floor past each wrap, including the change of speed.
+        cycles = 3 * i / split if i < split else 3 + 3 * (i - split) / (150 - split)
+        phase = cycles % 1
+        frame = end * phase
+        sc.frame_set(int(frame), subframe=frame % 1)
+        for (actor, ticks), centre in zip(copies, (-1.76, 1.76)):
+            displacement = actor.rotation_euler.to_matrix() @ stride
+            actor.location = Vector((centre, 0, 0)) - phase * displacement
+            ticks.location = Vector((centre, 0, 0)) - cycles * displacement
         sc.render.filepath = str(folder / f"{i:03d}.png")
         bpy.ops.render.render(write_still=True)
         if i % 10 == 0:
             print("Walk", i, round(time.monotonic() - start, 2), "s", flush=True)
-    if args.frames == 90:
-        encode(folder, file, sc)
+    if args.frames == 150:
+        encode(folder, file, sc, split)
 
 
 main()
