@@ -22,7 +22,7 @@ import numpy as np
 from kit import noise, smoothstep
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
-from surfaces import PERIOD, STRIPS
+from surfaces import PERIOD, SIZE, STRIPS
 
 FLOOR = 0.18  # the veranda stands this far above the ground
 WALL_TOP = 2.50  # above the floor
@@ -66,6 +66,11 @@ class Part:
         """
         points = np.asarray(points, float).reshape(-1, 3)
         count = len(points)
+        where = STRIPS.get(strip)  # None for a part with a texture of its own
+        if where and not fixed and where.right - where.left < SIZE:
+            # A patch that does not repeat: turn back at its edges, before the next patch begins.
+            u = where.u(1 - np.abs(np.asarray(u, float) * SIZE / PERIOD / (where.right - where.left) % 2 - 1))
+            fixed = True
         tint = np.asarray(tint, float)
         if tint.shape != (3,) or count == 3:
             tint = tint if tint.shape == (count, 3) else tint.reshape(-1, 1)
@@ -860,10 +865,10 @@ HALL_ROOF = np.array(
 HALL_UNDER = np.array([(-1.05, 2.15), (0.10, 3.75), (1.10, 4.98), (2.50, 6.50)])
 
 
-def mats(level, sheet, columns, bend, tint):
+def mats(level, sheet, columns, bend, tint, under=HALL_UNDER):
     """The inside of a roof: a lap of leaf mats for each stretch of its underside."""
     part = Part()
-    rows = HALL_UNDER if level < 2 else HALL_UNDER[[0, 2, 3]] if level < 3 else HALL_UNDER[[0, 3]]
+    rows = under if level < 2 else under[[0, -2, -1]] if level < 3 else under[[0, -1]]
     for k, (low, high) in enumerate(zip(rows, rows[1:])):
         strip = "thatch_b" if k % 2 == 0 else "thatch_a"
         points = sheet([low, high])
@@ -875,10 +880,12 @@ def mats(level, sheet, columns, bend, tint):
     return part
 
 
-def ceiling(length, level, tint=0.72):
+def ceiling(length, level, tint=0.72, under=HALL_UNDER):
     """The underside of a straight length of hall roof, from the eave to the ridge."""
     x = np.linspace(0, length, max(1, round((2, 1, 1, 1)[level] * length / 2)) + 1)
-    return mats(level, lambda rows: np.array([[(q, *row) for q in x] for row in rows]), x, (0, -0.80, 0.35), tint)
+    return mats(
+        level, lambda rows: np.array([[(q, *row) for q in x] for row in rows]), x, (0, -0.80, 0.35), tint, under
+    )
 
 
 def ceiling_corner(level, tint=0.72):
@@ -892,26 +899,26 @@ def ceiling_corner(level, tint=0.72):
     return mats(level, sheet, a / a[-1] * middle * np.pi / 2, (0.57, -0.57, 0.35), tint)
 
 
-def verge(level, profile=HALL_ROOF, eave=STREET_EAVE):
+def verge(level, profile=HALL_ROOF, eave=STREET_EAVE, under=HALL_UNDER, count=None):
     """The cut end of a roof at an open gable, seen from its left end, and the pole that edges it."""
     part = Part()
-    count = DETAIL[level]["street"]
+    count = count or DETAIL[level]["street"]
     marks = tiers(profile, count)
     outer = []
     for tier in range(count):
         lip, top, _ = slope_rows(profile, eave, tier, marks, level)
         outer += [lip[1], top[1]] if level < 3 else [lip[1]]
-    outer = np.array([*outer, (HALL_UNDER[-1][0] + 0.04, profile[-1][1])])
+    outer = np.array([*outer, (under[-1][0] + 0.04, profile[-1][1])])
     # The nearest place on the underside, so the end is as thick as the roof.
     share = np.linspace(0, 1, 60)[:, None, None]
-    line = (HALL_UNDER[:-1] * (1 - share) + HALL_UNDER[1:] * share).reshape(-1, 2)
+    line = (under[:-1] * (1 - share) + under[1:] * share).reshape(-1, 2)
     inner = line[np.argmin(np.linalg.norm(outer[:, None] - line[None], axis=2), axis=1)]
-    inner[0], inner[-1] = HALL_UNDER[0], HALL_UNDER[-1]
+    inner[0], inner[-1] = under[0], under[-1]
     walked = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(inner, axis=0), axis=1))])
     points = np.array([[(0, *q) for q in side] for side in (outer, inner)])
     part.grid(points, walked, STRIPS["cut"].v([0.95, 0.05]), "cut", smooth="verge", bend=((-0.9, 0, 0.5), 0.4))
     if level < 3:
-        for k, (a, b) in enumerate(zip(HALL_UNDER, HALL_UNDER[1:])):
+        for k, (a, b) in enumerate(zip(under, under[1:])):
             part.merge(stick((0.02, *a), (0.02, *b), 0.055, 3 * k, sides=5 - level, tip=1.0))
     return part
 
@@ -955,7 +962,10 @@ def turned(rows, sides, strip, turn=0.0, along_u=True, start=0.0, scale=1.0, str
         u = np.repeat(start + rows[:, :1] / scale, sides + 1, axis=1)
         v = np.repeat(STRIPS[strip].v(np.linspace(*stretch, sides + 1))[None], len(rows), axis=0)
     else:
-        u, v = start + a * rows[:, 1].max(), STRIPS[strip].v(stretch[0] + (stretch[1] - stretch[0]) * walked / walked[-1])
+        u, v = (
+            start + a * rows[:, 1].max(),
+            STRIPS[strip].v(stretch[0] + (stretch[1] - stretch[0]) * walked / walked[-1]),
+        )
     part.grid(points, u, v, strip, **options)
     return part
 
@@ -1074,12 +1084,26 @@ def slit_drum(level, length=2.15, radius=0.46):
     dark = np.repeat([[0.50], [0.10]], len(x_cut), axis=0)
     part.grid(inner, x_cut, STRIPS["hull"].v([0.2, 0.4]), "hull", smooth="slit_a", tint=dark, flip=True)
     part.grid(other, x_cut, STRIPS["hull"].v([0.4, 0.2]), "hull", smooth="slit_b", tint=dark[::-1], flip=True)
-    part.grid(np.array([inner[1], other[0]]), x_cut, STRIPS["hull"].v([0.3, 0.4]), "hull", smooth="slit_c", tint=0.08, flip=True)
+    part.grid(
+        np.array([inner[1], other[0]]),
+        x_cut,
+        STRIPS["hull"].v([0.3, 0.4]),
+        "hull",
+        smooth="slit_c",
+        tint=0.08,
+        flip=True,
+    )
     for end, way in ((0, -1), (-1, 1)):
         outline = points[:, end]
         centre = np.array([x[end], 0, middle])
-        rings = [outline, centre + (outline - centre) * 0.80 + (0.0, 0, 0), centre + (outline - centre) * 0.72 - (0.035 * way, 0, 0)]
-        rings = np.array([*(rings if level == 0 else rings[:1]), np.repeat((centre - (0.03 * way, 0, 0))[None], len(outline), 0)])
+        rings = [
+            outline,
+            centre + (outline - centre) * 0.80 + (0.0, 0, 0),
+            centre + (outline - centre) * 0.72 - (0.035 * way, 0, 0),
+        ]
+        rings = np.array(
+            [*(rings if level == 0 else rings[:1]), np.repeat((centre - (0.03 * way, 0, 0))[None], len(outline), 0)]
+        )
         spread = 0.5 + (rings[..., 1] / radius) * 0.42
         part.grid(
             rings,
@@ -1098,7 +1122,16 @@ def slit_drum(level, length=2.15, radius=0.46):
             part.merge(peg(a, b, 0.085, 6 - level, way))
         # What it lies on.
         at = way * half * 0.62
-        part.merge(peg((at, -0.46, 0.105), (at + 0.05 * way, 0.44, 0.10), 0.115, 7 - 2 * level if level < 3 else 3, 2 + way, tip=0.9))
+        part.merge(
+            peg(
+                (at, -0.46, 0.105),
+                (at + 0.05 * way, 0.44, 0.10),
+                0.115,
+                7 - 2 * level if level < 3 else 3,
+                2 + way,
+                tip=0.9,
+            )
+        )
     return part
 
 
@@ -1120,7 +1153,15 @@ def peg(a, b, thick, sides, seed=0, tip=0.85, strip="hull", tint=OILED * 0.8):
             fan = [f[::-1] for f in fan]
         turn = np.linspace(0, 2 * np.pi, sides, endpoint=False)
         v = STRIPS[strip].v(0.5 + 0.10 * np.cos(turn))
-        part.add(ring, fan, 0.3 + 0.03 * np.sin(turn), v, strip, smooth=f"peg_end{k}", tint=np.tile(np.asarray(tint) * 0.85, (sides, 1)))
+        part.add(
+            ring,
+            fan,
+            0.3 + 0.03 * np.sin(turn),
+            v,
+            strip,
+            smooth=f"peg_end{k}",
+            tint=np.tile(np.asarray(tint) * 0.85, (sides, 1)),
+        )
     return part
 
 
@@ -1145,7 +1186,9 @@ def round_stool(level, seed=0):
         turn = 2 * np.pi * (k + rng.uniform(-0.06, 0.06)) / legs
         way = np.array([math.cos(turn), math.sin(turn), 0])
         foot = way * r * rng.uniform(0.92, 1.04) + (0, 0, 0.0)
-        part.merge(peg(foot, way * r * 0.60 + (0, 0, tall - 0.03), 0.026, (6, 4, 3, 3)[level], k, 1.45, tint=OILED * 0.82))
+        part.merge(
+            peg(foot, way * r * 0.60 + (0, 0, tall - 0.03), 0.026, (6, 4, 3, 3)[level], k, 1.45, tint=OILED * 0.82)
+        )
     return part
 
 
@@ -1166,7 +1209,9 @@ def stool(level, seed=0):
     def line(across, z, y):
         return np.stack([across, np.full(len(x), y) + lean * z / tall, z], 1)
 
-    seat = np.array([line(x * half, top - 0.006, -deep), line(x * half, top - 0.014, 0), line(x * half, top - 0.004, deep)])
+    seat = np.array(
+        [line(x * half, top - 0.006, -deep), line(x * half, top - 0.014, 0), line(x * half, top - 0.004, deep)]
+    )
     seat = seat if level == 0 else seat[[0, 2]]
     v = STRIPS["hull"].v(np.linspace(0.40, 0.66, len(seat)))
     start = rng.uniform(0, PERIOD)
@@ -1181,6 +1226,169 @@ def stool(level, seed=0):
         end = np.array([[line(foot, under, y * 1.08)[k] for y in (-deep, deep)], [seat[0][k], seat[-1][k]]])
         v = STRIPS["hull"].v([0.1, 0.1 + tall])
         part.grid(end, np.array([0, 2 * deep]), v, "hull", smooth=f"end{k}", flip=flip, tint=OILED * 0.86)
+    return part
+
+
+# --- The waterside -------------------------------------------------------
+
+CHAR = np.array([0.27, 0.25, 0.24])  # a new hull is singed black
+WORN = np.array([0.95, 0.80, 0.66])  # and goes brown again where people touch it
+
+
+def canoe(level, length, beam, depth, bow=0.35, stern=0.22, thwarts=6, age=0.5, seed=0):
+    """A dugout, cut from one trunk. The bow is at +x, and z = 0 is the bottom of its middle.
+
+    `bow` and `stern` are how far the ends lift. `age` runs from newly singed to worn brown.
+    The ends are plain: the bosses some canoes carry there are a spirit's.
+    """
+    rng = np.random.default_rng(5700 + seed)
+    s = np.array([-1, -0.965, -0.9, -0.78, -0.6, -0.36, -0.12, 0.12, 0.36, 0.6, 0.78, 0.9, 0.965, 1.0])
+    s = s[[(slice(None)), [0, 2, 3, 5, 8, 10, 11, 13], [0, 3, 7, 10, 13], [0, 5, 8, 13]][level]]
+    across = np.linspace(-1, 1, (9, 7, 5, 3)[level]) * np.pi / 2
+    far = np.abs(s)
+    lift = np.where(s > 0, bow, stern)
+    # The tree was not straight, and neither is the canoe.
+    crook = 0.035 * length / 6 * np.sin(s * 2.1 + seed) + rng.normal(0, 0.004, len(s))
+    half = beam / 2 * (np.clip(1 - far**2.7, 0, 1) ** 0.72 * 0.90) + beam * 0.075
+    keel = lift * 0.80 * far**3.6
+    top = depth + lift * far**2.1 + rng.normal(0, 0.006, len(s))
+    top = np.maximum(top, keel + 0.13)
+    hollow = smoothstep(0.96, 0.80, far)
+
+    def section(wide, low):
+        y = wide[None] * np.sign(np.sin(across))[:, None] * np.abs(np.sin(across))[:, None] ** 0.78
+        z = top[None] - (top - low)[None] * np.maximum(np.cos(across), 0)[:, None] ** 0.92
+        return np.stack([np.broadcast_to(s * length / 2, y.shape), y + crook, z], -1)
+
+    outer = section(half, keel)
+    inner = section(half - 0.034, top - (top - keel - 0.065) * hollow - 0.004)
+    along_u = s * length / 2 + rng.uniform(0, PERIOD)
+    v_out = np.linspace(0.02, 0.98, len(across))
+
+    def paint(points, inside):
+        p = points.reshape(-1, 3)
+        rise = np.clip(((p[:, 2].reshape(points.shape[:2]) - keel) / (top - keel)), 0, 1).ravel()
+        patch = noise(p + (0, 0, seed * 3.1), 1.7, 81) + 0.5 * noise(p + (0, 0, seed * 3.1), 5.0, 82)
+        rub = smoothstep(0.55, 1.0, rise) * 0.55 + smoothstep(0.35, 0.0, rise) * (0.10 if inside else 0.45)
+        brown = np.clip(age * 0.85 + rub * (0.25 + age) + 0.45 * patch - 0.26, 0, 1)[:, None]
+        tone = CHAR * (1 - brown) + WORN * brown
+        if inside:
+            tone = tone * (0.62 + 0.38 * rise[:, None])
+        else:
+            # Creek mud dries grey along the bottom.
+            grey = (smoothstep(0.42, 0.05, rise) * (0.35 + 0.4 * patch)).clip(0, 0.8)[:, None]
+            tone = tone * (1 - grey) + np.array([0.80, 0.86, 0.95]) * grey
+        return tone
+
+    part = Part()
+    part.grid(outer, along_u, STRIPS["hull"].v(v_out), "hull", smooth="canoe", flip=True, tint=paint(outer, False))
+    part.grid(inner, along_u + 1.3, STRIPS["hull"].v(v_out), "hull", smooth="canoe_in", tint=paint(inner, True))
+    for k, flip in ((0, True), (-1, False)):
+        rail = np.stack([outer[k], inner[k]])
+        rub = np.clip(0.55 + 0.45 * age + 0.3 * noise(rail.reshape(-1, 3), 2.0, 83), 0.3, 1)[:, None]
+        part.grid(
+            rail, along_u, STRIPS["hull"].v([0.40, 0.46]), "hull", smooth="canoe_rail", flip=not flip, tint=rub * WORN
+        )
+    for k, flip in ((0, True), (-1, False)):
+        end = np.stack([outer[:, k], inner[:, k]])
+        part.grid(
+            end, end[0, :, 1], STRIPS["hull"].v([0.3, 0.6]), "hull", smooth=f"canoe_end{k}", flip=flip, tint=0.55 * WORN
+        )
+    if level < 3:
+        for k, at in enumerate(np.linspace(-0.66, 0.62, thwarts)[:: 1 if level < 2 else 2]):
+            x = (at + rng.normal(0, 0.02)) * length / 2
+            wide, high = (
+                np.interp(x, s * length / 2, half) - 0.012,
+                np.interp(x, s * length / 2, top) - rng.uniform(0.045, 0.075),
+            )
+            middle = np.interp(x, s * length / 2, crook)
+            w, turn = rng.uniform(0.055, 0.095), rng.normal(0, 0.03)
+            board = np.array(
+                [
+                    [(x + dx + turn * q, middle + q * wide, high + dz) for q in (-1, 1)]
+                    for dx, dz in ((-w, -0.03), (-w, 0.0), (w, 0.0), (w, -0.03), (-w, -0.03))
+                ]
+            )
+            board = board if level == 0 else board[1:3]
+            v = STRIPS["hull"].v(np.linspace(0.5, 0.8, len(board)))
+            part.grid(
+                board,
+                np.array([0, 2 * wide]) + k,
+                v,
+                "hull",
+                smooth=f"thwart{k}",
+                flip=True,
+                tint=WORN * rng.uniform(0.7, 1),
+            )
+    return part
+
+
+def paddle(level, length=1.45, seed=0):
+    """A long narrow blade and a plain shaft. It lies along x."""
+    part = stick((0, 0, 0), (length * 0.62, 0, 0.01), 0.016, seed, 5 - min(level, 2), 1.1, "hull")
+    x = np.array([0.56, 0.66, 0.82, 0.95, 1.0]) * length
+    wide = np.array([0.012, 0.058, 0.070, 0.045, 0.004])
+    blade = np.array([np.stack([x, wide * way, 0.012 * (1 - abs(way)) + 0.0 * x], 1) for way in (-1, 0, 1)])
+    for flip in (False, True):
+        part.grid(
+            blade - (0, 0, 0.008 * flip),
+            x,
+            STRIPS["hull"].v([0.3, 0.37, 0.44]),
+            "hull",
+            smooth=f"blade{flip}",
+            flip=flip,
+        )
+    for piece in part.pieces:
+        piece["tint"] = piece["tint"] * WORN * 0.9
+    return part
+
+
+def cloth_net(points, along_u, down, **options):
+    """A sheet of net over `points` (rows, columns, 3). `down` is metres of net to each row.
+
+    The strip holds 62 cm of net. Rows must fall on its joins, which `net_rows` gives.
+    """
+    part = Part()
+    tall = STRIPS["net"].metres
+    rows = np.asarray(down) / tall
+    for k, (a, b) in enumerate(zip(points, points[1:])):
+        base = math.floor((rows[k] + rows[k + 1]) / 2)
+        v = STRIPS["net"].v(np.clip([rows[k] - base, rows[k + 1] - base], 0, 1))
+        part.grid(np.array([a, b]), along_u, v, "net", smooth="net", **options)
+    return part
+
+
+def net_rows(total, between=1):
+    """Distances down a net, `total` strips long, with `between` cuts in every strip."""
+    return np.linspace(0, total, total * between + 1) * STRIPS["net"].metres
+
+
+def log(level, length=2.5, radius=0.25, seats=(), seed=0, strip="hull"):
+    """A tree trunk on its side, its bark long gone, dished where people sit. x runs along it."""
+    rng = np.random.default_rng(5800 + seed)
+    count, sides = ((13, 12), (7, 8), (4, 6), (2, 4))[level]
+    x = np.linspace(-0.5, 0.5, count) * length
+    a = np.linspace(0, 2 * np.pi, sides + 1)
+    fat = radius * (1 - 0.10 * x / length + 0.05 * np.sin(x * 2.3 + seed) + rng.normal(0, 0.012, count))
+    points = np.stack([np.broadcast_to(x, (sides + 1, count)), np.sin(a)[:, None] * fat, np.cos(a)[:, None] * fat], -1)
+    lumps = noise(points.reshape(-1, 3) + (0, 0, seed), 2.2, 84).reshape(points.shape[:2])
+    lumps[-1] = lumps[0]
+    points[..., 1:] *= (1 + 0.09 * lumps)[..., None]
+    worn = sum((np.exp(-(((x - at) / 0.24) ** 2)) for at in seats), np.zeros(count))
+    up = np.clip(np.cos(a), 0, 1)[:, None] ** 1.5
+    points[..., 2] -= 0.075 * worn * up
+    points[..., 2] += radius * 0.94
+    fold = np.abs((np.linspace(0, 2, sides + 1) + 1) % 2 - 1)
+    shine = np.clip(0.60 + 0.12 * lumps + 0.40 * worn * up, 0, 1)
+    tint = shine[..., None] * np.array([1.0, 0.92, 0.84])
+    part = Part()
+    part.grid(points, x + seed, STRIPS[strip].v(fold), strip, smooth="log", tint=tint.reshape(-1, 3))
+    for k, flip in ((0, False), (-1, True)):
+        ring = points[:, k]
+        middle = ring[:-1].mean(0) - (0.02 * (1 if flip else -1), 0, 0)
+        face = np.stack([ring, np.repeat(middle[None], sides + 1, 0)])
+        v = STRIPS[strip].v(0.5 + 0.9 * (face[..., 1] - middle[1]))
+        part.grid(face, 0.3 + face[..., 2], v, strip, smooth=f"log_end{k}", flip=flip, tint=0.62)
     return part
 
 
@@ -1209,7 +1417,9 @@ class House:
         self.weather = None  # function of (points, arrays): a colour factor for sun, rain and hands
         self.count = 0
 
-    def place(self, part, origin=(0, 0, 0), turn=0.0, ring=None, mitre=None, tint=1.0, name="house", bent=True, warp=None):
+    def place(
+        self, part, origin=(0, 0, 0), turn=0.0, ring=None, mitre=None, tint=1.0, name="house", bent=True, warp=None
+    ):
         """Puts a part at `origin`, turned by `turn` degrees.
 
         `warp` moves placed points, before the house is bent: a gable that rakes
@@ -1415,7 +1625,7 @@ def occlusion(data, rays, reach=2.2, strength=0.82, darkest=0.45):
         # A bent normal looks where its light comes from.
         aim = Vector(data["normals"][vertex]) if data["amount"][vertex] > 0.5 else normal
         turn = Vector((0, 0, 1)).rotation_difference(aim)
-        origin = Vector(points[vertex]) + normal * 0.016 * reach
+        origin = Vector(points[vertex]) + normal * 0.035 * (reach / 2.2)
         seen = 0.0
         for direction in fan:
             ray = turn @ direction

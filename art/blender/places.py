@@ -21,6 +21,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy
 import kit
+import landing
 from kit import smoothstep, srgb
 from mathutils import Matrix, Vector
 from scene import LIGHT, figure, flat, haze_group, sky, through_haze
@@ -54,7 +55,11 @@ SHOTS = {
     "opening": ("afternoon", (SHED, -5.34, -0.13, 0.42), (SHED, -5.09, -1.60, 0.20), 54, (1920, 1080), []),
     "square": ("afternoon", (SHED, -12.5, -29.5, 1.55), (SHED, 0.4, 0.0, 4.2), 31, (1920, 1080), []),
     "shed_scale": (
-        "afternoon", (SHED, -11.8, -8.2, 1.55), (SHED, -1.4, 0.0, 2.85), 46, (1600, 900),
+        "afternoon",
+        (SHED, -11.8, -8.2, 1.55),
+        (SHED, -1.4, 0.0, 2.85),
+        46,
+        (1600, 900),
         [(SHED, -5.4, -3.4, ADULT), (SHED, -4.8, -3.9, BOY), (SHED, 0.6, -0.9, ADULT)],
     ),
     "shed_boy": ("afternoon", (SHED, -9.4, -1.9, 1.15), (SHED, -1.0, 0.1, 2.35), 58, (1600, 900), []),
@@ -62,6 +67,22 @@ SHOTS = {
     "shed_noon": ("noon", (SHED, 7.0, -14.5, 1.55), (SHED, -0.3, 0.0, 2.75), 40, (1600, 900), []),
     "shed_gold": ("gold", (SHED, -13.5, -6.5, 1.15), (SHED, -1.2, 0.0, 3.0), 44, (1600, 900), []),
     "board": ("afternoon", (SHED, -5.42, -0.30, 0.46), (SHED, -5.24, -0.80, 0.13), 46, (1600, 900), []),
+    "landing": ("gold", (LANDING, 10.4, 3.5, 1.16), (LANDING, 0.6, -2.35, 0.62), 41, (1920, 1080), []),
+    "log": ("gold", (LANDING, -0.15, -5.75, 0.55), (LANDING, -9.0, -9.9, -0.35), 52, (1920, 1080), []),
+    "landing_scale": (
+        "gold",
+        (LANDING, 10.0, -7.5, 1.55),
+        (LANDING, 0.0, 1.0, 0.3),
+        46,
+        (1600, 900),
+        [(LANDING, 3.0, -4.2, ADULT), (LANDING, 5.4, 0.6, BOY)],
+    ),
+    "net": ("gold", (LANDING, 2.75, 1.75, 0.98), (LANDING, 1.12, 0.78, 0.10), 44, (1600, 900), []),
+    "shelter": ("gold", (LANDING, 5.9, 0.9, 1.15), (LANDING, 3.3, -2.5, 0.55), 56, (1600, 900), []),
+    "canoes": ("gold", (LANDING, 5.8, 2.2, 1.45), (LANDING, -3.2, 5.0, -0.5), 48, (1600, 900), []),
+    "trap": ("gold", (LANDING, -2.4, -7.6, 0.85), (LANDING, -6.6, -10.4, -0.45), 50, (1600, 900), []),
+    "bank": ("afternoon", (LANDING, 3.6, 0.4, 1.15), (LANDING, -3.0, 0.9, -0.75), 52, (1600, 900), []),
+    "landing_noon": ("noon", (LANDING, 12.0, 12.5, 6.5), (LANDING, -1.5, -1.0, -0.4), 46, (1600, 900), []),
     "drum": ("afternoon", (SHED, -3.9, -1.6, 1.15), (SHED, -1.7, 0.7, 0.72), 50, (1600, 900), []),
 }
 
@@ -101,7 +122,12 @@ def openness(x, y):
     ragged += 0.4 * kit.noise(np.stack([x, y, 0 * x], -1).reshape(-1, 3), 1.3, 4).reshape(x.shape)
     path = distance_to(PATHS, p.reshape(-1, 2)).reshape(x.shape)
     bare = 1 - smoothstep(0.9, 2.3, path + 0.5 * ragged)
-    for cx, cy, r in ((*TREE, 15.5), (SHED[0] - 0.6, SHED[1] - 1, 8.4), (*HOME, 12.0), *((a, b, 7.0) for a, b, _ in HUTS)):
+    for cx, cy, r in (
+        (*TREE, 15.5),
+        (SHED[0] - 0.6, SHED[1] - 1, 8.4),
+        (*HOME, 12.0),
+        *((a, b, 7.0) for a, b, _ in HUTS),
+    ):
         bare = np.maximum(bare, 1 - smoothstep(r - 1.2, r + 1.4, np.hypot(x - cx, y - cy) + ragged))
     return bare
 
@@ -160,6 +186,135 @@ def land(west=10.0):
     return lumps
 
 
+REACH = (-0.92, -0.39)  # the creek runs away to the south-west, and the sun goes down over it
+
+
+def channel(x, y):
+    """How far a place on the far side is from the middle of the reach, in metres."""
+    return np.abs((x + 30) * -REACH[1] + (y + 13) * REACH[0])
+
+
+def creek(stand):
+    """Still brown water, the far bank, and the mangroves that hold both sides together."""
+    x0, y0 = LANDING
+    xs, ys = np.arange(-150, 14.1, 1.5), np.arange(-110, 110.1, 1.5)
+    gx, gy = np.meshgrid(xs, ys)
+    near = landing.ground(gx, np.clip(gy, -26, 26))
+    far = smoothstep(26, 32, -gx + 1.6 * np.sin(gy / 7)) * smoothstep(12, 18, channel(gx, gy)) * 1.55 - 2.2
+    x_low, x_high, y_low, y_high = landing.AREA
+    inside = (gx > x_low + 1) & (gx < x_high - 0.1) & (gy > y_low + 1) & (gy < y_high - 1)
+    z = np.where(gx < -14, far, near) - 0.05 - 0.5 * inside
+    rows, columns = gx.shape
+    index = np.arange(rows * columns).reshape(rows, columns)
+    quads = np.stack([index[:-1, :-1], index[:-1, 1:], index[1:, 1:], index[1:, :-1]], -1).reshape(-1, 4)
+    mesh = bpy.data.meshes.new("banks")
+    mesh.from_pydata(np.stack([gx + x0, gy + y0, z], -1).reshape(-1, 3), [], quads.tolist())
+    mesh.shade_smooth()
+    mesh.materials.append(flat("banks", srgb("4b4744"), 0.55))
+    bpy.context.scene.collection.objects.link(bpy.data.objects.new("banks", mesh))
+
+    bpy.ops.mesh.primitive_plane_add(size=1, location=(x0 - 118, y0, landing.WATER))
+    water = bpy.context.object
+    water.scale = (260, 420, 1)
+    material = flat("water", srgb("5c5a3c") * 0.55, 0.07)
+    nodes, links = material.node_tree.nodes, material.node_tree.links
+    where, bumped = nodes.new("ShaderNodeNewGeometry").outputs["Position"], None
+    for scale, stretch, height in ((0.55, (1.0, 0.35, 1), 0.020), (3.2, (1.0, 0.5, 1), 0.0035)):
+        turn, noise, bump = nodes.new("ShaderNodeMapping"), nodes.new("ShaderNodeTexNoise"), nodes.new("ShaderNodeBump")
+        turn.inputs["Scale"].default_value = stretch
+        links.new(where, turn.inputs[0])
+        links.new(turn.outputs[0], noise.inputs["Vector"])
+        noise.inputs["Scale"].default_value = scale
+        bump.inputs["Distance"].default_value, bump.inputs["Strength"].default_value = height, 1.0
+        links.new(noise.outputs[0], bump.inputs["Height"])
+        if bumped:
+            links.new(bumped, bump.inputs["Normal"])
+        bumped = bump.outputs[0]
+    links.new(bumped, nodes["Principled BSDF"].inputs["Normal"])
+    water.data.materials.append(material)
+    bpy.ops.object.lightprobe_add(type="PLANE", location=(x0 - 30, y0, landing.WATER + 0.005))
+    probe = bpy.context.object
+    probe.scale = (60, 60, 1)
+    probe.data.influence_distance = 0.4
+
+    rng = np.random.default_rng(23)
+
+    def tree(x, y, size, level):
+        stand.put(f"forest/mangrove_lod{level}", x0 + x, y0 + y, -0.95, rng.uniform(0, 360), size)
+
+    for _ in range(170):
+        x, y = -rng.uniform(26.5, 60), rng.uniform(-75, 90)
+        if channel(x, y) > 19 + 0.10 * (-x - 29):
+            tree(x, y, rng.uniform(0.7, 1.25), 1 if x > -40 else 2)
+    for _ in range(80):  # the end of the reach, low and far away
+        x, y = -rng.uniform(120, 145), rng.uniform(-90, -10)
+        tree(x, y, rng.uniform(0.8, 1.1), 2)
+    for k in range(26):  # our own side, up and down stream
+        north = k % 2
+        y = rng.uniform(17.5, 50) if north else -rng.uniform(18.5, 55)
+        tree(
+            float(landing.shore(np.clip(y, -26, 26))) + rng.uniform(-3.5, 4),
+            y,
+            rng.uniform(0.6, 1.0),
+            0 if abs(y) < 30 else 1,
+        )
+
+
+def fringe_of_green(stand, eye):
+    """Grass, ferns and young palms on the high ground, where nobody lands or walks."""
+    rng = np.random.default_rng(29)
+    keep = [(landing.SHELTER, 3.2), (landing.LOG, 2.0), ((6.0, 9.6), 2.6), ((5.2, -7.0), 2.6), ((3.4, 6.7), 2.6)]
+    kinds = (
+        ("grass", 260, 0.9, (0.8, 1.9)),
+        ("fern", 46, 1.3, (0.7, 1.3)),
+        ("broad", 16, 1.6, (0.7, 1.1)),
+        ("young", 9, 3.2, (0.5, 0.8)),
+    )
+    for name, count, clear, size in kinds:
+        for _ in range(count):
+            x, y = rng.uniform(4.2, 13.8), rng.uniform(-19, 19)
+            height = float(landing.ground(x, y))
+            near = float(distance_to(landing.PATHS, np.array([[x, y]]))[0])
+            tall = math.dist((x + LANDING[0], y + LANDING[1]), eye[:2]) > (3.0 if name != "grass" else 1.5) + clear
+            if (
+                height < -0.20
+                or near < clear + 0.25
+                or not tall
+                or any(math.dist((x, y), k[:2]) < r + clear * 0.4 for k, r in keep)
+            ):
+                continue
+            stand.put(
+                f"forest/{name}_lod0",
+                LANDING[0] + x,
+                LANDING[1] + y,
+                height - 0.01,
+                rng.uniform(0, 360),
+                rng.uniform(*size),
+            )
+
+
+def wet_look(stand, file):
+    """What the engine's ground blend will do: the second vertex colour makes mud shine."""
+    for obj in stand.ready[file].all_objects:
+        if not obj.name.startswith("landing_ground"):
+            continue
+        names = [c.name for c in obj.data.color_attributes]
+        for slot in obj.material_slots:
+            material = slot.material.copy()
+            obj.data.materials[slot.slot_index] = material
+            nodes, links = material.node_tree.nodes, material.node_tree.links
+            shader = next(n for n in nodes if n.type == "BSDF_PRINCIPLED")
+            wet, split = nodes.new("ShaderNodeVertexColor"), nodes.new("ShaderNodeSeparateColor")
+            wet.layer_name = names[1]
+            links.new(wet.outputs[0], split.inputs[0])
+            mix = nodes.new("ShaderNodeMix")
+            source = shader.inputs["Roughness"].links[0].from_socket
+            links.new(split.outputs[0], mix.inputs[0])
+            links.new(source, mix.inputs[2])
+            mix.inputs[3].default_value = 0.20
+            links.new(mix.outputs[0], shader.inputs["Roughness"])
+
+
 def grow(stand, focus, eye, west=44.0):
     """The forest set, planted where feet do not go. `focus` is what the camera looks at."""
     rng = np.random.default_rng(17)
@@ -183,7 +338,9 @@ def grow(stand, focus, eye, west=44.0):
             if openness(ring[:, 0], ring[:, 1]).max() > 0.45:
                 continue
             level = 0 if r < 34 else 1 if r < 60 else 2
-            stand.put(f"forest/{names[rng.integers(len(names))]}_lod{level}", x, y, 0, rng.uniform(0, 360), rng.uniform(*size))
+            stand.put(
+                f"forest/{names[rng.integers(len(names))]}_lod{level}", x, y, 0, rng.uniform(0, 360), rng.uniform(*size)
+            )
             placed += 1
 
     scatter(("iroko", "fork"), 110, 100, 7.0, (0.62, 1.0), 22)
@@ -230,20 +387,33 @@ def buildings(stand, level):
 
 def shoot(name, options):
     when, eye, aim, lens, size, people = SHOTS[name]
+    place, model = eye[0], "shed" if eye[0] == SHED else "landing"
     eye, aim = local(*eye), local(*aim)
     light = LIGHT[when]
     scene = kit.reset()
     stand = Stand(options.root)
     if options.bare:
-        bpy.ops.mesh.primitive_plane_add(size=300, location=(100, 100, 0))
-        bpy.context.object.data.materials.append(flat("land", srgb("c98f66")))
-        stand.put(f"shed/shed_lod{options.level}", *SHED)
+        if place == SHED:  # the Landing brings its own ground
+            bpy.ops.mesh.primitive_plane_add(size=300, location=(100, 100, 0))
+            bpy.context.object.data.materials.append(flat("land", srgb("c98f66")))
+        stand.put(f"{model}/{model}_lod{options.level}", *place)
     else:
-        land()
-        buildings(stand, options.level)
-        grow(stand, SHED, eye)
+        if place == LANDING:
+            land(LANDING[0] + landing.AREA[1])
+            creek(stand)
+            stand.put(f"landing/landing_lod{options.level}", *LANDING)
+            fringe_of_green(stand, eye)
+            wet_look(stand, f"landing/landing_lod{options.level}")
+        else:
+            land()
+        buildings(stand, options.level if place == SHED else 1)
+        grow(stand, place, eye, 47.5 if place == LANDING else 44.0)
     for place, x, y, height in people if not options.empty else []:
+        before = set(bpy.data.objects)
         figure(place[0] + x, place[1] + y, height)
+        if place == LANDING:
+            for obj in set(bpy.data.objects) - before:
+                obj.location.z += float(landing.ground(x, y))
     group = haze_group(*light["haze"])
     for material in bpy.data.materials:
         if material.users and material.node_tree:
@@ -289,7 +459,7 @@ def main():
     parser.add_argument("--scale", type=float, default=1.0)
     parser.add_argument("--samples", type=int, default=32)
     parser.add_argument("--prefix", default="")
-    parser.add_argument("--bare", action="store_true", help="the place alone on flat clay")
+    parser.add_argument("--bare", action="store_true", help="the place alone, with no village round it")
     parser.add_argument("--black", action="store_true", help="solid black against the sky")
     parser.add_argument("--empty", action="store_true", help="no figures")
     options = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])

@@ -52,7 +52,6 @@ from surfaces import (
     TIMBER_LIGHT,
     axes,
     blend,
-    cracks2,
     curve_points,
     fbm2,
     finish,
@@ -121,7 +120,7 @@ def mud(x, y, _texel):
     ripple = ripple * smoothstep(-0.1, 0.6, noise2(x, y, 0.75, 2, 523, py=metres))
     height = 0.010 * broad + 0.0045 * middle + 0.0016 * ripple
     color = blend(MUD, MUD_DRY, np.clip(0.38 + 0.7 * broad + 0.25 * middle, 0, 1))
-    rough = 0.52 - 0.16 * broad + 0.05 * middle
+    rough = 0.66 - 0.14 * broad + 0.05 * middle
     rng = np.random.default_rng(524)
     for _ in range(46):
         cx, cy, r = rng.uniform(0, PERIOD), rng.uniform(0, metres), rng.uniform(0.005, 0.014)
@@ -207,9 +206,19 @@ def mark(knife, k, base, side):
         knife.sink(np.where((a > low) & (a < low + tall), np.abs(b - 0.006 * np.sin(up * 4)) - half, 0.05), i, 0.014)
         for way in (-1, 1):
             for n in range(2):
-                line([(way * (0.026 + 0.036 * n), 0.0), (way * (0.078 + 0.028 * n), 0.5), (way * (0.030 + 0.036 * n), 1.0)])
+                line(
+                    [
+                        (way * (0.026 + 0.036 * n), 0.0),
+                        (way * (0.078 + 0.028 * n), 0.5),
+                        (way * (0.030 + 0.036 * n), 1.0),
+                    ]
+                )
     elif k == 1:
-        for px, low_z, high_z, wide in ((-0.095, 0.04, 0.62, 0.044), (0.0, 0.04, 0.40, 0.046), (0.097, 0.04, 0.74, 0.042)):
+        for px, low_z, high_z, wide in (
+            (-0.095, 0.04, 0.62, 0.044),
+            (0.0, 0.04, 0.40, 0.046),
+            (0.097, 0.04, 0.74, 0.042),
+        ):
             line([(px - wide, high_z + 0.05), (px, high_z - 0.02), (px + wide, high_z + 0.05)], 0.026)
             line([(px - 0.6 * wide, low_z), (px - 0.30 * wide, high_z - 0.08)], 0.015)
             line([(px + 0.6 * wide, low_z), (px + 0.30 * wide, high_z - 0.08)], 0.015)
@@ -224,16 +233,29 @@ def mark(knife, k, base, side):
     elif k == 3:
         cord = [(-0.13, 0.80), (-0.07, 0.62), (0.0, 0.78), (0.07, 0.60), (0.135, 0.74)]
         line(cord, 0.015)
-        for px, drop, knots in ((-0.105, 0.62, 3), (-0.045, 0.58, 2), (0.018, 0.68, 4), (0.075, 0.52, 0), (0.122, 0.58, 1)):
+        for px, drop, knots in (
+            (-0.105, 0.62, 3),
+            (-0.045, 0.58, 2),
+            (0.018, 0.68, 4),
+            (0.075, 0.52, 0),
+            (0.122, 0.58, 1),
+        ):
             line([(px, 0.70), (px + 0.010, 0.70 - drop / 2), (px - 0.006, 0.70 - drop)], 0.009, 0.007)
             for n in range(knots):
                 hole(px + 0.004, 0.52 - 0.145 * n, 0.015, 0.012)
     elif k == 4:
-        for n, (px, pz, size) in enumerate(
-            ((-0.085, 0.04, 1.0), (0.0, 0.04, 1.08), (0.088, 0.04, 0.95), (-0.045, 0.40, 1.0), (0.046, 0.40, 0.95), (0.0, 0.76, 0.55))
-        ):
+        mounds = [(-0.085, 0.04, 1.0), (0.0, 0.04, 1.08), (0.088, 0.04, 0.95), (-0.045, 0.40, 1.0), (0.046, 0.40, 0.95)]
+        for px, pz, size in (*mounds, (0.0, 0.76, 0.55)):
             w = 0.036 * size
-            line([(px - w, pz), (px - 0.5 * w, pz + 0.20 * size), (px, pz + 0.27 * size), (px + 0.5 * w, pz + 0.20 * size), (px + w, pz)])
+            line(
+                [
+                    (px - w, pz),
+                    (px - 0.5 * w, pz + 0.20 * size),
+                    (px, pz + 0.27 * size),
+                    (px + 0.5 * w, pz + 0.20 * size),
+                    (px + w, pz),
+                ]
+            )
             hole(px, pz + 0.09 * size, 0.012 * size, 0.018 * size)
     elif k == 5:
         for n in range(5):
@@ -266,7 +288,18 @@ def mark(knife, k, base, side):
         line([(0.022, 0.0), (0.028, 0.40), (0.032, 0.72)], 0.013)
         for bend, rise in ((-0.135, 0.62), (-0.110, 0.90), (-0.035, 1.0), (0.075, 0.98), (0.135, 0.84), (0.150, 0.58)):
             line([(0.020, 0.75), (0.45 * bend + 0.012, 0.5 * (0.78 + max(rise, 0.86)) + 0.03), (bend, rise)], 0.015)
-        line([(-0.075, 0.36), (-0.020, 0.27), (0.062, 0.30), (0.092, 0.42), (0.030, 0.47), (-0.050, 0.45), (-0.075, 0.36)], 0.014)
+        line(
+            [
+                (-0.075, 0.36),
+                (-0.020, 0.27),
+                (0.062, 0.30),
+                (0.092, 0.42),
+                (0.030, 0.47),
+                (-0.050, 0.45),
+                (-0.075, 0.36),
+            ],
+            0.014,
+        )
         for pz in (0.10, 0.19, 0.55, 0.64):
             line([(-0.014, pz), (0.026, pz + 0.025)], 0.009, 0.006)
     else:
@@ -295,7 +328,12 @@ def net(x, y, _texel):
     radius = 0.0052 * (1 + 0.12 * noise2(x, y, 30, 30, 561, py=metres))
     cord = np.maximum(1 - (np.minimum(a, b) / radius) ** 2, 0)
     height = 0.006 * np.sqrt(cord) + 0.006 * np.exp(-((knot / 0.007) ** 2))
-    alpha = np.maximum(1 - smoothstep(radius * 0.8, radius * 1.15, np.minimum(a, b)), 1 - smoothstep(0.007, 0.0105, knot))
+    alpha = np.maximum(
+        1 - smoothstep(radius * 0.8, radius * 1.15, np.minimum(a, b)), 1 - smoothstep(0.007, 0.0105, knot)
+    )
+    # Far off, a texture shows its average. If the holes were quite clear, that would fall below the
+    # cut-off and the net would vanish. So they keep a little alpha, and thicken in patches.
+    alpha = np.maximum(alpha, 0.32 + 0.08 * noise2(x, y, 3, 3, 563, py=metres))
     twist = np.sin(2 * np.pi * (x + y) * 130)
     tone = np.clip(0.42 + 0.5 * fbm2(x, y, 2, 3, 562, 3, py=metres) + 0.12 * twist, 0, 1)
     color = blend(CORD * 0.62, CORD * 1.15, tone)
@@ -325,7 +363,9 @@ def trap(x, y, _texel):
         d = np.abs(((along % 1) - 0.5) * step - shift)
         over = np.cos(np.pi * (y / pitch + phase))
         band = 1 - smoothstep(0.0045, 0.0070, d)
-        height = np.where(band > 0.5, 0.006 + 0.004 * over + 0.003 * np.sqrt(np.maximum(1 - (d / 0.007) ** 2, 0)), height)
+        height = np.where(
+            band > 0.5, 0.006 + 0.004 * over + 0.003 * np.sqrt(np.maximum(1 - (d / 0.007) ** 2, 0)), height
+        )
         color = blend(color, CORD * (0.62 + 0.16 * over)[..., None], band)
         alpha = np.maximum(alpha, band)
     return height + 0 * near, color, np.full(x.shape, 0.80), alpha
@@ -340,7 +380,14 @@ def foot(x, y, long, wide, seed):
     heel = np.hypot((u + 0.33) / 0.15, (w - 0.03) / 0.32) - 1
     arch = np.maximum(np.abs(w - 0.14 - curve * 0.6) / 0.20 - 1, np.abs(u + 0.08) / 0.26 - 1)
     mark = np.minimum(np.minimum(ball, heel), arch)
-    for n, (tu, tw, r) in enumerate(((0.435, -0.30, 0.075), (0.45, -0.10, 0.052), (0.43, 0.07, 0.048), (0.395, 0.21, 0.045), (0.345, 0.34, 0.042))):
+    toes = [
+        (0.435, -0.30, 0.075),
+        (0.45, -0.10, 0.052),
+        (0.43, 0.07, 0.048),
+        (0.395, 0.21, 0.045),
+        (0.345, 0.34, 0.042),
+    ]
+    for tu, tw, r in toes:
         mark = np.minimum(mark, np.hypot((u - tu) / r, (w - tw) / (r * long / wide)) - 1)
     ragged = mark + 0.10 * fbm2(x, y, 25, 25, seed, 3, px=99)
     deep = 1 - smoothstep(-0.55, 0.05, ragged)
@@ -371,7 +418,9 @@ def chips(x, y, seed=600):
         if not inside.any():
             continue
         shade = 0.72 + 0.30 * (q / half) + 0.10 * np.sin(q * 2100 + n)
-        hue = (TIMBER * 1.2 if rng.random() < 0.14 else blend(FRESH, srgb("d9b27c"), rng.random())) * rng.uniform(0.8, 1.08)
+        hue = (TIMBER * 1.2 if rng.random() < 0.14 else blend(FRESH, srgb("d9b27c"), rng.random())) * rng.uniform(
+            0.8, 1.08
+        )
         color[inside] = (np.clip(shade, 0.4, 1.15)[..., None] * hue)[inside]
         height[inside] = (n * 0.00004 + 0.004 * q / half + 0.003 * (p / long) ** 2)[inside]
         alpha[inside] = 1

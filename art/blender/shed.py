@@ -201,7 +201,9 @@ def posts(house):
     for k, x in enumerate((-0.30, 1.42)):
         r = 0.115 - 0.01 * k
         rows = [(FLOOR, r * 1.2), (1.4, r), (3.4, r * 0.95), (top + FLOOR - 0.02, r * 0.8)][:: 1 if level == 0 else 3]
-        house.place(v.turned(rows, (7, 5, 4, 3)[level], "timber", k, start=k, smooth=f"ridge{k}"), (x, 0.05 - 0.1 * k, 0))
+        house.place(
+            v.turned(rows, (7, 5, 4, 3)[level], "timber", k, start=k, smooth=f"ridge{k}"), (x, 0.05 - 0.1 * k, 0)
+        )
         if level < 3:
             house.place(v.pedestal(level, 0.33, 0.27, k + 1), (x, 0.05 - 0.1 * k, 0))
 
@@ -218,22 +220,32 @@ def seats(house):
         path, inwards = (np.stack([np.interp(marks, walked, q[:, k]) for k in (0, 1)], 1) for q in (path, inwards))
         walked = marks
     ends = np.minimum(walked, walked[-1] - walked)
-    full = np.clip(np.sqrt(1 - np.clip(1 - ends / 0.30, 0, 1) ** 2), 0.03, 1) if level == 0 else np.ones(len(walked))
+    full = np.clip(np.sqrt(1 - np.clip(1 - ends / 0.30, 0, 1) ** 2), 0.001, 1) if level == 0 else np.ones(len(walked))
     # Nobody plastered it level.
     sway = 0.030 * np.sin(walked * 1.1 + 1.0) + 0.018 * np.sin(walked * 2.9)
     worn = sum(np.exp(-(((walked - h) / 0.25) ** 2)) * (0.75 + 0.25 * math.sin(h * 9)) for h in HOLLOWS)
     middle = 0.41  # everything shrinks toward here at the ends
 
     def row(d, z, sit=0.0, back=0.0):
-        return middle + (d - back * worn - middle) * full, FLOOR - 0.02 + (z + sway * min(1, z / 0.4) - sit * worn) * full**0.3
+        return middle + (d - back * worn - middle) * full, FLOOR - 0.02 + (
+            z + sway * min(1, z / 0.4) - sit * worn
+        ) * full**0.3
 
     # The wall outside, its back, the seat that everyone has polished, and the dusty front of it.
     runs = [
         ("wall", [row(0.0, 0.0), row(0.035, 0.22), row(0.06, 0.60)], (0.0, 0.26), 1.0),
-        ("wall", [row(0.06, 0.60), row(0.12, 0.70), row(0.21, 0.70), row(0.27, 0.62, 0, 0.03), row(0.31, 0.46, 0.07, 0.03)],
-         (0.55, 0.92), 0.95),
-        ("burnished", [row(0.31, 0.46, 0.07, 0.03), row(0.50, 0.41, 0.085), row(0.72, 0.42, 0.065), row(0.80, 0.36, 0.035)],
-         (0.45, 0.98), 1.0),
+        (
+            "wall",
+            [row(0.06, 0.60), row(0.12, 0.70), row(0.21, 0.70), row(0.27, 0.62, 0, 0.03), row(0.31, 0.46, 0.07, 0.03)],
+            (0.55, 0.92),
+            0.95,
+        ),
+        (
+            "burnished",
+            [row(0.31, 0.46, 0.07, 0.03), row(0.50, 0.41, 0.085), row(0.72, 0.42, 0.065), row(0.80, 0.36, 0.035)],
+            (0.45, 0.98),
+            1.0,
+        ),
         ("wall", [row(0.80, 0.36, 0.035), row(0.835, 0.18), row(0.83, 0.0)], (0.26, 0.10), 0.94),
     ]
     keep = {5: [0, 2, 4], 4: [0, 2, 3], 3: [0, 2]}
@@ -271,7 +283,8 @@ def clay_floor(house, outline, inwards, near, far, half, z, across, seed=0.0, na
         rows = sorted([*rows, -half + 0.12, half - 0.12])
     columns = np.linspace(0, 1, across)
     points = np.array([[(near(y) + (far(y) - near(y)) * t, y, z) for t in columns] for y in rows])
-    pass_v = np.abs((points[..., 1] + 1) % 2 - 1)
+    # Keep off the strip's edges: a small mip mixes them with the strip next door, which draws a line.
+    pass_v = 0.04 + 0.92 * np.abs((points[..., 1] + 1) % 2 - 1)
     part = v.Part()
     part.grid(points, points[..., 0], v.STRIPS["ground"].v(pass_v), "ground", smooth=name)
     house.place(part)
@@ -313,7 +326,9 @@ def floors(house):
         walked = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(outline, axis=0), axis=1))])
         more = np.arange(0, walked[-1], 0.75 + 0.5 * level)
         marks = np.sort(np.concatenate([walked, [m for m in more if np.abs(walked - m).min() > 0.2]]))
-        outline, inwards = (np.stack([np.interp(marks, walked, q[:, k]) for k in (0, 1)], 1) for q in (outline, inwards))
+        outline, inwards = (
+            np.stack([np.interp(marks, walked, q[:, k]) for k in (0, 1)], 1) for q in (outline, inwards)
+        )
     left, right = (lambda y: rounding(y, b, r) - a), (lambda y: a - rounding(y, b, r))
     clay_floor(step, outline, inwards, left, right, b, STEP, (6, 4, 2)[level], seed=4.0, name="step")
     for piece in step.placed:
@@ -347,7 +362,14 @@ def things(house):
     put(v.bowl(level, "timber", 0.6), 2.72, -0.62, FLOOR, 0)
     put(v.broom(level), -3.02, 2.42, FLOOR, 160)
     # Etebom's stick leans on the great post. Nobody sits in that corner now.
-    put(v.stick((TALL[0] - 0.52, TALL[1] + 0.10, STEP), (TALL[0] - 0.15, TALL[1] + 0.03, 1.16), 0.019, 3, 5 - level, 1.0), 0, 0, 0)
+    put(
+        v.stick(
+            (TALL[0] - 0.52, TALL[1] + 0.10, STEP), (TALL[0] - 0.15, TALL[1] + 0.03, 1.16), 0.019, 3, 5 - level, 1.0
+        ),
+        0,
+        0,
+        0,
+    )
     # The beaters lie where the drummer dropped them.
     put(v.peg((-2.45, 0.30, 1.075), (-1.95, 0.40, 1.09), 0.024, 5 - level, 1, 0.7), 0, 0, 0)
     put(v.peg((-2.62, -0.12, FLOOR + 0.03), (-2.20, -0.34, FLOOR + 0.025), 0.024, 5 - level, 2, 0.7), 0, 0, 0)

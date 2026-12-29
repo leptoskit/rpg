@@ -50,7 +50,7 @@ import bpy
 import kit
 from kit import smoothstep, srgb
 from mathutils import Euler, Vector
-from surfaces import TIMBER_DARK, blend, blur, fbm2, finish, noise2, save_sheet
+from surfaces import TIMBER_DARK, blend, fbm2, finish, noise2, save_sheet
 from village import House, Part
 
 PITCH, ROW = 0.078, 0.092  # from pit to pit along the board, and between the rows
@@ -142,7 +142,11 @@ def board(level=0):
         x, y = outline(square[:, 0], square[:, 1])
         rows = [np.stack([x, y, HIGH + crown(square[:, 0], square[:, 1])], 1)]
         deep = DEPTH * (1.10 if store else 1.0)
-        steps = [(1.02, 0.02), (0.84, 0.58), (0.42, 0.97), (0.0, 1.02)] if level == 0 else [(1.02, 0.0), (0.6, 0.85), (0.0, 1.0)]
+        steps = (
+            [(1.02, 0.02), (0.84, 0.58), (0.42, 0.97), (0.0, 1.02)]
+            if level == 0
+            else [(1.02, 0.0), (0.6, 0.85), (0.0, 1.0)]
+        )
         if level == 2:
             steps = [(1.0, 0.0), (0.0, 1.0)]
         for share, drop in steps:
@@ -160,11 +164,19 @@ def board(level=0):
         part.add(last, fan, u, v, None, smooth="board", fixed=True, material="board")
         # The outside of the board under this share of the edge.
         for where, start, stop in (
-            ("left", 0, across), ("end", across, across + up), ("right", across + up, 2 * across + up), ("end", 2 * across + up, 2 * across + 2 * up),
+            ("left", 0, across),
+            ("end", across, across + up),
+            ("right", across + up, 2 * across + up),
+            ("end", 2 * across + up, 2 * across + 2 * up),
         ):
             run = square[start : stop + 1]
             edge = {"left": -ROW, "right": ROW}.get(where)
-            if edge is not None and abs(run[0, 1] - edge) > 1e-9 or where == "end" and abs(abs(run[0, 0]) - LONG / 2) > 1e-9:
+            if (
+                edge is not None
+                and abs(run[0, 1] - edge) > 1e-9
+                or where == "end"
+                and abs(abs(run[0, 0]) - LONG / 2) > 1e-9
+            ):
                 continue
             sides(part, run, where, level)
     if level < 2:
@@ -209,11 +221,22 @@ def mend(part, level):
             for across, rise in path:
                 x, y = cx + shift + lean * across / 0.0125, cy + across
                 centre = np.array([x, y, HIGH + float(crown(np.array(x), np.array(y))) + rise])
-                ring.append([centre + (0.0017 * math.cos(a), 0, 0.0017 * math.sin(a)) for a in np.linspace(math.pi, 0, 4)])
+                ring.append(
+                    [centre + (0.0017 * math.cos(a), 0, 0.0017 * math.sin(a)) for a in np.linspace(math.pi, 0, 4)]
+                )
             points = np.array(ring)
             v = bottom + tall * np.linspace(0.05, 0.95, 4)
             u = left + wide * np.linspace(0, 0.05, len(path)) + 0.07 * wide * n
-            part.grid(points, np.broadcast_to(u[:, None], points.shape[:2]), np.broadcast_to(v, points.shape[:2]), None, smooth=f"twine{n}{shift}", fixed=True, material="board", flip=True)
+            part.grid(
+                points,
+                np.broadcast_to(u[:, None], points.shape[:2]),
+                np.broadcast_to(v, points.shape[:2]),
+                None,
+                smooth=f"twine{n}{shift}",
+                fixed=True,
+                material="board",
+                flip=True,
+            )
 
 
 # --- Seeds ---------------------------------------------------------------
@@ -226,7 +249,15 @@ def ball(cell, shape, sides, rows, material="board"):
     ga, gb = np.meshgrid(a, b)
     points = shape(np.stack([-np.cos(gb), np.sin(gb) * np.cos(ga), np.sin(gb) * np.sin(ga)], -1))
     part = Part()
-    part.grid(points, left + wide * a / (2 * np.pi), bottom + tall * b / np.pi, None, smooth="seed", fixed=True, material=material)
+    part.grid(
+        points,
+        left + wide * a / (2 * np.pi),
+        bottom + tall * b / np.pi,
+        None,
+        smooth="seed",
+        fixed=True,
+        material=material,
+    )
     return part
 
 
@@ -302,12 +333,25 @@ def settle(board_mesh, protos):
             obj = bpy.data.objects.new("the_seed" if odd else f"seed_{number:02d}", mesh)
             # Laid out in layers that do not touch, then let go.
             store = name.startswith("store")
-            slots = [(a, b) for a in (-0.5, 0.5) for b in (-2, -1, 0, 1, 2)] if store else [(-0.5, -0.5), (0.5, -0.5), (-0.5, 0.5), (0.5, 0.5)]
+            slots = (
+                [(a, b) for a in (-0.5, 0.5) for b in (-2, -1, 0, 1, 2)]
+                if store
+                else [(-0.5, -0.5), (0.5, -0.5), (-0.5, 0.5), (0.5, 0.5)]
+            )
             a, b = slots[(k * 7) % 10 if store else k % 4]
             layer = k // len(slots)
             x = cx + (a + 0.06 * rng.uniform(-1, 1)) * 0.0235 + 0.004 * (-1) ** layer
             y = cy + (b + 0.06 * rng.uniform(-1, 1)) * 0.0235
-            obj.location = Vector((x if not odd else cx, y if not odd else cy, HIGH - (-0.004 if store else 0.006) + 0.0235 * layer + (0.006 if odd else 0))) * big
+            obj.location = (
+                Vector(
+                    (
+                        x if not odd else cx,
+                        y if not odd else cy,
+                        HIGH - (-0.004 if store else 0.006) + 0.0235 * layer + (0.006 if odd else 0),
+                    )
+                )
+                * big
+            )
             obj.rotation_euler = Euler((0.05, 0.08, 0.7) if odd else rng.uniform(0, 6, 3))
             body(obj, "ACTIVE", "CONVEX_HULL")
             objects.append((obj, kind))
@@ -476,16 +520,29 @@ def make_texture(size=SIZE):
             # Nkoyo's edge: a notch for every game, in the fives she counts by.
             for k in range(47):
                 at = -0.215 + 0.0076 * k + 0.0042 * (k // 5) + 0.0007 * math.sin(k * 5.1)
-                notch = np.exp(-(((x - at - 0.02 * (z - 0.09)) / 0.0010) ** 2)) * smoothstep(0.066 + 0.004 * math.sin(k * 3.3), 0.074, z)
+                notch = np.exp(-(((x - at - 0.02 * (z - 0.09)) / 0.0010) ** 2)) * smoothstep(
+                    0.066 + 0.004 * math.sin(k * 3.3), 0.074, z
+                )
                 height -= 0.0016 * notch
                 color = blend(color, TIMBER_DARK * 0.5, 0.75 * notch)
         paint(rows, slice(None), (height, color, rough), texel, depth=3.0, cavity=0.5)
-    for cell, skin in [(BEANS[k], lambda a, b, k=k: seed_skin(a, b, k)) for k in range(3)] + [(SEA_BEAN, sea_bean_skin)]:
+    for cell, skin in [(BEANS[k], lambda a, b, k=k: seed_skin(a, b, k)) for k in range(3)] + [
+        (SEA_BEAN, sea_bean_skin)
+    ]:
         left, bottom, wide, tall = (round(value * size) for value in cell)
-        across, up = np.meshgrid((np.arange(-4, wide + 4) + 0.5) / wide, np.clip((np.arange(-4, tall + 4) + 0.5) / tall, 0, 1))
+        across, up = np.meshgrid(
+            (np.arange(-4, wide + 4) + 0.5) / wide, np.clip((np.arange(-4, tall + 4) + 0.5) / tall, 0, 1)
+        )
         around = 0.056 if cell is not SEA_BEAN else 0.088
         values = skin(across % 1, up)
-        paint(slice(bottom - 4, bottom + tall + 4), slice(left - 4, left + wide + 4), values, wide / around, depth=4.0, cavity=0.6)
+        paint(
+            slice(bottom - 4, bottom + tall + 4),
+            slice(left - 4, left + wide + 4),
+            values,
+            wide / around,
+            depth=4.0,
+            cavity=0.6,
+        )
     left, bottom, wide, tall = (round(value * size) for value in TWINE)
     across, up = np.meshgrid(np.arange(wide), np.arange(-2, tall + 2) / tall)
     twist = np.sin(across * 0.55 + up * 4)
@@ -552,7 +609,11 @@ def main():
     size = export(objects, os.path.join(out, "board.glb"))
     report = {"board": kit.triangles(objects[0]), "seed": kit.triangles(objects[1])}
     report["the_seed"] = kit.triangles(next(o for o in objects if o.name.startswith("the_seed")))
-    outside = [o.name for o in objects if o.name.startswith(("seed", "the")) and not HIGH - DEPTH - 0.02 < o.location.z < HIGH + 0.05]
+    outside = [
+        o.name
+        for o in objects
+        if o.name.startswith(("seed", "the")) and not HIGH - DEPTH - 0.02 < o.location.z < HIGH + 0.05
+    ]
     print(json.dumps(report | {"bytes": size, "fell out": outside}))
 
 

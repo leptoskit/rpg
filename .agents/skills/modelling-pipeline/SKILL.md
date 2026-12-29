@@ -59,6 +59,11 @@ blend art/blender/scene.py -- out/art/home out/look --shots hut_gold
 - **Undersides need help in the engine.** Almost no light comes from below, so a roof's underside and a cut end turn black. `village.py` leans their normals towards the horizon.
 - **Judge from 1.2 m, the boy's eye height.** Then look at the `black_` and `lod` pictures.
 - **Furnish it with `belongings()`**, a separate mesh, so the house keeps its budget and the things can move.
+- **The kit also makes** carved posts, clay feet, drums, stools, pegs, canoes, paddles, nets and logs. `mats`, `ceiling` and `verge` take any roof profile. `House.lift` raises a ridge along its length, and `place(warp=…)` pushes one part out of line.
+- **A place in the village**, such as the Shed or the Landing, is a script like `shed.py`. `places.py` stands it on the real map with the home, the trees and the plants. Rebuild both with `python3 art/village_places.py out/art`.
+- **`craft` is a third sheet**, for wood that is carved or floats, nets, traps and mud. It costs 16 MiB of BC7 on the GPU, once. A house that does not use it does not load it.
+- **Keep ground off a strip's edges.** Fold V between 0.04 and 0.96, not 0 and 1. A small mip mixes a strip with its neighbour and draws a line every metre. Blender's pictures do not show it. The engine does.
+- **Give the holes in a net a little alpha.** Far off, a mip shows the average. Clear holes pull it under the cut-off and the net vanishes or breaks into rags. At about 0.3 it closes into cloth instead.
 
 ## 2. Look
 
@@ -112,4 +117,4 @@ It prints draws, instances, triangles and clips. Check them against the budget. 
 | Nearly black metal | Its base colour is too dark. Metal has no diffuse colour, so start iron at 0.2 linear |
 | Cut-out edges become solid cards | Either the PNG lost its alpha (`bpy.data.images.new` needs `alpha=True`) or gltfpack made the material opaque, because it cannot see alpha inside KTX2. `gpu_textures.py` prevents the second |
 | Walls turn olive or change colour through a doorway, in EEVEE | Its screen-space ray tracing. Turn it off. The engine has nothing like it |
-| Textures slide or strips bleed after gltfpack, which warned of an error in the texture coordinates | They repeat too far for 12 bits. Add `-vtf`. For a file with no textures inside, add `-kv` too, or it drops the coordinates |
+| Textures slide or strips bleed after gltfpack, which warned of an error in the texture coordinates | They repeat too far for 12 bits. Add `-vtf`. For a file with no textures inside, add `-kv` too, or it drops the coordinates. `-kv` also keeps a second vertex colour that no material uses yet |
