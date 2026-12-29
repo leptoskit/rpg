@@ -1,5 +1,6 @@
 """Cycles setup and vertical field of view shared by the places."""
 
+import os
 import time
 from math import radians
 
@@ -44,6 +45,17 @@ def shoot(s, path, width, samples, eye, aim, fov):
     s.render.filepath = str(path)
     t = time.monotonic()
     bpy.ops.render.render(write_still=True)
+    if os.environ.get("RPG_SAVE_EXR") == "1":
+        # Read the same samples before the display transform. Leave the PNG
+        # settings intact for the next shot, including after a failed write.
+        image = s.render.image_settings
+        previous = image.file_format, image.color_depth
+        try:
+            image.file_format = "OPEN_EXR"
+            image.color_depth = "32"
+            bpy.data.images["Render Result"].save_render(str(path.with_suffix(".exr")), scene=s)
+        finally:
+            image.file_format, image.color_depth = previous
     print(
         "Cycles",
         path.name,

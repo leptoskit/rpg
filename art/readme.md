@@ -126,6 +126,18 @@ To compare the two, run the builder with `render --level 1 --width 832 --samples
 
 The daylight check reads a rectangle of earth between the figures and the roots. It reports the 5th, 25th, 50th, 75th and 95th percentiles of luma for the ground, forest, roof, trunk, drum under the roof, gap between roots and open clay. It also reports the share of bright pixels, the median length of bright runs in target pixels and two bark swatches. It fits a brightness threshold per image and also reports the share above a fixed 155 out of 255. These are image measurements. Leaf shadows, litter and pale dust can all affect them.
 
+## Local exposure study
+
+Set `RPG_SAVE_EXR=1` on the normal Landing or Square build to keep the linear camera frames alongside the PNGs. The EXR and PNG use the same Cycles samples. To compare a frame before and after local exposure, pass its EXR and the matching camera settings to Blender.
+
+```sh
+out=out/art/landing-real
+timeout 120 blender -b --factory-startup -t 4 --python-exit-code 1 \
+  -P art/blender/place/local_exposure.py -- "$out/cycles_draft.exr" "$out/look.json" "$out/exposure"
+```
+
+Use `cycles_edge.exr` for the waterline. At noon use the Square's `cycles_wide_plain.exr` and its own `look.json`. The comparison leaves the source image, the sky and the export alone.
+
 ## Earlier studies
 
 These scripts predate the photoreal target. Keep the useful parts of their plans.
