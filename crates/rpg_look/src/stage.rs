@@ -10,7 +10,7 @@ use std::sync::Arc;
 use leptoskit_game::glam::{Quat, Vec3};
 use leptoskit_game::leptoskit_3d::{
     self, Asset, AssetId, Backdrop, Gpu, Light, NodeId, Op, Play, PostProcessConfig, Renderer, SceneLimits,
-    ShadowConfig, ToneMapper,
+    ShadowConfig, Sky, ToneMapper,
 };
 use leptoskit_game::{
     Animation3d, Camera3d, DirectionalLight3d, GlobalTransform, Mesh3d, PointLight3d, Render3dSettings, Transform3d,
@@ -29,8 +29,8 @@ const STUDIO_ON_LEVEL_GROUND: f32 = 2.575;
 /// What one of Blender's units of sun strength is worth, by `docs/engine-steps.md`.
 const LUX: f32 = 2170.0;
 
-/// Middle grey, linear. It stands where the sky should be, and is meant to look
-/// like nothing at all.
+/// Middle grey, linear. It stands behind a scene without a sky, and is meant to
+/// look like nothing at all.
 const NO_SKY: [f32; 4] = [0.18, 0.18, 0.18, 1.0];
 
 /// What the engine lets us turn off.
@@ -43,10 +43,14 @@ pub(crate) struct Switches {
     pub(crate) post: bool,
     /// The water, where the scene has any to draw.
     pub(crate) water: bool,
+    /// The sky behind the scene, where it has one to draw. It lights the scene all the same.
+    pub(crate) sky: bool,
+    /// All that a sky brings: itself, its light, its reflections and its haze.
+    pub(crate) outdoors: bool,
 }
 
 impl Switches {
-    pub(crate) const ALL: Self = Self { shadows: true, post: true, water: true };
+    pub(crate) const ALL: Self = Self { shadows: true, post: true, water: true, sky: true, outdoors: true };
 }
 
 /// A model, and where it stands.
@@ -169,6 +173,7 @@ pub(crate) fn renderer(gpu: &Gpu, look: &Look, models: &[Placed], camera: &Camer
 pub(crate) fn switch(renderer: &mut Renderer, look: &Look, switches: Switches) -> Result<(), String> {
     let settings = settings(look, switches)?;
     renderer.world_mut().apply([
+        Op::SetSky(settings.sky),
         Op::SetBackdrop(settings.backdrop),
         Op::SetExposure(settings.exposure),
         Op::SetShadows(settings.shadows),
@@ -179,10 +184,13 @@ pub(crate) fn switch(renderer: &mut Renderer, look: &Look, switches: Switches) -
 
 pub(crate) fn settings(look: &Look, switches: Switches) -> Result<Render3dSettings, String> {
     let post_process = PostProcessConfig { hdr: true, tonemap: curve(look)?, ..PostProcessConfig::default() };
+    let sky = sky(look).filter(|_| switches.outdoors);
     Ok(Render3dSettings {
-        backdrop: Backdrop::Color(NO_SKY),
+        backdrop: if sky.is_some() && switches.sky { Backdrop::Sky } else { Backdrop::Color(NO_SKY) },
+        sky,
         shadows: ShadowConfig { enabled: switches.shadows, ..ShadowConfig::default() },
         post_process: if switches.post { post_process } else { PostProcessConfig::default() },
+        // A sky brings its own, and the engine then leaves this out.
         exposure: look.file.exposure_ev.exp2(),
         ..Render3dSettings::default()
     })
@@ -213,6 +221,33 @@ pub(crate) fn sun(look: &Look) -> DirectionalLight3d {
     }
 }
 
+/// The engine's sky, in lux. It takes the place of [`sun`] and of the studio.
+pub(crate) fn sky(look: &Look) -> Option<Sky> {
+    let (sun, air) = (&look.file.sun, look.file.sky.draw.as_ref()?);
+    Some(Sky {
+        toward_sun: sun.direction_to_sun,
+        sun_radius: sun.angle_degrees.to_radians() / 2.0,
+        sun_illuminance: (Vec3::from(sun.colour) * sun.power_cycles * LUX).to_array(),
+        sky_illuminance: sun_luminance(look) * LUX / sun.sun_to_sky_ratio,
+        zenith: air.zenith,
+        horizon: air.horizon,
+        zenith_height: air.zenith_height,
+        cloud: air.cloud,
+        blend: air.blend,
+        glow: air.glow,
+        ground: air.ground,
+        visibility: air.visibility,
+        haze_light: air.haze_light,
+        ev100: (LUX / 1.2).log2() - look.file.exposure_ev,
+    })
+}
+
+/// What a light in Blender's units is multiplied by before the engine shades
+/// with it. Without a sky, the finished picture is exposed instead.
+pub(crate) fn exposed(look: &Look) -> f32 {
+    sky(look).map_or(1.0, |sky| LUX * sky.pre_exposure())
+}
+
 fn sun_luminance(look: &Look) -> f32 {
     let sun = &look.file.sun;
     sun.power_cycles * Vec3::from(sun.colour).dot(Vec3::new(0.2126, 0.7152, 0.0722))
@@ -233,10 +268,51 @@ pub(crate) const fn dim_lamp() -> PointLight3d {
 
 /// How the numbers in `look.json` became the engine's.
 pub(crate) fn conversions(look: &Look) -> Vec<String> {
+    let file = &look.file;
+    let mut lines = sky(look).map_or_else(|| studio_light(look), |sky| outdoor_light(look, &sky));
+    lines.push(if file.look == CONTRAST {
+        format!("Curve: the engine's fit of Blender's “{CONTRAST}”. Greys agree, and pure blues and reds the least.")
+    } else {
+        format!("Curve: the engine's own {}. Blender's is a separate fit.", file.view_transform)
+    });
+
+    if let Some((level, surface)) = look.surface() {
+        lines.push(format!(
+            "Water: at {level} m, {} s after it started, with {} contacts. With water, the engine draws the whole scene \
+             without MSAA, so every edge is rougher than in a picture without it.",
+            surface.seconds,
+            surface.contacts.len(),
+        ));
+    }
+
+    lines
+}
+
+fn outdoor_light(look: &Look, sky: &Sky) -> Vec<String> {
+    let (sun, [red, green, blue]) = (&look.file.sun, sky.sun_illuminance);
+    vec![
+        format!(
+            "Sun: {red:.0}, {green:.0}, {blue:.0} lux on a surface facing it. power_cycles {} times {LUX} lux, which is \
+             one of Blender's units.",
+            sun.power_cycles,
+        ),
+        format!(
+            "Sky: {:.0} lux on level, open ground, which is 1/{:.1} of the sun's. It gives the shade and the reflections.",
+            sky.sky_illuminance, sun.sun_to_sky_ratio,
+        ),
+        format!(
+            "Haze: {:.0} m of visibility. {:.0}% of the sky's light reaches the haze close by.",
+            sky.visibility,
+            sky.haze_light * 100.0,
+        ),
+        format!("Exposure: ev100 {:.2}, which is Blender's {:+} EV.", sky.ev100, look.file.exposure_ev),
+    ]
+}
+
+fn studio_light(look: &Look) -> Vec<String> {
     let (file, sun) = (&look.file, sun(look));
     let height = (-sun.direction[1]).asin();
-    let lux = Vec3::from(sun.color) * sun.intensity * LUX;
-    let mut lines = vec![
+    vec![
         format!(
             "Sun: power_cycles {} W/m² is engine intensity {}, one to one. Both are light on a surface facing the \
              sun, and both divide by π for a matte one. Not lux.",
@@ -251,55 +327,43 @@ pub(crate) fn conversions(look: &Look) -> Vec<String> {
             height.sin() * 100.0,
         ),
         format!("Exposure: {:+} EV is a factor of {:.3}.", file.exposure_ev, file.exposure_ev.exp2()),
-        format!(
-            "In lux, for the engine's coming sky: sun_illuminance [{:.0}, {:.0}, {:.0}], sun_radius {:.4}, ev100 {:.2}. \
-             One of Blender's units is {LUX} lux. This picture does not use them.",
-            lux.x,
-            lux.y,
-            lux.z,
-            file.sun.angle_degrees.to_radians() / 2.0,
-            (LUX / 1.2).log2() - file.exposure_ev,
-        ),
-        if file.look == CONTRAST {
-            format!(
-                "Curve: the engine's fit of Blender's “{CONTRAST}”. Greys agree, and pure blues and reds the least."
-            )
-        } else {
-            format!("Curve: the engine's own {}. Blender's is a separate fit.", file.view_transform)
-        },
-    ];
-
-    if let Some((level, surface)) = look.surface() {
-        lines.push(format!(
-            "Water: at {level} m, {} s after it started, with {} contacts. With water, the engine draws the whole scene \
-             without MSAA, so every edge is rougher than in a picture without it.",
-            surface.seconds,
-            surface.contacts.len(),
-        ));
-    }
-
-    lines
+    ]
 }
 
 /// What `look.json` asks for that this picture does not have.
 pub(crate) fn not_drawn(look: &Look) -> Vec<String> {
     let file = &look.file;
-    let sky = file.sky.file.display();
-    let mut missing = vec![
-        if look.surface().is_some() {
+    let picture = file.sky.file.display();
+    let mut missing = match (file.sky.draw.is_some(), look.surface().is_some()) {
+        (true, true) => vec![format!(
+            "The sky in the water and behind the scene is not the engine's own yet. The engine's water paints {picture} \
+             in both, over the engine's sky, and takes no haze. The light, the haze and the reflections on everything \
+             else are the engine's own."
+        )],
+        (true, false) => Vec::new(),
+        (false, true) => vec![
             format!(
-                "Sky: only the water draws {sky}, in itself and behind the scene. Shade and reflections on the rest come \
-                 from the engine's built-in studio."
-            )
-        } else {
+                "Sky: only the water draws {picture}, in itself and behind the scene. Shade and reflections on the rest \
+                 come from the engine's built-in studio."
+            ),
+            "Haze: look.json has no `sky.draw` to say how much.".to_owned(),
+        ],
+        (false, false) => vec![
             format!(
-                "Sky: {sky} is not loaded. Behind the scene is flat grey, and shade and reflections come from the \
+                "Sky: {picture} is not loaded. Behind the scene is flat grey, and shade and reflections come from the \
                  engine's built-in studio."
-            )
-        },
-        "Haze: the engine has none.".to_owned(),
-        format!("Sun's width: {}°. Shadows have one softness, whatever cast them.", file.sun.angle_degrees),
-    ];
+            ),
+            "Haze: look.json has no `sky.draw` to say how much.".to_owned(),
+        ],
+    };
+    missing.push(format!("Sun's width: {}°. Shadows have one softness, whatever cast them.", file.sun.angle_degrees));
+
+    if file.sky.draw.is_some() {
+        missing.push(
+            "Shade under things: the sky lights the ground under a roof, or inside a boat, as if it stood in the open."
+                .to_owned(),
+        );
+    }
 
     if file.look != CONTRAST && !matches!(file.look.as_str(), "" | "None") {
         missing.push(format!("Contrast: “{}”.", file.look));
@@ -367,14 +431,34 @@ pub(crate) mod tests {
         "sky": { "file": "" }, "exposure_ev": 0, "view_transform": "AgX", "look": ""
     }"#;
 
+    /// [`LIGHT`] under a sky of its own, with next to no haze.
+    pub(crate) fn outdoors() -> String {
+        LIGHT.replace(
+            r#""file": """#,
+            r#""file": "", "draw": {
+                "zenith": [0.15, 0.24, 0.42], "horizon": [1, 0.62, 0.25], "zenith_height": 0.19,
+                "cloud": [0.9, 0.57, 0.33], "blend": 0, "glow": [1, 0.49, 0.06], "ground": [0.2, 0.16, 0.11],
+                "visibility": 1e6, "haze_light": 1
+            }"#,
+        )
+    }
+
     /// Draws a matte white card that faces `normal`, from straight above it,
-    /// and gives the linear light the camera gets, before exposure and curve.
+    /// and gives the linear light the camera gets, before exposure and curve,
+    /// in Blender's units.
     ///
     /// Nothing hands out the engine's HDR picture. So this asks for the
     /// Reinhard curve, which can be undone exactly, and exposes each channel so
     /// that `expected` lands where eight bits are finest.
-    fn seen(renderer: &mut GameRenderer3d, normal: Vec3, sun: bool, ambient: bool, expected: Vec3) -> Vec3 {
-        let mut look = Look::parse(Path::new(""), LIGHT).expect("it is whole");
+    fn seen(
+        renderer: &mut GameRenderer3d,
+        light: &str,
+        normal: Vec3,
+        sun: bool,
+        ambient: bool,
+        expected: Vec3,
+    ) -> Vec3 {
+        let mut look = Look::parse(Path::new(""), light).expect("it is whole");
         let above = (normal * 3.0).to_array();
         let camera = look.file.cameras.get_mut("card").expect("it is there");
         (camera.eye, camera.target) = (above, [0.0; 3]);
@@ -397,6 +481,13 @@ pub(crate) mod tests {
             let settings = world.get_mut::<Render3dSettings>().expect("they were inserted");
             settings.post_process.tonemap = ToneMapper::Reinhard;
             settings.exposure = exposure;
+
+            if let Some(sky) = &mut settings.sky {
+                sky.ev100 = (LUX / 1.2 / exposure).log2();
+                sky.sun_illuminance = sky.sun_illuminance.map(|lux| if sun { lux } else { 0.0 });
+                sky.sky_illuminance = if ambient { sky.sky_illuminance } else { 0.0 };
+            }
+
             let pixels = renderer.render_frame(&mut world, None, 16, 16).expect("it draws");
             let encoded = f32::from(pixels[(8 * 16 + 8) * 4 + channel]) / 255.0;
             let curved = ((encoded + 0.055) / 1.055).powf(2.4);
@@ -423,14 +514,18 @@ pub(crate) mod tests {
         let toward = Vec3::from(look.file.sun.direction_to_sun).normalize();
         let facing = 10.2 / std::f32::consts::PI * Vec3::new(1.0, 0.6, 0.285);
 
-        assert_near("sun, card facing it", seen(&mut renderer, toward, true, false, facing), facing);
-        let level = facing * toward.y;
-        assert_near("sun, level card", seen(&mut renderer, Vec3::Y, true, false, level), level);
+        for light in [LIGHT, &outdoors()] {
+            let level = facing * toward.y;
+            assert_near("sun, level card", seen(&mut renderer, light, Vec3::Y, true, false, level), level);
 
-        let luminance = Vec3::new(0.2126, 0.7152, 0.0722);
-        let sky = facing.dot(luminance) / look.file.sun.sun_to_sky_ratio;
-        let shade = seen(&mut renderer, Vec3::Y, false, true, Vec3::splat(sky)).dot(luminance);
-        assert_near("sky, level card, luminance", Vec3::splat(shade), Vec3::splat(sky));
+            let luminance = Vec3::new(0.2126, 0.7152, 0.0722);
+            let sky = facing.dot(luminance) / look.file.sun.sun_to_sky_ratio;
+            let shade = seen(&mut renderer, light, Vec3::Y, false, true, Vec3::splat(sky)).dot(luminance);
+            assert_near("sky, level card, luminance", Vec3::splat(shade), Vec3::splat(sky));
+        }
+
+        // The low sun lights the ground below the horizon, which lights this card a little.
+        assert_near("sun, card facing it", seen(&mut renderer, LIGHT, toward, true, false, facing), facing);
     }
 
     /// A node that rises 4 m in 4 seconds, as a .glb.

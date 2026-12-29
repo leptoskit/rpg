@@ -853,7 +853,7 @@ checksum = "7a79a3332a6609480d7d0c9eab957bca6b455b91bb84e66d19f5ff66294b85b8"
 [[package]]
 name = "leptoskit_3d"
 version = "0.5.2"
-source = "git+https://github.com/leptoskit/leptoskit?rev=c951bbca5bd3aecaf9b64d9290fe67d726a50251#c951bbca5bd3aecaf9b64d9290fe67d726a50251"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8c28d56d71f673811d56148ba9b1df74c83f6161#8c28d56d71f673811d56148ba9b1df74c83f6161"
 dependencies = [
  "bytemuck",
  "glam",
@@ -873,12 +873,12 @@ dependencies = [
 [[package]]
 name = "leptoskit_animation"
 version = "0.5.2"
-source = "git+https://github.com/leptoskit/leptoskit?rev=c951bbca5bd3aecaf9b64d9290fe67d726a50251#c951bbca5bd3aecaf9b64d9290fe67d726a50251"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8c28d56d71f673811d56148ba9b1df74c83f6161#8c28d56d71f673811d56148ba9b1df74c83f6161"
 
 [[package]]
 name = "leptoskit_canvas"
 version = "0.5.2"
-source = "git+https://github.com/leptoskit/leptoskit?rev=c951bbca5bd3aecaf9b64d9290fe67d726a50251#c951bbca5bd3aecaf9b64d9290fe67d726a50251"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8c28d56d71f673811d56148ba9b1df74c83f6161#8c28d56d71f673811d56148ba9b1df74c83f6161"
 dependencies = [
  "bytemuck",
  "leptoskit_gpu",
@@ -891,7 +891,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_game"
 version = "0.5.2"
-source = "git+https://github.com/leptoskit/leptoskit?rev=c951bbca5bd3aecaf9b64d9290fe67d726a50251#c951bbca5bd3aecaf9b64d9290fe67d726a50251"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8c28d56d71f673811d56148ba9b1df74c83f6161#8c28d56d71f673811d56148ba9b1df74c83f6161"
 dependencies = [
  "glam",
  "leptoskit_3d",
@@ -909,7 +909,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_gpu"
 version = "0.5.2"
-source = "git+https://github.com/leptoskit/leptoskit?rev=c951bbca5bd3aecaf9b64d9290fe67d726a50251#c951bbca5bd3aecaf9b64d9290fe67d726a50251"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8c28d56d71f673811d56148ba9b1df74c83f6161#8c28d56d71f673811d56148ba9b1df74c83f6161"
 dependencies = [
  "leptoskit_log",
  "log",
@@ -921,7 +921,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_log"
 version = "0.5.2"
-source = "git+https://github.com/leptoskit/leptoskit?rev=c951bbca5bd3aecaf9b64d9290fe67d726a50251#c951bbca5bd3aecaf9b64d9290fe67d726a50251"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8c28d56d71f673811d56148ba9b1df74c83f6161#8c28d56d71f673811d56148ba9b1df74c83f6161"
 dependencies = [
  "cc",
  "leptoskit_reactive",
@@ -931,7 +931,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_macros"
 version = "0.5.2"
-source = "git+https://github.com/leptoskit/leptoskit?rev=c951bbca5bd3aecaf9b64d9290fe67d726a50251#c951bbca5bd3aecaf9b64d9290fe67d726a50251"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8c28d56d71f673811d56148ba9b1df74c83f6161#8c28d56d71f673811d56148ba9b1df74c83f6161"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -941,7 +941,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_native"
 version = "0.5.2"
-source = "git+https://github.com/leptoskit/leptoskit?rev=c951bbca5bd3aecaf9b64d9290fe67d726a50251#c951bbca5bd3aecaf9b64d9290fe67d726a50251"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8c28d56d71f673811d56148ba9b1df74c83f6161#8c28d56d71f673811d56148ba9b1df74c83f6161"
 dependencies = [
  "leptoskit_3d",
  "leptoskit_animation",
@@ -956,7 +956,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_reactive"
 version = "0.5.2"
-source = "git+https://github.com/leptoskit/leptoskit?rev=c951bbca5bd3aecaf9b64d9290fe67d726a50251#c951bbca5bd3aecaf9b64d9290fe67d726a50251"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8c28d56d71f673811d56148ba9b1df74c83f6161#8c28d56d71f673811d56148ba9b1df74c83f6161"
 dependencies = [
  "parking_lot",
 ]
@@ -964,7 +964,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_rive"
 version = "0.5.2"
-source = "git+https://github.com/leptoskit/leptoskit?rev=c951bbca5bd3aecaf9b64d9290fe67d726a50251#c951bbca5bd3aecaf9b64d9290fe67d726a50251"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8c28d56d71f673811d56148ba9b1df74c83f6161#8c28d56d71f673811d56148ba9b1df74c83f6161"
 dependencies = [
  "cc",
  "thiserror 2.0.27",
@@ -973,7 +973,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_yoga"
 version = "0.5.2"
-source = "git+https://github.com/leptoskit/leptoskit?rev=c951bbca5bd3aecaf9b64d9290fe67d726a50251#c951bbca5bd3aecaf9b64d9290fe67d726a50251"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8c28d56d71f673811d56148ba9b1df74c83f6161#8c28d56d71f673811d56148ba9b1df74c83f6161"
 
 [[package]]
 name = "libc"
