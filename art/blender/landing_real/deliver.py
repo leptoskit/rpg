@@ -64,7 +64,7 @@ def paddle_copy(source, dest):
     return dest
 
 
-def pbr(mat, tile=None):
+def pbr(mat, out, tile=None):
     textures = [n.image for n in mat.node_tree.nodes if n.type == "TEX_IMAGE"]
     if not textures:
         return scene.flat(
@@ -72,9 +72,10 @@ def pbr(mat, tile=None):
         )
     images = dict(zip(("color", "normal", "orm"), textures[:3], strict=True))
     if tile:
-        images["normal"] = bpy.data.images.load(str(tile), check_existing=True)
-        images["normal"].colorspace_settings.name = "Non-Color"
-    m = kit.pbr_material(tile.stem if tile else mat.name + " PBR", images)
+        for key, file in (("normal", f"terrain/{tile}_normal.png"), ("orm", "dry_clay_arm.png")):
+            images[key] = bpy.data.images.load(str(out / file), check_existing=True)
+            images[key].colorspace_settings.name = "Non-Color"
+    m = kit.pbr_material(f"{tile}_normal" if tile else mat.name + " PBR", images)
     m.use_backface_culling = False
     tree = m.node_tree
     for n in list(tree.nodes):
@@ -101,10 +102,10 @@ def export(out, level):
     try:
         for data, m in original.items():
             if data.name.startswith("landing_ground"):
-                data.materials[0] = pbr(m, out / "terrain" / f"{data.name}_normal.png")
+                data.materials[0] = pbr(m, out, data.name)
             else:
                 if m not in mapping:
-                    mapping[m] = pbr(m)
+                    mapping[m] = pbr(m, out)
                 data.materials[0] = mapping[m]
         for obj in bpy.context.scene.objects:
             obj.select_set(not obj.name.startswith("cycles_") and (obj.type == "EMPTY" or obj.data in meshes))
