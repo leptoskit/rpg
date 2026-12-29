@@ -28,7 +28,7 @@ A clip stores each bone's turn inside its parent, so it fits any body with the s
 1. **Level the floor.** A camera setup is never quite level: the floor of one child falls 9 mm in every metre. A plane through all the places where a foot stood brings it to zero.
 2. **Straighten.** For a loop, one whole stride is averaged out of the path. The curve of the room goes and the sway stays. A clip that is no loop is only turned, so that it leads along +Z.
 3. **Close the loop.** The end of the stride turns gradually into the stride before it, which runs into the first frame. Nothing is stretched to fit. Legs and upper body can have different shares, `settle` and `settle_upper`: a child who still gains speed needs short ones for the legs.
-4. **Carry over.** Limbs follow the captured directions. Back, neck and head follow how far the person leaves their own way of standing. Collarbones drop to the height the person's have while their arms hang: our rest pose holds the arms half up, and would shrug in every frame. That needs a joint at the end of the collarbone. The rigs of Ohio State and our own fit to the markers of Notre Dame have theirs elsewhere, up to 40° off, so for those people `collar` sets 3° below level by hand.
+4. **Carry over.** Limbs follow the captured directions. Back, neck and head follow how far the person leaves their own way of standing. Collarbones drop to the height the person's have while their arms hang: our rest pose holds the arms half up, and would shrug in every frame. That needs a joint at the end of the collarbone. The rigs of Ohio State and our own fit to the markers of Notre Dame have theirs elsewhere, up to 40° off, so for those people `collar` sets them 7.65° below our own rest pose, by hand. Counted from the rest pose, it fits bodies whose shoulder joints sit at different heights.
 5. **Look ahead.** In a loop, hips, chest and head face along the path on average. A child who glanced aside once would otherwise do it for ever, and the engine takes the average of the hips as the way he goes.
 6. **Rest the hands.** Markers give the hand a direction but hardly any roll. A free hand hangs in line with the forearm with its palm to the thigh, and keeps a third of the captured wrist's movement. The fingers lie together, half closed, the little finger most. This is `free` and `curl` in `clips.toml`, and every clip with idle hands uses it.
 7. **Plant the feet.** Heel and ball are down when the captured ones are slow and low. A planted part is fixed to one spot. A foot that swivels is held at the heel or the ball it swivels on. The captured shoe is longer than our bare foot, so ours rolls up a little further to lift the ankle as high. `stay` holds a heel down for a least time.
@@ -37,8 +37,9 @@ A clip stores each bone's turn inside its parent, so it fits any body with the s
 10. **Put the hands on something.** `hold` brings a palm to a thigh or a knee, or the fingers to the ground, and bends the arm to reach. It says when the hand arrives and leaves, and how far the fingers close. Someone whose arms are short for their height also bends down further.
 11. **Stand about.** An idle clip starts and ends in the last pose of `stop`, named by `rest`. The feet stay where `stop` left them. For most clips we take only what moves about the person's average, and lay it on that pose, because each person stands in their own way. With `own` the clip goes over to the person's own stance for the time between.
 12. **Share the arms.** Two people hold their arms in two ways, and a blend between their clips shows as a shrug. With `leaves` a clip starts with the arms of another clip's last pose, and with `joins` it ends with them. Trunk and legs stay as recorded.
-13. **Breathe.** Markers hardly show a breath. `breaths` lifts chest and shoulders by hand, at a natural pace for the age.
-14. **Keep the arms out of the body.** The check uses rods for trunk and thighs, not the clothes, because the skin under clothes is cut away and the clothes move by themselves.
+13. **Shorten a step.** `stride` draws a walk together along the way it goes, so a foot that stood still still does. `heels` lowers how far the heels lift and the feet roll, and the hips bob less. Contacts are read before that, from the recording as it is.
+14. **Breathe.** Markers hardly show a breath. `breaths` lifts chest and shoulders by hand, at a natural pace for the age.
+15. **Keep the arms out of the body.** The check uses rods for trunk and thighs, not the clothes, because the skin under clothes is cut away and the clothes move by themselves.
 
 **Sources that are not BVH.** The people of Notre Dame come as skin markers. `markers.py` finds the joints between them, and levels the floor from the places where they stood. The rigs of Ohio State rest at odd angles, and `sources.py` turns them to a T-pose from a moment where the person stands straight.
 
@@ -100,25 +101,28 @@ The five idles all start and end where `stop` ends. Play `idle` most of the time
 
 ## The grown-up's clips
 
-`python art/motion/build.py adult` makes them on Dad's skeleton. They have the same names as the child's where both have one.
+`python art/motion/build.py adult` makes them on Dad's fitted skeleton, `dad_fitted_skeleton_L0.glb`. They have the same names as the child's where both have one.
 
 | Clip | From | Length | Goes | Worst / median slide | Size |
 | --- | --- | --- | --- | --- | --- |
-| `walk`, loop | Male 1, Ohio State | 1.13 s | 1.34 m, 1.18 m/s | 0.4 / 0.2 mm | 13.4 kB |
-| `set_off` | Male 1 | 2.30 s | 1.38 m | 1.7 / 0.6 mm | 20.1 kB |
+| `walk`, loop | Male 1, Ohio State | 1.13 s | 1.35 m, 1.19 m/s | 0.4 / 0.2 mm | 13.4 kB |
+| `walk_wrapped`, loop | the same take, 0.9 of the stride | 1.13 s | 1.21 m, 1.07 m/s | 0.4 / 0.2 mm | 13.5 kB |
+| `set_off` | Male 1 | 2.30 s | 1.39 m | 1.7 / 0.6 mm | 20.1 kB |
 | `stop` | Male 1 | 2.33 s | 1.06 m | 1.4 / 1.0 mm | 20.3 kB |
 | `idle`, loop | Male 1 | 9.00 s | on the spot | 0.1 / 0.1 mm | 54.8 kB |
 | `idle_look`, loop | Male 1 | 15.50 s | on the spot | 0.1 / 0.1 mm | 89.1 kB |
 | `turn_left`, 180° | AB01, Notre Dame | 3.05 s | on the spot | 2.1 / 0.4 mm | 25.2 kB |
-| `turn_right`, 180° | AB01 | 3.10 s | 0.08 m | 0.8 / 0.2 mm | 25.3 kB |
+| `turn_right`, 180° | AB01 | 3.10 s | 0.08 m | 0.8 / 0.2 mm | 25.2 kB |
 | `sit_down` | AB01 | 1.96 s | 0.26 m back | 0.3 / 0.2 mm | 31.7 kB |
-| `sit`, loop | AB01, with the back, head and arms of Male 1 | 9.00 s | on the spot | 0.1 / 0.1 mm | 54.9 kB |
-| `sit_look`, loop | the same | 9.00 s | on the spot | 0.1 / 0.0 mm | 54.9 kB |
-| `get_up` | AB01 | 1.81 s | 0.28 m | 0.2 / 0.2 mm | 30.0 kB |
+| `sit`, loop | AB01, with the back, head and arms of Male 1 | 9.00 s | on the spot | 0.2 / 0.1 mm | 52.8 kB |
+| `sit_look`, loop | the same | 9.00 s | on the spot | 0.1 / 0.1 mm | 54.9 kB |
+| `get_up` | AB01 | 1.81 s | 0.29 m | 0.2 / 0.2 mm | 30.0 kB |
 
 **How they join.** `stop`, `idle` and `idle_look` share one pose, and so do `sit_down`, `sit`, `sit_look` and `get_up`. Go from `set_off` to the start of `walk`, and leave `walk` at its end for `stop`. Stand him with his back to the seat, 0.26 m in front of where his hips will be. The seat is 0.41 m high.
 
-**What is made by hand:** the breath in every loop on the spot, the feet in the idles, the right foot that moves once in `sit`, the hands on his thighs, the last part of sitting down and the first of getting up, the height of the collarbones, and the arms at the ends of the turns and of `sit_down` and `get_up`, as `leaves` and `joins` say.
+`walk_wrapped` is for whoever wears a long wrapper. It has the steps of `walk` at the same moments, so the two blend, and `set_off` and `stop` go with either.
+
+**What is made by hand:** the shorter stride and lower heels of `walk_wrapped`, the breath in every loop on the spot, the feet in the idles, the right foot that moves once in `sit`, the hands on his thighs, the last part of sitting down and the first of getting up, the height of the collarbones, and the arms at the ends of the turns and of `sit_down` and `get_up`, as `leaves` and `joins` say.
 
 **What still looks wrong**, worst first:
 

@@ -6,7 +6,7 @@ body = "fit07/boy_L0.glb"
 seat = 0.30 # metres: the top of what they sit on
 
 [set.adult]
-body = "dad_L0.glb"
+body = "dad_fitted/dad_fitted_skeleton_L0.glb"
 seat = 0.41
 
 [who.child008]
@@ -102,7 +102,7 @@ stand = "accad/Male1/Male1_A7_Crouch.bvh"
 still = [0.0, 0.4]
 squared = [0.0, 0.4] # his joints rest at odd angles: this is where he stands straight
 arms_in = 4.0
-collar = -3.0 # degrees above level, by hand: no joint of this rig is at the end of the collarbone
+collar = -7.65 # degrees from our own rest pose, by hand: no joint of this rig is at the end of the collarbone
 credit = "Open Motion Data by the Advanced Computing Center for the Arts and Design, The Ohio State University, https://accad.osu.edu/research/motion-lab/system-data, CC BY 3.0, https://creativecommons.org/licenses/by/3.0/, cropped, cleaned and retargeted"
 
 [[clip]]
@@ -153,7 +153,7 @@ floor = ["static.c3d", "stand_to_sit_1.c3d", "object_pickup_1.c3d", "object_pick
 stand = "notredame/AB04/static.c3d"
 still = [1.0, 10.0]
 arms_in = 10.0
-collar = -3.0
+collar = -7.65
 credit = "Whole-body optical marker and ground reaction force data of healthy humans performing non-cyclic activities by Alizadeh Noghani, Green and Bolivar Nieto, https://doi.org/10.7274/28689221.v1, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/, cropped, cleaned and retargeted"
 
 [[clip]]
@@ -171,7 +171,7 @@ floor = ["static.c3d", "stand_to_sit_2.c3d", "sit_to_stand_1.c3d", "object_picku
 stand = "notredame/AB01/static.c3d"
 still = [1.0, 10.0]
 arms_in = 13.0
-collar = -3.0
+collar = -7.65
 credit = "Whole-body optical marker and ground reaction force data of healthy humans performing non-cyclic activities by Alizadeh Noghani, Green and Bolivar Nieto, https://doi.org/10.7274/28689221.v1, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/, cropped, cleaned and retargeted"
 
 [[clip]]
@@ -218,7 +218,7 @@ stand = "accad/Female1/Female1_A01_Stand.bvh"
 still = [0.0, 1.0]
 squared = [0.0, 1.0]
 arms_in = 6.0
-collar = -3.0
+collar = -7.65
 credit = "Open Motion Data by the Advanced Computing Center for the Arts and Design, The Ohio State University, https://accad.osu.edu/research/motion-lab/system-data, CC BY 3.0, https://creativecommons.org/licenses/by/3.0/, cropped, cleaned and retargeted"
 
 [who.child005]
@@ -302,6 +302,18 @@ stay = { l = 0.32, r = 0.32 }
 
 [[clip]]
 set = "adult"
+name = "walk_wrapped" # in a long wrapper
+who = "accad_male1"
+take = "accad/Male1/Male1_B3_Walk.bvh"
+start = 2.7
+end = 3.833
+loop = true
+stay = { l = 0.32, r = 0.32 }
+stride = 0.9 # as long as in `walk`
+heels = 0.75 # as high
+
+[[clip]]
+set = "adult"
 name = "set_off"
 who = "accad_male1"
 take = "accad/Male1/Male1_B1_StandToWalk.bvh"
@@ -376,7 +388,7 @@ end = 1.16
 leaves = "stop"
 base = "sit_down"
 lean = 0.8
-hold = [{ hands = "lr", on = "leg", start = 1.25, into = 0.55, over = 0.018, elbow = 0.7, along = 0.62, outer = 22, inward = 25, drop = 4, curl = 0.18 }]
+hold = [{ hands = "lr", on = "leg", start = 1.25, into = 0.55, over = 0.018, elbow = 0.85, along = 0.72, outer = 28, inward = 25, drop = 4, curl = 0.18 }]
 
 [[clip]]
 set = "adult"
@@ -391,7 +403,8 @@ settle = 0.2
 breaths = 2
 base = "sit_down"
 fidget = [{ foot = "r", start = 5.0, end = 6.8, times = 1, ahead = 0.03, aside = 0.02, lift = 0.02, toes = -2 }] # by hand: he moves a foot
-hold = [{ hands = "lr", on = "leg", over = 0.018, elbow = 0.7, along = 0.62, outer = 22, inward = 25, drop = 4, curl = 0.18 }]
+clear = 0.006
+hold = [{ hands = "lr", on = "leg", over = 0.018, elbow = 0.85, along = 0.72, outer = 28, inward = 25, drop = 4, curl = 0.18 }]
 
 [[clip]]
 set = "adult"
@@ -405,7 +418,7 @@ loop = true
 settle = 0.2
 breaths = 2
 base = "sit_down"
-hold = [{ hands = "lr", on = "leg", over = 0.018, elbow = 0.7, along = 0.62, outer = 22, inward = 25, drop = 4, curl = 0.18 }]
+hold = [{ hands = "lr", on = "leg", over = 0.018, elbow = 0.85, along = 0.72, outer = 28, inward = 25, drop = 4, curl = 0.18 }]
 
 [[clip]]
 set = "adult"
@@ -417,5 +430,6 @@ end = 1.12
 joins = "stop"
 base = "sit_down"
 lean = 0.7
-hold = [{ hands = "lr", on = "leg", end = 0.85, off = 0.45, over = 0.018, elbow = 0.7, along = 0.62, outer = 22, inward = 25, drop = 4, curl = 0.18 }]
+clear = 0.006
+hold = [{ hands = "lr", on = "leg", end = 0.85, off = 0.45, over = 0.018, elbow = 0.85, along = 0.72, outer = 28, inward = 25, drop = 4, curl = 0.18 }]
 

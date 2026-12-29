@@ -184,6 +184,38 @@ def mirrored(take):
     )
 
 
+def shortened(piece, share, heels, flats):
+    """Someone in a long wrapper: a step `share` as long, and heels that lift less.
+
+    Everything draws together along +Z, so what stood still on the floor still
+    does. The hips fall less between two steps, as they do in a shorter one.
+    `flats` are the turns of each foot and its toes when they stand flat.
+    """
+    at, turn = piece.at.copy(), piece.turn.copy()
+    names = piece.names
+    legs = [
+        k for k, n in enumerate(names) if any(p in n for p in ("Leg", "Foot", "Toe"))
+    ]
+    legs = [k for k in legs if "UpLeg" not in names[k]]
+    top = np.quantile(piece["Hips"][:, 1], 0.98)
+    rise = (top - piece["Hips"][:, 1]) * (1 - share**2)
+    above = [k for k in range(len(names)) if k not in legs]
+    at[:, above, 1] += rise[:, None]
+    at[:, :, 2] *= share
+    for s in SIDES:
+        for part in ("Foot", "ToeBase"):
+            k = names.index(LONG[s] + part)
+            low = np.quantile(at[:, k, 1], 0.1)
+            at[:, k, 1] = low + (at[:, k, 1] - low) * np.where(
+                at[:, k, 1] > low, heels, 1.0
+            )
+            flat = flats[LONG[s] + part]
+            rolled = turn[:, k] @ flat.T
+            level = about_y(yaw(rolled))
+            turn[:, k] = mix(level, rolled, np.full(len(at), heels)) @ flat
+    return Source(names, at, turn, piece.step)
+
+
 class Standing:
     """How a performer stands when they stand: what their trunk calls upright."""
 
@@ -195,7 +227,7 @@ class Standing:
             if joint.endswith("_end"):
                 continue
             self.turn[joint] = mean_turn(heading @ source.turns(joint)[a:b])
-        self.collar = {}
+        self.collar, self.drop = {}, None
         for s in SIDES:
             along = source[LONG[s] + "Arm"] - source[LONG[s] + "Shoulder"]
             self.collar[s] = unit(along[a:b])[:, 1].mean()
@@ -227,6 +259,7 @@ def trunk(source, body, standing, keep):
         # collarbone to the height the performer's has while their arms hang.
         still = unit(body.at("upperarm_" + s) - body.at(name))
         angle = np.arcsin(still[1]) - np.arcsin(standing.collar[s])
+        angle = angle if standing.drop is None else standing.drop
         drop = Rotation.from_rotvec(Z * (-angle if s == "l" else angle)).as_matrix()
         lowered = chest @ drop @ np.swapaxes(chest, 1, 2)
         out[name] = lowered @ away(LONG[s] + "Shoulder") @ body.rot(name)
