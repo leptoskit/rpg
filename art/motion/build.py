@@ -10,19 +10,26 @@ from pathlib import Path
 
 import numpy as np
 from bvh import Take
-from feet import contacts, flat_turn, floors, legs, plant, runs
+from feet import contacts, flat_turn, floors, legs, levelled, plant, runs
 from glb import RATE, dress, write
 from measure import clip as measured
 from measure import gaps
 from retarget import (
     Source,
     Standing,
+    about_y,
     arms,
     assemble,
     curl,
     cycle,
+    look,
+    mirrored,
+    rest_hands,
+    straighten,
     stretch,
     trunk,
+    turned_to,
+    yaw,
 )
 from scipy.ndimage import gaussian_filter1d, maximum_filter1d
 from scipy.spatial.transform import Rotation
@@ -47,14 +54,17 @@ class Performer:
     def __init__(self, spec, raw):
         self.spec = spec
         take = Take(raw / spec["stand"])
-        still = Source.of(take)
-        self.standing = Standing(still, *spec["still"])
+        length = lambda a, b: np.linalg.norm(take[a] - take[b], axis=1).mean()
+        self.leg = length("LeftUpLeg", "LeftLeg") + length("LeftLeg", "LeftFoot")
+        self.standing = Standing(levelled(Source.of(take), self.leg), *spec["still"])
         if "hang" in spec:
             # They only stand with their arms up. Take the trunk from their walk.
             hang = Standing(Source.of(Take(raw / spec["hang"])), *spec["hung"])
-            self.standing.turn, self.standing.collar = hang.turn, hang.collar
-        length = lambda a, b: np.linalg.norm(take[a] - take[b], axis=1).mean()
-        self.leg = length("LeftUpLeg", "LeftLeg") + length("LeftLeg", "LeftFoot")
+            # Which way they happened to look on that walk is not their posture.
+            self.standing.turn = {
+                k: about_y(np.array(-yaw(v))) @ v for k, v in hang.turn.items()
+            }
+            self.standing.collar = hang.collar
 
 
 def swing_out(body, turns, at_least, loop, bend):
@@ -101,59 +111,38 @@ def build(spec, body, people, raw):
     )
     scale = leg / who.leg
     whole = Source.of(Take(raw / spec["take"]))
+    whole = levelled(whole, who.leg)
+    if spec.get("mirror"):
+        whole = mirrored(whole)
     start, end = spec["start"], spec["end"]
     loop = spec.get("loop", False)
     stored = round((end - start) * RATE)
     if loop:
-        one, travel = cycle(whole, start, end, stored * FINE, spec.get("settle", 0.5))
+        settle, upper = spec.get("settle", 0.5), spec.get("settle_upper", 0.5)
+        one, travel = cycle(whole, start, end, stored * FINE, settle, upper)
         piece = tiled(one, travel)
         first, last = stored * FINE, 2 * stored * FINE
     else:
-        piece = stretch(whole, start, end, stored * FINE + 1, spec.get("heading"))
-        first, last = 0, stored * FINE
+        first = round(0.5 * RATE) * FINE
+        last = first + stored * FINE
+        ahead = spec.get("ahead", "face")
+        piece = stretch(whole, start, end, stored * FINE, first, ahead)
+        if "turn" in spec:
+            piece = turned_to(piece, first, last, spec["turn"])
 
-    feet = {}
+    feet, stay = {}, spec.get("stay", {"l": 0.0, "r": 0.0})
     for s in SIDES:
         floor = floors(whole, s, who.leg)
-        down = contacts(piece, s, who.leg, floor)
+        slack, quick = who.spec.get("slack", 1.0), spec.get("quick", 1.0)
+        down = contacts(piece, s, who.leg, floor, slack, quick)
         flats = flat_turn(whole, s, "Foot"), flat_turn(whole, s, "ToeBase")
-        feet[s] = plant(piece, body, s, scale, flats, down, who.standing.ankle)
-    if spec.get("debug"):
-        for s in SIDES:
-            f, src = feet[s], piece[{"l": "LeftFoot", "r": "RightFoot"}[s]] * scale
-            hip = piece[{"l": "LeftUpLeg", "r": "RightUpLeg"}[s]] * scale
-            hip[:, 1] += body.at("thigh_l")[1] - who.standing.hip * scale
-            i = slice(first, last, 6)
-            d = np.linalg.norm(hip - f["ankle"], axis=1) / leg
-            d0 = (
-                np.linalg.norm(
-                    piece[{"l": "LeftUpLeg", "r": "RightUpLeg"}[s]] - src / scale,
-                    axis=1,
-                )
-                / who.leg
-            )
-            np.set_printoptions(linewidth=220, precision=3, suppress=True)
-            print(
-                s,
-                "heel",
-                f["heel_on"][i].astype(int),
-                "\n  ball",
-                f["ball_on"][i].astype(int),
-            )
-            print(
-                "  reach ",
-                d[i],
-                "\n  source",
-                d0[i],
-                "\n  y",
-                f["ankle"][i, 1],
-                "\n sy",
-                src[i, 1],
-                "\n  dz",
-                (f["ankle"] - src)[i, 2] * 1000,
-            )
+        feet[s] = plant(piece, body, s, scale, flats, down, who.standing.ankle, stay[s])
     turns = trunk(piece, body, who.standing, spec.get("posture", 1.0))
     turns |= arms(piece, body)
+    if loop:
+        straighten(body, turns, slice(first, last))
+    if "look" in spec:
+        look(body, turns, spec["look"], slice(first, last))
     for s in SIDES:
         # Marker suits and wide shoulders hold a performer's arms out.
         near = np.radians(spec.get("arms_in", who.spec.get("arms_in", 0.0)))
@@ -162,6 +151,7 @@ def build(spec, body, people, raw):
         inward = Rotation.from_rotvec(axis).as_matrix()
         for bone in ("upperarm", "lowerarm", "hand"):
             turns[f"{bone}_{s}"] = inward @ turns[f"{bone}_{s}"]
+    turns = rest_hands(body, turns, {s: spec.get("free", 1.0) for s in SIDES})
     middle = (piece["LeftUpLeg"] + piece["RightUpLeg"]) / 2 * scale
     mid = (body.at("thigh_l") + body.at("thigh_r")) / 2
     middle[:, 1] += mid[1] - who.standing.hip * scale - spec.get("sink", 0.0)
@@ -170,7 +160,7 @@ def build(spec, body, people, raw):
 
     keep = slice(first, last + 1, FINE)
     turns = {k: v[keep] for k, v in turns.items()}
-    bend = spec.get("curl", 0.36)
+    bend = spec.get("curl", 0.38)
     turns = swing_out(body, turns, spec.get("clear", 0.003), loop, bend)
     turn = assemble(body, turns)
     curl(body, turn, bend)

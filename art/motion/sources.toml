@@ -9,6 +9,30 @@ licence = "CC-BY-4.0"
 author = "Dong, Aristidou, Shamir, Mahler and Jain"
 
 [[source.file]]
+path = "kinder/bvh/child/POSE-child001-run_as_fast_as_you_can-002_05.bvh"
+offset = 213670614
+packed = 661111
+sha256 = "972f9c8f58f379aad145821f04e178d0df67397aaf3c76e8ec11ddd589a7c3e0"
+
+[[source.file]]
+path = "kinder/bvh/child/POSE-child001-walk-001.bvh"
+offset = 231163133
+packed = 3047852
+sha256 = "74b13791e2cf2add58cd0ecff8e27ec76b0d8bba2c305112ba20c88b3c81cdbd"
+
+[[source.file]]
+path = "kinder/bvh/child/POSE-child007-walk-001.bvh"
+offset = 575594329
+packed = 1945328
+sha256 = "1f1724c2b0e07f265d3cb5ac710e43d4713c9f27b1625b20d2d837fef394d5f7"
+
+[[source.file]]
+path = "kinder/bvh/child/POSE-child007-walk-002.bvh"
+offset = 577539730
+packed = 1943913
+sha256 = "00f608278dc7e3c81ff804226297d461510e2f5c3e0e601350b3b66e82d94588"
+
+[[source.file]]
 path = "kinder/bvh/child/POSE-child008-kick_left-002.bvh"
 offset = 594428531
 packed = 357214
@@ -19,4 +43,3 @@ path = "kinder/bvh/child/POSE-child008-walk-003_02.bvh"
 offset = 610360253
 packed = 264978
 sha256 = "158df30ea3b5ba12690c76f242f170af16729ad938db4addc6eddab533ef252a"
-

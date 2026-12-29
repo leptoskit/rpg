@@ -14,7 +14,7 @@ stand = "kinder/bvh/child/POSE-child008-kick_left-002.bvh"
 still = [0.9, 1.4]
 hang = "kinder/bvh/child/POSE-child008-walk-003_02.bvh"
 hung = [2.0, 11.3]
-arms_in = 8.0 # degrees: the boy's hips are narrower than a suit with markers
+arms_in = 12.0 # degrees: the boy's hips are narrower than a suit with markers
 credit = "Kinder-Gator 2.0 by Dong, Aristidou, Shamir, Mahler and Jain, https://zenodo.org/records/4079507, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/, cropped, cleaned and retargeted"
 
 [[clip]]
@@ -25,3 +25,72 @@ take = "kinder/bvh/child/POSE-child008-walk-003_02.bvh"
 start = 10.258
 end = 11.067
 loop = true
+stay = { l = 0.22, r = 0.1 } # seconds a heel stays down at least
+
+[who.child007]
+stand = "kinder/bvh/child/POSE-child007-walk-002.bvh"
+still = [14.2, 14.7]
+slack = 2.2 # how much higher than others the feet read when they stand
+arms_in = 12.0
+credit = "Kinder-Gator 2.0 by Dong, Aristidou, Shamir, Mahler and Jain, https://zenodo.org/records/4079507, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/, cropped, cleaned and retargeted"
+
+[who.child001]
+stand = "kinder/bvh/child/POSE-child001-walk-001.bvh"
+still = [0.8, 1.6]
+hang = "kinder/bvh/child/POSE-child001-walk-001.bvh"
+hung = [4.0, 30.0]
+slack = 2.0
+arms_in = 4.0
+credit = "Kinder-Gator 2.0 by Dong, Aristidou, Shamir, Mahler and Jain, https://zenodo.org/records/4079507, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/, cropped, cleaned and retargeted"
+
+[[clip]]
+set = "child"
+name = "run"
+who = "child001"
+take = "kinder/bvh/child/POSE-child001-run_as_fast_as_you_can-002_05.bvh"
+start = 22.45
+end = 23.067
+loop = true
+look = -4
+settle = 0.2 # the stride before was slower: borrow little from it
+settle_upper = 0.8
+clear = 0.008
+
+[[clip]]
+set = "child"
+name = "set_off"
+who = "child007"
+take = "kinder/bvh/child/POSE-child007-walk-002.bvh"
+start = 5.95
+end = 7.76
+ahead = "travel"
+
+[[clip]]
+set = "child"
+name = "stop"
+who = "child007"
+take = "kinder/bvh/child/POSE-child007-walk-002.bvh"
+start = 13.48
+end = 14.7
+ahead = "mean"
+
+[[clip]]
+set = "child"
+name = "turn_left"
+who = "child007"
+take = "kinder/bvh/child/POSE-child007-walk-001.bvh"
+start = 5.85
+end = 7.35
+turn = 180
+quick = 0.6 # a foot that swivels is slow, so let go of it sooner
+
+[[clip]]
+set = "child"
+name = "turn_right"
+who = "child007"
+take = "kinder/bvh/child/POSE-child007-walk-001.bvh"
+mirror = true
+start = 5.85
+end = 7.35
+turn = -180
+quick = 0.6 # a foot that swivels is slow, so let go of it sooner

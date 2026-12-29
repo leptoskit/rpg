@@ -3,7 +3,7 @@
 from itertools import pairwise
 
 import numpy as np
-from retarget import LONG, X, Y, Z, about_y, mean_turn, mix, yaw
+from retarget import LONG, X, Y, about_y, mean_turn, mix, yaw
 from scipy.ndimage import gaussian_filter1d, maximum_filter1d
 from scipy.spatial.transform import Rotation
 from skeleton import SIDES, frame, smooth, unit
@@ -73,33 +73,68 @@ def flat_turn(source, side, joint):
 
 
 def contacts(
-    source, side, leg, floor, fast=(0.85, 1.25), high=((0.01, 0.0115), (0.014, 0.018))
+    source,
+    side,
+    leg,
+    floor,
+    slack=1.0,
+    quick=1.0,
+    fast=(0.85, 1.25),
+    high=((0.01, 0.0115), (0.014, 0.018)),
 ):
     """When the heel and the ball are down, from speed and height with some slack to leave."""
     out = []
-    ankle, toe = source[LONG[side] + "Foot"], source[LONG[side] + "ToeBase"]
-    turn = source.turns(LONG[side] + "Foot")
-    heel = ankle + turn @ np.array([0, -0.045, -0.035]) * leg / 0.6
-    for point, ground, near in (
-        (heel, floor["heel"], high[0]),
-        (toe, floor["toe"], high[1]),
-    ):
+    points = under(source, side, leg)
+    for part, near in zip(("heel", "toe"), high):
+        point, ground = points[part], floor[part]
         v = np.linalg.norm(np.gradient(point, source.step, axis=0), axis=1) / leg
         h = (point[:, 1] - ground) / leg
         on, down = np.zeros(len(v), bool), False
         for i in range(len(v)):
-            down = v[i] < fast[int(down)] and h[i] < near[int(down)]
+            down = v[i] < fast[int(down)] * quick and h[i] < near[int(down)] * slack
             on[i] = down
         out.append(clean(on, source.step))
     return out
 
 
-def floors(source, side, leg):
-    """The height of heel and toe over the floor when they stand."""
-    ankle, toe = source[LONG[side] + "Foot"], source[LONG[side] + "ToeBase"]
+def under(source, side, leg):
+    """The points of the captured foot that touch the floor: heel and ball."""
+    ankle = source[LONG[side] + "Foot"]
     turn = source.turns(LONG[side] + "Foot")
     heel = ankle + turn @ np.array([0, -0.045, -0.035]) * leg / 0.6
-    return {"heel": np.quantile(heel[:, 1], 0.12), "toe": np.quantile(toe[:, 1], 0.12)}
+    return {"heel": heel, "toe": source[LONG[side] + "ToeBase"]}
+
+
+def levelled(source, leg):
+    """The take with its floor made level. Some rooms were set up a degree off."""
+    points = [p for s in SIDES for p in under(source, s, leg).values()]
+    rows, high = [], []
+    for k, p in enumerate(points):
+        speed = np.linalg.norm(np.gradient(p, source.step, axis=0), axis=1)
+        # Exactly still is a file that starts before its take does.
+        slow = (speed < 0.15) & (speed > 1e-4)
+        slow &= p[:, 1] < np.median(p[slow, 1]) + 0.03
+        one = np.zeros((slow.sum(), 6))
+        one[:, :2], one[:, 2 + k] = p[slow][:, [0, 2]], 1
+        rows.append(one)
+        high.append(p[slow, 1])
+    rows, high = np.concatenate(rows), np.concatenate(high)
+    # A take on one spot cannot tell a slope, so ask for a reason to tilt.
+    calm = np.diag([1, 1, 0, 0, 0, 0]) * len(rows) * 0.02
+    use = np.ones(len(rows), bool)
+    for _ in range(4):
+        a = rows[use]
+        fit = np.linalg.solve(a.T @ a + calm, a.T @ high[use])
+        use = abs(high - rows @ fit) < 0.015
+    at = source.at.copy()
+    at[..., 1] -= at[..., 0] * fit[0] + at[..., 2] * fit[1]
+    return type(source)(source.names, at, source.turn, source.step)
+
+
+def floors(source, side, leg):
+    """The height of heel and toe over the floor when they stand."""
+    points = under(source, side, leg)
+    return {k: np.quantile(p[:, 1], 0.12) for k, p in points.items()}
 
 
 def bridge(value, held, step, quick=0.13):
@@ -123,10 +158,11 @@ def bridge(value, held, step, quick=0.13):
     return out
 
 
-def plant(source, body, side, scale, flats, down, floor_ankle):
+def plant(source, body, side, scale, flats, down, floor_ankle, stay=0.0):
     """The path of the ankle and the turns of foot and toes, with every contact fixed to the floor.
 
-    `down` is when heel and ball touch. Returns world turns and the ankle.
+    `down` is when heel and ball touch, and `stay` the least seconds a heel
+    that lands stays there. Returns world turns and the ankle.
     """
     sole = Sole(body, side)
     step = source.step
@@ -139,6 +175,21 @@ def plant(source, body, side, scale, flats, down, floor_ankle):
     ankle = source[names[0]] * scale
     ankle[:, 1] = (source[names[0]][:, 1] - floor_ankle) * scale + sole.ankle[1]
     heel_on, ball_on = down
+    for a, b in runs(heel_on):
+        # Our foot is short, so it can wait before it has to roll.
+        until = min(a + round(stay / step), len(heel_on))
+        heel_on[b : max(until, b)] = ball_on[b : max(until, b)] | heel_on[b]
+    # In a turn a foot swivels while it carries weight. It then stands on
+    # whichever end moves least, and the other end lifts.
+    face = gaussian_filter1d(np.unwrap(yaw(foot)), 0.03 / step)
+    swivel = abs(np.gradient(face, step)) > np.radians(75)
+    swivel &= heel_on & ball_on
+    for a, b in runs(swivel):
+        if abs(face[b] - face[a]) < np.radians(14):
+            continue
+        heel, ball = (p[a : b + 1] for p in under(source, side, 0.6).values())
+        far = [np.linalg.norm(np.ptp(p[:, [0, 2]], axis=0)) for p in (heel, ball)]
+        (heel_on if far[0] > far[1] else ball_on)[a : b + 1] = False
     both = heel_on & ball_on
 
     # A foot that is flat is level and keeps one heading. Come to that
@@ -187,11 +238,11 @@ def plant(source, body, side, scale, flats, down, floor_ankle):
         np.arcsin(np.clip(back[:, 1] / size, -1, 1)) + np.radians(22)
     )
     for a, b in runs(rolling):
-        gone = np.flatnonzero(
-            (rise[a : b + 1] > 0.97 * size[a : b + 1]) | (tip[a : b + 1] > 0.004)
-        )
-        if len(gone) and gone[0] > 0.04 / step:
-            ball_on[a + gone[0] : b + 1] = False
+        up = (rise[a : b + 1] > 0.97 * size[a : b + 1]) | (tip[a : b + 1] > 0.004)
+        # Only what it does last counts: a runner lands on the ball, high too.
+        first = a + len(up) - int(np.cumprod(up[::-1]).sum())
+        if first > a + 0.04 / step:
+            ball_on[first : b + 1] = False
     rolling, stance = ball_on & ~heel_on, heel_on | ball_on
     more = np.zeros(len(ankle))
     for a, b in runs(ball_on):
@@ -200,6 +251,7 @@ def plant(source, body, side, scale, flats, down, floor_ankle):
         if not len(ahead) or not both[a : b + 1].any():
             continue
         low = a + int(ankle[a : a + ahead[0] + 1, 1].argmin())
+        low = max(low, a + ahead[0] - round(0.03 / step)) if stay else low
         base = min(sole.ankle[1], ankle[low, 1])
         need = np.arcsin(np.clip((rise + sole.ankle[1] - base) / size, -1, 0.94))
         flat = np.arcsin(np.clip(back[:, 1] / size, -1, 1))
@@ -241,11 +293,18 @@ def plant(source, body, side, scale, flats, down, floor_ankle):
         flat = both[a : b + 1]
         middle = a + int(np.flatnonzero(flat).mean()) if flat.any() else (a + b) // 2
         base = ankle[middle] * [1, 0, 1] + [0, sole.ankle[1], 0]
-        for i in range(a, b + 1):
-            spot = spots["heel"] if heel_on[i] and not ball_on[i] else spots["ball"]
-            still = base + ground[middle] @ (spot - sole.ankle)
-            offset[i] = still - foot[i] @ (spot - sole.ankle) - ankle[i]
-            held[i] = True
+        offset[middle], held[a : b + 1] = base - ankle[middle], True
+        # From there both ways, each end of the foot stays where it came down.
+        for path in (range(middle + 1, b + 1), range(middle - 1, a - 1, -1)):
+            last, spot, pin = middle, None, None
+            for i in path:
+                now = "heel" if heel_on[i] and not ball_on[i] else "ball"
+                arm = spots[now] - sole.ankle
+                if now != spot:
+                    before = ground[last] if both[last] else foot[last]
+                    spot, pin = now, ankle[last] + offset[last] + before @ arm
+                offset[i] = pin - foot[i] @ arm - ankle[i]
+                last = i
     offset = bridge(offset, held, step)
     ankle = ankle + offset
 
@@ -322,7 +381,8 @@ def legs(source, body, pelvis, middle, feet, reach=0.9985, ride=True):
         side = source.turns(LONG[s] + "UpLeg") @ X * 0.5
         side = side + source.turns(LONG[s] + "Leg") @ X * 0.5
         ahead = unit(np.cross(axis, side))
-        ahead = np.where((ahead @ Z)[:, None] < -0.9, -ahead, ahead)
+        back = (ahead * turned[:, :, 2]).sum(1) < -0.9
+        ahead = np.where(back[:, None], -ahead, ahead)
         along = (a * a - b * b + far * far) / (2 * far)
         out_of = np.sqrt(np.maximum(a * a - along * along, 0))
         knee = hip + axis * along[:, None] + ahead * out_of[:, None]
