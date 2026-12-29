@@ -49,9 +49,11 @@ const ELBOW_ROOM: f32 = 0.24;
 /// He gets up faster than the clip, and without its first part, because he is wanted elsewhere.
 const GETS_UP: (f32, f32) = (1.9, 0.2);
 
-/// What he does while he waits, beside `idle`, and how long he waits for it, in seconds.
-pub(crate) const RESTS: [&str; 4] = ["idle_shift", "idle_look", "idle_scratch_arm", "idle_scratch_leg"];
+/// What he does while he waits, beside `idle`, and how long he waits for it, in seconds. The second is seldom: one time in
+/// `SELDOM`, and never twice in a row. `idle_look` and `idle_scratch_leg` are left out until his cloth settles on his knees.
+pub(crate) const RESTS: [&str; 2] = ["idle_shift", "idle_scratch_arm"];
 const WAITS: (f32, f32) = (8.0, 20.0);
+const SELDOM: usize = 4;
 
 /// How far he has to turn before he takes a step for it, and at most with one of the clips, in radians. For less, his head
 /// and his eyes will do.
@@ -448,8 +450,7 @@ impl Rest {
             return "idle";
         }
 
-        // Never the same one twice in a row.
-        self.last = (self.last + 1 + self.roll(RESTS.len() - 1)) % RESTS.len();
+        self.last = usize::from(self.last == 0 && self.roll(SELDOM) == 0);
         self.left = WAITS.0 + (WAITS.1 - WAITS.0) * self.roll(100) as f32 / 100.0;
         RESTS[self.last]
     }

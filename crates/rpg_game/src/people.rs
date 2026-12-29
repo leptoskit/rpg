@@ -51,14 +51,14 @@ impl Move {
     }
 }
 
-/// The boy's movements: clips without a model, beside the art folder. `docs/motion.md` says how they join. `set_off`
+/// The boy's movements: clips without a model, for all his levels of detail. `docs/motion.md` says how they join. `set_off`
 /// and `stop` are left out: the rules set off and stop in one tick, and a body that takes a second over it would slide.
-const CHILD: &str = "../motion/ready/child_4_turns.glb";
+const CHILD: &str = "boy-real/boy_clips.glb";
 
 pub(crate) const WALKERS: [Walks; 2] = [
     Walks {
         who: HERO,
-        file: "../game/boy-grain07/boy_L0.glb",
+        file: "../game/boy-stride02/boy_L0.glb",
         from: Some(CHILD),
         moves: &[
             Move::loops("walk"),
@@ -66,8 +66,6 @@ pub(crate) const WALKERS: [Walks; 2] = [
             Move::loops("idle"),
             Move::once(boy::RESTS[0]),
             Move::once(boy::RESTS[1]),
-            Move::once(boy::RESTS[2]),
-            Move::once(boy::RESTS[3]),
             Move::once("turn_left_45"),
             Move::once("turn_left_90"),
             Move::once("turn_right_45"),

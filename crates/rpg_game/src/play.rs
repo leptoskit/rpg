@@ -319,7 +319,7 @@ pub(crate) fn app(
         "Of what he touches, only stones, mangoes and the parts of these move: {}. No marks are left on anything.",
         MOVES.join(", ")
     ));
-    game.not_drawn.push("The place and the people have one level of detail each, at every distance.".to_owned());
+    game.not_drawn.push("The place and the people have one level of detail each, at every distance. The way home is not where the rules have it.".to_owned());
 
     if let Some(metres) = visibility {
         game.not_drawn.push(format!("The haze is not the scene's own: one sees {metres} m through it."));

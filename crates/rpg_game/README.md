@@ -14,7 +14,7 @@ rpg-game play --replay out/walk.json           # what `rpg record` or somebody e
 rpg-game film --out out/engine_landing.mp4     # a minute of it, without a window
 ```
 
-It needs the models in `out/art` and the movements in `out/motion`, which are not in the repository. `--art` says where else they are. The boy is `boy-real/grain07/boy_L0.glb` with his textures packed by [`gpu_textures.py`](../../art/gpu_textures.py), in `out/game/boy-grain07`. `film` needs `ffmpeg`, and `--from 14 --seconds 5` films only a part.
+It needs the models in `out/art`, which are not in the repository. `--art` says where else they are. The boy is `boy-real/stride02/boy_L0.glb` with his textures packed by [`gpu_textures.py`](../../art/gpu_textures.py), in `out/game/boy-stride02`. `film` needs `ffmpeg`, and `--from 14 --seconds 5` films only a part.
 
 ## Playing
 
@@ -46,13 +46,13 @@ All of it is one table in `src/hands.rs`. Another way to play is more rows there
 - **His body gets there after the rules do.** They have him on the stool, or with a mango in his hand, in one tick. `src/boy.rs` has him step up to it, turn round and sit down, or bend and close his hand. When the player wants him elsewhere he goes at once, and catches up as he walks. There is no clip for setting off or stopping: both take longer than the rules do, and his feet would slide.
 - **Small things have a model of their own**, `prop` in `content/places/village.toml`, and `src/things.rs` draws the way from his hand to where the rules say they end up. `high`, `grip` and `above` there say how it lies in his hand.
 - **Parts of the place move** for the things in `MOVES`, also in `src/things.rs`. So far that is the net over the spear. The rest of the list is a name each, once somebody has looked at it.
-- **Each person's file and clips are one entry** in `src/people.rs`, so a new export is a line. Clips can come from another file: the boy's are in `out/motion`, beside `out/art`.
+- **Each person's file and clips are one entry** in `src/people.rs`, so a new export is a line. Clips can come from another file: the boy's are in `boy-real/boy_clips.glb`, for all his levels of detail.
 - **Only what moved is written to.** The engine draws again whatever is written to, even with the same.
 
 ## What is missing
 
-Dad is an early model, who walks and carves. The boy is drawn from his finest model at every distance. Nobody else is drawn, and what they say is marked *not drawn*. Tab lists them, with everything in the picture that is not right yet.
+Dad is an early model, who walks and carves. The boy is drawn from his finest model at every distance, because a character can't change to another level while it moves. From about 4 m the skin between his curls then shows as light specks. The coarser levels have few or none. Nobody else is drawn, and what they say is marked *not drawn*. Tab lists them, with everything in the picture that is not right yet.
 
 Most of what he touches changes in the rules, and the panel says how. No mark is left on the ground yet, and nothing gets wet. What feet and the camera run into stays where the model has it.
 
-The haze is the scene's own. Behind the shed, away from the creek, one can see where the ground ends: that part of the place is not made yet, and `--visibility 200` doesn't hide it. In the window all words are one small size, because that is all the engine has there. The film has the sizes that are meant.
+The haze is the scene's own. The way home is drawn as a picture, and the rules don't know it yet: their path leaves the drawn track about 5 m inland and goes over the bank beside it, through the trees. In the window all words are one small size, because that is all the engine has there. The film has the sizes that are meant.

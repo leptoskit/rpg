@@ -45,7 +45,7 @@ pub(crate) fn shot(look: &Look, name: &str, size: Size, out: &Path, plain: bool)
     let mut image = draw(look, &models, sky.as_ref(), camera, size)?;
 
     if !plain {
-        stamp(&mut image, name)?;
+        stamp(&mut image, look, name)?;
     }
 
     save(&image, out)?;
@@ -93,7 +93,7 @@ pub(crate) fn sheet(
 
         panels.push(Panel::new("ENGINE, the game", &new, picture.clone()));
         let mut stamped = picture;
-        stamp(&mut stamped, name)?;
+        stamp(&mut stamped, look, name)?;
         save(&stamped, &new)?;
         save(&compose(look, &files, name, &panels)?, &out.join(format!("engine_{round}{name}_sheet.png")))?;
     }
@@ -180,9 +180,10 @@ fn compose(look: &Look, files: &Files, camera: &str, panels: &[Panel]) -> Result
 }
 
 /// Marks a picture as the engine's.
-fn stamp(image: &mut RgbaImage, camera: &str) -> Result<(), String> {
+fn stamp(image: &mut RgbaImage, look: &Look, camera: &str) -> Result<(), String> {
     let size = (image.height() as f32 / 45.0).max(12.0);
-    Pen::new(size)?.stamp(image, &format!("ENGINE   ·   {camera}"));
+    let local = if stage::is_exposed_locally(look) { "local exposure" } else { "no local exposure" };
+    Pen::new(size)?.stamp(image, &format!("ENGINE   ·   {camera}   ·   {local}"));
     Ok(())
 }
 

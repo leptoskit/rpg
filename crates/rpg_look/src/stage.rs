@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use leptoskit_game::glam::{Quat, Vec3};
 use leptoskit_game::leptoskit_3d::{
-    self, AntiAliasing, Asset, AssetId, Backdrop, Gpu, Light, NodeId, Op, Play, PostProcessConfig, Renderer,
-    SceneLimits, ShadowConfig, Sky, ToneMapper,
+    self, AntiAliasing, Asset, AssetId, Backdrop, Gpu, Light, LocalExposure, NodeId, Op, Play, PostProcessConfig,
+    Renderer, SceneLimits, ShadowConfig, Sky, ToneMapper,
 };
 use leptoskit_game::{
     Animation3d, Camera3d, DirectionalLight3d, Entity, GlobalTransform, Mesh3d, PointLight3d, Render3dSettings,
@@ -43,6 +43,8 @@ pub(crate) struct Switches {
     pub(crate) post: bool,
     /// Edges, hair and nets smoothed over many frames. Without it, four samples in each pixel, and none with water.
     pub(crate) over_time: bool,
+    /// Shade lifted and bright parts held back, where the scene has that.
+    pub(crate) local_exposure: bool,
     /// The water, where the scene has any to draw.
     pub(crate) water: bool,
     /// The sky behind the scene, where it has one to draw. It lights the scene all the same.
@@ -52,8 +54,15 @@ pub(crate) struct Switches {
 }
 
 impl Switches {
-    pub(crate) const ALL: Self =
-        Self { shadows: true, post: true, over_time: true, water: true, sky: true, outdoors: true };
+    pub(crate) const ALL: Self = Self {
+        shadows: true,
+        post: true,
+        over_time: true,
+        local_exposure: true,
+        water: true,
+        sky: true,
+        outdoors: true,
+    };
 }
 
 /// A model, and where it stands.
@@ -188,8 +197,14 @@ pub(crate) fn switch(renderer: &mut Renderer, look: &Look, switches: Switches) -
 
 pub(crate) fn settings(look: &Look, switches: Switches) -> Result<Render3dSettings, String> {
     let anti_aliasing = if switches.over_time { AntiAliasing::OverTime } else { AntiAliasing::Samples };
-    let post_process =
-        PostProcessConfig { hdr: true, tonemap: curve(look)?, anti_aliasing, ..PostProcessConfig::default() };
+    let local_exposure = (switches.local_exposure && is_exposed_locally(look)).then(LocalExposure::natural);
+    let post_process = PostProcessConfig {
+        hdr: true,
+        tonemap: curve(look)?,
+        anti_aliasing,
+        local_exposure,
+        ..PostProcessConfig::default()
+    };
     let sky = sky(look).filter(|_| switches.outdoors);
     Ok(Render3dSettings {
         backdrop: if sky.is_some() && switches.sky { Backdrop::Sky } else { Backdrop::Color(NO_SKY) },
@@ -200,6 +215,11 @@ pub(crate) fn settings(look: &Look, switches: Switches) -> Result<Render3dSettin
         exposure: look.file.exposure_ev.exp2(),
         ..Render3dSettings::default()
     })
+}
+
+/// Whether the scene's pictures have local exposure.
+pub(crate) fn is_exposed_locally(look: &Look) -> bool {
+    look.file.local_exposure.unwrap_or(look.file.sky.draw.is_some())
 }
 
 /// Blender's name for the contrast that the engine has a fit of.
@@ -282,6 +302,15 @@ pub(crate) fn conversions(look: &Look) -> Vec<String> {
     } else {
         format!("Curve: the engine's own {}. Blender's is a separate fit.", file.view_transform)
     });
+
+    lines.push(
+        if is_exposed_locally(look) {
+            "Local exposure: on. Shade is lifted by up to 1.5 stops, as `local_exposure.py` does with a Cycles picture."
+        } else {
+            "Local exposure: off. Compare it only with a Cycles picture that has none."
+        }
+        .to_owned(),
+    );
 
     if let Some((level, surface)) = look.surface() {
         lines.push(format!(
@@ -469,7 +498,9 @@ pub(crate) mod tests {
         let mut place = Transform3d::IDENTITY;
         place.rotation = Quat::from_rotation_arc(Vec3::Y, normal);
         let card = Placed { asset: Arc::new(Asset::plane(4.0, 4.0, 1, white)), place, pose: None };
-        let mut world = world(&look, &[card], camera, Switches::ALL).expect("the curve is known");
+        // It would change what is measured.
+        let switches = Switches { local_exposure: false, ..Switches::ALL };
+        let mut world = world(&look, &[card], camera, switches).expect("the curve is known");
         world.for_each::<&mut DirectionalLight3d>(|light| {
             light.intensity *= f32::from(u8::from(sun));
             light.ambient *= f32::from(u8::from(ambient));

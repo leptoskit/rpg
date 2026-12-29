@@ -985,6 +985,28 @@ name = "the net rack at the back of the shelter"
 outline = [[39.04, 89.52], [37.91, 91.36], [37.68, 91.22], [38.81, 89.37]]
 
 [[obstacle]]
+# Its two poles, as at the other one.
+name = "the net rack at the end of the path"
+circle = [47.72, 98.55, 0.06]
+
+[[obstacle]]
+name = "the net rack at the end of the path"
+circle = [46.43, 99.69, 0.06]
+
+[[obstacle]]
+name = "a basket at the end of the path"
+circle = [46.11, 98.65, 0.24]
+
+[[obstacle]]
+name = "a palm by the path"
+circle = [47.81, 103.63, 0.3]
+
+[[obstacle]]
+# The one that drops them. It leans.
+name = "the bush mango tree"
+circle = [53.48, 94.68, 0.45]
+
+[[obstacle]]
 name = "a mangrove at the Landing"
 outline = [[40, 86.2], [42.2, 86.6], [42.4, 87.2], [42.4, 88.8], [41, 89.4], [40, 87.8]]
 

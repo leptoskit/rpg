@@ -43,6 +43,8 @@ pub(crate) enum Part {
     Post,
     /// The smoothing of edges, hair and nets over many frames. Four samples in a pixel take its place, or none with water.
     OverTime,
+    /// Shade lifted and bright parts held back.
+    LocalExposure,
     /// The water, and what it draws the scene again for.
     Water,
     /// The sky behind the scene. It lights the scene all the same.
@@ -57,6 +59,7 @@ impl Part {
             Self::Shadows => Switches { shadows: false, ..Switches::ALL },
             Self::Post => Switches { post: false, ..Switches::ALL },
             Self::OverTime => Switches { over_time: false, ..Switches::ALL },
+            Self::LocalExposure => Switches { local_exposure: false, ..Switches::ALL },
             Self::Water => Switches { water: false, ..Switches::ALL },
             Self::Sky => Switches { sky: false, ..Switches::ALL },
             Self::Outdoors => Switches { outdoors: false, ..Switches::ALL },
@@ -71,6 +74,9 @@ pub(crate) fn time(look: &Look, name: &str, asked: &[Size], without: Option<Part
     match without {
         Some(Part::Water) if look.surface().is_none() => {
             return Err("the scene draws no water to time without".to_owned());
+        }
+        Some(Part::LocalExposure) if !stage::is_exposed_locally(look) => {
+            return Err("the scene has no local exposure to time without".to_owned());
         }
         Some(Part::Sky | Part::Outdoors) if look.file.sky.draw.is_none() => {
             return Err("the scene draws no sky to time without".to_owned());
@@ -691,6 +697,7 @@ mod tests {
             (&indoors, Part::Post.off()),
             (&indoors, Part::OverTime.off()),
             (&outdoors, Switches::ALL),
+            (&outdoors, Part::LocalExposure.off()),
             (&outdoors, Part::Sky.off()),
             (&outdoors, Part::Outdoors.off()),
         ] {
