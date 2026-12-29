@@ -60,7 +60,7 @@ def surface(o):
     return r
 
 
-def scatter(rng, S, w, n):
+def scatter(rng, S, w, n, *, field=None):
     p, nn, t, _ = S
     T = p[t]
     ar = np.linalg.norm(
@@ -68,7 +68,13 @@ def scatter(rng, S, w, n):
     ) * np.clip(w[t].mean(1), 0, 1)
     i = rng.choice(len(t), n, p=ar / ar.sum())
     b = rng.dirichlet((1, 1, 1), n)
-    return np.einsum("ij,ijk->ik", b, T[i]), norm(np.einsum("ij,ijk->ik", b, nn[t[i]]))
+    samples = (
+        np.einsum("ij,ijk->ik", b, T[i]),
+        norm(np.einsum("ij,ijk->ik", b, nn[t[i]])),
+    )
+    if field is None:
+        return samples
+    return *samples, np.einsum("ij,ij->i", b, field[t[i]])
 
 
 def coil(rng, root, d, length, r, turns, k, lie=0.0):

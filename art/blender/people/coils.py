@@ -2,6 +2,7 @@
 
 import bpy
 import numpy as np
+import occlusion
 from mathutils.kdtree import KDTree
 from model import mesh
 from sculpt import smooth
@@ -63,25 +64,34 @@ def clumps():
     rng = np.random.default_rng(169)
     y, x = np.mgrid[:512, :512] / 512
     y += 0.007 * np.sin(41 * x + np.cos(31 * y))
-    cells = rng.uniform(-0.29, 0.29, (10, 10, 2))
+    cells = rng.uniform(-0.48, 0.48, (10, 10, 2))
     field = np.zeros_like(x)
     for j in range(10):
         for i in range(10):
             u, v = (cells[j, i] + [i, j]) / 10
             dx, dy = abs(x - u), abs(y - v)
             r = np.hypot(np.minimum(dx, 1 - dx), np.minimum(dy, 1 - dy))
-            field = np.maximum(field, smooth(rng.uniform(0.05, 0.068), 0.012, r))
+            field = np.maximum(field, smooth(rng.uniform(0.032, 0.079), 0.012, r))
     return field
 
 
-def undercoat(skin_object, landmarks, beard=False):
+def undercoat(skin_object, landmarks, beard=False, *, growth=None):
     """Put the root colour and the same curl relief into the skin bake."""
     S = surface(skin_object)
-    crown, face = masks(S, landmarks, beard)
+    crown, face, _ = growth if growth is not None else groom(S, landmarks, beard)
     data = skin_object.data
     if len(crown) != len(data.vertices):
         raise ValueError("Bake the roots on the neutral mesh before subdivision")
-    roots = np.maximum(crown * 0.985, face * 0.75)
+    from skin import seg
+
+    # A faint shadow below the separate hairs, tapering out at the tail.
+    brow = np.minimum(seg(S[0], landmarks[17:22]), seg(S[0], landmarks[22:27]))
+    shadow = smooth(0.009, 0.002, brow) * smooth(0.051, 0.026, abs(S[0][:, 0]))
+    roots = np.maximum.reduce(
+        (smooth(0.0, 0.83, crown), face**0.74 * 0.57, shadow * 0.25)
+    )
+    if beard:
+        data.attributes["beard"].data.foreach_set("value", face.astype("f"))
     data.attributes.new("roots", "FLOAT", "POINT").data.foreach_set(
         "value", roots.astype("f")
     )
@@ -134,42 +144,33 @@ def atlas(folder, rng):
     shape = np.pad(group, ((128, 128), (256, 256)), mode="wrap")
     alpha = np.zeros((1024, 1024))
     alpha[:768] = np.pad(density, ((128, 128), (256, 256)), mode="wrap")
-    # Sixteen curl patches, then brow and lash strokes. Each carries a
-    # transparent margin so the corners cannot show up as little leaves.
-    for i in range(32):
+    # Cut through a spring at an angle. Each patch carries a root and
+    # two offset turns. Keep a gutter around the 64 px square at every mip.
+    for i in range(16):
         y, x = divmod(i, 8)
-        if i < 16:
-            # Open C and S arcs. One end of every fibre lands in the root
-            # layer. Tight, end-on springs would merge into a block at mip 2.
-            t = np.linspace(0, 1, 52)
-            lines = []
-            for j in range(3):
-                phase = rng.uniform(-0.45, 0.45)
-                bend = rng.uniform(0.10, 0.23) * np.sin(
-                    t * np.pi * (1 + (i + j) % 2) + phase
-                )
-                x0 = 0.255 + 0.245 * j
-                lines.append(
-                    np.stack((x0 + bend, 0.07 + rng.uniform(0.64, 0.85) * t), 1)
-                )
-            lines = np.array(lines)
-        else:
-            t = np.linspace(0, 1, 32)
-            lines = np.stack(
-                (0.50 + rng.uniform(-0.26, 0.26) * np.sin(t * np.pi), 0.08 + 0.84 * t),
-                1,
-            )[None]
+        t = np.linspace(0, 1, 84)
+        phase = rng.uniform(-0.4, 0.4)
+        angle = (2.15 + rng.random() * 0.65) * np.pi * t - np.pi / 2 + phase
+        r = rng.uniform(0.31, 0.40)
+        u = 0.50 + r * np.cos(angle)
+        v = 0.68 + 0.064 * t + (0.196 if i >= 8 else 0.145) * np.sin(angle)
+        stem = np.linspace(0, 1, 21, endpoint=False)
+        u = np.r_[0.5 + (u[0] - 0.5) * stem, u]
+        v = np.r_[0.105 + (v[0] - 0.105) * stem, v]
+        lines = np.array(
+            [np.stack((u, v), 1), np.stack((u * 0.87 + 0.078, v * 0.94 + 0.052), 1)]
+        )
         alpha[768 + y * 64 : 832 + y * 64, x * 128 : x * 128 + 64] = raster(lines, 64)
-    tone = rng.uniform(0.84, 1.17, alpha.shape) * (0.34 + 0.91 * alpha)
-    rgb = tone[:, :, None] * [0.185, 0.169, 0.163]
-    rgb[768:] *= 0.83
-    # A few front-facing, lit arcs between the darker masses.
-    rgb[:768] *= (0.68 + 1.17 * smooth(0.58, 0.88, alpha[:768]))[:, :, None]
-    rgb[:768] *= (0.82 + 0.67 * shape)[:, :, None]
+    tone = rng.uniform(0.91, 1.08, alpha.shape) * (0.64 + 0.58 * alpha)
+    rgb = tone[:, :, None] * [0.219, 0.210, 0.223]
+    rgb[:768] *= (0.74 + 0.48 * shape)[:, :, None]
+    # One opaque texel region for the actual tapered brow and eyelash ribbons.
+    rgb[960:, 960:] = (0.064, 0.047, 0.037)
+    alpha[960:, 960:] = 1
     relief = alpha.copy()
-    relief[:768] += 9 * shape
+    relief[:768] += 3.4 * shape
     dy, dx = np.gradient(relief)
-    normals = norm(np.stack((-dx * 2.4, -dy * 2.4, np.ones_like(alpha)), 2))
+    normals = norm(np.stack((-dx * 1.1, -dy * 1.1, np.ones_like(alpha)), 2))
     return (
         texture("Fibre density", np.dstack((rgb, alpha)), folder),
         texture(
@@ -187,12 +188,12 @@ def material(images, name, threshold):
     m.use_nodes = True
     t = m.node_tree
     b = t.nodes["Principled BSDF"]
-    b.inputs["Roughness"].default_value = 0.62
-    b.inputs["Specular IOR Level"].default_value = 0.24
+    b.inputs["Roughness"].default_value = 0.86
+    b.inputs["Specular IOR Level"].default_value = 0.10
     color, relief = [t.nodes.new("ShaderNodeTexImage") for _ in range(2)]
     color.image, relief.image = images[:2]
     normal = t.nodes.new("ShaderNodeNormalMap")
-    normal.inputs["Strength"].default_value = 0.64
+    normal.inputs["Strength"].default_value = 0.32
     t.links.new(relief.outputs[0], normal.inputs["Color"])
     t.links.new(normal.outputs[0], b.inputs["Normal"])
     t.links.new(color.outputs[0], b.inputs["Base Color"])
@@ -204,10 +205,10 @@ def material(images, name, threshold):
     return m
 
 
-def patch(S, weights, count):
+def patch(S, weights, count, cutoff):
     """Simplify a connected patch once and reuse the connectivity at every height."""
     p, n, t, _ = S
-    f = t[(weights[t].mean(1) > 0.30) & (weights[t].min(1) > 0.01)]
+    f = t[(weights[t].mean(1) > cutoff) & (weights[t].min(1) > 0.01)]
     ids, triangles = np.unique(f.ravel(), return_inverse=True)
     if len(f) == 0:
         raise ValueError("The groom has no surface under its roots")
@@ -225,52 +226,93 @@ def patch(S, weights, count):
     near = np.array([tree.find(v)[1] for v in xyz])
     faces = np.array([list(f.vertices) for f in guide.data.polygons])
     bpy.data.objects.remove(guide, do_unlink=True)
-    return xyz, norm(n[near]), faces, weights[near]
+    return xyz, norm(n[near]), faces, near
 
 
-def masks(S, L, beard):
+def groom(
+    S, L, beard=False, *, density=None, length=None, edge=None, beard_density=None
+):
+    """Evaluate a hairline and optional beard once for both the skin and geometry.
+
+    S is strands.surface(o). Density is a 0–1 multiplier per source point.
+    Lengths are in metres. The edge function gives signed metres inside
+    the hairline. An optional field of measured beard coverage replaces
+    the generic jaw mask and drives the length of each whisker.
+    """
     p, _, _, attr = S
     crown = attr["scalp"].copy()
-    lip = np.vstack([L[48:60], L[48]])
-    from skin import inside, seg
-
-    face = attr["beard"].copy() if beard else np.zeros(len(p))
-    # The root under a whisker must stay outside the moving lip border.
-    q = p[:, [0, 2]]
-    near = p[:, 1] < L[48, 1] + 0.014
-    edge = lip[:, [0, 2]]
-    face[near] *= smooth(0.0017, 0.0046, seg(q[near], edge)) * (~inside(q[near], edge))
+    # Bridge the short taper between the front of the ear and the temple.
+    x, y, z = (p - L[36:48].mean(0)).T
+    temple = (
+        smooth(0.051, 0.067, abs(x)) * smooth(0.033, 0.059, y) * smooth(0.080, 0.059, y)
+    )
+    temple *= smooth(-0.024, 0.020, z) * smooth(0.067, 0.031, z)
+    crown = np.maximum(crown, 0.58 * temple)
+    if edge is not None:
+        crown = smooth(-0.004, 0.005, edge(p, L))
+    ear = (
+        smooth(0.055, 0.061, y)
+        * smooth(0.113, 0.100, y)
+        * smooth(0.019, 0.010, z)
+        * smooth(-0.063, -0.040, z)
+    )
+    behind = (
+        smooth(0.076, 0.086, y) * smooth(0.137, 0.116, y) * smooth(-0.052, -0.019, z)
+    )
+    behind *= smooth(0.044, 0.060, abs(x)) * smooth(0.030, 0.018, z)
+    if edge is None:
+        crown = np.maximum(crown, behind)
+    crown *= 1 - ear * smooth(0.047, 0.054, abs(x))
+    face = np.zeros(len(p))
     if beard:
-        # Paint the moustache above the moving upper lip, leaving the
-        # philtrum thinner than the wings. No roots on nostrils or ears.
-        h = p[:, 2] - np.interp(p[:, 0], L[48:55, 0], L[48:55, 2])
-        moustache = (
-            smooth(0.0013, 0.0045, h)
-            * smooth(0.014, 0.008, h)
-            * smooth(0.033, 0.023, abs(p[:, 0]))
-        )
-        moustache *= smooth(0.003, -0.001, p[:, 2] - L[33, 2])
-        face = np.maximum(face, moustache * near)
+        if beard_density is None:
+            face = attr["beard"].copy()
+        else:
+            face = np.array(beard_density, dtype=float, copy=True)
         face *= 1 - attr["lip"]
-        face *= smooth(0.078, 0.061, abs(p[:, 0]))
-        # Thin across the upper cheeks. Keep the chin and under-jaw dense.
-        cheek = smooth(0.022, 0.046, abs(p[:, 0])) * smooth(
-            -0.030, -0.004, p[:, 2] - L[48, 2]
+        face *= 1 - ear * smooth(0.053, 0.064, abs(x))
+    # Lay the first centimetre of scalp curls against the forehead.
+    outside = p[(crown < 0.08) & (p[:, 2] > L[8, 2])]
+    border = KDTree(len(outside))
+    for i, v in enumerate(outside):
+        border.insert(v, i)
+    border.balance()
+    distance = np.zeros(len(p))
+    distance[crown > 0] = [border.find(v)[2] for v in p[crown > 0]]
+    scalp_length = 0.0024 + (0.0046 + 0.0076 * smooth(0.006, 0.079, z)) * smooth(
+        0.010, 0.019, distance
+    )
+    chin = smooth(0.0, -0.030, p[:, 2] - L[48, 2])
+    lengths = np.where(
+        crown > face, scalp_length, 0.0021 + (0.0025 + 0.0034 * chin) * face
+    )
+    if length is not None:
+        lengths = np.asarray(length)
+    if density is not None:
+        crown *= density
+        face *= density
+    if (
+        not all(
+            a.shape == (len(p),) and np.isfinite(a).all() and a.min() >= 0
+            for a in (crown, face, lengths)
         )
-        face *= 1 - 0.25 * cheek
-        patch = smooth(0.011, 0.003, abs(p[:, 0])) * smooth(
-            0.009, 0.003, abs(p[:, 2] - L[57, 2] + 0.006)
-        )
-        face = np.maximum(face, 0.86 * patch * near * (1 - attr["lip"]))
-    face *= 1 - smooth(0.003, 0.011, p[:, 2] - L[33, 2])
-    return crown, face
+        or max(crown.max(), face.max()) > 1.001
+    ):
+        raise ValueError("Invalid groom field on the neutral mesh")
+    return crown, face, lengths
 
 
-def build(skin_object, landmarks, folder, level, beard=False):
+def build(
+    skin_object, landmarks, folder, level, beard=False, *, close=False, growth=None
+):
     """Return one game mesh in rest space. The input carries scalp and beard masks."""
     rng = np.random.default_rng(231)
+    if close and level != 0:
+        raise ValueError("Close curls require the full face")
     S = surface(skin_object)
-    crown, facial = masks(S, landmarks, beard)
+    crown, facial, lengths = (
+        growth if growth is not None else groom(S, landmarks, beard)
+    )
     images = atlas(folder, rng)
     # Reduce coverage by layer while sharing one colour/normal pair.
     depths = (
@@ -283,19 +325,22 @@ def build(skin_object, landmarks, folder, level, beard=False):
             images, "Coil " + name, max(0.055, float(np.quantile(images[2], 1 - cover)))
         )
         for name, cover in [
-            ("base", 0.48),
-            ("middle", 0.205),
-            ("tips", 0.09),
+            ("base", 0.64),
+            ("middle", 0.32),
+            ("tips", 0.118),
         ]
     ]
     materials.append(material(images, "Loose fibres", 0.214))
     materials.append(material(images, "Brows and lashes", 0.124))
     xyz, faces, uv, slots, paint = [], [], [], [], []
+    lighting, visibility = [], []
     count = 0
 
-    def append(p, f, tex, material, rgba=None):
+    def append(p, f, tex, material, normal, light, rgba=None):
         nonlocal count
         xyz.append(p)
+        lighting.append(normal)
+        visibility.append(np.broadcast_to(light, len(p)))
         paint.append(np.ones((len(p), 4)) if rgba is None else rgba)
         faces.extend((f + count).tolist())
         uv.append(tex.reshape(-1, 2))
@@ -303,21 +348,20 @@ def build(skin_object, landmarks, folder, level, beard=False):
         count += len(p)
 
     for chin, mask in enumerate([crown, facial] if beard else [crown]):
-        p, n, f, w = patch(S, mask, ((786, 475), (520, 280), (352, 180))[level][chin])
+        budget = (1680, 980) if close else ((760, 455), (520, 280), (352, 180))[level]
+        p, n, f, near = patch(S, mask, budget[chin], 0.075 if chin else 0.30)
+        w = mask[near]
+        # Keep the smooth scalp or jaw normal through the entire coat.
+        # Filter the normal across neighbouring faces, never the positions.
+        avg = np.zeros_like(n)
+        for triangle in f.T:
+            np.add.at(avg, triangle, n[f].mean(1))
+        n = norm(n + 1.5 * norm(avg))
         x, y, z = (p - landmarks[36:48].mean(0)).T
-        length = (
-            (0.007 + 0.0076 * smooth(0.006, 0.079, z))
-            if not chin
-            else (0.0031 + 0.006 * smooth(0.005, -0.038, p[:, 2] - landmarks[48, 2]))
-        )
         height = (
-            length
-            * (
-                0.82
-                + 0.09 * np.sin(328 * x + 259 * y)
-                + 0.095 * np.cos(438 * z - 267 * y)
-            )
-            * smooth(0.08, 0.82, w)
+            lengths[near]
+            * rng.uniform(0.71, 0.98, len(p))
+            * (1 if chin else smooth(0.08, 0.82, w))
         )
         direction = norm(
             n
@@ -329,7 +373,7 @@ def build(skin_object, landmarks, folder, level, beard=False):
         axis = abs(n[f].mean(1)).argmax(1)
         axes = np.array([[1, 2], [0, 2], [0, 1]])[axis]
         base = np.take_along_axis(p[f], axes[:, None, :], axis=2) / (
-            0.101 if not chin else 0.077
+            0.076 if not chin else 0.065
         )
         # Paint a density field into COLOR_0 in rest space. The glTF
         # alpha test multiplies the fibre sample by the interpolated
@@ -344,24 +388,9 @@ def build(skin_object, landmarks, folder, level, beard=False):
             0.34 + 0.66 * smooth(0.001, 0.012 if chin else 0.015, distance)
         )
         if chin:
-            cheek = smooth(0.024, 0.044, abs(x)) * smooth(
-                -0.02, 0.002, p[:, 2] - landmarks[48, 2]
-            )
-            density *= 1 - 0.19 * cheek
-            density = np.maximum(
-                density,
-                0.86
-                * w
-                * smooth(0.03, 0.016, abs(x))
-                * smooth(0.013, 0.004, abs(p[:, 2] - landmarks[51, 2])),
-            )
-            beard_height = p[:, 2] - landmarks[48, 2]
-            centre = smooth(0.036, 0.023, abs(x))
-            dense = centre * smooth(-0.006, 0.001, beard_height)
-            density = np.maximum(density, 0.88 * dense * smooth(0.03, 0.59, w))
-            density = np.maximum(
-                density, 0.97 * w**0.37 * smooth(-0.017, -0.032, beard_height)
-            )
+            # The sparse zone is carried by individual small loops. Only
+            # turn on full layers where the reference hides most of the skin.
+            density = 0.91 * smooth(0.29, 0.94, w) ** 0.92
         density *= 0.93 + 0.07 * np.cos(611 * x + 309 * y - 87 * z)
         for depth in depths:
             layer = p + direction * (0.00056 + depth * height)[:, None]
@@ -369,17 +398,15 @@ def build(skin_object, landmarks, folder, level, beard=False):
             q = base + shift
             q -= np.floor(q.mean(1))[:, None]
             coords = np.clip(q * 0.5 + [0.25, 0.125], [0.003, 0.003], [0.997, 0.747])
-            shade = (0.50 + 0.50 * depth) * (0.92 + 0.08 * np.sin(x * 390))
+            shade = (0.28 + 0.56 * depth) * (0.93 + 0.07 * np.sin(x * 390))
             if chin:
-                shade *= 0.49
-            else:
-                shade *= 0.294
+                shade *= 1.32
             rgba = np.column_stack((shade, shade, shade, density))
             band = np.clip(np.floor(2.52 * depth + 0.14 * chin), 0, 2).astype(int)
-            append(layer, f, coords, band, rgba)
+            append(layer, f, coords, band, n, 0.12 + 0.85 * depth**1.5, rgba)
     if level < 2:
 
-        def fibres(root, tip, axis, width, index):
+        def fibres(root, tip, axis, width, index, normals):
             d = tip - root
             corners = np.array([[-0.5, -0.15], [0.5, -0.15], [0.5, 1.15], [-0.5, 1.15]])
             points = (
@@ -395,58 +422,121 @@ def build(skin_object, landmarks, folder, level, beard=False):
                 points.reshape(-1, 3),
                 np.arange(len(points) * 4).reshape(-1, 4),
                 tex,
-                4 if index.min() >= 16 else 3,
+                3,
+                np.repeat(normals, 4, axis=0),
+                np.tile([0.23, 0.23, 0.94, 0.94], len(root)),
+                np.tile(
+                    [[0.37, 0.37, 0.37, 1]] * 2 + [[0.89, 0.89, 0.89, 1]] * 2,
+                    (len(root), 1),
+                ),
             )
 
         for chin, mask in enumerate([crown, facial] if beard else [crown]):
-            amount = ((720, 748), (190, 90))[level][chin]
-            weight = mask * (1 - mask + 0.06)
+            amount = ((6750, 5900) if close else ((710, 730), (190, 90))[level])[chin]
+            weight = mask * (1 - mask + (0.72 if close else 0.10))
             if not chin:
                 weight += mask * smooth(0.30, 0.82, S[1][:, 2]) * 0.23
             if chin:
-                weight += mask * smooth(-0.3, -0.76, S[1][:, 2]) * 0.85
+                weight = 0.42 + 1.43 * smooth(0.01, 0.18, mask) * smooth(
+                    0.79, 0.21, mask
+                )
                 weight += (
                     mask
                     * smooth(0.036, 0.019, abs(S[0][:, 0]))
                     * smooth(0, 0.005, S[0][:, 2] - landmarks[48, 2])
-                    * 4.8
+                    * 0.81
                 )
-            p, n = scatter(rng, S, weight, amount)
-            h = (0.0047 if chin else 0.0079) * rng.uniform(0.46, 1.32, amount)
+            # Sample a root and its growth length with identical barycentrics.
+            # Require all three vertices to belong to the patch so no curl
+            # bridges the ear, the corner of the mouth or the bare forehead.
+            t = S[2]
+            t = t[mask[t].min(1) > (0.009 if chin else 0.20)]
+            if not len(t):
+                raise ValueError("No triangles inside the hairline")
+            p, n, reach = scatter(
+                rng,
+                (S[0], S[1], t, S[3]),
+                weight * mask,
+                amount,
+                field=lengths if chin else lengths * smooth(0.08, 0.86, mask),
+            )
+            h = rng.uniform(0.0031, 0.0047, amount) * (0.75 if chin else 1)
+            rise = reach * rng.uniform(0.51, 0.90, amount) + 0.34 * h
             if not chin:
-                h += 0.0019 * smooth(0.30, 0.83, n[:, 2])
-            growth = norm(
+                rise = np.minimum(rise, reach + 0.0005)
+            else:
+                rise *= 0.85 + 0.15 * smooth(0.003, 0.006, reach)
+            growth_axis = norm(
                 n
                 + [0, 0.13 if not chin else 0, -0.69 if chin else -0.1]
                 + rng.normal(0, 0.25, p.shape)
             )
-            axis = norm(np.cross(growth, rng.normal(size=p.shape)))
+            axis = norm(np.cross(growth_axis, rng.normal(size=p.shape)))
             fibres(
                 p - n * 0.00065,
-                p + growth * h[:, None],
+                p + growth_axis * rise[:, None],
                 axis,
-                rng.uniform(0.004, 0.0063, amount),
-                rng.integers(0, 16, amount),
+                h * rng.uniform(0.93, 1.27, amount),
+                rng.integers(8 * chin, 8 * chin + 8, amount),
+                n,
             )
-        for name, num in [("hair_brows", (452, 119)), ("hair_lashes", (125, 48))]:
+        for name, amount, cuts, width in [
+            (
+                "hair_brows",
+                905 if close else (380, 120)[level],
+                4 if close else 2,
+                0.00032 if close else 0.00045,
+            ),
+            (
+                "hair_lashes",
+                180 if close else (116, 46)[level],
+                3 if close else 1,
+                0.00016,
+            ),
+        ]:
             if name not in bpy.data.objects:
                 continue
             data = bpy.data.objects[name].data
             p = np.empty((len(data.points), 3), dtype="f")
             data.attributes["position"].data.foreach_get("vector", p.ravel())
-            path = p.reshape(-1, 9, 3)
-            path = path[rng.permutation(len(path))[: num[level]]]
-            path[:, :, 1] -= 0.0018
-            axis = norm(np.cross(path[:, -1] - path[:, 0], [0, -1, 0]))
-            fibres(
-                path[:, 0],
-                path[:, -1],
-                axis,
-                np.full(len(path), 0.0024 if name == "hair_brows" else 0.0017),
-                rng.integers(16, 32, len(path)),
+            paths = p.reshape(-1, 9, 3)
+            choose = rng.permutation(len(paths))[:amount]
+            path = paths[choose][
+                :, np.rint(np.linspace(0, 8, cuts + 1)).astype(int)
+            ].astype(float)
+            path[:, :, 1] -= 0.00042
+            side = norm(np.cross(np.gradient(path, axis=1), [0, -1, 0]))
+            width = (
+                width
+                * rng.uniform(0.72, 1.24, (len(path), 1))
+                * np.linspace(1.0, 0.18, cuts + 1)
             )
-    if sum(len(f) - 2 for f in faces) > 15000:
-        raise ValueError("Groom exceeds the 15,000 triangle budget")
+            if name == "hair_brows":
+                u = abs(path[:, :, 0])
+                width *= (smooth(0.057, 0.029, u) * 0.62 + 0.38) * (
+                    0.56 + 0.44 * smooth(0.011, 0.023, u)
+                )
+                # An asymmetric break at the peak, smaller than a scar.
+                notch = (
+                    path[:, 0, 0] - 0.037 + (path[:, 0, 2] - landmarks[24, 2]) * 0.35
+                )
+                width *= (0.14 + 0.86 * smooth(0.00035, 0.0012, abs(notch)))[:, None]
+                path[:, :, 2] += 0.0011 * np.exp(-(((u - 0.036) / 0.009) ** 2))
+            offset = side * width[:, :, None] * 0.5
+            ribbon = np.stack([path - offset, path + offset], axis=2).reshape(-1, 3)
+            base = (
+                np.arange(len(path) * (cuts + 1)).reshape(-1, cuts + 1)[:, :-1].ravel()
+                * 2
+            )
+            quads = base[:, None] + [0, 1, 3, 2]
+            tex = np.tile(
+                [[0.95, 0.95], [0.98, 0.95], [0.98, 0.98], [0.95, 0.98]],
+                (len(quads), 1),
+            )
+            normals = norm((ribbon - landmarks[27]) * [10, 0, 2] + [0, -1, 0])
+            append(ribbon, quads, tex, 4, normals, 0.62)
+    if sum(len(f) - 2 for f in faces) > (60000 if close else 15000):
+        raise ValueError("Groom exceeds its triangle budget")
     o = mesh("Coils", np.vstack(xyz), faces, None, 0)
     o.data.uv_layers.new().data.foreach_set("uv", np.vstack(uv).astype("f").ravel())
     colour = o.data.color_attributes.new(
@@ -457,6 +547,8 @@ def build(skin_object, landmarks, folder, level, beard=False):
         o.data.materials.append(m)
     o.data.polygons.foreach_set("material_index", np.array(slots, dtype=np.int32))
     o.data.update()
+    o.data.normals_split_custom_set_from_vertices(np.vstack(lighting).tolist())
+    occlusion.visibility(o.data, np.concatenate(visibility))
     print(
         "Coil triangles",
         sum(len(f) - 2 for f in faces),

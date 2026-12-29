@@ -23,7 +23,17 @@ A picture's name starts with `target_`, `cycles_` or `engine_`, for what made it
 
 ## Time
 
-`time` draws off screen for 36 seconds and gives the GPU's time for the frame and for each pass, in the export as it is now. It always times 1707×960 and 1280×720 as well as the sizes you ask for. `--without shadows`, `--without post` or `--without water` takes turns with and without that, and gives the difference. Without `post`, the engine draws a simpler water too.
+`time` draws off screen for 36 seconds and gives the GPU's time for the frame and for each pass, in the export as it is now. It always times 1707×960 and 1280×720 as well as the sizes you ask for. `--without` takes turns with and without one thing, and gives the difference:
+
+| `--without` | Leaves out |
+| --- | --- |
+| `shadows` | The sun's shadows |
+| `post` | The HDR picture and its tone curve. The engine then draws a simpler water too |
+| `water` | The water, and what it draws the scene again for |
+| `sky` | The sky behind the scene. It lights the scene all the same. Water paints over it, so time this without water |
+| `outdoors` | The sky, with its light, its reflections and its haze |
+
+It gives the difference twice. The first is between all the steady frames. The second, *turn by turn*, holds each turn against the one right after it. A busy spell slows both, so trust the second one on a busy machine, and look at how wide its 90% is.
 
 Other programs share the GPU, and it changes speed to save power. So a fixed piece of work, the ruler, runs after every frame. The tool finds the speed the GPU ran at most, and drops each frame whose ruler was more than 5% off it on either side. Then it says whether to trust the result.
 
@@ -52,7 +62,7 @@ For a before and after, build both and keep a copy of the first `rpg-look`.
 
 A scene is a folder with a `look.json`. `landing` means `landing-real` in the nearest `out/art`, here or above. Name another place with `--art <folder>`, or give the scene's own folder instead of its name. `out/` is not committed, so in a worktree point `--art` at the checkout that has it.
 
-A new scene or camera is a new file or entry, and no code. `look.json` holds the model, the cameras, the sun, the sky, the exposure, the tone curve and the [water](#water). Paths start at its folder, directions are glTF's, and `fov_degrees` is from top to bottom. A missing or impossible value is named, and nothing is drawn.
+A new scene or camera is a new file or entry, and no code. `look.json` holds the model, the cameras, the sun, the [sky](#sky), the exposure, the tone curve and the [water](#water). Paths start at its folder, directions are glTF's, and `fov_degrees` is from top to bottom. A missing or impossible value is named, and nothing is drawn.
 
 A camera's `target_image` and `cycles_image` can be left out, and the sheet then has no such panel.
 
@@ -69,6 +79,26 @@ A model can hold its textures and geometry, or name files beside it, in PNG, JPE
 `hold` poses the figure as its clip has it at that moment, and keeps it there. Without it, the figure rests as its file says.
 
 The Landing's seat nodes stand on the ground and face along +Z, as people are exported, so a person needs nothing more. For a node that differs, `offset` moves the figure in metres along the scene's axes, and `turn_degrees` turns it about the vertical, counter-clockwise from above.
+
+## Sky
+
+`sky.file` is the picture that Cycles used. The engine draws a sky of its own, and lights the scene from it, only when `sky` also has a `draw`:
+
+```json
+"sky": {
+  "file": "cycles_sky.exr",
+  "draw": {
+    "zenith": [0.15, 0.2384, 0.4233], "horizon": [1, 0.624, 0.2542], "zenith_height": 0.192,
+    "cloud": [0.9047, 0.5711, 0.3325], "blend": 0, "glow": [1, 0.49, 0.063], "ground": [0.2, 0.16, 0.11],
+    "visibility": 2810, "haze_light": 0.3
+  }
+}
+```
+
+- These are the fields of the engine's `Sky`, by the same names. Colours are linear, and only how they compare matters.
+- How bright it is comes from the rest of the file, in lux. One of Blender's units is 2,170 lux. `power_cycles` gives the sun, and `sun_to_sky_ratio` the sky.
+- `exposure_ev` is Blender's exposure for this place, and becomes `ev100`. Nothing is exposed again after that.
+- Without a `draw`, the engine's built-in studio lights the scene, and grey stands behind it.
 
 ## Water
 
@@ -97,7 +127,7 @@ The Landing's seat nodes stand on the ground and face along +Z, as people are ex
 - `optics` changes single fields of the engine's `Optics::TIDAL_CREEK`, by the same names.
 - The picture shows the water `seconds` after it starts. A contact marks it before then: `speed` is upwards, so a foot going in is less than 0. List several along a path for a wake. Inside a hull, or on dry ground, it leaves nothing.
 
-The water reflects the sky file, which must be an equirectangular `.exr` in linear light and in the sun's units, with −Z in the middle. It also draws that sky behind the scene, and the rest of the scene is still lit by the engine's studio. With water the engine draws everything without MSAA, so edges are rougher. The sheet says both.
+The water reflects the sky file, which must be an equirectangular `.exr` in linear light and in the sun's units, with −Z in the middle. It also paints that picture behind the scene, over the engine's own sky, and takes no haze. With water the engine draws everything without MSAA, so edges are rougher. The sheet says both.
 
 `open` shows no water, because the engine's window has no call for it. The bench does not hide a water mesh that a model brings: export the scene without one.
 
@@ -111,4 +141,4 @@ The bench never fakes it. It prints a list, and puts the list under the sheet. [
 mbx test --release
 ```
 
-Three tests need a GPU, and are skipped without one. The first draws white cards and checks that the sun and the sky give them the light `look.json` asks for. The second checks that `time` draws the same picture as `shot`, with two models in different places. The third drops a stone in water, and checks that it leaves the same mark every time. `--release` saves building the engine twice.
+Three tests need a GPU, and are skipped without one. The first draws white cards and checks that the sun and the sky give them the light `look.json` asks for, in the studio and outdoors. The second checks that `time` draws the same picture as `shot`, with two models in different places. The third drops a stone in water, and checks that it leaves the same mark every time. `--release` saves building the engine twice.
