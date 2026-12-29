@@ -1,12 +1,13 @@
 """The swept yard. Mask order and orientation match the tidal bed."""
 
 import json
-import math
 
 import bpy
+import drifts
 import numpy as np
 import plan
 from kit import noise, smoothstep, srgb
+from mathutils.bvhtree import BVHTree
 from place import materials
 from place.earth import LAYERS, png, press, repeat, tiles_mesh
 from place.geometry import Batch, unit
@@ -137,38 +138,20 @@ def build(out, level):
         tint = [0.56, 0.32, 0.24] + organic[:, :, None] * np.array([-0.526, -0.285, -0.216])
         verge.grid(np.stack((x, y, plan.grade(x, y) + rise(x, y) - 0.042), -1), tint, np.stack((x / 2, y / 2), -1))
     verge.make("outer yard", mat)
-    scatter(level)
+    ground_tree = BVHTree.FromPolygons(p, faces, all_triangles=True)
+
+    def land(x, y):
+        point, *_ = ground_tree.ray_cast((x, y, 2), (0, 0, -1))
+        if point is None:
+            raise ValueError(f"Leaf outside the swept ground at {(x, y)}")
+        return point.z
+
+    drifts.build(level, land)
+    grit(level)
 
 
-def scatter(level):
+def grit(level):
     rng = np.random.default_rng(77)
-    litter = materials.material("dry litter", rough=0.71)
-    for name, origin, count, spread in [
-        ("litter_open", [-5, -18], 109, [3.8, 7]),
-        ("litter_root", [-3.14, -24.19], 1590, [1.49, 1.67]),
-        ("litter_west", [-10.42, -24.1], 569, [1.18, 3.2]),
-    ]:
-        b = Batch()
-        points = rng.normal(origin, spread, (count, 2))
-        z = plan.ground(*points.T)
-        for (x, y), h in list(zip(points, z))[: count // (level + 1)]:
-            a = rng.uniform(0, 6.28)
-            length = 0.025 + 0.108 * rng.random() ** 1.85
-            width = length * rng.uniform(0.085, 0.184)
-            d, side = unit(a), unit(a + math.pi / 2)
-            color = srgb(rng.choice(["c88042", "d4ae67", "b77438", "ac7337", "a26028", "b99c55", "cc9136"]))
-            fragment = rng.uniform(0.46, 0.92) if rng.random() < 0.63 else 1
-            curl = rng.uniform(-0.043, 0.19)
-            p = np.array([x, y, h + rng.uniform(0.001, 0.006)])
-            rows = []
-            for t in np.linspace(0, fragment, [6, 4, 3, 2][level]):
-                c = p + d * length * t + plan.UP * length * (0.027 * math.sin(t * 5 + a) + curl * t**3)
-                w = width * (0.048 + math.sin(t * math.pi) ** 0.69)
-                twist = side + plan.UP * (0.39 * math.sin(4.6 * t + a))
-                rows.append([c - w * twist + 0.22 * w * plan.UP, c, c + 0.87 * w * twist + 0.17 * w * plan.UP])
-            # Face the open blade upwards. A pale midrib survives at distance.
-            b.grid(np.asarray(rows)[:, ::-1], color * np.array([0.81, 1.45, 0.93])[:, None])
-        b.make(name, litter, [*origin, float(plan.ground(*origin))])
     b = Batch()
     xy = rng.uniform([-12, -30], [8, -3], (5100 // (level + 1), 2))
     for (x, y), z in zip(xy, plan.ground(*xy.T)):

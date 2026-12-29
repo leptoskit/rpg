@@ -18,6 +18,7 @@ PROPS = FURNITURE | {
     "far_palm_fruit",
     "west_palm_fruit",
     "litter_west",
+    "litter_step",
     "litter_root",
     "litter_open",
     *(f"loose_branch_{i}" for i in range(1, 4)),

@@ -78,9 +78,9 @@ Use [the Square build](../art/readme.md#the-square). Put its origin at the Shed,
 | `path_palm_fruit`, `far_palm_fruit`, `west_palm_fruit` | Cut a bunch free | Centre of the bunch below each crown. |
 | `windfall_01` to `windfall_12` | Pick up or roll | Centre of each fruit under the path palm. |
 | `loose_branch_1` to `loose_branch_3` | Pick up or kick | Thick end of each fork. |
-| `litter_root`, `litter_west`, `litter_open` | Scatter or sweep | Each group turns about its own patch of earth. |
+| `litter_root`, `litter_west`, `litter_open`, `litter_step` | Scatter or sweep | Each group turns about its own patch of earth. |
 
-Leave the 85 mesh nodes in `look.json` under `movable_nodes` out of the static sky calculation. Their second UV samples a linear ramp in `occlusionTexture`. Red gives the share of light that gets past the object itself. Each mesh was traced alone, including the inside of the drum and pots. The ground keeps no trace of where a basket stood.
+Leave the 86 mesh nodes in `look.json` under `movable_nodes` out of the static sky calculation. Their second UV samples a linear ramp in `occlusionTexture`. Red gives the share of light that gets past the object itself. Each mesh was traced alone, including the inside of the drum and pots. The ground keeps no trace of where a basket stood.
 
 Use `step_top` to enter. The `opening` camera is the boy's eye at (−5.34, 0.42, 0.13). The body anchor `lie_boy` stays at (−5.23, 0.10, −0.14). The wide view keeps the seated figures in the positions in the picture. The game itself stays on the west step.
 
