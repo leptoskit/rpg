@@ -31,6 +31,54 @@ checked_on = 2026-12-29
 # ---- Characters and hair ---------------------------------------------------
 
 [[asset]]
+id = "ict-facekit"
+name = "ICT-FaceKit Light"
+author = "USC Institute for Creative Technologies"
+source_url = "https://github.com/USC-ICT/ICT-FaceKit"
+licence = "MIT"
+licence_url = "https://github.com/USC-ICT/ICT-FaceKit/blob/master/LICENSE"
+licence_evidence = "asset-page"
+credit = "ICT-FaceKit Light by USC Institute for Creative Technologies, MIT, https://github.com/USC-ICT/ICT-FaceKit"
+format = ["OBJ"]
+category = "characters"
+restyle = "heavy"
+use = "base"
+priority = "village-slice"
+notes = "The portrait build records the archive hash and modifications in art/blender/people/sources.toml."
+
+[[asset]]
+id = "mhr-common"
+name = "MHR v1.2.2 common rig"
+author = "Meta Platforms, Inc. and affiliates"
+source_url = "https://github.com/facebookresearch/MHR"
+licence = "Apache-2.0"
+licence_url = "https://github.com/facebookresearch/MHR/blob/main/LICENSE"
+licence_evidence = "asset-page"
+credit = "MHR v1.2.2 common rig by Meta Platforms, Inc. and affiliates, Apache-2.0, https://github.com/facebookresearch/MHR"
+format = ["NPZ"]
+category = "characters"
+restyle = "heavy"
+use = "base"
+priority = "village-slice"
+notes = "The portrait build records the archive hash and modifications in art/blender/people/sources.toml."
+
+[[asset]]
+id = "mhr-lod1"
+name = "MHR v1.2.2 body level 1"
+author = "Meta Platforms, Inc. and affiliates"
+source_url = "https://github.com/facebookresearch/MHR"
+licence = "Apache-2.0"
+licence_url = "https://github.com/facebookresearch/MHR/blob/main/LICENSE"
+licence_evidence = "asset-page"
+credit = "MHR v1.2.2 body level 1 by Meta Platforms, Inc. and affiliates, Apache-2.0, https://github.com/facebookresearch/MHR"
+format = ["NPZ"]
+category = "characters"
+restyle = "heavy"
+use = "base"
+priority = "village-slice"
+notes = "The portrait build records the archive hash and modifications in art/blender/people/sources.toml."
+
+[[asset]]
 id = "quaternius-universal-base-characters"
 name = "Universal Base Characters"
 author = "Quaternius"

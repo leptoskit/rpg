@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "people"))
 sys.dont_write_bytecode = True
 
 STAGES = (
+    "hands",
     "fit",
     "warp",
     "eyes",
@@ -54,6 +55,7 @@ def main():
         "laugh": ["front", "landing"],
         "expressions": ["front"],
         "teeth": ["mouth"],
+        "hands": ["hand", "palm"],
         "laugh_clay": ["front", "three"],
     }.get(args.stage, ["front", "three", "side"])
     label = args.label or args.stage
@@ -81,7 +83,7 @@ def render(profile, args, d, views, pose, label):
     stage = args.stage
     sc = studio.new(args.samples)
     clay = studio.simple("Unpainted clay", (0.28, 0.28, 0.28), 0.62)
-    o, H, L, f, R, _joints, _indices, _weights, cameras, rest = model.build(
+    o, H, L, f, R, joints, _indices, _weights, cameras, rest = model.build(
         profile, clay, stage == "fit"
     )
     eye = L[36:48].mean(0)
@@ -104,12 +106,16 @@ def render(profile, args, d, views, pose, label):
             o.data.vertices.foreach_set("co", positions)
             o.data.update()
         studio.progression(profile, d)
-    if stage not in ("fit", "warp", "eyes"):
+    if stage == "hands":
+        import hands
+
+        hands.build(sc, o, joints)
+    elif stage not in ("fit", "warp", "eyes"):
         H, L = expression.pose(o, H, R, rest, pose)
         expression.mouth(H, f, profile, clay if stage == "laugh_clay" else None)
-    if stage not in ("fit", "warp", "laugh_clay"):
+    if stage not in ("hands", "fit", "warp", "laugh_clay"):
         eyes.portrait(sc, H, L, f, o)
-    else:
+    elif stage != "hands":
         for a, b, start, end in [
             (21451, 22221, 21496, 22296),
             (23021, 23791, 23094, 23894),
@@ -149,9 +155,9 @@ def render(profile, args, d, views, pose, label):
         o.data.attributes["part"].data.foreach_get("value", part)
         o.data.polygons.foreach_set("material_index", part)
         bpy.context.view_layer.update()
-        if stage != "teeth":
+        if stage not in ("hands", "teeth"):
             strands.sweat(sc, o)
-        if stage not in ("skin", "teeth"):
+        if stage not in ("hands", "skin", "teeth"):
             strands.brows(sc, o, L)
             if profile.BEARD:
                 strands.beard(sc, o, L)
@@ -159,6 +165,16 @@ def render(profile, args, d, views, pose, label):
                 strands.crown(sc, o, L)
             elif profile.HAIR is not None:
                 raise ValueError(profile.HAIR)
+    if stage == "hands":
+        import bmesh
+
+        section = bmesh.new()
+        section.from_mesh(o.data)
+        bmesh.ops.delete(
+            section, geom=[v for v in section.verts if v.co.x < 0.38], context="VERTS"
+        )
+        section.to_mesh(o.data)
+        section.free()
     for view in views:
         studio.shoot(
             profile, sc, eye, view, args.width, d / f"cycles_{label}_{view}.png"

@@ -106,6 +106,14 @@ def shoot(profile, sc, centre, view, px, out, light="soft"):
         cam.lens = dist * 36 * scale * 1000 / w
         cam.shift_x = (x + w / 2 - ex) / w
         cam.shift_y = (ey - y - h / 2) / w
+    if view in ("hand", "palm"):
+        target = Vector(sc["hand_centre"])
+        back = Vector(sc["hand_axis"]) * (1 if view == "hand" else -1)
+        back = (back + Vector((0.08, -0.13, 0.04))).normalized()
+        co.location = target + back * 0.76
+        aim(co, target)
+        right = co.rotation_euler.to_matrix().col[0]
+        cam.lens = 36 * 0.76 / 0.267
     sc.camera = co
     soft = area(
         sc,
@@ -192,7 +200,7 @@ def sheet(profile, art, stage, views, px, overlay=False):
         raw = d / f"cycles_{stage}_{view}.png"
         crop = [
             "(",
-            str(target),
+            str(art / "targets" / profile.WORK if view in ("hand", "palm") else target),
             "-crop",
             f"{w}x{h}+{x}+{y}",
             "+repage",
