@@ -9,12 +9,20 @@ from pathlib import Path
 
 import handover
 
+ENGINE_FILE_LIMIT = 128 * 1024 * 1024
+
 
 def inspect(path):
     with path.open("rb") as f:
         magic, version, size, length, kind = struct.unpack("<4sIIII", f.read(20))
         if (magic, version, size, kind) != (b"glTF", 2, path.stat().st_size, 0x4E4F534A):
             raise ValueError(f"Bad GLB header: {path}")
+        if size > ENGINE_FILE_LIMIT:
+            print(
+                f"Warning: {path.name} ({size:,} bytes) exceeds the engine's 128 MiB file limit. "
+                "Keep it for Blender checks and build with --shared for the engine.",
+                file=sys.stderr,
+            )
         document = json.loads(f.read(length))
     nodes = {n["name"]: n for n in document["nodes"]}
     if handover.SPECULAR_EXTENSION not in document.get("extensionsUsed", []):
@@ -84,6 +92,8 @@ def inspect(path):
             mat = document["materials"][primitive["material"]]
             if mat["normalTexture"].get("texCoord") != 1 or mat["extras"]["ground"]["mask"] != "landing_mask.ktx2":
                 raise ValueError("Missing tile normal or surface mask")
+            if any(mat["extras"]["ground"].get(k) != v for k, v in handover.GROUND_RESPONSE.items()):
+                raise ValueError(f"Wrong dry or wet terms on {mat['name']}")
             if sum(document["accessors"][p["indices"]]["count"] // 3 for p in ground["primitives"]) > tile_limit:
                 raise ValueError(f"Tile exceeds {tile_limit:,} triangles at level {level}")
 

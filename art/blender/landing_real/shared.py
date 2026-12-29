@@ -16,7 +16,7 @@ import texture_mips
 
 # The dry ground layer already contains both of the fallback material maps.
 # B of the surface is soak, so turn off metallic in the ordinary glTF slot.
-GROUND = {"compacted_diff": "dry_clay_colour", "red_dirt_mud_01_arm_4k": "dry_clay_surface"}
+GROUND = {"compacted_diff": "dry_clay_colour", "dry_clay_arm": "dry_clay_surface"}
 
 
 def separate(source, dest, store_image):

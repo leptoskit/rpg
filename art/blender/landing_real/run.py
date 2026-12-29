@@ -147,20 +147,20 @@ def main():
             env={**os.environ, "OPENBLAS_NUM_THREADS": "4", "VECLIB_MAXIMUM_THREADS": "4", "OMP_NUM_THREADS": "4"},
         )
 
-    blender("sky.py")
-    if not args.reuse_terrain:
-        blender("terrain.py")
-    else:
+    if args.reuse_terrain:
         meta = json.loads((out / "ground.json").read_text())
-        if meta.get("specular") != handover.SPECULAR:
-            meta["specular"] = handover.SPECULAR
-            (out / "ground.json").write_text(json.dumps(meta, indent=2) + "\n")
+        if any(meta.get(k) != v for k, v in handover.GROUND_RESPONSE.items()):
+            raise ValueError("Ground material changed. Run without --reuse-terrain to rebake the roughness maps.")
         for key in [
+            "dry_clay_arm.png",
             meta["mask"],
             *[f"{layer}_{kind}.ktx2" for layer in meta["layers"] for kind in ("colour", "normal", "surface")],
         ]:
             if not (out / key).is_file():
                 raise FileNotFoundError(out / key)
+    blender("sky.py")
+    if not args.reuse_terrain:
+        blender("terrain.py")
     for level in (3, 2, 1):
         blender("build.py", "--only-model", "--level", str(level))
     blender(

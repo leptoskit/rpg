@@ -61,9 +61,11 @@ In the original model, `landing_ground` has a second vertex colour, `wet` (`COLO
 
 ### Matching the Landing's light
 
+**Load `shared/look.json` for level 0 in the engine.** Build it with [`--shared`](../art/readme.md#the-landing). Its model references the textures beside it. The self-contained `landing_lod0.glb` includes the lossless 4K dry surface map and exceeds the engine's 128 MiB limit per file. Keep that copy for Blender checks.
+
 Compare indirect light with the unlabelled `cycles_wide_honest.png`. The approved art reference lifts the clay colour returned to indirect diffuse rays by (3.12, 2.58, 1.97), clamped to one. The honest reference bypasses the lift. Both use the same camera, sky, sun and exposure. Keep the lighting correction out of the ground maps.
 
-Use `ground.json` for the clay's specular strength. Interpolate from 0.034 dry to 0.65 wet with wetness squared. The glTF fallback uses the dry value. Thatch and leaves give up some of their reflected light to transmission. The export records the remaining fraction in `KHR_materials_specular`.
+The [ground values](engine-steps.md#the-grounds-masks-and-layers) are in `ground.json` and each material's `extras.ground`. Interpolate specular strength from 0.034 dry to 0.65 wet with wetness squared. The glTF fallback uses the dry value. Thatch and leaves give up some of their reflected light to transmission. The export records the remaining fraction in `KHR_materials_specular`.
 
 ### What moves at the Landing
 

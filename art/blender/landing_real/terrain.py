@@ -14,13 +14,13 @@ sys.path[:0] = [str(HERE), str(HERE.parent), str(HERE.parents[1])]
 import layout
 import materials
 from bank import PRINTS, Bank, press, tile_name
-from handover import SPECULAR
+from handover import GROUND_RESPONSE
 from kit import smoothstep
 from texture_mips import from_srgb, to_srgb
 
 LAYERS = ["dry_clay", "damp_clay", "wet_silt"]
 ORIGIN = [-18, 5]
-GROUND = {"mask": "landing_mask.ktx2", "origin_xz": ORIGIN, "size_m": 40, "layers": LAYERS}
+GROUND = {"mask": "landing_mask.ktx2", "origin_xz": ORIGIN, "size_m": 40, "layers": LAYERS, **GROUND_RESPONSE}
 
 
 def png(file, values):
@@ -47,6 +47,13 @@ def repeat(out):
         v = image.get_pixels(oiio.FLOAT)[:, :, :3]
         if kind == "diff":
             v = from_srgb(v)
+        if kind == "arm":
+            # Mix the scan once, before downsampling. The 4K glTF fallback
+            # and every tiled layer then store the same dry roughness in G.
+            v[..., 1] = (1 - materials.DRY_MIX) * v[..., 1] + materials.DRY_MIX * materials.DRY_TARGET
+            if key == materials.CLAY:
+                v[..., 2] = 0  # Clay is a dielectric in the fallback.
+                png(out / "dry_clay_arm.png", v)
         return v.reshape(2048, 2, 2048, 2, -1).mean(axis=(1, 3))
 
     for kind, suffix in [("diff", "colour"), ("nor_gl", "normal"), ("arm", "surface")]:
@@ -67,7 +74,6 @@ def repeat(out):
                 normal /= np.linalg.norm(normal, axis=2, keepdims=True).clip(1e-6)
                 data = 0.5 + 0.5 * normal
             if kind == "arm":
-                data[:, :, 1] = 0.65 + 0.28 * data[:, :, 1]
                 data[:, :, 2] = [0.73, 0.56, 0.34][i]
             png(out / f"{LAYERS[i]}_{suffix}.png", data)
     print("Three 2048 dry reference layers", flush=True)
@@ -142,7 +148,7 @@ def bake(out):
             file = folder / f"{name}_normal.png"
             png(file, tile_normal(bank, x, y, size))
             tiles.append({"node": name, "origin_xz": [x, -y], "size": size, "normal": str(file.relative_to(out))})
-    meta = {**GROUND, "specular": SPECULAR, "width_m": 4, "tiles": tiles}
+    meta = {**GROUND, "width_m": 4, "tiles": tiles}
     (out / "ground.json").write_text(json.dumps(meta, indent=2) + "\n")
     print("Baked", len(tiles), "tile normals", flush=True)
 

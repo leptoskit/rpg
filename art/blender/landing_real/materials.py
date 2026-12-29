@@ -8,13 +8,15 @@ import clay
 import numpy as np
 import OpenImageIO as oiio
 import scene
-from handover import SPECULAR, TRANSLUCENCY
+from handover import SPECULAR, TRANSLUCENCY, WET_COLOUR, WET_ROUGHNESS
 
 CLAY = "red_dirt_mud_01"
 MUD = "brown_mud_02"
 BARK = "tree_bark_03"
 WOOD = "rough_wood"
 HULL = "adze"
+DRY_MIX = 0.75
+DRY_TARGET = 0.75
 
 
 def scan_path(out, key, kind):
@@ -132,11 +134,11 @@ def material(name, out=None, key=None, rough=0.7):
         if key == HULL:
             grain = mix(tree, grain, (0.19, 0.19, 0.19, 1), attribute(tree, "hull_wet"))
         if key == CLAY:
-            grain = mix(tree, grain, (0.75, 0.75, 0.75, 1), 0.75)
-            grain = mix(tree, grain, (0.258, 0.258, 0.258, 1), wet)
+            grain = mix(tree, grain, (DRY_TARGET,) * 3 + (1,), DRY_MIX)
+            grain = mix(tree, grain, (WET_ROUGHNESS,) * 3 + (1,), wet)
             shader.inputs["Specular IOR Level"].default_value = 0.48
             # Wet, mud and wear remain separate from albedo in the GLB.
-            base = mix(tree, base, mix(tree, base, (0.77, 0.72, 0.65, 1), 1, "MULTIPLY"), wet)
+            base = mix(tree, base, mix(tree, base, (*WET_COLOUR, 1), 1, "MULTIPLY"), wet)
             # Warm return from sunlit red clay beneath the eaves. Limit the
             # lift to indirect diffuse paths. The bench gets the same sun,
             # camera and sky and a dry base layer for its own lighting.

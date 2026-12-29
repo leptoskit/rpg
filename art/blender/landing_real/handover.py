@@ -23,6 +23,9 @@ SUN_COLOUR = (1.0, 0.652, 0.262)
 SUN_POWER = 11.55
 SKY_POWER = 1.94
 SPECULAR = {"dry": 0.034, "wet": 0.65}
+WET_ROUGHNESS = 0.258
+WET_COLOUR = [0.77, 0.72, 0.65]
+GROUND_RESPONSE = {"specular": SPECULAR, "wet_roughness": WET_ROUGHNESS, "wet_colour": WET_COLOUR}
 TRANSLUCENCY = {"spent leaves": 0.12, "dried palm": 0.395, "dry litter": 0.16, "wax leaf": 0.65, "backlit leaves": 0.42}
 SPECULAR_EXTENSION = "KHR_materials_specular"
 

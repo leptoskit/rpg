@@ -34,11 +34,17 @@ The plain Cycles images keep every pixel for colour comparisons. The labelled co
 
 Use `cycles_wide_honest.png` to judge bounced light. The art reference warms the underside of the shelter by multiplying clay colour on **indirect diffuse rays only** by (3.12, 2.58, 1.97), clamped to one. The honest frame bypasses that multiplication, with identical sun, sky, camera, view transform and exposure. Neither the multiplier nor any baked lighting goes into the engine maps.
 
-In `ground.json`, interpolate `specular.dry` (0.034) to `specular.wet` (0.65) by the **square** of wetness. These are the proportions of the glossy shader mixed into diffuse clay. The plain glTF material carries the dry value in `KHR_materials_specular.specularFactor`. Thatch, green leaves, fallen leaves and wrack export the share left after their translucent lobe. The creek and pool shaders are Cycles references only.
+The [ground material](../docs/engine-steps.md#the-grounds-masks-and-layers) uses the same wet response in `ground.json` and on every tile in `extras.ground`. Green already holds dry roughness in both the embedded 4K texture and the three shared layers. Mix roughness and colour by wetness, specular strength by wetness squared. Rebuild older bakes once without `--reuse-terrain` to get these maps.
+
+The plain glTF material carries the dry value in `KHR_materials_specular.specularFactor`. Thatch, green leaves, fallen leaves and wrack export the share left after their translucent lobe. The creek and pool shaders are Cycles references only.
+
+To reuse these modules from a sibling Blender script, put `art/blender/landing_real` and `art/blender` on `sys.path` in that order, as [build.py](blender/landing_real/build.py) does. Import `geometry`, `materials` and `frame` for meshes, surfaces and lighting. Use `handover.GROUND_RESPONSE` for the wet values and supply the new place's own mask, layers and bounds. Importing `sky` leaves the scene intact. Call `sky.bake(out)` only in a disposable scene because it resets Blender.
 
 ### Shared delivery
 
-Use `shared/look.json` with a loader that resolves sibling files. The four meshopt GLBs reuse one set of BC textures. The six tiles close to a foot or hand get 1024² normals and the other 74 get 256². The three wood sets stay at 2048² because the stool, poles and canoe all come close to the player. Leaves, nets and thatch use opaque geometry. The look bench can read both this set and the self-contained models in the parent folder.
+**Use `shared/look.json` for engine level 0.** The self-contained level 0 with its lossless 4K surface map exceeds the engine's 128 MiB per-file limit. The export warns and keeps it for Blender checks. Self-contained levels 1–3 still fit.
+
+The four meshopt GLBs reuse one set of BC textures beside them. The six tiles close to a foot or hand get 1024² normals and the other 74 get 256². The three wood sets stay at 2048² because the stool, poles and canoe all come close to the player. Leaves, nets and thatch use opaque geometry.
 
 `shared/sizes.json` counts each level with its textures, sky, ground and camera descriptions. Select the level in the loader when measuring a level other than the default. Each resource is compressed independently with zstd and decoded to check it. The GPU estimate counts BC mip blocks, 48-byte vertices and 32-bit indices. It excludes render targets, lighting resources, instance data, allocator overhead and characters.
 

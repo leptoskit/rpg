@@ -155,11 +155,24 @@ The art follows this table, and step 3 reads it. It replaces the vertex colours 
 | `<layer>_surface` | BC7, linear | Red occlusion, green roughness **when dry**, blue how much water it soaks up. Never metal |
 
 - **Nothing is darkened for water in the art:** not the colour, not the vertex colour, not the roughness. The engine does it from red. Lighten a scan that was taken wet. Vertex colour is white, or variation that has nothing to do with water.
-- **At full wetness the engine starts from the Landing's own Cycles material:** colour × 0.77, 0.72, 0.65, and roughness 0.258.
-- **Dry clay hardly shines.** In Cycles its glossy layer counts for 0.034 when dry and 0.65 when wet, mixed by wetness squared. The engine needs the same as a specular strength, on F0 and F90 alike. Without it, the low sun's shine on the Landing's path is 32 times too strong, and the clay looks like pale concrete (**run**).
-- **Relief finer than the mesh,** such as the rim of a print, goes in each tile's ordinary normal map, on `TEXCOORD_1`, 0 to 1 across the tile: 1,024 pixels within reach, 256 beyond. It must be in tangent space. The Landing bakes world space today, which the engine cannot read.
-- **The material names them** in glTF `extras`: `{"ground": {"mask": "landing_mask.ktx2", "origin_xz": […], "size_m": 40, "layers": ["dry_clay", "damp_clay", "wet_silt"]}}`. The files sit beside the model.
+- **Dry roughness is already in green.** The bake uses `0.25 × scan.G + 0.5625` for all three layers and the standalone glTF. Apply that formula only when baking.
+- **Use the same wet response on all three layers**, including silt. With red wetness in [0, 1], interpolate linear colour towards dry colour × `wet_colour` and roughness towards `wet_roughness`. Blue in the surface map is reserved for later absorption. Apply standing water from mask alpha separately.
+- **Dry clay hardly shines.** Interpolate `specular.dry` to `specular.wet` by wetness squared. Scale F0 and F90 alike. This replaces the fallback `KHR_materials_specular.specularFactor` of 0.034. Without this weight the low sun's shine on the Landing's path is 32 times too strong, and the clay looks like pale concrete (**run**).
+- **Relief finer than the mesh**, such as the rim of a print, goes in each tile's tangent-space normal map on `TEXCOORD_1`, 0 to 1 across the tile. The Landing uses 1,024 pixels within reach and 256 beyond.
 - **It fits:** 53 MB for the mask and three layers, and four more textures in the shader, 14 of 16.
+- **Each ground material** carries the following fields in glTF `extras.ground`. The same keys sit at the top level of `ground.json` beside the model.
+
+```json
+{
+  "mask": "landing_mask.ktx2",
+  "origin_xz": [-18, 5],
+  "size_m": 40,
+  "layers": ["dry_clay", "damp_clay", "wet_silt"],
+  "specular": { "dry": 0.034, "wet": 0.65 },
+  "wet_roughness": 0.258,
+  "wet_colour": [0.77, 0.72, 0.65]
+}
+```
 
 ### Triangles for each view
 
