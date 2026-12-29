@@ -1,7 +1,7 @@
 //! Scenes: who says what, what the player picks, and what changes.
 
 use crate::condition::Condition;
-use crate::{Carried, Content, Event, Order, Playing, State};
+use crate::{Carried, Character, Content, Event, Order, Playing, Prompt, State, TimeOfDay};
 
 /// Something that plays once, when its conditions are true.
 #[derive(Clone, Debug)]
@@ -15,17 +15,13 @@ pub(crate) struct Scene {
     pub(crate) beats: Vec<Beat>,
 }
 
-/// One step of a scene. Lines, choices and pauses take time and have an id.
-/// The rest happen at once.
+/// One step of a scene. Lines, choices and waits take time and have an id. The
+/// rest happen at once, and a [`crate::verb::Verb`] can do those too.
 #[derive(Clone, Debug)]
 pub(crate) enum Beat {
     Line(Line),
     Choice(Choice),
-    /// He has to stand still, with the scene's conditions true, for this long.
-    HoldStill {
-        id: String,
-        ticks: u32,
-    },
+    Wait(Wait),
     Quest {
         quest: String,
         step: String,
@@ -35,8 +31,21 @@ pub(crate) enum Beat {
     Take(String),
     Order {
         who: String,
+        /// Where they come in, if they are not here yet.
+        enters: Option<String>,
         order: Order,
     },
+    /// Something is different now.
+    Becomes {
+        on: String,
+        is: String,
+    },
+    /// There is a sound to hear, and somewhere to look for it.
+    Hear {
+        from: String,
+        sound: String,
+    },
+    Light(TimeOfDay),
     /// Carry on from another beat. This is how branches rejoin.
     Jump(usize),
 }
@@ -56,29 +65,67 @@ pub struct Line {
     pub(crate) ticks: u32,
 }
 
-/// The player has to look at one of these and press the button.
+/// The player has to pick one, for as long as it takes.
 #[derive(Clone, Debug)]
 pub(crate) struct Choice {
     pub(crate) id: String,
+    /// The words by the button, or above the list.
     pub(crate) prompt: String,
-    /// The things that pick each option, and the beat it starts at.
-    pub(crate) options: Vec<(Vec<String>, usize)>,
+    pub(crate) options: Vec<Pick>,
+}
+
+/// One option of a choice.
+#[derive(Clone, Debug)]
+pub(crate) struct Pick {
+    /// Looking at any of these picks it. An option in words has its own id here.
+    pub(crate) ids: Vec<String>,
+    /// What it says in the list. `None` when he picks by looking.
+    pub(crate) words: Option<String>,
+    /// The beat it starts at.
+    pub(crate) first: usize,
+}
+
+/// Nothing more is said until the world is a certain way.
+///
+/// This one beat is a pause, a held button, a turned head, a slow walker and a
+/// boy who has to stand still, depending on what it waits for.
+#[derive(Clone, Debug)]
+pub(crate) struct Wait {
+    pub(crate) id: String,
+    pub(crate) until: Vec<Condition>,
+    /// How long it has to stay that way.
+    pub(crate) ticks: u32,
+    /// Whether he can walk, even in a scene that holds him.
+    pub(crate) free: bool,
 }
 
 impl Choice {
     /// Everything that can be picked.
-    pub(crate) fn things(&self) -> impl Iterator<Item = &str> {
-        self.options.iter().flat_map(|(look, _)| look).map(String::as_str)
+    pub(crate) fn ids(&self) -> impl Iterator<Item = &str> {
+        self.options.iter().flat_map(|option| &option.ids).map(String::as_str)
+    }
+
+    /// Whether it is a list of words, and not things to look at.
+    pub(crate) fn is_a_list(&self) -> bool {
+        self.options.iter().any(|option| option.words.is_some())
     }
 }
 
 impl Beat {
+    /// The ids of options that are only words. Those to look at are the map's.
+    pub(crate) fn options_in_words(&self) -> Vec<&str> {
+        match self {
+            Self::Choice(choice) if choice.is_a_list() => choice.ids().collect(),
+            _ => Vec::new(),
+        }
+    }
+
     /// The id, for beats that take time.
     pub(crate) fn id(&self) -> Option<&str> {
         match self {
             Self::Line(line) => Some(&line.id),
             Self::Choice(choice) => Some(&choice.id),
-            Self::HoldStill { id, .. } => Some(id),
+            Self::Wait(wait) => Some(&wait.id),
             _ => None,
         }
     }
@@ -87,7 +134,7 @@ impl Beat {
     pub(crate) fn ticks(&self) -> u32 {
         match self {
             Self::Line(line) => line.ticks,
-            Self::HoldStill { ticks, .. } => *ticks,
+            Self::Wait(wait) => wait.ticks,
             _ => 0,
         }
     }
@@ -105,7 +152,7 @@ impl Scene {
 
     /// Whether everything in it happens at once, so that it can run while
     /// somebody else is talking.
-    fn is_instant(&self) -> bool {
+    pub(crate) fn is_instant(&self) -> bool {
         self.beats.iter().all(|beat| beat.id().is_none())
     }
 }
@@ -133,7 +180,38 @@ impl State {
     #[must_use]
     pub fn is_held(&self, content: &Content) -> bool {
         self.now_playing(content)
-            .is_some_and(|(scene, at)| scene.holds && !matches!(scene.beats[at], Beat::HoldStill { .. }))
+            .is_some_and(|(scene, at)| scene.holds && !matches!(&scene.beats[at], Beat::Wait(Wait { free: true, .. })))
+    }
+
+    /// What the button picks: the current line of a list, or what he looks at.
+    pub(crate) fn choice_prompt(&self, content: &Content, choice: &Choice) -> Option<Prompt> {
+        let (picked, text) = if choice.is_a_list() {
+            let current = choice.options.get(self.scene.as_ref()?.current)?;
+
+            (current.ids.first()?.as_str(), current.words.as_ref()?)
+        } else {
+            (self.looking_at(content, crate::HERO)?, &choice.prompt)
+        };
+
+        choice.ids().any(|id| id == picked).then(|| Prompt {
+            id: picked.to_owned(),
+            verb: "choose".to_owned(),
+            text: text.clone(),
+            target: picked.to_owned(),
+            hold_ticks: 0,
+        })
+    }
+
+    pub(crate) fn pick(&mut self, content: &Content, id: &str, events: &mut Vec<Event>) -> Result<(), String> {
+        let (scene, _) = self.now_playing(content).ok_or("no scene is playing")?;
+        let choice = self.choice(content).ok_or("there is nothing to choose")?;
+        let option = choice.options.iter().find(|option| option.ids.iter().any(|known| known == id));
+        let first = option.ok_or("that is not one of the options")?.first;
+
+        events.push(Event::Chose { choice: choice.id.clone(), picked: id.to_owned() });
+        self.run_scene(content, scene, first, events);
+
+        Ok(())
     }
 
     /// Moves the current scene on, then starts any whose time has come.
@@ -150,12 +228,7 @@ impl State {
             }
 
             events.push(Event::SceneStarted { scene: scene.id.clone() });
-
-            if scene.holds {
-                self.hero_mut().going = None;
-            }
-
-            self.run_scene(scene, 0, events);
+            self.run_scene(content, scene, 0, events);
         }
     }
 
@@ -165,43 +238,56 @@ impl State {
         };
 
         let beat = &scene.beats[at];
-        let is_moving = self.hero().going.is_some();
+        let could_leave = matches!(beat, Beat::Wait(_) | Beat::Choice(_)) && !self.is_held(content);
 
-        if matches!(beat, Beat::HoldStill { .. }) && !scene.is_wanted(self, content) {
+        // He was free to go, and went. It starts again when he comes back.
+        if could_leave && !scene.is_wanted(self, content) {
             self.scene = None;
             events.push(Event::SceneBroken { scene: scene.id.clone() });
             return;
         }
 
+        let is_as_it_should_be = match beat {
+            Beat::Choice(_) => return,
+            Beat::Wait(wait) => wait.until.iter().all(|condition| condition.holds(self, content)),
+            _ => true,
+        };
+
         let Some(playing) = &mut self.scene else {
             return;
         };
 
-        match beat {
-            Beat::Choice(_) => return,
-            Beat::HoldStill { ticks, .. } if is_moving => playing.ticks_left = *ticks,
-            _ => playing.ticks_left = playing.ticks_left.saturating_sub(1),
+        if !is_as_it_should_be {
+            playing.ticks_left = beat.ticks();
+            return;
         }
 
+        playing.ticks_left = playing.ticks_left.saturating_sub(1);
+
         if playing.ticks_left == 0 {
-            self.run_scene(scene, at + 1, events);
+            self.run_scene(content, scene, at + 1, events);
         }
     }
 
     /// Plays a scene from one of its beats up to the next that takes time, or
     /// to the end.
-    pub(crate) fn run_scene(&mut self, scene: &Scene, from: usize, events: &mut Vec<Event>) {
+    fn run_scene(&mut self, content: &Content, scene: &Scene, from: usize, events: &mut Vec<Event>) {
         let mut next = from;
 
         while let Some(beat) = scene.beats.get(next) {
             if let Some(id) = beat.id() {
-                self.scene = Some(Playing { scene: scene.id.clone(), at: id.to_owned(), ticks_left: beat.ticks() });
+                self.scene = Some(Playing::new(&scene.id, id, beat.ticks()));
                 events.extend(announce(beat));
+
+                if self.is_held(content) {
+                    self.hero_mut().going = None;
+                }
+
                 return;
             }
 
             next = if let Beat::Jump(to) = beat { *to } else { next + 1 };
-            self.do_beat(beat, events);
+            self.do_beat(content, beat, events);
         }
 
         // An instant scene can end while another is still being spoken.
@@ -214,7 +300,7 @@ impl State {
     }
 
     /// Does one of the beats that happen at once.
-    fn do_beat(&mut self, beat: &Beat, events: &mut Vec<Event>) {
+    pub(crate) fn do_beat(&mut self, content: &Content, beat: &Beat, events: &mut Vec<Event>) {
         match beat {
             Beat::Quest { quest, step } => {
                 self.quests.insert(quest.clone(), step.clone());
@@ -232,20 +318,49 @@ impl State {
                 self.hero_mut().carrying.retain(|carried| carried.item != *item);
                 events.push(Event::Lost { item: item.clone() });
             }
-            Beat::Order { who, order } => self.give_order(who, order, events),
-            Beat::Line(_) | Beat::Choice(_) | Beat::HoldStill { .. } | Beat::Jump(_) => {}
+            Beat::Order { who, enters, order } => self.give_order(content, who, enters.as_deref(), order, events),
+            Beat::Becomes { on, is } => {
+                self.change(on, Some(is.clone()));
+                events.push(Event::Became { on: on.clone(), is: is.clone() });
+            }
+            Beat::Hear { from, sound } => events.push(Event::Heard { from: from.clone(), sound: sound.clone() }),
+            Beat::Light(time) => {
+                self.time_of_day = *time;
+                events.push(Event::LightChanged { to: *time });
+            }
+            Beat::Line(_) | Beat::Choice(_) | Beat::Wait(_) | Beat::Jump(_) => {}
         }
     }
 
-    /// A scenario may leave people out, and then nobody hears the order.
-    fn give_order(&mut self, who: &str, order: &Order, events: &mut Vec<Event>) {
+    /// A scenario may leave people out. Then nobody hears the order, unless it
+    /// says where they come in. If that is somewhere along the route, they have
+    /// already walked that far.
+    fn give_order(
+        &mut self,
+        content: &Content,
+        who: &str,
+        enters: Option<&str>,
+        order: &Order,
+        events: &mut Vec<Event>,
+    ) {
+        let mut order = order.clone();
+        let entrance = enters.and_then(|spot| Some((spot, content.place(self).spots.get(spot)?.at)));
+
+        if let Some((spot, at)) = entrance.filter(|_| !self.cast.contains_key(who)) {
+            let walked = order.route.iter().position(|on_the_way| on_the_way == spot).map_or(0, |index| index + 1);
+
+            order.route.drain(..walked);
+            self.cast.insert(who.to_owned(), Character::standing_at(at));
+        }
+
         let Some(person) = self.cast.get_mut(who) else {
             return;
         };
 
-        person.going = None;
-        person.order = Some(order.clone());
         events.push(Event::Ordered { who: who.to_owned(), doing: order.doing.clone(), why: order.why.clone() });
+        person.going = None;
+        person.order = Some(order);
+        person.look_when_there();
     }
 }
 
@@ -256,7 +371,7 @@ fn announce(beat: &Beat) -> Option<Event> {
         Beat::Choice(choice) => Some(Event::ChoiceOffered {
             choice: choice.id.clone(),
             prompt: choice.prompt.clone(),
-            options: choice.things().map(str::to_owned).collect(),
+            options: choice.ids().map(str::to_owned).collect(),
         }),
         _ => None,
     }

@@ -52,6 +52,55 @@ fn walking_up_to_them_leaves_them_open() {
     assert_eq!(open_leaves(&game), 5);
 }
 
+/// Real ones do this too.
+#[test]
+fn anything_that_touches_one_shuts_them_all_even_at_a_walk() {
+    let content = content();
+    let mut game = alone_at_the_spring(&content);
+    // Straight at a leaf, and on through it.
+    act(&mut game, &content, "walk to 148.2,153.6");
+    wait_until(&mut game, &content, "not open leaf_patch");
+    let distance = game.state.distance(&content, "hero", "leaf_patch").expect("a distance");
+
+    assert!((0.3..0.35).contains(&distance), "they shut at {distance} m");
+    assert_eq!(open_leaves(&game), 0);
+
+    // Standing on one is touching it, for as long as he stands there.
+    wait_until(&mut game, &content, "still hero 20");
+    assert_eq!(open_leaves(&game), 0);
+}
+
+/// Every way in to every leaf, with room to spare.
+#[test]
+fn nobody_touches_a_leaf_by_walking_up_and_lifting_one() {
+    let content = content();
+
+    for (x, y) in [(143, 152), (143, 158), (147, 149), (152, 150), (154, 154), (148, 160)] {
+        let mut game = alone_at_the_spring(&content);
+        game.state.cast.get_mut("hero").expect("the boy").at = rpg_core::Vec3::new(x.into(), y.into(), 0.0);
+
+        for left in (0..6).rev() {
+            act(&mut game, &content, "walk to leaf_patch");
+            game.state.quests.insert("q1".to_owned(), "fetch".to_owned());
+            wait_until(&mut game, &content, "still hero 0");
+            act(&mut game, &content, "use");
+
+            assert_eq!(open_leaves(&game), left, "from {x}, {y}: {:?}", game.state.plants);
+            assert!(is(&game, &content, "not startled hero leaf_patch 1"), "from {x}, {y}");
+        }
+    }
+}
+
+#[test]
+fn a_leaf_in_his_hands_is_not_touched_by_his_hands() {
+    let content = content();
+    let mut game = scenario("quest1-carrying", &content);
+    act(&mut game, &content, "walk to path_bend");
+    wait_until(&mut game, &content, "still hero 3");
+
+    assert!(is(&game, &content, "open shy_leaf"));
+}
+
 #[test]
 fn they_open_one_at_a_time_after_six_still_seconds() {
     let content = content();

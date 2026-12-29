@@ -1,8 +1,6 @@
 # Quest 1: The Shy Leaf. The story, and why each scene is there, is in docs/story/prologue.md.
 #
-# A scene starts when everything in `when` is true, and plays once. Its beats run from top to
-# bottom. An option's beats run, and then the scene carries on below the choice, so branches
-# always rejoin. A scene with `holds = true` keeps the boy where he is: he can only look.
+# How to write scenes and verbs is in .agents/skills/scenario-testing/SKILL.md.
 #
 # Never reuse or renumber a line id: it is the name of the recorded voice.
 # Run `rpg check` after every change.
@@ -33,6 +31,8 @@ beats = [
   { line = "Q1-010", who = "nkoyo", says = "Your turn, Etebom.", how = "patient" },
   { line = "Q1-020", who = "etebom", says = "I know whose turn it is." },
   { line = "Q1-030", who = "nkoyo", says = "It has been your turn since that goat was young." },
+  # She has heard enough. She has to be at the spring before the fastest boy there is, at a trot.
+  { order = "goat", route = ["shed_turn", "path_bend", "fern_bank"], pace = "trot", doing = "trotting off up the spring path", why = "The goats are nervous today, and nobody will say why." },
   { line = "Q1-040", who = "etebom", says = "A good move is like a yam. You don't pull it up early." },
   # Three pits glow as the player looks at them.
   { choice = "q1_first_pit", prompt = "Say it.", options = [
@@ -54,7 +54,6 @@ beats = [
   { line = "Q1-130", who = "etebom", says = "The shy leaf. It shuts its hands if you rush at it." },
   { line = "Q1-140", who = "etebom", says = "Bring me one that is still open." },
   { line = "Q1-145", who = "nkoyo", says = "And come straight back. The goats are nervous today." },
-  { order = "goat", route = ["shed_corner", "shed_turn", "path_bend", "fern_bank"], pace = "run", doing = "bolting for the spring", why = "The goats are nervous today, and nobody will say why." },
   { line = "Q1-150", who = "hero", says = "What if it closes?" },
   { line = "Q1-160", who = "etebom", says = "Then you rushed." },
   { line = "Q1-170", who = "nkoyo", says = "The spring? That is far, for a knee." },
@@ -63,6 +62,13 @@ beats = [
 ]
 
 # ---------------------------------------------------------------- Scene 2: the spring
+
+[[verb]]
+id = "lift_a_leaf"
+on = "leaf_patch"
+verb = "take"
+prompt = "Lift one."
+when = ["quest q1 fetch"]
 
 # The first time he frightens them.
 [[scene]]
@@ -80,25 +86,39 @@ beats = [
   { line = "Q1-210", who = "hero", says = "Sorry. Sorry, sorry, sorry.", how = "backing away on tiptoe" },
 ]
 
-# He has nearly reached a leaf at a walk, so the goat goes straight through them.
+# The goat strolls straight through the leaves, once, before he can lift one. There are two
+# moments for it, and she takes whichever comes first.
+#
+# He is nearly there at a walk. From here he needs two seconds to reach a leaf, and she
+# needs one and a half to touch one.
 [[scene]]
 id = "q1_goat_comes_through"
-when = ["quest q1 fetch", "near hero leaf_patch 3.5", "open leaf_patch", "pace hero walk"]
+when = ["quest q1 fetch", "near hero leaf_patch 4.5", "open leaf_patch", "not pace hero run", "not done q1_goat_will_not_wait"]
 beats = [
-  { order = "goat", route = ["through_the_leaves", "far_bank"], pace = "run", doing = "trotting straight through the shy leaves", why = "The best grass is always on the other side." },
+  { order = "goat", route = ["through_the_leaves"], doing = "strolling into the shy leaves as if she owned them", why = "The best grass is always on the other side." },
 ]
 
+# Or he ran, they shut, and now he is being very good. In another moment they would open.
+[[scene]]
+id = "q1_goat_will_not_wait"
+when = ["quest q1 fetch", "near hero leaf_patch 4.5", "not open leaf_patch", "still hero 3", "not done q1_goat_comes_through"]
+beats = [
+  { order = "goat", route = ["through_the_leaves"], doing = "strolling into the shy leaves as if she owned them", why = "The best grass is always on the other side." },
+]
+
+# She stands in the middle of them until he has finished. Then she goes, in her own time.
 [[scene]]
 id = "q1_the_goat_did_it"
-when = ["quest q1 fetch", "startled goat leaf_patch 1"]
+when = ["quest q1 fetch", "near goat leaf_patch 0.35"]
 beats = [
   { line = "Q1-220", who = "hero", says = "No. No! We were nearly friends!" },
+  { order = "goat", route = ["far_bank"], pace = "trot", doing = "trotting off, still chewing", why = "There was nothing there but hands." },
 ]
 
 # Stand still. They open, one at a time. Walk in.
 [[scene]]
 id = "q1_only_me"
-when = ["quest q1 fetch", "startled goat leaf_patch 1", "open leaf_patch", "near hero leaf_patch 3", "pace hero walk"]
+when = ["quest q1 fetch", "done q1_the_goat_did_it", "open leaf_patch", "near hero leaf_patch 3", "pace hero walk"]
 beats = [
   { line = "Q1-230", who = "hero", says = "It's only me.", how = "a whisper" },
 ]
@@ -143,7 +163,7 @@ beats = [
   { line = "Q1-410", who = "etebom", says = "So soon?", how = "dismay" },
   { line = "Q1-420", who = "hero", says = "I got it. And it's open. Look!" },
   # He can move here. If he rushes, the leaf shuts and the scene has to start again.
-  { hold_still = "q1_show_the_leaf", seconds = 2 },
+  { wait = "q1_show_the_leaf", until = ["still hero 0"], seconds = 2, free = true },
   { take = "shy_leaf" },
   { line = "Q1-430", who = "nkoyo", says = "Let me see. This is for a sore stomach.", how = "sniffs it" },
   { line = "Q1-435", who = "nkoyo", says = "I'll keep two. There is a lot of sore stomach about." },

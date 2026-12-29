@@ -1,99 +1,153 @@
-//! A player made of a few rules, to prove that the quest can be finished.
+//! A player made of a few rules, to prove that the quests can be finished.
 //!
 //! It gets the same [`State`] a person sees and answers with the same
 //! [`Action`]s a person has. It keeps no memory of its own, so it can take over
 //! any scenario at any moment.
+//!
+//! Shy leaves need patience, so Quest 1 has rules of its own. Everything after
+//! that follows from what the story is waiting for: be near this, look at that,
+//! hold this down. A new quest made of those needs nothing here.
 
-use crate::{Action, Content, Going, HERO, Heading, Pace, State};
+use std::collections::BTreeSet;
 
-const QUEST: &str = "q1";
+use crate::condition::{Condition, Test};
+use crate::scene::{Beat, Choice};
+use crate::verb::Verb;
+use crate::{Action, Content, Going, HERO, Heading, Highlight, Pace, State, Vec3, ticks};
+
 const LEAVES: &str = "leaf_patch";
 const PATH: &str = "shed_to_spring";
-
-/// The first choice, where the branches are.
-pub const FIRST_CHOICE: &str = "q1_first_pit";
-
 const STEP: &str = "shed_step";
+
+/// How far from a wall a straight line has to stay, in metres. A little less
+/// than half a body, which slides past the rest.
+const ELBOW_ROOM: f64 = 0.25;
 
 /// How it goes about things.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Style {
-    /// Runs only where no leaf can feel it.
+    /// Walks once he has what he came for, waits for the leaves, and has a look
+    /// at whatever there is to see.
     Careful,
-    /// Runs at the leaves twice, runs all the way home, and then waits.
+    /// Runs at the leaves twice, runs all the way home, lets go of the button
+    /// too soon, and notices nothing.
     Hasty,
 }
 
-/// Plays Quest 1.
+/// Plays the whole story.
 #[derive(Clone, Debug)]
 pub struct Player {
-    /// The pit to call out in the first scene.
-    pub pit: String,
+    /// What to pick, by the ids of the options. The first of them, at a choice
+    /// with none of these.
+    pub picks: BTreeSet<String>,
     /// Whether to walk or run.
     pub style: Style,
 }
 
 impl Player {
-    /// One player for each pit and each style: together, every way through.
+    /// Enough players to pick every option there is in both styles.
+    ///
+    /// That is not every way through: the choices don't depend on each other, so
+    /// each of them is covered, and not each mixture.
     #[must_use]
     pub fn all(content: &Content) -> Vec<Self> {
-        let pits = content.options(FIRST_CHOICE);
-        let styles = [Style::Careful, Style::Hasty];
+        let choices = content.choices();
+        let most = choices.iter().map(|(_, options)| options.len()).max().unwrap_or(1);
+        // Each choice starts from a different option, so that no player is the
+        // one who always picks the first.
+        let picks = |turn: usize| {
+            let turned =
+                choices.iter().enumerate().map(|(index, (_, options))| options[(turn + index) % options.len()]);
 
-        pits.iter().flat_map(|pit| styles.map(|style| Self { pit: (*pit).to_owned(), style })).collect()
+            turned.map(str::to_owned).collect::<BTreeSet<_>>()
+        };
+
+        (0..most)
+            .flat_map(|turn| [Style::Careful, Style::Hasty].map(|style| Self { picks: picks(turn), style }))
+            .collect()
     }
 
     /// Whether there is nothing left to do.
     #[must_use]
     pub fn is_finished(state: &State) -> bool {
-        state.quests.get(QUEST).is_some_and(|step| step == "done") && state.flags.contains("shy_leaf_planted")
+        state.quests.get("q2").is_some_and(|step| step == "done") && state.flags.contains("shy_leaf_planted")
     }
 
     /// What to do this tick. `None` is to carry on as before.
     #[must_use]
     pub fn decide(&self, state: &State, content: &Content) -> Option<Action> {
         if let Some(choice) = state.choice(content) {
-            return self.pick(state, content, choice.things().collect());
+            return self.pick(state, content, choice);
         }
 
-        // Somebody is talking to him, or he is showing them the leaf.
-        if state.scene.as_ref().and_then(|playing| content.scene(&playing.scene)).is_some_and(|scene| scene.holds) {
+        let beat = state.now_playing(content).map(|(scene, at)| &scene.beats[at]);
+
+        if let Some(pressing) = &state.pressing {
+            // He lets go while they are still telling him to hold it. Once they
+            // are waiting for him, he does it properly.
+            let is_bored = self.style == Style::Hasty && pressing.ticks > ticks(1.0);
+
+            return (is_bored && matches!(beat, Some(Beat::Line(_)))).then_some(Action::Release);
+        }
+
+        if let Some(Beat::Wait(wait)) = beat {
+            let unmet = wait.until.iter().find(|condition| !condition.holds(state, content));
+
+            return unmet.and_then(|condition| self.work_on(state, content, condition));
+        }
+
+        if self.style == Style::Careful
+            && let Some(look) = self.look_about(state, content)
+        {
+            return Some(look);
+        }
+
+        if state.is_held(content) {
             return None;
         }
 
-        match state.quests.get(QUEST).map(String::as_str) {
+        match state.quests.get("q1").map(String::as_str) {
             Some("fetch") => self.fetch(state, content),
             Some("carry") => self.carry(state, content),
-            _ => None,
+            _ => self.go_on(state, content),
         }
     }
 
-    fn pick(&self, state: &State, content: &Content, options: Vec<&str>) -> Option<Action> {
-        let wanted = options.iter().find(|option| **option == self.pit).or(options.first())?;
+    fn pick(&self, state: &State, content: &Content, choice: &Choice) -> Option<Action> {
+        let wanted = choice.ids().find(|id| self.picks.contains(*id)).or_else(|| choice.ids().next())?;
 
-        if state.prompt(content).is_some_and(|prompt| prompt.target == *wanted) {
-            return Some(Action::Use);
+        if state.prompt(content).is_some_and(|prompt| prompt.id == wanted) {
+            return Some(Action::Use(None));
         }
 
-        let look = Heading::toward(wanted);
+        if !choice.is_a_list() {
+            return look(state, wanted);
+        }
 
-        (state.hero().look.as_ref() != Some(&look)).then_some(Action::Look(look))
+        // One of them steps through the list, and the other goes straight there.
+        let number = choice.ids().position(|id| id == wanted)? + 1;
+
+        Some(Action::Choose(match self.style {
+            Style::Careful => Highlight::Down,
+            Style::Hasty => Highlight::Number(number),
+        }))
     }
 
+    /// Quest 1, up to a leaf in his hands.
     fn fetch(&self, state: &State, content: &Content) -> Option<Action> {
         let frights = state.plants.get(LEAVES)?.startled.get(HERO).copied().unwrap_or(0);
         let is_open = state.plants.get(LEAVES)?.any_open();
         let distance = state.distance(content, HERO, LEAVES)?;
         let is_clumsy = self.style == Style::Hasty && frights < 2;
 
-        if !is_clumsy && state.prompt(content).is_some() {
-            return Some(Action::Use);
+        if !is_clumsy && state.prompts(content).iter().any(|prompt| prompt.target == LEAVES) {
+            return Some(Action::Use(Some("take".to_owned())));
         }
 
         // The end of the path is a little closer than this, and just too far
         // away to frighten a leaf.
         if distance > 6.0 {
-            return follow(state, content, PATH, false);
+            return follow(state, content, PATH, false, Pace::Run);
         }
 
         match (is_open, is_clumsy) {
@@ -104,16 +158,145 @@ impl Player {
         }
     }
 
+    /// Quest 1, back to the step with it.
     fn carry(&self, state: &State, content: &Content) -> Option<Action> {
         let is_open = state.plant("shy_leaf")?.any_open();
         let is_home = state.distance(content, HERO, STEP)? <= 2.0;
 
         match self.style {
-            Style::Hasty if !is_home => follow(state, content, PATH, true),
-            Style::Careful if is_open => walk_home(state, content),
+            Style::Hasty if !is_home => follow(state, content, PATH, true, Pace::Run),
+            Style::Careful if is_open => follow(state, content, PATH, true, Pace::Walk),
             _ => stand_still(state),
         }
     }
+
+    /// Does whatever the story is waiting for: the start of the next scene, or
+    /// else something that moves a quest on.
+    fn go_on(&self, state: &State, content: &Content) -> Option<Action> {
+        for scene in content.scenes.iter().filter(|scene| !state.scenes_done.contains(&scene.id)) {
+            let mut unmet = scene.when.iter().filter(|condition| !condition.holds(state, content)).peekable();
+            let next = unmet.peek().copied();
+
+            if !scene.is_instant() && unmet.all(is_up_to_him) {
+                return next.and_then(|condition| self.work_on(state, content, condition));
+            }
+        }
+
+        let moves_on = |verb: &&Verb| verb.then.iter().any(|beat| matches!(beat, Beat::Quest { .. }));
+        let verb = content.verbs.iter().filter(moves_on).find(|verb| is_wanted(state, content, verb))?;
+
+        self.use_verb(state, content, verb)
+    }
+
+    /// Looks at something the story would notice, or takes a closer look at
+    /// something in reach. Nobody asks for either.
+    fn look_about(&self, state: &State, content: &Content) -> Option<Action> {
+        if state.hero().going.is_some() {
+            return None;
+        }
+
+        let is_within = |what: &str, metres: f64| state.distance(content, HERO, what).is_some_and(|far| far <= metres);
+        let is_news =
+            |verb: &Verb| verb.becomes.is_some() && state.how_is(content, &verb.on) != verb.becomes.as_deref();
+        let mut closer = content.verbs.iter().filter(|verb| verb.verb == "look" && is_within(&verb.on, verb.reach));
+
+        if let Some(verb) = closer.find(|verb| is_news(verb) && is_wanted(state, content, verb)) {
+            return self.use_verb(state, content, verb);
+        }
+
+        let things = &content.place(state).things;
+
+        for scene in content.scenes.iter().filter(|scene| scene.is_instant() && !state.scenes_done.contains(&scene.id))
+        {
+            let mut unmet = scene.when.iter().filter(|condition| !condition.holds(state, content));
+            let first = unmet.next().and_then(Condition::test);
+
+            // Looking has to be all that is left to do.
+            let (Some(Test::Looking { who, what }), None) = (first, unmet.next()) else { continue };
+
+            if who == HERO && things.get(what).is_some_and(|thing| is_within(what, thing.range)) {
+                return look(state, what);
+            }
+        }
+
+        None
+    }
+
+    /// Makes one thing true, as far as that is up to him.
+    fn work_on(&self, state: &State, content: &Content, condition: &Condition) -> Option<Action> {
+        match condition.test()? {
+            Test::Near { who, what, .. } if who == HERO => self.travel(state, content, what),
+            Test::Looking { who, what } if who == HERO => look(state, what),
+            Test::Still { who, .. } if who == HERO => stand_still(state),
+            Test::Is { what, how } => {
+                let makes_it_so = |verb: &&Verb| {
+                    verb.on == *what && [&verb.meanwhile, &verb.becomes].into_iter().flatten().any(|is| is == how)
+                };
+                let verb = content.verbs.iter().filter(makes_it_so).find(|verb| is_wanted(state, content, verb))?;
+
+                self.use_verb(state, content, verb)
+            }
+            _ => None,
+        }
+    }
+
+    /// Walks up to something, looks at it, and presses the button.
+    fn use_verb(&self, state: &State, content: &Content, verb: &Verb) -> Option<Action> {
+        if state.prompts(content).iter().any(|prompt| prompt.id == verb.id) {
+            let word = Some(verb.verb.clone());
+
+            return Some(if verb.ticks == 0 { Action::Use(word) } else { Action::Hold(word) });
+        }
+
+        if state.distance(content, HERO, &verb.on)? > verb.reach {
+            return self.travel(state, content, &verb.on);
+        }
+
+        stand_still(state).or_else(|| look(state, &verb.on))
+    }
+
+    /// Goes straight there if nothing solid is in the way, and otherwise by the
+    /// path that begins and ends closest.
+    fn travel(&self, state: &State, content: &Content, to: &str) -> Option<Action> {
+        let place = content.place(state);
+        let pace = if self.style == Style::Hasty { Pace::Run } else { Pace::Walk };
+        let (here, there) = (state.hero().at, state.locate(content, to)?);
+
+        if is_clear(content, state, here, there) {
+            return go(state, pace, to);
+        }
+
+        let mut best: Option<(f64, &String, bool)> = None;
+
+        for (path, spots) in &place.paths {
+            let spots: Vec<Vec3> = spots.iter().filter_map(|spot| Some(place.spots.get(spot)?.at)).collect();
+            let to_it = spots.iter().fold(f64::INFINITY, |nearest, spot| nearest.min(spot.distance(here)));
+
+            for (end, backwards) in [(spots.last(), false), (spots.first(), true)] {
+                let detour = to_it + end?.distance(there);
+
+                if best.is_none_or(|(least, ..)| detour < least) {
+                    best = Some((detour, path, backwards));
+                }
+            }
+        }
+
+        let (_, path, backwards) = best?;
+
+        follow(state, content, path, backwards, pace)
+    }
+}
+
+/// Whether he could make this true himself, once everything else is.
+fn is_up_to_him(condition: &Condition) -> bool {
+    condition.test().is_some_and(|test| match test {
+        Test::Near { who, .. } | Test::Looking { who, .. } | Test::Still { who, .. } => who == HERO,
+        _ => false,
+    })
+}
+
+fn is_wanted(state: &State, content: &Content, verb: &Verb) -> bool {
+    verb.when.iter().all(|condition| condition.holds(state, content))
 }
 
 /// Asks to go somewhere, unless he is already on his way.
@@ -123,16 +306,19 @@ fn go(state: &State, pace: Pace, to: &str) -> Option<Action> {
     (state.hero().going.as_ref() != Some(&going)).then_some(Action::Go(going))
 }
 
+/// Looks at something, unless he already is.
+fn look(state: &State, at: &str) -> Option<Action> {
+    let look = Heading::toward(at);
+
+    (state.hero().look.as_ref() != Some(&look)).then_some(Action::Look(look))
+}
+
 fn stand_still(state: &State) -> Option<Action> {
     state.hero().going.is_some().then_some(Action::Stop)
 }
 
-fn walk_home(state: &State, content: &Content) -> Option<Action> {
-    go(state, Pace::Walk, next_on_path(state, content, PATH, true)?)
-}
-
-fn follow(state: &State, content: &Content, path: &str, backwards: bool) -> Option<Action> {
-    go(state, Pace::Run, next_on_path(state, content, path, backwards)?)
+fn follow(state: &State, content: &Content, path: &str, backwards: bool, pace: Pace) -> Option<Action> {
+    go(state, pace, next_on_path(state, content, path, backwards)?)
 }
 
 /// The next spot along a path, from wherever he is.
@@ -156,4 +342,16 @@ fn next_on_path<'a>(state: &State, content: &'a Content, path: &str, backwards: 
     let is_done_here = distance(spots[nearest]) <= 1.0 || distance(next) <= gap;
 
     Some(if is_done_here { next } else { spots[nearest] })
+}
+
+/// Whether he could walk from here to there in a straight line. The last metre
+/// doesn't count: what he is walking to may well be on a wall.
+fn is_clear(content: &Content, state: &State, from: Vec3, to: Vec3) -> bool {
+    let Some(direction) = from.direction_to(to) else {
+        return true;
+    };
+
+    let nearly = from.along(direction, (from.distance(to) - 1.0).max(0.0));
+
+    !content.place(state).obstacles.iter().any(|obstacle| obstacle.shape.is_between(from, nearly, ELBOW_ROOM))
 }

@@ -6,6 +6,7 @@ use common::{content, files, read};
 use rpg_core::{Content, Scenario};
 
 const QUEST: &str = "quests/q1_the_shy_leaf.toml";
+const SECOND: &str = "quests/q2_the_goat_on_the_roof.toml";
 const VILLAGE: &str = "places/village.toml";
 
 /// Makes one mistake in the real content, and returns what the loader says.
@@ -55,9 +56,9 @@ fn a_mistake_names_the_file_the_id_and_the_problem() {
         ),
         (
             QUEST,
-            r#"route = ["through_the_leaves", "far_bank"]"#,
-            r#"route = ["through_the_leaves", "the_moon"]"#,
-            r#"quests/q1_the_shy_leaf.toml: q1_goat_comes_through: there is no spot or landmark called "the_moon""#,
+            r#"route = ["through_the_leaves"]"#,
+            r#"route = ["through_the_moon"]"#,
+            r#"quests/q1_the_shy_leaf.toml: q1_goat_comes_through: there is no spot or landmark called "through_the_moon""#,
         ),
         (
             QUEST,
@@ -72,6 +73,36 @@ fn a_mistake_names_the_file_the_id_and_the_problem() {
             r#"quests/q1_the_shy_leaf.toml: q1_back_at_the_step: nothing in items.toml is called "two_seeds""#,
         ),
         (
+            SECOND,
+            r#"["is wall_clay printed"]"#,
+            r#"["is wall_clay painted"]"#,
+            r#"quests/q2_the_goat_on_the_roof.toml: q2_print: "wall_clay" is never "painted""#,
+        ),
+        (
+            SECOND,
+            r#"follow = "hero""#,
+            r#"follow = "heroo""#,
+            r#"quests/q2_the_goat_on_the_roof.toml: q2_the_parcel: nobody in cast.toml is called "heroo""#,
+        ),
+        (
+            SECOND,
+            r#"id = "name_umo", words = "Umo""#,
+            r#"look = ["the_sea"]"#,
+            "quests/q2_the_goat_on_the_roof.toml: q2_fourth_name: the options have to be all things to look at, or all words",
+        ),
+        (
+            SECOND,
+            r#"id = "name_umo", words = "Umo""#,
+            r#"id = "name_udo", words = "Umo""#,
+            "quests/q2_the_goat_on_the_roof.toml: name_udo: this id is used twice",
+        ),
+        (
+            SECOND,
+            r#"says = "Udo?" }"#,
+            r#"says = "Udo?", until = ["free"] }"#,
+            "quests/q2_the_goat_on_the_roof.toml: Q2-730: only a wait has an `until`",
+        ),
+        (
             VILLAGE,
             "box = [94, 120, 106, 128]",
             "box = [106, 120, 94, 128]",
@@ -84,7 +115,8 @@ fn a_mistake_names_the_file_the_id_and_the_problem() {
             r#"places/village.toml: shed_to_spring: there is no spot called "shed_cornr""#,
         ),
         (VILLAGE, r#"id = "square""#, r#"id = "shed""#, "places/village.toml: shed: two places have this id"),
-        ("cast.toml", "walk = 0.7", "walk = 0", "cast.toml: goat: walk must be more than 0"),
+        ("cast.toml", "walk = 0.542", "walk = 0", "cast.toml: goat: walk must be more than 0"),
+        ("cast.toml", "trot = 1.142\n", "", r#"quests/q1_the_shy_leaf.toml: q1_the_step: "goat" has no `trot`"#),
     ];
 
     for (file, right, wrong, expected) in cases {

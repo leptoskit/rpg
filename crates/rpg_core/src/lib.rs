@@ -32,9 +32,10 @@ mod scene;
 mod shy;
 mod state;
 mod step;
+mod verb;
 mod view;
 
-pub use action::{Action, Going, Heading, Pace};
+pub use action::{Action, Going, Heading, Highlight, Pace};
 pub use condition::Condition;
 pub use content::{Content, Obstacle, Patch, Person, Place, Problem, Problems, Spot, Thing};
 pub use event::{Event, Happened};
@@ -42,7 +43,8 @@ pub use geometry::{Shape, Vec3};
 pub use scenario::{History, Recorded, Recording, Scenario, VERSION};
 pub use scene::Line;
 pub use state::{Carried, Character, Leaf, Order, Plants, Playing, State, TimeOfDay};
-pub use view::{Near, PersonView, PlantView, Prompt, QuestView, SceneView, View};
+pub use verb::{Changed, Pressing};
+pub use view::{Near, OptionView, PersonView, PlantView, Prompt, QuestView, SceneView, ThingView, View};
 
 /// How many ticks make one second of the game.
 pub const TICKS_PER_SECOND: u32 = 60;

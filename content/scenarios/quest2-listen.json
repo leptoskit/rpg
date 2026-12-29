@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "title": "Listening on the log",
+  "about": "Three sounds, and nothing else happening. It moves on when he turns to the low one, in the south.",
+  "state": {
+    "place": "village",
+    "day": 1,
+    "time_of_day": "golden_hour",
+    "seed": 1612,
+    "cast": {
+      "hero": {
+        "at": [31.67, 86.1, 0],
+        "look": "dad",
+        "carrying": [{ "item": "board_seed" }],
+        "sits_on": "log"
+      },
+      "mum": {
+        "at": "west_wall",
+        "look": "painted_wall",
+        "order": {
+          "look": "painted_wall",
+          "doing": "painting, white to the elbow",
+          "why": "To finish one wall, exactly as she sees it, before the rains take it."
+        }
+      },
+      "uyai": {
+        "at": [33.2, 86.6, 0],
+        "order": {
+          "follow": "hero",
+          "doing": "following him, three steps behind",
+          "why": "To go where he goes."
+        }
+      },
+      "dad": {
+        "at": "dad_seat",
+        "look": "hero",
+        "order": {
+          "look": "hero",
+          "doing": "sitting on the log, and patting the place beside him",
+          "why": "The boy never sits."
+        }
+      },
+      "goat": {
+        "at": "roof_back",
+        "look": "south_trees",
+        "order": {
+          "look": "south_trees",
+          "doing": "getting as high up as a goat can",
+          "why": "There is something in the trees."
+        }
+      },
+      "efiong": {
+        "at": "efiong_canoe",
+        "order": { "doing": "singing, off key", "why": "Nobody has ever told him." }
+      },
+      "etebom": {
+        "at": "etebom_step",
+        "order": {
+          "doing": "kneeling beside a small plant",
+          "why": "He asked for it, so he may as well keep it."
+        }
+      },
+      "nkoyo": { "at": "nkoyo_seat", "look": "board" }
+    },
+    "plants": {
+      "leaf_patch": { "leaves": ["open", "taken", "open", "open", "open", "open"], "startled": { "goat": 1 } }
+    },
+    "things": {
+      "wall_clay": { "is": "two_prints" },
+      "gift": { "is": "covered" }
+    },
+    "quests": {
+      "q1": "done",
+      "q2": "listen"
+    },
+    "flags": ["message_style_exact", "shy_leaf_planted"],
+    "scenes_done": ["q1_planting", "q2_a_net", "q2_home_calls", "q2_sit", "q2_the_palm", "q2_the_parcel", "q2_the_wall", "q2_the_word"]
+  }
+}

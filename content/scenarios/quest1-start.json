@@ -13,7 +13,9 @@
       "nkoyo": { "at": "nkoyo_seat", "look": "board" },
       "goat": { "at": "goat_corner" },
       "efiong": { "at": "shed_back" },
-      "mum": { "at": "west_wall", "look": "home" }
+      "mum": { "at": "west_wall", "look": "painted_wall" },
+      "uyai": { "at": "under_the_paint", "look": "mum" },
+      "dad": { "at": "by_the_net", "look": "gift" }
     },
     "quests": { "q1": "listen" }
   }

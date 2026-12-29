@@ -1,0 +1,379 @@
+# Quest 2: The Goat on the Roof. The story, and why each scene is there, is in docs/story/prologue.md.
+#
+# How to write scenes and verbs is in .agents/skills/scenario-testing/SKILL.md.
+#
+# A line lasts as long as its words take to say. The ones with `seconds` have a silence in them that
+# the joke needs, and the recording has to leave it in.
+#
+# Never reuse or renumber a line id: it is the name of the recorded voice.
+# Run `rpg check` after every change.
+
+[quest]
+id = "q2"
+title = "The Goat on the Roof"
+
+steps = [
+  { id = "home" },
+  { id = "palm" },
+  { id = "carry", journal = "Eka and Ete are sending each other words about a goat. We don't have a goat." },
+  { id = "word" },
+  { id = "log" },
+  { id = "listen" },
+  { id = "back" },
+  { id = "done", journal = "There are two goats. One is a secret. One is on the roof and won't come down. I don't know why." },
+]
+
+# The two handprints are not here, because the wall itself remembers: `is wall_clay two_prints`.
+[flags]
+looked_up = "He looked at the roof before Mum had finished with him, and there was no goat on it."
+message_style_exact = "He brings your words whole."
+message_style_kind = "He brings your words with sauce."
+message_style_asked = "He asked his father whether they were quarrelling."
+fourth_name_first_try = "He knew the fourth name at once: Nyong."
+
+# ---------------------------------------------------------------- Everybody takes their places
+
+# Mum has called, and the light has turned.
+[[scene]]
+id = "q2_home_calls"
+when = ["quest q1 done"]
+beats = [
+  { quest = "q2", step = "home" },
+  { light = "golden_hour" },
+  { order = "mum", route = ["west_wall"], look = "painted_wall", doing = "painting, white to the elbow", why = "To finish one wall, exactly as she sees it, before the rains take it." },
+  { order = "uyai", enters = "under_the_paint", route = ["under_the_paint"], look = "mum", doing = "sitting against the wall with a painted nose", why = "It is the best place to watch from." },
+  { order = "dad", enters = "by_the_net", route = ["by_the_net"], look = "gift", doing = "carving something long, with his thumb along the wood", why = "It was promised for yesterday." },
+  { order = "efiong", enters = "efiong_canoe", route = ["path_bend", "shed_turn", "shed_corner", "home_south_east", "home_south_west", "efiong_canoe"], doing = "singing, off key", why = "Nobody has ever told him." },
+]
+
+# ---------------------------------------------------------------- Speaking to Mum
+
+# He can look up whenever he likes. She won't thank him for it.
+[[scene]]
+id = "q2_looked_up"
+when = ["not done q2_the_palm", "looking hero home_roof"]
+beats = [{ set = "looked_up" }]
+
+[[scene]]
+id = "q2_the_wall"
+when = ["quest q2 home", "near hero mum 3.5"]
+holds = true
+beats = [
+  { line = "Q2-010", who = "mum", says = "Stop there. Don't lean on anything." },
+  { line = "Q2-020", who = "hero", says = "I wasn't going to." },
+  { line = "Q2-030", who = "mum", says = "You were leaning already. Show me your hands." },
+  { line = "Q2-040", who = "mum", says = "Is that dirt, or is that your skin?" },
+  { line = "Q2-050", who = "hero", says = "Some of it's leaf." },
+  { line = "Q2-060", who = "mum", says = "Hold this for me. Two hands." },
+  # The whole wall is in front of him: white and charcoal marks in rows, half finished.
+  { give = "paint_bowl" },
+  { line = "Q2-070", who = "hero", says = "What does it say?" },
+  { line = "Q2-080", who = "mum", says = "It says, mind your own business." },
+  { line = "Q2-090", who = "hero", says = "That's a lot of wall, for that." },
+  { line = "Q2-100", who = "mum", says = "You ask a lot of questions." },
+  { choice = "q2_which_mark", prompt = "Ask her:", options = [
+    { id = "ask_is_it_me", words = "Is that one me?", beats = [
+      { line = "Q2-110", who = "hero", says = "Is that one me? With the ears?" },
+      { line = "Q2-111", who = "mum", says = "That's a pot." },
+      { line = "Q2-112", who = "mum", says = "...It's a handsome pot.", how = "softer", seconds = 2.8 },
+    ] },
+    { id = "ask_is_it_the_creek", words = "Is that the creek?", beats = [
+      { line = "Q2-120", who = "hero", says = "Is that one the creek?" },
+      { line = "Q2-121", who = "mum", says = "It was. Now it's a road. I changed my mind." },
+      { line = "Q2-122", who = "hero", says = "Where does it go?" },
+      { line = "Q2-123", who = "mum", says = "I haven't painted that part." },
+    ] },
+    { id = "ask_to_do_one", words = "Can I do one?", beats = [
+      { line = "Q2-130", who = "hero", says = "Can I do one?" },
+      { line = "Q2-131", who = "mum", says = "With those hands? Hm. With those hands.", how = "then, thinking, after the question", seconds = 4.5 },
+    ] },
+  ] },
+  { take = "paint_bowl" },
+  { quest = "q2", step = "palm" },
+]
+
+# She presses his palm into the clay and keeps her own hand over it, for as long as it takes to
+# say "Hold it. Hold it. There."
+[[verb]]
+id = "press_the_clay"
+on = "wall_clay"
+verb = "press"
+prompt = "Give her your hand."
+when = ["is wall_clay wet"]
+hold = 3.3
+meanwhile = "pressed"
+becomes = "printed"
+even_held = true
+
+[[scene]]
+id = "q2_the_palm"
+when = ["quest q2 palm", "near hero mum 4"]
+holds = true
+beats = [
+  { line = "Q2-140", who = "mum", says = "Come. Give me the clean one." },
+  { wait = "q2_to_the_wall", until = ["near hero wall_beside_mum 0.5"], free = true },
+  { line = "Q2-150", who = "hero", says = "Neither of them's clean." },
+  { line = "Q2-160", who = "mum", says = "Then give me the one you like best." },
+  { becomes = "wet", on = "wall_clay" },
+  { wait = "q2_press", until = ["is wall_clay pressed"] },
+  { line = "Q2-170", who = "hero", says = "It's cold!" },
+  # If he has let go, she says nothing. She puts it back.
+  { wait = "q2_press_again", until = ["is wall_clay pressed"] },
+  { line = "Q2-180", who = "mum", says = "Hold it. Hold it. There." },
+  { wait = "q2_print", until = ["is wall_clay printed"] },
+  { line = "Q2-190", who = "mum", says = "Now the wall knows you." },
+  { line = "Q2-200", who = "hero", says = "Won't the rain wash it off?" },
+  { line = "Q2-210", who = "mum", says = "The rain can try." },
+  { order = "uyai", enters = "under_the_paint", route = ["wall_beside_him"], look = "wall_clay", doing = "holding up her own hand", why = "He has one. She hasn't." },
+  { line = "Q2-212", who = "uyai", says = "Me." },
+  { line = "Q2-214", who = "mum", says = "And you. Flat hand. No, not the tongue." },
+  # A second print beside his, half the size.
+  { becomes = "two_prints", on = "wall_clay" },
+  # For a moment this is all she does.
+  { order = "mum", look = "hero", doing = "wiping his hand with her thumb, one finger at a time", why = "It needs doing." },
+  { wait = "q2_one_finger_at_a_time", seconds = 5 },
+  { line = "Q2-220", who = "mum", says = "Now. Take a word to your father." },
+  { line = "Q2-230", who = "hero", says = "Why don't *you* go?" },
+  { line = "Q2-240", who = "mum", says = "Why did I make you legs?" },
+  { line = "Q2-250", who = "mum", says = "Tell him, the goat is still on the roof." },
+  { line = "Q2-260", who = "hero", says = "We've got a goat on the roof?" },
+  { line = "Q2-270", who = "mum", says = "Say it just like that." },
+  { order = "uyai", look = "south_trees", doing = "pointing at the trees", why = "There is something in them. She has said so." },
+  { line = "Q2-272", who = "uyai", says = "Goat.", how = "pointing at the trees" },
+  { line = "Q2-274", who = "hero", says = "There isn't a goat, Uyai." },
+]
+
+# Only if he has looked up. The roof is empty.
+[[scene]]
+id = "q2_no_goat"
+when = ["quest q2 palm", "done q2_the_palm", "flag looked_up"]
+holds = true
+beats = [
+  { line = "Q2-280", who = "hero", says = "Eka. There's no goat on the roof." },
+  { line = "Q2-281", who = "mum", says = "I know what is on my roof." },
+]
+
+[[scene]]
+id = "q2_the_parcel"
+when = ["quest q2 palm", "done q2_the_palm"]
+holds = true
+beats = [
+  { give = "parcel" },
+  { line = "Q2-290", who = "mum", says = "And give him this. He forgets to eat when he's cutting wood." },
+  { line = "Q2-300", who = "hero", says = "Can I have some?" },
+  { line = "Q2-310", who = "mum", says = "You can have what he leaves." },
+  { line = "Q2-320", who = "hero", says = "He never leaves any!" },
+  { line = "Q2-330", who = "mum", says = "Then sit close, and look hungry." },
+  { line = "Q2-340", who = "mum", says = "And not past the old canoe. The tide is quick there." },
+  { line = "Q2-350", who = "hero", says = "That's not even the way!" },
+  { line = "Q2-360", who = "mum", says = "Then it will be easy." },
+  { quest = "q2", step = "carry" },
+  { order = "mum", look = "painted_wall", doing = "painting, and listening for him to be gone", why = "She has said what she had to say." },
+  { order = "uyai", follow = "hero", doing = "following him, three steps behind", why = "To go where he goes." },
+  # By the time he is back, the other goat will be up there. She goes round behind, where nobody looks.
+  { order = "goat", enters = "behind_home", route = ["spring_edge", "path_bend", "shed_turn", "behind_home", "roof_back"], pace = "trot", look = "south_trees", doing = "getting as high up as a goat can", why = "There is something in the trees." },
+]
+
+# ---------------------------------------------------------------- Speaking to Dad
+
+[[scene]]
+id = "q2_a_net"
+when = ["quest q2 carry", "near hero dad 7"]
+beats = [
+  # Without hurrying, he drops a net over something long.
+  { becomes = "covered", on = "gift" },
+  { order = "dad", look = "hero", doing = "standing in front of a net", why = "There is nothing under it." },
+  { line = "Q2-400", who = "hero", says = "Ete! What's that?" },
+  { line = "Q2-410", who = "dad", says = "A net." },
+  { line = "Q2-420", who = "hero", says = "*Under* the net." },
+  { line = "Q2-430", who = "dad", says = "...More net.", seconds = 2.2 },
+  { line = "Q2-440", who = "hero", says = "You've got wood on your knees." },
+  { line = "Q2-450", who = "dad", says = "So I have.", how = "looks down, surprised by his own knees", seconds = 3 },
+]
+
+# Nobody asks him to.
+[[verb]]
+id = "look_under_the_net"
+on = "gift"
+verb = "look"
+prompt = "Look closer."
+when = ["is gift covered"]
+reach = 3
+becomes = "noticed"
+even_held = true
+
+[[verb]]
+id = "give_the_parcel"
+on = "dad"
+verb = "give"
+prompt = "Give him the parcel."
+when = ["quest q2 carry", "done q2_a_net", "has hero parcel"]
+reach = 2
+then = [
+  { take = "parcel" },
+  { quest = "q2", step = "word" },
+]
+
+[[scene]]
+id = "q2_the_word"
+when = ["quest q2 word", "near hero dad 4"]
+holds = true
+beats = [
+  { line = "Q2-460", who = "dad", says = "Did she send a word with it?" },
+  { choice = "q2_message_style", prompt = "How do you carry it?", options = [
+    { id = "say_it_exactly", words = "Exactly.", beats = [
+      { set = "message_style_exact" },
+      { line = "Q2-470", who = "hero", says = "She said, the goat is still on the roof." },
+    ] },
+    { id = "make_it_nicer", words = "Make it nicer.", beats = [
+      { set = "message_style_kind" },
+      { line = "Q2-480", who = "hero", says = "She said hello. And... something about a goat." },
+      { line = "Q2-481", who = "dad", says = "Carry the words she gave you. Not the ones you like." },
+      { line = "Q2-482", who = "hero", says = "...The goat is still on the roof." },
+    ] },
+    { id = "ask_him", words = "Ask him.", beats = [
+      { set = "message_style_asked" },
+      { line = "Q2-490", who = "hero", says = "Are you and Eka quarrelling?" },
+      { line = "Q2-491", who = "dad", says = "Who says so?" },
+      { line = "Q2-492", who = "hero", says = "She won't walk here. You won't walk there." },
+      { line = "Q2-493", who = "dad", says = "Hm. No. We are not quarrelling. What did she say?", how = "nearly a smile, before the question", seconds = 5.5 },
+      { line = "Q2-494", who = "hero", says = "The goat is still on the roof." },
+    ] },
+  ] },
+  { line = "Q2-500", who = "dad", says = "Ah. That goat." },
+  { line = "Q2-510", who = "hero", says = "There *isn't* a goat!" },
+  { line = "Q2-520", who = "dad", says = "Tell her, the goat needs one more day." },
+  { line = "Q2-530", who = "hero", says = "To do what?" },
+  { line = "Q2-540", who = "dad", says = "To come down." },
+  { quest = "q2", step = "log" },
+  { order = "dad", route = ["dad_seat"], look = "hero", doing = "sitting on the log, and patting the place beside him", why = "The boy never sits." },
+]
+
+# He says it as the boy comes over, so that the question is already in the air when he sits.
+[[scene]]
+id = "q2_sit"
+when = ["quest q2 log", "near dad dad_seat 0.3", "near hero log 3"]
+beats = [{ line = "Q2-550", who = "dad", says = "Sit. What can you hear?" }]
+
+[[verb]]
+id = "sit_by_dad"
+on = "log"
+verb = "sit"
+prompt = "Sit by him."
+when = ["quest q2 log", "near dad dad_seat 0.3"]
+reach = 1.4
+then = [{ quest = "q2", step = "listen" }]
+
+# He can look about, and nothing is happening. That is the point.
+[[scene]]
+id = "q2_listening"
+when = ["quest q2 listen", "done q2_sit"]
+holds = true
+beats = [
+  { hear = "kingfisher", sound = "a dry rattle" },
+  { wait = "q2_after_the_kingfisher", seconds = 3 },
+  { hear = "efiong", sound = "singing, off key" },
+  { wait = "q2_after_the_singing", seconds = 3 },
+  { hear = "the_sea", sound = "something low" },
+  { wait = "q2_the_low_sound", until = ["looking hero the_sea"], seconds = 0.8 },
+  { line = "Q2-560", who = "hero", says = "Something big. It's breathing. Over there." },
+  { order = "dad", look = "the_sea", doing = "looking where the boy is looking", why = "He would rather not." },
+  { line = "Q2-570", who = "dad", says = "That's the sea." },
+  { line = "Q2-580", who = "hero", says = "Have you been on it?" },
+  { line = "Q2-590", who = "dad", says = "...I've been near it.", seconds = 3.2 },
+  { line = "Q2-600", who = "hero", says = "What's it like?" },
+  { line = "Q2-610", who = "dad", says = "It doesn't listen. A creek will listen." },
+  { line = "Q2-620", who = "dad", says = "You don't go past the old canoe. That surf takes grown men." },
+  { line = "Q2-630", who = "hero", says = "I know." },
+  { order = "dad", look = "hero", doing = "letting him be", why = "He knows what a boy looks like when he has been somewhere." },
+  { line = "Q2-640", who = "dad", says = "You say that like someone who knows.", how = "looks at him" },
+  # The boy studies his feet. Dad lets him.
+  { wait = "q2_his_feet", seconds = 3 },
+  { line = "Q2-650", who = "dad", says = "Say your names for me." },
+  { line = "Q2-660", who = "hero", says = "Now?" },
+  { order = "dad", look = "hero", doing = "eating, and listening", why = "He forgets to, when he is cutting wood." },
+  { line = "Q2-670", who = "dad", says = "While I eat." },
+  { line = "Q2-680", who = "hero", says = "I'm the son of Inyang. Inyang, son of Etim. Etim, son of Edet.", how = "sing-song, fast" },
+  { line = "Q2-690", who = "hero", says = "Edet, son of... son of..." },
+  { line = "Q2-700", who = "hero", says = "Don't tell me!" },
+  { line = "Q2-710", who = "dad", says = "I said nothing." },
+  { choice = "q2_fourth_name", prompt = "Edet, son of...", options = [
+    { id = "name_udo", words = "Udo", beats = [{ line = "Q2-730", who = "hero", says = "Udo?" }] },
+    { id = "name_nyong", words = "Nyong", beats = [
+      { set = "fourth_name_first_try" },
+      { line = "Q2-720", who = "hero", says = "Nyong!" },
+    ] },
+    { id = "name_umo", words = "Umo", beats = [{ line = "Q2-731", who = "hero", says = "Umo?" }] },
+  ] },
+]
+
+# Wrong, either one.
+[[scene]]
+id = "q2_his_dog"
+when = ["quest q2 listen", "done q2_listening", "not flag fourth_name_first_try"]
+holds = true
+beats = [
+  { line = "Q2-732", who = "dad", says = "That was his dog." },
+  { line = "Q2-733", who = "hero", says = "Nyong! It's Nyong!" },
+]
+
+[[scene]]
+id = "q2_the_names"
+when = ["quest q2 listen", "done q2_listening"]
+holds = true
+beats = [
+  { line = "Q2-740", who = "dad", says = "Nyong. The one who went away and came back." },
+  { line = "Q2-750", who = "hero", says = "Where did he go?" },
+  { line = "Q2-760", who = "dad", says = "Nobody asked. They were too busy being glad." },
+  { line = "Q2-770", who = "hero", says = "Nyong, son of Esien. Esien, son of Ekpenyong. Ekpenyong, son of Eyo." },
+  { line = "Q2-780", who = "hero", says = "And Eyo stopped here, because the sun was on it." },
+  { line = "Q2-790", who = "dad", says = "Good. If you are ever lost, say those." },
+  { line = "Q2-800", who = "dad", says = "Somebody will know one of them." },
+  # He looks into the empty parcel, and finds one piece he has "missed".
+  { give = "missed_fish" },
+  { line = "Q2-810", who = "dad", says = "Go on. One more day. Just like that." },
+  { quest = "q2", step = "back" },
+]
+
+# ---------------------------------------------------------------- Back to Mum
+
+# The fish is gone before he is off the beach. Then Dad puts his work away, and comes after him.
+[[scene]]
+id = "q2_dad_packs_up"
+when = ["quest q2 back", "not near hero dad 15"]
+beats = [
+  { take = "missed_fish" },
+  { order = "dad", route = ["path_home", "nearly_home"], look = "home", doing = "walking home with an empty parcel", why = "The light is going." },
+]
+
+[[scene]]
+id = "q2_one_more_day"
+when = ["quest q2 back", "near hero mum 3.5"]
+holds = true
+beats = [
+  { order = "goat", enters = "roof_back", route = ["roof_corner", "roof_edge"], pace = "trot", look = "south_trees", doing = "standing on the roof, staring at the trees", why = "Something is in there, and it is not coming up here." },
+  { order = "uyai", enters = "under_the_paint", route = ["under_the_paint"], pace = "run", look = "hero", doing = "leaning on the wall", why = "Something is about to happen." },
+  { line = "Q2-900", who = "hero", says = "He said, the goat needs one more day." },
+  { line = "Q2-910", who = "mum", says = "One more day! It was one more day *yesterday*!" },
+  { line = "Q2-920", who = "hero", says = "Eka. *What goat?*" },
+  { line = "Q2-930", who = "mum", says = "What goat, he says. What goat." },
+  { wait = "q2_a_bleat", until = ["near goat roof_edge 0.2"] },
+  { hear = "goat", sound = "a bleat" },
+  { order = "mum", look = "goat", doing = "looking up, slowly", why = "She knows what is on her roof." },
+  { wait = "q2_look_up", until = ["looking hero goat"], seconds = 0.5 },
+  { line = "Q2-940", who = "hero", says = "...That goat?", seconds = 2 },
+  { line = "Q2-950", who = "mum", says = "...Yes. That goat.", how = "a long pause, and great dignity", seconds = 4.5 },
+  { line = "Q2-955", who = "uyai", says = "*Goat.*", how = "to her brother, kindly" },
+  { line = "Q2-960", who = "mum", says = "GET OFF MY ROOF!" },
+  # It doesn't. It would rather fall than come down.
+  { order = "mum", look = "goat", doing = "clapping at a goat", why = "It is her roof." },
+  { order = "dad", enters = "nearly_home", route = ["under_the_roof"], pace = "run", look = "goat", doing = "pulling at a goat that would rather fall than come down", why = "Somebody has to." },
+  { wait = "q2_dad_pulls", until = ["near dad under_the_roof 0.6"], seconds = 4 },
+  { order = "uyai", look = "south_trees", doing = "pointing at the trees again", why = "She isn't afraid of it. She thinks it is a cat." },
+  { line = "Q2-970", who = "uyai", says = "Cat.", how = "pointing at the same place" },
+  { line = "Q2-980", who = "hero", says = "We haven't got a cat." },
+  # Nobody else heard her.
+  { light = "night" },
+  { hear = "south_trees", sound = "no birds. They have stopped" },
+  { quest = "q2", step = "done" },
+]
