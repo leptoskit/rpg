@@ -1,6 +1,6 @@
 """Bind landmarks, skin weighting and acting controls for the village doe."""
 
-from math import cos, radians, tau
+from math import cos, radians, sin, tau
 
 from mathutils import Matrix, Vector
 from quadruped import Leg, Rig, rotate, translation
@@ -26,6 +26,7 @@ SIDES = ((1, ".L"), (-1, ".R"))
 def skeleton():
     rig = Rig(SPINE, (FORE, HIND))
     for s, suffix in SIDES:
+        rig.add("blade" + suffix, "chest", (184, s * 77, 330), (124, s * 65, 441))
         rig.add("eye" + suffix, "head", (398, s * 65, 563), (407, s * 81, 563))
         rig.add("ear" + suffix, "head", (342, s * 60, 585), (314, s * 177, 619))
         for name, height in (("upper_lid", 574), ("lower_lid", 552)):
@@ -39,24 +40,47 @@ def between(a, b, t):
     return {a: 1 - t, b: t}
 
 
+def trunk_weights(i, u):
+    # Ease the throat into both pivots. A hard handover at ring 16
+    # produces a corner when the muzzle reaches grass.
+    stations = (4, 9, 12, 16, 19, 21)
+    joints = ("pelvis", "loin", "chest", "neck", "poll", "head")
+    samples = ((i, 1),)
+    if 11 <= i <= 17:
+        throat = max(0, cos(tau * u))
+        centre = i - 0.22 * throat * max(0, 1 - abs(i - 14) / 2)
+        samples = ((centre - 1, 0.26), (centre, 0.48), (centre + 1, 0.26))
+    skin = {}
+    for rib, share in samples:
+        j = next(k for k, stop in enumerate(stations[1:]) if rib <= stop)
+        a, b = stations[j : j + 2]
+        for bone, weight in between(joints[j], joints[j + 1], (rib - a) / (b - a)).items():
+            skin[bone] = skin.get(bone, 0) + share * weight
+    if 10 <= i <= 14:
+        lateral = sin(tau * u)
+        amount = 0.76 * (1 - ((i - 12) / 2.3) ** 2) * lateral**2
+        skin = {bone: w * (1 - amount) for bone, w in skin.items()}
+        skin["blade.L" if lateral > 0 else "blade.R"] = amount
+    return skin
+
+
 def weights(name, i, u):
     part, _, side = name.partition(".")
     suffix = "." + side
     if part == "body":
-        names = ["pelvis", "loin", "chest", "neck", "poll", "head"]
-        for j, (a, b) in enumerate(((4, 9), (9, 12), (12, 16), (16, 19), (19, 21))):
-            if i <= b:
-                return between(names[j], names[j + 1], (i - a) / (b - a))
+        return trunk_weights(i, u)
     if part in ("fore", "hind"):
         leg = FORE if part == "fore" else HIND
         bones = leg.bones(1 if side == "L" else -1)
         if i < 5:
-            return between(leg.parent, bones[0], (i - 1) / 4)
+            return between("blade" + suffix if part == "fore" else leg.parent, bones[0], (i - 1) / 4)
         if i < 8:
             return between(*bones[:2], (i - 5) / 2)
         if i < 13:
             return between(*bones[1:3], (i - 9) / 2)
         return between(*bones[2:4], (i - (13 if part == "fore" else 14)) / 2)
+    if "Dew" in part:
+        return {part[:4] + "_ankle" + suffix: 1}
     if "Hoof" in part:
         return {part[:4] + "_foot" + suffix: 1}
     if part == "ear":
@@ -88,6 +112,7 @@ def pose(
     *,
     body=(0, 0, 0),
     lean=0,
+    croup=0,
     spine=0,
     neck=0,
     poll=0,
@@ -108,7 +133,7 @@ def pose(
     """Angles in degrees. Positive neck, poll and head raise the nose."""
     turns = {
         "root": translation(body),
-        "pelvis": rotate(lean),
+        "pelvis": rotate(lean, -croup),
         "loin": rotate(y=-spine * 0.42),
         "chest": rotate(y=-spine * 0.58),
         "neck": rotate(y=-neck, z=turn * 0.30),
@@ -120,6 +145,13 @@ def pose(
         "tip": rotate(y=tail * 0.36, z=wag * 0.38),
     }
     for k, (s, suffix) in enumerate(SIDES):
+        # Slide the scapula with the upper leg. As the point of the
+        # shoulder advances, the blade tips back against the ribs.
+        offset, _ = (feet or {}).get(("fore", s), ((0, 0, 0), 0))
+        reach = max(-125, min(125, offset[0] - body[0]))
+        turns["blade" + suffix] = translation((reach * FORE.glide, 0, min(11, offset[2] * 0.15))) @ rotate(
+            y=-reach * 0.12
+        )
         turns["ear" + suffix] = rotate(s * lift[k], 0, -s * ears[k])
         turns["eye" + suffix] = translation((-2.3 * blink, -5 * s * blink, 0))
         for name, angle in (("upper_lid", -60), ("lower_lid", 52)):

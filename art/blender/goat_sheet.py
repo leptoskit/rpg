@@ -112,12 +112,13 @@ def movie(out, frames, font):
     )
 
 
-def sheet(out, frames, font, serif):
+def sheet(out, frames, font, serif, before):
     pics = out / "pictures"
     strips = out / "strips"
     strips.mkdir(exist_ok=True)
     width = 2520
-    page = ["magick", "-size", f"{width}x{3376 + 150 * len(ORDER)}", "xc:" + PAPER, "-gravity", "northwest"]
+    height = 3376 + 150 * len(ORDER) + 685 + (2814 if before else 0)
+    page = ["magick", "-size", f"{width}x{height}", "xc:" + PAPER, "-gravity", "northwest"]
 
     def label(text, x, y, size, color=INK, face=font):
         page.extend(["-font", face, "-pointsize", str(size), "-fill", color, "-annotate", f"+{x}+{y}", text])
@@ -152,7 +153,7 @@ def sheet(out, frames, font, serif):
     label("That goat.", 64, 32, 94, INK, serif)
     label("THE VILLAGE     /     PROLOGUE", 1882, 69, 30, RUST)
     label(
-        "West African dwarf doe     /     45 cm at the shoulder     /     39 bones     /     One 2048 texture set",
+        "West African dwarf doe     /     45 cm at the shoulder     /     41 bones     /     One 2048 texture set",
         68,
         158,
         32,
@@ -170,9 +171,9 @@ def sheet(out, frames, font, serif):
         1614,
         423,
         [
-            ("lod0", "LOD 0     /     5,986 triangles"),
-            ("lod1", "LOD 1     /     2,904"),
-            ("lod2", "LOD 2     /     958"),
+            ("lod0", "LOD 0     /     7,978 triangles"),
+            ("lod1", "LOD 1     /     2,994"),
+            ("lod2", "LOD 2     /     994"),
             ("engine", "LeptosKit     /     1 draw"),
         ],
     )
@@ -215,6 +216,31 @@ def sheet(out, frames, font, serif):
             ]
         )
         label(caption + "    /    3× crop", x, y + 572, 26)
+    y += 716
+    label("Up close", 65, y, 57, INK, serif)
+    row(
+        y + 97,
+        516,
+        [
+            ("feet", "Split hooves and dewclaws"),
+            ("tail", "Pale tips"),
+            ("ear", "Backlit ear     /     Cycles"),
+        ],
+    )
+    if before:
+        y += 716
+        label("Anatomy", 65, y, 57, INK, serif)
+        label("SAME CAMERAS AND LIGHT     /     ORIGINAL ABOVE, REVISION BELOW", 1190, y + 27, 29, RUST)
+        for i, (folder, caption) in enumerate([(before, "Before"), (out, "After")]):
+            top = y + 100 + 648 * i
+            for j, view in enumerate(("clay-side", "clay-back", "clay-boy")):
+                place(folder / "pictures" / (view + ".png"), 65 + 800 * j, top, 790, 636)
+            top = y + 1420 + 490 * i
+            for j, view in enumerate(("clay-legs", "side", "boy", "face")):
+                place(folder / "pictures" / (view + ".png"), 65 + 600 * j, top, 590, 475)
+            top = y + 2456 + i * 148
+            label(caption, 65, top + 39, 39, INK, serif)
+            place(folder / "strips" / "run.png", 294, top, 2160, 135)
     run([*page, "-depth", "8", out / "goat-sheet.png"])
 
 
@@ -223,6 +249,7 @@ def main():
     parser.add_argument("out", type=Path)
     parser.add_argument("--font", default="/System/Library/Fonts/Helvetica.ttc")
     parser.add_argument("--title-font", default="/System/Library/Fonts/Supplemental/Georgia.ttf")
+    parser.add_argument("--before", type=Path, help="Earlier proof directory with matching clay views and a run strip")
     parser.add_argument("--sheet-only", action="store_true")
     opts = parser.parse_args()
     out = opts.out.resolve()
@@ -230,7 +257,7 @@ def main():
     assert set(frames) == set(ORDER)
     if not opts.sheet_only:
         movie(out, frames, opts.font)
-    sheet(out, frames, opts.font, opts.title_font)
+    sheet(out, frames, opts.font, opts.title_font, opts.before)
     manifest(out)
 
 

@@ -58,16 +58,22 @@ def check(arm):
         assert abs(bpy.data.actions[name].frame_range[1] - n) < 0.001
         track = []
         low = 1
+        flight = []
         for f in range(n + 1):
             sample(arm, name, f)
             evaluated = mesh.evaluated_get(bpy.context.evaluated_depsgraph_get())
             evaluated.data.vertices.foreach_get("co", coordinates.ravel())
             track.append(coordinates[soles])
             low = min(low, coordinates[:, 2].min())
+            if name == "run" and 6 <= f <= 8:
+                flight.append(float(coordinates[:, 2].min()) * 1000)
             if f in (0, n):
                 endpoints[name, bool(f)] = coordinates.copy()
         print(name, "lowest mm", round(low * 1000, 2))
         assert low > -0.0002, (name, low)
+        if name == "run":
+            print("Bound clearance in mm at 6–8", [round(z, 1) for z in flight])
+            assert min(flight) > 25 and flight[1] > 60
         if name in GAITS:
             gait = GAITS[name]
             for k, strike in enumerate(gait.strikes):
@@ -94,9 +100,29 @@ def check(arm):
     print("All loop and transition endpoints within 0.1 mm")
 
 
+def ear_light(model):
+    """Recover a thin-skin mask from the ear weights for offline lighting.
+
+    The native glTF viewer has no per-texel subsurface input. The base
+    material stays portable and this scattering lobe only runs in Blender.
+    """
+    ears = {model.vertex_groups["ear" + side].index for side in (".L", ".R")}
+    mask = model.data.attributes.new("ear_skin", "FLOAT", "POINT")
+    for v in model.data.vertices:
+        mask.data[v.index].value = 0.53 * sum(g.weight for g in v.groups if g.group in ears)
+    graph = model.data.materials[0].node_tree
+    attr = graph.nodes.new("ShaderNodeAttribute")
+    attr.attribute_name = mask.name
+    shader = next(node for node in graph.nodes if node.type == "BSDF_PRINCIPLED")
+    shader.inputs["Subsurface Radius"].default_value = (1.0, 0.54, 0.28)
+    shader.inputs["Subsurface Scale"].default_value = 0.019
+    graph.links.new(attr.outputs["Fac"], shader.inputs["Subsurface Weight"])
+
+
 def roof(out, arm, home):
     sc = bpy.context.scene
     sample(arm, "ridge", 46)
+    ear_light(arm.children[0])
     arm.location = (0.042, -4.066, 5.753)
     bpy.ops.import_scene.gltf(filepath=str(home / "home_lod0.glb"))
     light = scene.LIGHT["gold"]
@@ -141,7 +167,20 @@ def studio(out, arm, opts):
     sun.data.angle = 0.14
     sun.data.energy = 1.65
     sun.data.color = kit.srgb("fff4e2")
+    if opts.clay or opts.stills:
+        sample(arm, "idle", 0)
+        original = model.data.materials[0]
+        model.data.materials[0] = scene.flat("stone", kit.srgb("867e74"))
+        sc.render.engine = "CYCLES"
+        sc.cycles.samples = 10
+        sc.cycles.use_denoising = True
+        shot(pics, "clay-side", (0.085, -2, 0.425), (0.085, 0, 0.34), 1.01, ortho=True)
+        shot(pics, "clay-back", (-2, 0, 0.55), (-0.1, 0, 0.345), 0.95)
+        shot(pics, "clay-boy", (1.24, -1.42, 1.15), (0.1, 0, 0.35), 1.09)
+        shot(pics, "clay-legs", (0.77, -1.63, 0.26), (0.0, 0, 0.176), 0.71, (960, 550))
+        model.data.materials[0] = original
     if opts.stills:
+        ear_light(model)
         sample(arm, "idle", 0)
         sc.render.engine = "CYCLES"
         sc.cycles.samples = 12
@@ -151,9 +190,18 @@ def studio(out, arm, opts):
         shot(pics, "back", (-2, 0, 0.55), (-0.1, 0, 0.345), 0.95)
         shot(pics, "boy", (1.24, -1.42, 1.15), (0.1, 0, 0.35), 1.09)
         shot(pics, "face", (0.81, -0.6, 0.65), (0.394, 0, 0.55), 0.392, (1024, 820))
+        shot(pics, "feet", (0.91, -0.38, 0.078), (0.172, -0.005, 0.097), 0.343, (840, 560))
+        shot(pics, "tail", (-0.62, -0.76, 0.55), (-0.29, 0, 0.426), 0.264, (840, 560))
+        old_direction = sun.rotation_euler.copy()
+        sun.rotation_euler = Vector((-1, 0.44, 0.35)).to_track_quat("Z", "Y").to_euler()
+        sun.data.energy = 6.5
+        sc.cycles.samples = 32
+        shot(pics, "ear", (1.34, -0.49, 0.657), (0.358, -0.103, 0.588), 0.222, (840, 560))
+        sun.rotation_euler, sun.data.energy = old_direction, 1.65
+        sc.cycles.samples = 12
         for label, clip, f in [
             ("flex", "trot", 6),
-            ("reach", "run", 9),
+            ("reach", "run", 7),
             ("neck", "graze", 54),
             ("kneel", "settle", 53),
         ]:
@@ -239,6 +287,7 @@ def main():
     parser.add_argument("--roof", type=Path)
     parser.add_argument("--film", action="store_true")
     parser.add_argument("--clips", nargs="+", choices=LENGTHS)
+    parser.add_argument("--clay", action="store_true")
     parser.add_argument("--stills", action="store_true")
     parser.add_argument("--level", type=int, default=0)
     opts = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
@@ -246,7 +295,7 @@ def main():
     arm = load(out, opts.level)
     if opts.check:
         check(arm)
-    if opts.film or opts.stills:
+    if opts.film or opts.stills or opts.clay:
         studio(out, arm, opts)
     if opts.roof:
         arm = load(out)

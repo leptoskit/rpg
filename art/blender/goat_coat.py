@@ -5,6 +5,8 @@ strand at crossings and its root supplies the pigment, including across the
 edge of a marking. Nothing from the high detail groom goes into the mesh.
 """
 
+from math import tau
+
 import kit
 import numpy as np
 from kit import smoothstep as ramp
@@ -20,18 +22,26 @@ def strands(rgb, part, length, rng):
     y, x = rng.integers(0, h, count), rng.integers(0, w, count)
     dx = 0.12 * np.sin(x * 12 / w + y * 8 / h)
     dy = -1 if part in ("body", "face") else 1
+    reach = rng.uniform(0.5, 1.45, count) * length
     if part == "body":
-        dx -= 0.78 * np.sin(x * 2 * np.pi / w)
+        # A long downward fan under the jaw, parting where the chest
+        # meets the shorter, backward sweep of the rib cage.
+        side = np.sin(x * 2 * np.pi / w)
+        throat = ramp(0.63, 0.83, y / h) * (1 - ramp(0.24, 0.49, np.minimum(x, w - x) / w))
+        dx -= (0.78 + 1.2 * throat) * side
+        dy = -1 + 0.58 * throat
+        reach *= 1 + 0.76 * throat
+    elif part == "ear":
+        dx -= 1.6 * np.sin(x * 4 * np.pi / w + np.pi)
     elif part == "face":
         dx -= 0.42 * np.sin(x * 2 * np.pi / w)
     angle = np.arctan2(dy, dx) + rng.normal(0, 0.1, count)
-    reach = rng.uniform(0.5, 1.45, count) * length
     bend = rng.normal(0, 0.09, count) * reach
     thick = rng.uniform(0.76, 1.68, count)
     arch = rng.uniform(0.24, 0.7, count)
     pigment = rgb[y, x] * rng.uniform(0.84, 1.15, (count, 1))
     height = np.zeros((h, w))
-    for t in np.linspace(0, 1, int(length * 1.55)):
+    for t in np.linspace(0, 1, int(length * (2.4 if part == "body" else 1.55))):
         radius = thick * (1 - t**2)
         for side in (-0.65, 0, 0.65):
             across = bend * (t - t * t) + side * radius
@@ -100,10 +110,10 @@ def paint(name, p, u, v, rng):
         length = 10
     elif part == "ear":
         inside = -np.sin(u * np.pi * 2) * (1 if name.endswith(".L") else -1)
-        rgb = blend(cocoa, (141, 80, 66), ramp(0.0, 0.88, inside) * ramp(0, 0.34, v) + 0 * x)
+        rgb = blend(cocoa, (133, 99, 86), ramp(0.0, 0.88, inside) * ramp(0, 0.34, v) + 0 * x)
         rgb = blend(rgb, cream, ramp(0.72, 0.34, abs(inside + 0.02)) * ramp(0.09, 0.54, v))
         rgb = blend(rgb, soot, ramp(0.73, 0.98, v))
-        length = 16
+        length = 22
     elif part == "eye":
         # Pigment follows the cornea rather than the polar coordinates at
         # its pole. Flatten the pupil independently of the sloping lids.
@@ -130,7 +140,7 @@ def paint(name, p, u, v, rng):
         height = 1.72 * ramp(0.8, 1.34, slit) + 0.055 * np.cos(y * 4) * np.cos(z * 4)
     elif part == "mouth":
         rgb[:] = (44, 27, 26)
-    elif "Hoof" in part or part == "horn":
+    elif "Hoof" in part or "Dew" in part or part == "horn":
         if part == "horn":
             ring = v * 73 + 1.45 * np.sin(u * 6.28) + 0.5 * np.sin(v * 117 + u * 19)
             height = (np.sin(ring) + 0.35 * np.sin(ring * 2)) * 0.68
@@ -142,12 +152,37 @@ def paint(name, p, u, v, rng):
     else:
         rgb[:] = soot
         if part in ("tail", "brush"):
-            rgb = blend(rgb, cream, ramp(464, 493, z))
+            rgb = blend(rgb, cream, ramp(455, 484, z + 2 * np.sin(u * 17)))
+        if part in ("tuft", "brush"):
+            rgb = blend(rgb, (142, 105, 70) if part == "tuft" else (194, 161, 120), 0.38 * ramp(0.56, 1, v))
         length = 20
     if length:
         height = strands(rgb, part, length, rng)
         rough -= height * 0.09
-    dv, du = np.gradient(height)
+    if part == "ear":
+        # Sparse pale hairs over the hollow. The side of the lining
+        # reverses on the opposite ear's UV island.
+        centre = 0.75 if name.endswith(".L") else 0.25
+        h, w = height.shape
+        t = np.linspace(0, 1, 88)
+        for _ in range(65):
+            side = rng.choice((-1, 1))
+            across = centre + side * (0.153 - rng.uniform(0.05, 0.20) * t)
+            down = rng.uniform(0.22, 0.84) + rng.uniform(0.045, 0.14) * t + rng.uniform(-0.14, 0.14) * t * (1 - t)
+            row, col = (down * h).astype(int), (across * w).astype(int)
+            rgb[row, col] = blend(rgb[row, col], cream, 0.43 * (1 - t**3))
+            height[row, col] += 0.24 * (1 - t)
+    relief = height
+    if part in ("body", "fore", "hind"):
+        # Broad surface relief underneath the groom. Ridge of the scapula,
+        # skin at the throat and tendons along the hard cannon bones.
+        blade = np.exp(-(((x - 158 + 0.54 * (z - 361)) / 17) ** 2) - ((z - 371) / 63) ** 2)
+        flank = np.exp(-(((x + 125 + 0.19 * (z - 334)) / 21) ** 2) - ((z - 334) / 56) ** 2)
+        fold = np.exp(-(((x - 309 - 0.46 * (z - 389)) / 12) ** 2) - ((z - 389) / 67) ** 2)
+        relief = height + (4.4 * blade - 3.7 * flank + 2.5 * fold) * ramp(12, 60, abs(y))
+        if part != "body":
+            relief += 1.95 * np.cos(u * 4 * np.pi) * ramp(54, 77, z) * ramp(204, 126, z)
+    dv, du = np.gradient(relief)
     normal = np.stack([-du, -dv, np.ones_like(x)], axis=2)
     normal /= np.linalg.norm(normal, axis=2, keepdims=True)
     orm = np.stack([0.92 + height * 0.06, rough, np.zeros_like(x)], axis=2)
@@ -157,11 +192,18 @@ def paint(name, p, u, v, rng):
 
 def bake(doe, out):
     maps = [np.full((2048, 2048, 3), c, dtype=np.float32) for c in ((0.1, 0.05, 0.02), (0.5, 0.5, 1), (1, 0.8, 0))]
+    alpha = np.ones((2048, 2048), dtype=np.float32)
     rng = np.random.default_rng(547)
     for name, (x, y, w, h), point, n in doe.charts:
         u, v = [np.clip((np.arange(size) - 4.5) / (size - 10), 0, 1) for size in (w, h)]
+        if name in ("tuft", "brush"):
+            # Stagger the fibre endings on the taper itself. Thin slits
+            # soften the silhouette without a second draw for hair cards.
+            grain = u[None, :] + 0.017 * v[:, None] ** 2
+            tip = 0.73 + 0.18 * np.sin(tau * 10 * grain + x) + 0.11 * np.sin(tau * 17 * grain)
+            alpha[y : y + h, x : x + w] = ramp(-0.02, 0.02, tip - v[:, None])
         p = sample(point, n, u, v)
         for sheet, patch in zip(maps, paint(name, p, u[None, :], v[:, None], rng)):
             sheet[y : y + h, x : x + w] = patch
     for image, kind in zip(maps, ("color", "normal", "orm")):
-        kit._save("goat_" + kind, image, str(out), kind == "color")
+        kit._save("goat_" + kind, image, str(out), kind == "color", alpha if kind == "color" else None)

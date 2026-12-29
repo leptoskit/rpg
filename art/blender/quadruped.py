@@ -166,18 +166,28 @@ class Gait:
     pitch: float
     strikes: tuple[int, int, int, int]  # in leg order, left then right
 
+    # Contact centres relative to the bind pose, (forward, outward) in
+    # millimetres. Separate fore and hind tracks for a gathered bound.
+    contact: tuple[tuple[float, float], tuple[float, float]] = ((0, 0), (0, 0))
+
     @property
     def speed(self):
         return self.stride * 0.03 / self.frames
 
     def targets(self, legs, frame):
         feet = {}
-        for (leg, side), strike in zip(((leg, s) for leg in legs for s in (1, -1)), self.strikes, strict=True):
+        for k, strike in enumerate(self.strikes):
+            pair, side_index = divmod(k, 2)
+            leg, side = legs[pair], (1, -1)[side_index]
             tick = (frame - strike) % self.frames
             swing = max(0, (tick - self.stance) / (self.frames - self.stance))
             # Constant backwards velocity through contact. Match that velocity
             # on both sides of the swing to avoid a hitch at touchdown.
             x = self.stride * ((self.stance * 0.5 - tick) / self.frames + swing * swing * (3 - 2 * swing))
             lift = sin(swing * pi) ** 2
-            feet[leg.name, side] = ((x, 0, self.rise * lift), self.pitch * lift * (1.4 - 1.25 * swing))
+            forward, outward = self.contact[pair]
+            feet[leg.name, side] = (
+                (x + forward, side * outward, self.rise * lift),
+                self.pitch * lift * (1.4 - 1.25 * swing),
+            )
         return feet

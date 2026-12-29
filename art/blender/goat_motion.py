@@ -9,7 +9,7 @@ from quadruped import Gait
 GAITS = {
     "walk": Gait(28, 506, 17, 53, 34, (7, 21, 0, 14)),
     "trot": Gait(18, 685, 8, 65, 38, (0, 9, 9, 0)),
-    "run": Gait(16, 1088, 5, 97, 49, (8, 6, 2, 0)),
+    "run": Gait(16, 1088, 4, 66, 38, (10, 9, 1, 0), contact=((12, -20), (36, 35))),
 }
 LENGTHS = {
     "idle": 78,
@@ -114,15 +114,45 @@ def gait(rig, name, f):
     stride = sin(t)
     bounce = cos(2 * t) if walk else -sin(2 * t)
     if name == "run":
+        # Compress above the gathered hinds, uncoil, float, then catch
+        # the weight on the forefeet. Tip the pelvis under the arched loin.
+        gather = (1 + cos(t + 0.36)) / 2
+        spring = pulse(f, 2, 6, 10)
+        land = pulse(f, 7, 11, 15)
+        feet = data.targets(rig.legs, f)
+        flight = pulse(f, 5, 7, 9)
+        poles = {}
+        for key, ((x, y, z), angle) in feet.items():
+            leg, side = key
+            feet[key] = ((x, y, z + 67 * flight), angle + 16 * flight)
+            # Carry the stifle below the flank on recovery, and keep the
+            # elbows outside the hanging brisket as the forelegs tuck up.
+            if leg == "hind":
+                tuck = pulse((f + 7) % 16, 0, 5, 11)
+                poles[key] = (
+                    0.76 * tuck,
+                    (-144 + 0.30 * x, 112 * side, 212),
+                    (-248 + 0.74 * x, 111 * side, 133 + 0.54 * z),
+                )
+            else:
+                tuck = pulse((f + 5) % 16, 0, 6, 11)
+                poles[key] = (
+                    0.84 * tuck,
+                    (141 + 0.36 * x, 102 * side, 214),
+                    (199 + 0.76 * x, 84 * side, 119 + z * 0.88),
+                )
         return {
-            "feet": data.targets(rig.legs, f),
-            "body": (0, 0, -17 - 29 * sin(t - 0.7)),
-            "spine": 7 * cos(t),
-            "neck": -22 - 5 * cos(t),
-            "head": 9,
-            "tail": -22 + 9 * sin(t),
+            "feet": feet,
+            "poles": poles,
+            "body": (-6 * gather, 0, -12 - 29 * gather + 28 * spring + 27 * flight - 6 * land),
+            "croup": 17 * gather + 1.5 * spring - 6 * land,
+            "spine": -31 * gather + 3 * spring + 5 * land,
+            "neck": -22 + 14 * gather - 8 * spring,
+            "head": 7 + 7 * spring + 3 * land,
+            "tail": -12 - 12 * sin(t - 0.26),
             "ears": (-32, -37),
-            "beard": 12 * sin(t),
+            "lift": (-14 * sin(t - 1), -16 * sin(t - 0.68)),
+            "beard": 17 * sin(t + 0.88),
         }
     return {
         "feet": data.targets(rig.legs, f),
@@ -324,7 +354,7 @@ def settle(f):
         poles["fore", s] = (fore, (146, 100 * s, 108 + 52 * (1 - sink)), (215, 94 * s, 24))
         poles["hind", s] = (hind, (-136, 124 * s, 109), (-228, 112 * s, 24))
     return {
-        "body": (-28 * tuck, 0, -38 * fold - 113 * sink),
+        "body": (-28 * tuck, 0, -38 * fold - 104.5 * sink),
         "spine": -16 * fold + 16 * sink,
         "neck": -10 * tuck - 48 * rest,
         "poll": -22 * rest,

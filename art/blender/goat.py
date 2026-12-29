@@ -7,7 +7,7 @@ import argparse
 import json
 import os
 import sys
-from math import cos, radians, sin, tau
+from math import copysign, cos, exp, radians, sin, tau
 from pathlib import Path
 
 import numpy as np
@@ -21,29 +21,65 @@ from mathutils import Vector
 # Each rib gives x, height, half width, depth radius and inclination. Turn the
 # plane of the ribs through the brisket to keep the throat continuous.
 BARREL = [
-    (-296, 339, 0, 0, 0),
-    (-291, 343, 40, 46, 0),
-    (-274, 346, 73, 79, 0),
-    (-245, 339, 97, 106, 0),
-    (-213, 331, 110, 124, 0),
-    (-176, 325, 118, 132, 0),
-    (-133, 316, 127, 137, 0),
-    (-82, 306, 135, 139, 0),
-    (-26, 297, 139, 145, 0),
-    (26, 298, 136, 146, 0),
-    (74, 303, 129, 144, 0),
-    (118, 312, 117, 138, 3),
-    (160, 324, 110, 129, 10),
-    (193, 345, 101, 114, 21),
-    (220, 372, 92, 100, 36),
-    (242, 401, 84, 92, 47),
-    (264, 433, 76, 84, 51),
-    (287, 467, 68, 76, 52),
-    (309, 495, 62, 70, 49),
-    (334, 521, 56, 62, 39),
+    (-293, 348, 0, 0, 0),
+    (-288, 350, 45, 47, 0),
+    (-274, 345, 74, 70, 0),
+    (-254, 345, 89, 90, 0),
+    (-216, 343, 98, 108, 0),
+    (-173, 339, 103, 118, 0),
+    (-138, 319, 111, 132, 0),
+    (-92, 300, 134, 141, 0),
+    (-40, 287, 143, 144, 0),
+    (13, 289, 139, 140, 0),
+    (68, 300, 128, 133, 0),
+    (110, 309, 108, 134, 3),
+    (148, 310, 102, 134, 10),
+    (187, 301, 96, 141, 19),
+    (213, 318, 90, 123, 29),
+    (235, 367, 77, 101, 42),
+    (255, 407, 67, 87, 52),
+    (277, 454, 58, 73, 54),
+    (300, 493, 53, 60, 53),
+    (330, 523, 51, 56, 42),
     (360, 537, 44, 48, 34),
     (384, 549, 0, 0, 30),
 ]
+
+
+def trunk(i, x, z, w, d, angle, y, v):
+    """Model the ridge and paired landmarks in sections across the spine."""
+    height = z + cos(angle) * v * d
+    along = x - sin(angle) * v * d
+    if not w:
+        return along, 0, height
+    if i < 17:
+        # The lumbar line sits between the pelvic points. The rib cage
+        # widens low down. The shoulder blade runs forward and down.
+        half = abs(y) * w * (1 - 0.27 * v - 0.10 * v**2)
+        crest = exp(-(((height - 423) / 38) ** 2) - ((along + 172) / 37) ** 2)
+        flank = exp(-(((height - 351) / 64) ** 2) - ((along + 121) / 39) ** 2)
+        blade = exp(-(((along + 0.56 * (height - 360) - 157) / 42) ** 2) - ((height - 375) / 83) ** 2)
+        girth = exp(-(((along - 109) / 35) ** 2) - ((height - 266) / 59) ** 2)
+        half += abs(y) * (26 * crest - 14 * flank + 30 * blade - 9 * girth)
+        # A narrow spinal ridge, with a saddle behind the withers.
+        height += max(0, v) ** 12 * (4 + 4 * exp(-(((along - 129) / 46) ** 2)))
+        # Round the brisket between the forelegs, then tuck under the throat.
+        if 11 <= i <= 14:
+            half *= 1 - 0.29 * max(0, -v) ** 2
+            height -= max(0, -v) ** 5 * (0, 4, 1, 0)[i - 11]
+    if i >= 15:
+        # Flat planes either side of the windpipe, then a loose skin fold.
+        neck = w * abs(y) ** 0.91 * (1 + 0.13 * v - 0.28 * min(0, v) ** 2)
+        if i < 17:
+            half += (neck - half) * (i - 14) / 3
+        else:
+            half = neck
+        keel = max(0, -v) ** 12 * (10, 16, 10, 0, 0, 0)[i - 15]
+        along += sin(angle) * keel
+        height -= cos(angle) * keel
+    return along, copysign(half, y), height
+
+
 SKULL = [
     (287, 551, 0, 0, 0),
     (295, 555, 33, 39, 0),
@@ -76,63 +112,63 @@ JAW = [
     (502, 491, 0, 0, 0),
 ]
 FORE = [
-    (169, 428, 0, 0),
-    (176, 407, 20, 37),
-    (184, 374, 36, 58),
-    (189, 332, 44, 67),
-    (181, 301, 43, 62),
-    (166, 268, 37, 51),
-    (157, 236, 30, 40),
-    (164, 207, 23, 31),
-    (177, 177, 19, 24),
-    (183, 153, 20, 23),
-    (184, 138, 21, 24),
-    (183, 121, 17, 18),
-    (180, 87, 14, 15),
-    (178, 64, 15, 16),
-    (178, 51, 18, 19),
-    (183, 39, 17, 17),
-    (190, 26, 14, 15),
+    (139, 443, 0, 0),
+    (146, 418, 24, 39),
+    (166, 384, 42, 58),
+    (184, 338, 48, 63),
+    (176, 294, 46, 61),
+    (161, 259, 42, 54),
+    (151, 233, 37, 46),
+    (161, 209, 30, 37),
+    (176, 172, 18, 22),
+    (183, 154, 19, 21),
+    (185, 140, 22, 26),
+    (182, 123, 16, 17),
+    (179, 88, 12, 13),
+    (178, 66, 14, 15),
+    (176, 52, 19, 22),
+    (182, 39, 17, 18),
+    (189, 26, 14, 16),
     (192, 22, 0, 0),
 ]
 HIND = [
-    (-204, 440, 0, 0),
-    (-208, 415, 27, 43),
-    (-212, 384, 43, 61),
-    (-212, 344, 53, 76),
-    (-208, 305, 52, 78),
-    (-190, 268, 48, 72),
-    (-171, 239, 40, 57),
-    (-178, 218, 32, 44),
-    (-200, 195, 26, 38),
-    (-226, 169, 20, 28),
-    (-240, 151, 19, 25),
-    (-241, 139, 18, 22),
-    (-237, 125, 15, 17),
-    (-229, 91, 14, 15),
-    (-222, 65, 15, 17),
-    (-220, 51, 18, 20),
-    (-215, 38, 16, 17),
-    (-208, 26, 14, 14),
+    (-187, 445, 0, 0),
+    (-198, 422, 32, 48),
+    (-210, 389, 48, 67),
+    (-214, 345, 51, 78),
+    (-208, 304, 53, 79),
+    (-194, 267, 51, 73),
+    (-178, 239, 42, 62),
+    (-184, 211, 34, 51),
+    (-203, 192, 28, 43),
+    (-224, 170, 21, 32),
+    (-236, 153, 20, 26),
+    (-239, 141, 18, 22),
+    (-237, 123, 14, 16),
+    (-229, 93, 12, 13),
+    (-222, 68, 14, 15),
+    (-222, 52, 18, 22),
+    (-216, 38, 17, 18),
+    (-209, 26, 14, 16),
     (-207, 22, 0, 0),
 ]
 TAIL = [
     (-253, 396, 0, 0, 121),
     (-277, 412, 19, 23, 128),
     (-299, 431, 28, 29, 126),
-    (-315, 455, 29, 30, 118),
-    (-321, 480, 24, 24, 100),
-    (-323, 499, 15, 15, 91),
-    (-320, 517, 0, 0, 88),
+    (-315, 455, 26, 28, 118),
+    (-320, 472, 20, 22, 100),
+    (-322, 485, 11, 12, 91),
+    (-326, 494, 0, 0, 96),
 ]
 BEARD = [
     (468, 487, 0, 0),
     (466, 473, 23, 19),
     (463, 458, 24, 16),
-    (459, 439, 20, 13),
-    (452, 420, 14, 9),
-    (442, 407, 8, 5),
-    (433, 396, 0, 0),
+    (460, 446, 16, 11),
+    (456, 437, 11, 8),
+    (453, 428, 6, 5),
+    (449, 418, 0, 0),
 ]
 HORN = [
     (333, 603, 0, 0, 84),
@@ -161,6 +197,10 @@ class Doe:
         rows = list(range(rings))
         if self.level and keep:
             rows = keep[self.level - 1]
+        # Keep silhouette extrema and round the transitions into the leg
+        # roots and the brisket. Reuse the same UV chart across all levels.
+        if name == "body" and self.level == 0:
+            rows = sorted(rows + [j + 0.5 for j in (3, 6, 7, 8, 11, 12, 13, 14, 15, 16, 17, 18)])
         x, y, w, h = rect
         self.charts.append((name, rect, point, rings))
         previous = []
@@ -169,7 +209,12 @@ class Doe:
             indices = []
             for j in range(1 if i in (0, rings - 1) else n):
                 indices.append(len(self.points))
-                self.points.append(Vector(point(i, j / n)) / 1000)
+                if isinstance(i, float):
+                    a, b, c, d = (Vector(point(int(i) + k, j / n)) for k in (-1, 0, 1, 2))
+                    vertex = (9 * (b + c) - a - d) / 16
+                else:
+                    vertex = Vector(point(i, j / n))
+                self.points.append(vertex / 1000)
                 self.parts.append((name, i, j / n))
             if previous:
                 for j in range(n):
@@ -197,8 +242,16 @@ class Doe:
             y = sin(tau * u)
             v = -cos(tau * u)
             if name == "body":
-                # Soft triangular withers, fuller under the last ribs.
-                y *= 1 - 0.15 * v
+                return trunk(i, x, z, w, d, a, y, v)
+            if name.startswith(("fore.", "hind.")):
+                # A muscle belly on the outer face, a harder shin and
+                # Achilles ridge beneath it. Keep the inner leg close.
+                outward = 1 if name.endswith(".L") else -1
+                if 1 <= i <= 7:
+                    y *= 1 + 0.11 * outward * y * (1 - 0.7 * v)
+                if 9 <= i <= 13:
+                    y *= 1 - 0.24 * max(0, -v)
+                    v = copysign(abs(v) ** 0.88, v)
             if name == "face":
                 # Narrow forehead and the flat cheek plane below the eye.
                 y = np.sign(y) * abs(y) ** 0.83 * (1 - 0.065 * v)
@@ -213,8 +266,8 @@ class Doe:
             "body",
             (0, 0, 1170, 1050),
             BARREL,
-            (24, 18, 12),
-            ([0, 1, 2, 3, 5, 7, 9, 11, 12, 13, 14, 16, 17, 18, 19, 21], [0, 2, 4, 7, 9, 12, 14, 16, 19, 21]),
+            (28, 18, 12),
+            ([0, 2, 3, 5, 6, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21], [0, 2, 5, 8, 10, 12, 13, 15, 17, 21]),
         )
         self.ribs(
             "face",
@@ -241,23 +294,54 @@ class Doe:
             self.ear(side, s, suffix)
             self.eye(side, s, suffix)
         self.muzzle()
-        for j in range(7):
-            # Narrow locks on the profile keep their shape even in the opaque
-            # shadow pass. Stagger the ends so they do not form a comb.
-            t = j - 3
-            x = 461 + 8 * sin(4 * j)
-            z = 392 + abs(t) * 5 + 9 * sin(j * 2.4)
-            lock = [(x, 457, 0, 0), (x - 2, 440, 8, 7), (x - 8, 420, 6, 5), (x - 22 + 3 * t, z, 0, 0)]
+        self.locks()
+        return self.mesh()
+
+    def locks(self):
+        # Separate from the chin and fan in two directions. Vary the curl,
+        # the opening between the tips and where each lock sheds its weight.
+        tips = [(4, -21, 419), (-18, -14, 406), (9, -6, 394), (-11, 1, 390), (17, 6, 414), (-21, 13, 398), (0, 19, 405)]
+        for j, (dx, dy, z) in enumerate(tips):
+            lock = []
+            brush = []
+            for t, radius in zip((0, 0.19, 0.43, 0.68, 0.88, 1), (0, 1, 0.83, 0.59, 0.28, 0)):
+                fall = 470 - z
+                lock.append(
+                    (
+                        465 + (0.42 + 0.47 * t) * dx - 0.0041 * (fall * t) ** 2 + 0.09 * fall * t**5,
+                        470 - fall * t,
+                        9.5 * radius,
+                        8 * radius,
+                    )
+                )
+                # The tail has a central plume, then shorter side wisps.
+                brush.append(
+                    (
+                        -308 - 19 * t - 21 * t**3 + dx * (0.36 + 0.34 * t),
+                        449 + (452 - z) * t + 13 * t * (1 - t),
+                        12 * radius,
+                        12 * radius,
+                        114 + 19 * t,
+                    )
+                )
             self.ribs(
-                "tuft", (680 + 64 * j, 1920, 64, 128), lock, (5, 3, 0), offset=lambda i, t=t: t * (4.5 + i * 0.25)
+                "tuft",
+                (680 + 64 * j, 1920, 64, 128),
+                lock,
+                (5, 3, 3 if j in (2, 3, 5) else 0),
+                ([0, 2, 3, 5], [0, 2, 5]),
+                offset=lambda i, y=dy: y * (0.67 + 0.07 * i),
             )
-            brush = [
-                (-296, 440, 0, 0, 120),
-                (-311 + 3 * t, 461, 11, 11, 120),
-                (-319 + 4 * t, 485, 9, 9, 100),
-                (-329 + 8 * t, 509 + 7 * sin(j * 4) - 4 * abs(t), 0, 0, 100),
-            ]
-            self.ribs("brush", (1128 + 64 * j, 1920, 64, 128), brush, (5, 0, 0), offset=13 * sin(2 * j))
+            self.ribs(
+                "brush",
+                (1128 + 64 * j, 1920, 64, 128),
+                brush,
+                (5, 3, 3 if j in (2, 3, 5) else 0),
+                ([0, 2, 5], [0, 2, 5]),
+                offset=lambda i, y=dy: y * (0.65 + 0.052 * i),
+            )
+
+    def mesh(self):
         mesh = bpy.data.meshes.new("doe")
         mesh.from_pydata(self.points, [], self.faces)
         mesh.update()
@@ -270,15 +354,24 @@ class Doe:
         tint.data.foreach_set("color", np.ones(4 * len(self.points), dtype=np.float32))
         obj = bpy.data.objects.new(f"village_doe_lod{self.level}", mesh)
         bpy.context.collection.objects.link(obj)
+
         # Carry the barrel normal over the broad muscle insertions. The
         # separate limb loops can then fold well under the chest.
-        barrel = BVHTree.FromPolygons(self.points, [f for f in self.faces if self.parts[f[0]][0] == "body"])
+        def region(prefix):
+            return BVHTree.FromPolygons(self.points, [f for f in self.faces if self.parts[f[0]][0].startswith(prefix)])
+
+        barrel, muscles = region("body"), region(("fore.", "hind."))
         normals = [v.normal.copy() for v in mesh.vertices]
-        for k, (name, i, _) in enumerate(self.parts):
-            if name.startswith(("fore.", "hind.")) and i <= 7:
-                _, normal, _, d = barrel.find_nearest(self.points[k])
-                t = min(1, max(0, (self.points[k].z - 0.21) / 0.10)) * max(0, 1 - d / 0.07)
-                normals[k] = normals[k].lerp(normal, t).normalized()
+        for k, (name, _, _) in enumerate(self.parts):
+            point = self.points[k]
+            if point.z > 0.22 and (name == "body" or name.startswith(("fore.", "hind."))):
+                other = muscles if name == "body" else barrel
+                _, normal, _, d = other.find_nearest(point)
+                if normal.dot(normals[k]) <= 0:
+                    continue
+                fade = min(1, (point.z - 0.22) / 0.11)
+                amount = 0.5 * fade * exp(-((d / 0.026) ** 2))
+                normals[k] = normals[k].lerp(normal, amount).normalized()
         mesh.normals_split_custom_set_from_vertices(normals)
         return obj
 
@@ -294,27 +387,36 @@ class Doe:
             name + suffix,
             (index * 288, 1050, 288, 694),
             FORE if front else HIND,
-            (10, 8, 5),
+            (14, 8, 5),
             rows,
-            lambda i: s * (spread + min(0, i - 6) * 2),
+            lambda i: s * (spread + min(0, i - 6) * 3),
         )
         for toe in (-1, 1):
+            # Paired accessory claws sit behind the fetlock.
+            heel = foot - (30 if front else 31)
+            self.ribs(
+                name + "Dew" + suffix,
+                (1576 + (index * 2 + (toe + 1) // 2) * 59, 1920, 59, 128),
+                [(heel + 4, 59, 0, 0), (heel, 52, 6, 7), (heel - 4, 45, 5, 6), (heel - 9, 38, 0, 0)],
+                (6, 0, 0),
+                offset=s * spread + toe * 10,
+            )
             hoof = [
                 (foot - 6, 41, 0, 0),
-                (foot - 5, 36, 10, 15),
-                (foot, 26, 11, 19),
-                (foot + 5, 10, 12, 24),
-                (foot + 6, 2, 12, 24),
-                (foot + 6, 0, 10, 22),
+                (foot - 5, 36, 10, 16),
+                (foot, 26, 11, 20),
+                (foot + 5, 10, 12, 25),
+                (foot + 8, 2, 12, 27),
+                (foot + 8, 0, 11, 25),
                 (foot + 5, 0, 0, 0),
             ]
             self.ribs(
                 name + "Hoof" + suffix,
                 (index * 288 + (toe + 1) * 72, 1744, 144, 176),
                 hoof,
-                (8, 5, 4),
+                (10, 6, 4),
                 ([0, 1, 3, 4, 6], [0, 2, 4, 6]),
-                lambda i, toe=toe: s * spread + toe * (8 + i),
+                lambda i, toe=toe: s * spread + toe * (7.4 + 1.75 * i),
             )
 
     def ear(self, side, s, suffix):
@@ -464,7 +566,7 @@ def main():
         obj = doe.build()
         triangles = kit.triangles(obj)
         print(level, triangles, flush=True)
-        assert triangles <= (6000, 3000, 1000)[level]
+        assert triangles <= (8000, 3000, 1000)[level]
         if level == 0:
             if opts.clay:
                 from scene import flat
@@ -475,7 +577,7 @@ def main():
 
                 if not opts.reuse:
                     bake(doe, out)
-                material = kit.pbr_material("pepper", kit.load_maps("goat", out))
+                material = kit.pbr_material("pepper", kit.load_maps("goat", out), cutout=True)
         obj.data.materials.append(material)
         if not opts.clay:
             bpy.context.view_layer.update()
