@@ -1,174 +1,17 @@
-"""Extract shared BC textures and meshopt-compress the four scene levels."""
+"""Pack a Landing with Blender's image libraries."""
 
-import hashlib
-import json
-import shutil
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE), str(HERE.parents[1])]
+sys.path[:0] = [str(HERE), str(HERE.parent), str(HERE.parents[1])]
 import audit
-import gpu_textures
-import texture_mips
-
-# The dry ground layer already contains both of the fallback material maps.
-# B of the surface is soak, so turn off metallic in the ordinary glTF slot.
-GROUND = {"compacted_diff": "dry_clay_colour", "dry_clay_arm": "dry_clay_surface"}
-
-
-def separate(source, dest, store_image):
-    doc, binary = gpu_textures.read(source)
-    views = doc["bufferViews"]
-    removed = set()
-    roles = gpu_textures.image_roles(doc)
-    for i, image in enumerate(doc["images"]):
-        index = image.pop("bufferView")
-        removed.add(index)
-        view = views[index]
-        start = view.get("byteOffset", 0)
-        name = image["name"]
-        target = dest.parent / (GROUND.get(name, name) + ".ktx2")
-        if name not in GROUND:
-            store_image(target, binary[start : start + view["byteLength"]], image["mimeType"], *roles[i])
-        image.update(uri=target.name, mimeType="image/ktx2")
-    # Remove the image data itself, keeping all accessor indices valid.
-    packed = bytearray()
-    remap = {}
-    for i, view in enumerate(views):
-        if i in removed:
-            continue
-        remap[i] = len(remap)
-        start = view.get("byteOffset", 0)
-        packed.extend(bytes(-len(packed) % 4))
-        view["byteOffset"] = len(packed)
-        packed.extend(binary[start : start + view["byteLength"]])
-    doc["bufferViews"] = [views[i] for i in remap]
-    for accessor in doc["accessors"]:
-        accessor["bufferView"] = remap[accessor["bufferView"]]
-    doc["buffers"][0]["byteLength"] = len(packed)
-    for texture in doc["textures"]:
-        texture["extensions"] = {"KHR_texture_basisu": {"source": texture.pop("source")}}
-    for key in ("extensionsUsed", "extensionsRequired"):
-        doc[key] = sorted({*doc.get(key, []), "KHR_texture_basisu"})
-    for mat in doc["materials"]:
-        if "ground" in mat.get("extras", {}):
-            mat["pbrMetallicRoughness"]["metallicFactor"] = 0
-    gpu_textures.write(dest, doc, bytes(packed))
-
-
-def compress(source, dest):
-    # Float positions avoid per-mesh translations on the anchor nodes and
-    # preserve the millimetre relief at the edges of adjacent tiles.
-    cmd = [
-        "gltfpack",
-        "-i",
-        source,
-        "-o",
-        dest,
-        "-cc",
-        "-ce",
-        "ext",
-        "-tr",
-        "-kn",
-        "-km",
-        "-ke",
-        "-kv",
-        "-vpf",
-        "-vp",
-        "16",
-        "-vtf",
-        "-tj",
-        "4",
-    ]
-    subprocess.run(cmd, check=True, timeout=240)
-    # gltfpack keeps node names, but drops mesh names. Recover them
-    # through the owning nodes, even if the optimiser reordered meshes.
-    original, _ = gpu_textures.read(source)
-    names = {n["name"]: original["meshes"][n["mesh"]]["name"] for n in original["nodes"] if "mesh" in n}
-    doc, data = gpu_textures.read(dest)
-    for node in doc["nodes"]:
-        if "mesh" in node:
-            mesh = doc["meshes"][node["mesh"]]
-            name = names[node["name"]]
-            if mesh.setdefault("name", name) != name:
-                raise ValueError(f"Unexpected merged mesh {name}")
-    gpu_textures.write(dest, doc, data)
-    audit.inspect(dest)
-
-
-def build(out):
-    dest = out / "shared"
-    dest.mkdir(exist_ok=True)
-    ground = json.loads((out / "ground.json").read_text())
-    paths = [
-        ground["mask"],
-        *(f"{layer}_{role}.ktx2" for layer in ground["layers"] for role in ("colour", "normal", "surface")),
-    ]
-    for name in paths:
-        shutil.copyfile(out / name, dest / name)
-    images = {}
-    with tempfile.TemporaryDirectory(dir=dest) as tmp:
-
-        def encode(target, data, mime, role, cutoff):
-            key = hashlib.sha256(data).hexdigest(), role, cutoff
-            if target in images:
-                if images[target] != key:
-                    raise ValueError(f"Different image bytes at another level: {target.name}")
-                return
-            images[target] = key
-            source = Path(tmp) / ("source.jpg" if mime == "image/jpeg" else "source.png")
-            source.write_bytes(data)
-            texture_mips.encode(source, target, role, "bc5" if role == "normal" else "bc7", cutoff=cutoff)
-            print(target.name, target.stat().st_size, flush=True)
-
-        models(out, dest, encode)
-    return dest
-
-
-def models(out, dest, encode):
-    ground = json.loads((out / "ground.json").read_text())
-    for level in reversed(range(4)):
-        name = f"landing_lod{level}.glb"
-        loose = dest / "unpacked.glb"
-        separate(out / name, loose, encode)
-        compress(loose, dest / name)
-        loose.unlink()
-    for tile in ground["tiles"]:
-        tile["normal"] = Path(tile["normal"]).stem + ".ktx2"
-    (dest / "ground.json").write_text(json.dumps(ground, indent=2) + "\n")
-    look = json.loads((out / "look.json").read_text())
-    for camera in look["cameras"].values():
-        for key in ("cycles_image", "target_image"):
-            camera[key] = "../" + camera[key]
-    shutil.copyfile(out / look["sky"]["file"], dest / look["sky"]["file"])
-    (dest / "look.json").write_text(json.dumps(look, indent=2) + "\n")
-
-
-def pack(out):
-    ground = json.loads((out / "ground.json").read_text())
-    names = [
-        "landing_mask",
-        *(f"{layer}_{role}" for layer in ground["layers"] for role in ("colour", "normal", "surface")),
-    ]
-    for name in names:
-        dest = out / (name + ".ktx2")
-        role = name.split("_")[-1]
-        texture_mips.encode(
-            out / (name + ".png"),
-            dest,
-            role if role in ("colour", "normal") else "data",
-            "bc5" if role == "normal" else "bc7",
-        )
-        print(dest.name, dest.stat().st_size, flush=True)
-
+from place import package
 
 if __name__ == "__main__":
     args = sys.argv[sys.argv.index("--") + 1 :]
     output = Path(args[0])
     if "--reuse-terrain" not in args:
-        pack(output)
+        package.pack(output)
     if "--shared" in args:
-        build(output)
+        package.build(output, "landing", audit.inspect)

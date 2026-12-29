@@ -59,6 +59,31 @@ The Landing follows this convention at `dad_carve`, `dad_kneel`, `seat_dad`, `se
 
 In the original model, `landing_ground` has a second vertex colour, `wet` (`COLOR_1` in glTF), for the engine's ground blend: red is how wet the ground is, green how much of it is mud and not clay, blue how far feet and keels have worked it. The rebuilt Landing shares [one mask texture](engine-steps.md#the-grounds-masks-and-layers) across 80 four-metre tiles. Red is wetness, green silt, blue wear and alpha standing water. The tile on the path keeps the name `landing_ground`. The other names end in column and row.
 
+### What moves in the Square
+
+Use [the Square build](../art/readme.md#the-square). Put its origin at the Shed, (100, 124) on the village map. Local glTF coordinates below are metres east, up and south. The same names work at all four levels. Grey figures appear only in Cycles. These are handles for animation. The simulation decides who may use them.
+
+| Node | Action | Pivot and rest |
+| --- | --- | --- |
+| `board` | Carry the game, pits and all | Under the board at (−5.25, 0.10, 0.78). The long axis points south. |
+| `pit_01` to `pit_12`, `store_etebom`, `store_nkoyo` | Sow or take seeds | Local to the board, at the rim of each hollow. |
+| `seed_01` to `seed_48` | Pick up one seed | Each turns about its centre and starts inside its pit or store. Number 12 is `the_seed`, the banded sea bean in pit 2. |
+| `stool_etebom`, `stool_nkoyo` | Sit, drag or tip | At the feet, below the matching `seat_` node. Seat heights are 0.27 and 0.31 m above the step. |
+| `stool_guest`, `stool_low` | Lift or sit | At the feet on the north side of the step. |
+| `drum`, `drum_beater` | Strike the lip or carry the beater | The log and its rests turn together under the centre. Aim at `drum_strike`. The loose beater turns in the hand. |
+| `basket_1` to `basket_4` | Carry, fill or tip | Centre of each woven base. The fourth rides on the head of the walker. |
+| `broom` | Sweep a fan through the dust | Lower grip. Move the ends of the ribs along the ground. |
+| `pot_1` to `pot_3` | Lift or roll | Base of each pot. |
+| `hanging_gourd` | Push and let swing | Top of the cord at the eaves pole. |
+| `path_palm_fruit`, `far_palm_fruit` | Cut a bunch free | Centre of the bunch below each crown. |
+| `windfall_01` to `windfall_12` | Pick up or roll | Centre of each fruit under the path palm. |
+| `loose_branch_1` to `loose_branch_3` | Pick up or kick | Thick end of each fork. |
+| `litter_root`, `litter_west`, `litter_open` | Scatter or sweep | Each group turns about its own patch of earth. |
+
+Leave the 84 mesh nodes in `look.json` under `movable_nodes` out of the static sky calculation. Their second UV samples a linear ramp in `occlusionTexture`. Red gives the share of light that gets past the object itself. Each mesh was traced alone, including the inside of the drum and pots. The ground keeps no trace of where a basket stood.
+
+Use `step_top` to enter. The `opening` camera is the boy's eye at (−5.34, 0.42, 0.13). The body anchor `lie_boy` stays at (−5.23, 0.10, −0.14). The wide view keeps the seated figures in the positions in the picture. The game itself stays on the west step.
+
 ### Matching the Landing's light
 
 **Load `shared/look.json` for level 0 in the engine.** Build it with [`--shared`](../art/readme.md#the-landing). Its model references the textures beside it. The self-contained `landing_lod0.glb` includes the lossless 4K dry surface map and exceeds the engine's 128 MiB limit per file. Keep that copy for Blender checks.

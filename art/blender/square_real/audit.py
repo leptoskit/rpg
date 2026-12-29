@@ -1,0 +1,138 @@
+"""Validate the board position, character pivots and plant data after packing."""
+
+import hashlib
+import json
+import math
+import struct
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from place import audit
+from props import MOVABLE, PROPS, SEEDS
+
+
+def check_nodes(document, nodes, meshes):
+    if sum(len(m["primitives"]) for m in meshes) > 160:
+        raise ValueError("Over 160 instanced draws in the Square")
+
+    def bounds(name):
+        prim = meshes[nodes[name]["mesh"]]["primitives"][0]
+        attr = document["accessors"][prim["attributes"]["POSITION"]]
+        return attr["min"], attr["max"]
+
+    lo, hi = bounds("roof_frame")
+    if math.dist((hi[0] - lo[0], hi[2] - lo[2], hi[1]), (12.6, 7.8, 8.35)) > 0.001:
+        raise ValueError("Shed frame outside the survey")
+    lining = meshes[nodes["palm_underlay"]["mesh"]]["primitives"][0]
+    straw = document["materials"][lining["material"]]
+    if not straw.get("doubleSided") or straw.get("alphaMode", "OPAQUE") != "OPAQUE":
+        raise ValueError("Roof lining must block the sky from either side")
+    lo, hi = bounds("seed_board")
+    size = [b - a for a, b in zip(lo, hi, strict=True)]
+    if any(abs(a - b) > 0.007 for a, b in zip(size, [0.69, 0.07, 0.19], strict=True)):
+        raise ValueError(f"Wrong board dimensions {size}")
+    anchors = {
+        "board": (-5.25, 0.10, 0.78),
+        "lie_boy": (-5.23, 0.10, -0.14),
+        "seat_etebom": (-5.87, 0.10, 0.88),
+        "seat_nkoyo": (-4.63, 0.10, 0.84),
+        "step_top": (-5.9, 0.10, 1.9),
+        "drum_strike": (-1.75, 1.30, -0.72),
+        "silk_cotton": (0, 0, 24),
+    }
+    for name, pivot in anchors.items():
+        if math.dist(nodes[name].get("translation", [0, 0, 0]), pivot) > 1e-5:
+            raise ValueError(f"Wrong origin on {name}")
+    for name, yaw, height in [("lie_boy", 0, None), ("seat_etebom", 90, 0.27), ("seat_nkoyo", 270, 0.31)]:
+        node = nodes[name]
+        x, y, z, w = node.get("rotation", [0, 0, 0, 1])
+        aim = (2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y))
+        a = math.radians(yaw)
+        if math.dist(aim, (math.sin(a), 0, math.cos(a))) > 1e-5:
+            raise ValueError(f"Heading lost on {name}")
+        if height and abs(node.get("extras", {}).get("seat_height_m", 0) - height) > 1e-5:
+            raise ValueError(f"Seat height lost on {name}")
+    for name in PROPS:
+        if "mesh" not in nodes[name] or (name != "seed_board" and "translation" not in nodes[name]):
+            raise ValueError(f"Lost mesh or pivot on {name}")
+    for name in sorted(MOVABLE):
+        for prim in meshes[nodes[name]["mesh"]]["primitives"]:
+            ao = document["materials"][prim["material"]].get("occlusionTexture", {})
+            if ao.get("texCoord") != 1 or "TEXCOORD_1" not in prim["attributes"]:
+                raise ValueError(f"Lost self occlusion on {name}")
+            texture = document["textures"][ao["index"]]
+            source = texture.get("extensions", {}).get("KHR_texture_basisu", texture)["source"]
+            image = document["images"][source]
+            if Path(image.get("uri") or image["name"]).stem != "prop_visibility":
+                raise ValueError(f"Wrong visibility texture on {name}")
+    pits = {f"pit_{j + 1:02d}": n for j, n in enumerate((3, 9, 0, 1, 1, 0, 0, 2, 1, 0, 3, 0))}
+    pits.update(store_etebom=8, store_nkoyo=20)
+    want = SEEDS.copy()
+
+    def children(name):
+        return [document["nodes"][i]["name"] for i in nodes[name].get("children", [])]
+
+    if set(children("board")) != set(pits) | {"seed_board"}:
+        raise ValueError("The pits must move with the board")
+    for name, count in pits.items():
+        actual = children(name)
+        if len(actual) != count or not want.issuperset(actual):
+            raise ValueError(f"Wrong position in {name}")
+        for seed in actual:
+            if "mesh" not in nodes[seed] or "translation" not in nodes[seed]:
+                raise ValueError(f"Lost movable seed {seed}")
+            want.remove(seed)
+    if "the_seed" not in children("pit_02"):
+        raise ValueError("The sea bean must start in pit 2")
+    if want:
+        raise ValueError(f"Missing seeds {sorted(want)}")
+    for name in ("ceiba_crown", "path_palm_leaves", "root_pockets", "understorey"):
+        node = nodes[name]
+        prim = meshes[node["mesh"]]["primitives"][0]
+        mat = document["materials"][prim["material"]]
+        if not mat.get("doubleSided") or mat.get("alphaMode") != "MASK" or mat.get("alphaCutoff", 0.5) != 0.5:
+            raise ValueError(f"Bad cutout in {name}")
+        if "TEXCOORD_1" not in prim["attributes"] or node.get("extras", {}).get("wind") != "bend_phase":
+            raise ValueError(f"Missing wind data in {name}")
+    if any(k.startswith("cycles_") for k in nodes):
+        raise ValueError("Reference objects in the game model")
+
+
+def crown(path):
+    """Check every leaf position, triangle and cutout UV in the embedded export."""
+    # Read just the crown's buffer views. No full model copies during finish.
+    with path.open("rb") as file:
+        file.seek(12)
+        size = struct.unpack("<I", file.read(4))[0]
+        file.seek(20)
+        document = json.loads(file.read(size))
+        node = next(n for n in document["nodes"] if n["name"] == "ceiba_crown")
+        primitive = document["meshes"][node["mesh"]]["primitives"][0]
+        digest = hashlib.sha256()
+        for index in [
+            primitive["indices"],
+            *(primitive["attributes"][k] for k in ("POSITION", "TEXCOORD_0", "TEXCOORD_1")),
+        ]:
+            accessor = document["accessors"][index]
+            view = document["bufferViews"][accessor["bufferView"]]
+            file.seek(28 + size + view.get("byteOffset", 0))
+            digest.update(file.read(view["byteLength"]))
+        return node["translation"], digest.hexdigest()
+
+
+def inspect(path):
+    # Packing calls us before it copies the handover into shared/.
+    root = path.parent
+    if root.name in ("shared", "web") and not (root / "look.json").exists():
+        root = root.parent
+    look = json.loads((root / "look.json").read_text())
+    if set(look["movable_nodes"]) != MOVABLE:
+        raise ValueError("Incorrect static sky exclusions")
+    eyes = {k: v["eye"] for k, v in look["cameras"].items()}
+    audit.inspect(path, "square", 60, eyes, check_nodes, limits={0: 1_500_000, 1: 450_000})
+
+
+if __name__ == "__main__":
+    for name in sys.argv[1:]:
+        inspect(Path(name))
