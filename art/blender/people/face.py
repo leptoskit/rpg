@@ -1,6 +1,8 @@
 """Fit a shared identity and neutral expression across independent cameras."""
 
 import json
+import tomllib
+from pathlib import Path
 
 import bases as B
 import numpy as np
@@ -51,6 +53,15 @@ def delta(name):
 
 def fit(target):
     """Damped least squares. All image and anatomy residuals are in mm."""
+    if hasattr(target, "PROFILE_FIT"):
+        config = tomllib.loads(Path(__file__).with_name(target.PROFILE_FIT).read_text())
+        if "solution" in config:
+            lock = config["solution"]
+            identity, cameras = np.array(lock["identity"]), np.array(lock["cameras"])
+            if identity.shape != (len(IDS),) or cameras.shape != (3, 6):
+                raise ValueError("Invalid saved identity or camera dimensions")
+            return identity, config["fit"]["rest"], cameras
+        return fit_profile(target, config)
     anchors = L + target.EXTRA
     views = [target.FRONT, target.THREE, target.PROFILE]
     expressions = ["eyeBlink", "eyeSquint", "browDown", "mouthPress"]
@@ -138,6 +149,168 @@ def fit(target):
     print("largest identity weight", abs(x[:100]).max(), "expressions", x[100:104])
     print("largest", np.sort(abs(x[:100]))[-8:])
     return x[:100], dict(zip(expressions, x[100:104])), x[104:].reshape(3, 6)
+
+
+def _profile_edges(edges, projected, rows, sign):
+    """Nearest visible edge at each scan line, including its fractional endpoints."""
+    a, b = edges.T
+    x, y = projected[:, :2].T
+    lower, upper = np.minimum(y[a], y[b]), np.maximum(y[a], y[b])
+    # Only evaluate edges that straddle the row, then take the outside envelope.
+    ids = []
+    t = []
+    for row in rows:
+        crossing = np.flatnonzero((lower <= row) & (row < upper))
+        if not len(crossing):
+            raise ValueError(f"Profile extends beyond the mesh on row {row}")
+        i, j = edges[crossing].T
+        f = (row - y[i]) / (y[j] - y[i])
+        best = np.argmax(sign * (x[i] + f * (x[j] - x[i])))
+        ids.append(crossing[best])
+        t.append(f[best])
+    return edges[ids], np.asarray(t)
+
+
+def _between(values, a, b, t):
+    return values[..., a, :] * (1 - t[:, None]) + values[..., b, :] * t[:, None]
+
+
+def _projection_jacobian(pts, directions, cam, image, i):
+    """Differentiate perspective for all shape controls and just this camera."""
+    axes = rotation(*cam[:3])
+    denominator = 1 - (pts @ axes[2]) / DISTANCE
+    movement = directions @ axes.T
+    projected = (
+        movement[:, :, :2] * [cam[3], -cam[3]]
+        + (image - cam[4:]) * movement[:, :, 2:] / DISTANCE
+    ) / denominator[:, None]
+    lens = np.array(
+        [(project(pts, cam + step) - image) / 1e-5 for step in 1e-5 * np.eye(6)]
+    )
+    matrix = np.zeros((len(pts), 2, len(directions) + 18))
+    matrix[:, :, : len(directions)] = projected.transpose(1, 2, 0)
+    c = len(directions) + 6 * i
+    matrix[:, :, c : c + 6] = lens.transpose(1, 2, 0)
+    return matrix
+
+
+def fit_profile(target, config):
+    """Fit three views to one identity with a prior on the anatomical spans.
+
+    PROFILE_FIT names a TOML file beside this module. Its side.arcs are
+    [row, column] samples within the side crop. At each step find the outside
+    edge again, so the nose or chin can slide across mesh edges. A solution
+    table freezes identity and cameras for subsequent sculpting and baking.
+    """
+    options, side = config["fit"], config["side"]
+    if list(target.VIEWS["side"][2:4]) != side["size"]:
+        raise ValueError("Profile trace and camera crop have different dimensions")
+    trace = np.vstack(list(side["arcs"].values()))[:, ::-1] + target.VIEWS["side"][:2]
+    sign = {"left": -1, "right": 1}[side["facing"]]
+    pose = options["rest"]
+    base = V.copy()
+    for key, amount in pose.items():
+        base += amount * (delta(key + "_L") + delta(key + "_R"))
+    base -= base[L[36:48]].mean(0)
+    basis = IDS - IDS[:, L[36:48]].mean(1)[:, None, :]
+    anchors = np.array(L + target.EXTRA)
+    q = np.array(B.topology()[:11144])
+    edges = np.column_stack((q.ravel(), np.roll(q, 1, axis=1).ravel()))
+    # Only the outward skin of the neutral head can define the profile.
+    edges = edges[np.all((abs(base[:, 0]) < 48)[edges], axis=1)]
+    A, b, _ = rows(options["prior"])
+    eye = np.eye(len(basis))
+    penalty = options["identity"]
+    prior = np.linalg.lstsq(
+        np.vstack((A, penalty * eye)), np.r_[b, np.zeros(len(basis))], rcond=None
+    )[0]
+    coefficients = prior.copy()
+    cameras = target.START.astype(float).copy()
+    stiffness = np.array(
+        [
+            [0.6, 0.65, 0.8, 12, 0.08, 0.08],
+            [0.5, 0.7, 0.8, 12, 0.08, 0.08],
+            [2, 1.5, 1.5, 28, 0.14, 0.14],
+        ]
+    )
+    for _ in range(12):
+        head = base + np.tensordot(coefficients, basis, 1)
+        error = [
+            penalty * (coefficients - prior),
+            A @ coefficients - b,
+            (stiffness * (cameras - target.START)).ravel(),
+        ]
+        jac = [
+            np.pad(penalty * eye, ((0, 0), (0, 18))),
+            np.pad(A, ((0, 0), (0, 18))),
+            np.pad(np.diag(stiffness.ravel()), ((0, 0), (len(basis), 0))),
+        ]
+        for i, (obs, cam) in enumerate(
+            zip((target.FRONT, target.THREE, target.PROFILE), cameras)
+        ):
+            idx = anchors[list(obs)]
+            goal = np.array(list(obs.values()))
+            wt = (
+                np.array(
+                    [
+                        0.45 if 17 <= k <= 26 else 0.68 if k < 17 or k >= 70 else 1
+                        for k in obs
+                    ]
+                )
+                * options["views"][i]
+            )
+            pts = head[idx]
+            directions = basis[:, idx]
+            if i == 2:
+                bound, t = _profile_edges(edges, project(head, cam), trace[:, 1], sign)
+                a, b = bound.T
+                pts = np.vstack((pts, _between(head, a, b, t)))
+                directions = np.concatenate(
+                    (directions, _between(basis, a, b, t)), axis=1
+                )
+                goal = np.vstack((goal, trace))
+                wt = np.r_[wt, np.full(len(trace), options["outline"])]
+            image = project(pts, cam)
+            diff = image - goal
+            matrix = _projection_jacobian(pts, directions, cam, image, i)
+            if i == 2:
+                # Point-to-normal error lets the tangential position slide
+                # along a sloping nose instead of sticking to the first edge.
+                segment = np.diff(project(head, cam)[bound], axis=1)[:, 0]
+                normal = segment[:, ::-1] * [1, -1]
+                normal /= np.linalg.norm(normal, axis=1, keepdims=True)
+                start = len(idx)
+                matrix[start:, 0] = np.einsum("ni,nij->nj", normal, matrix[start:])
+                diff[start:, 0] = (normal * diff[start:]).sum(1)
+                diff[start:, 1] = 0
+                matrix[start:, 1] = 0
+            scale = wt[:, None] / cam[3]
+            error.append((diff * scale).ravel())
+            jac.append((matrix * scale[:, :, None]).reshape(-1, matrix.shape[2]))
+        J = np.vstack(jac)
+        change = np.linalg.solve(
+            J.T @ J + 0.08 * np.eye(J.shape[1]), -J.T @ np.concatenate(error)
+        )
+        coefficients = np.clip(coefficients + 0.76 * change[: len(basis)], -2.5, 2.5)
+        cameras += 0.76 * change[len(basis) :].reshape(3, 6)
+        if np.linalg.norm(change) < 1e-4:
+            break
+    # The rig locates each camera at the final eye midpoint. Preserve the lens
+    # registration when the sculpt shifts both sockets along their depth axis.
+    shift = getattr(target, "SOCKET_ADVANCE", 0)
+    for camera in cameras:
+        camera[4:] = project(np.array([[0, 0, shift]]), camera)[0]
+    print(
+        "Profile samples",
+        len(trace),
+        "identity max",
+        abs(coefficients).max(),
+        "norm",
+        np.linalg.norm(coefficients),
+        "lenses",
+        cameras.round(3),
+    )
+    return coefficients, pose, cameras
 
 
 def warp(head, target, cameras):
