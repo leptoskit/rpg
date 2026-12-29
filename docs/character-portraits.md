@@ -195,3 +195,27 @@ The final upper lip and skin above gave median display luma 41.1 and
 71.1 (ratio 0.58, reference 0.55). The lower lip and chin gave 68.6 and
 51.9 (1.32, reference 1.32). Blue to green was 0.735 and 0.896 for the
 upper and lower lip, against 0.711 and 0.899 in the reference.
+
+## Short coils in the game
+
+For close portraits, keep the individual curves. For the game,
+[coils.py](../art/blender/people/coils.py) projects the same groups of
+springs into a tile. The lower part of the atlas repeats across the head.
+The remaining rows hold individual curls, lashes and brow hairs.
+
+Start with the joined neutral mesh after `skin.masks`. Adjust the
+`scalp` point attribute for the character's hairline. On an unsubdivided
+mesh with the portrait skin material, update the view layer and call
+`coils.undercoat(o, L, beard=profile.BEARD)` before baking. This adds colour,
+roughness and relief to the skin below the curls. After growing the brow
+and lash curves, call `coils.build(o, L, out, level, beard=profile.BEARD)`.
+Attach the returned mesh to the head. Exclude the source curves from export.
+
+The near, middle and distant grooms have eight, four and two shells.
+Only the first two have separate cards at the edges. The shells share one
+1024-square colour and coverage map and one normal map. Export active vertex
+colours with `export_vertex_color="ACTIVE"`. In glTF the material multiplies
+the texture by `COLOR_0` before the alpha test. Its RGB channels shade each
+layer and its alpha fades the roots along the hairline and cheeks. Inspect
+the reimported GLB under a broad light and against a low sun. Check for
+holes in the crown, solid brows and visible corners on the cards.
