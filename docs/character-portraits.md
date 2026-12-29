@@ -325,11 +325,62 @@ the eye occlusion map. Check both eyes under the same light. Give
 the teeth and mouth interior occlusion maps too. Check that the
 closed seam stays dark when the head turns into the sun.
 
+## Tie a rectangle of cloth
+
+Start with the [flat pattern](../art/blender/people/cloth.py). Work in metres
+in the bind pose, with a smooth closed collision form under the garment.
+Keep the legs intact for the first standing and walking checks. The boy
+always wears his shoulder wrapper in those checks.
+
+1. Give `cloth.Pattern` a name, the **uncut** width and height, the two
+   callbacks below and a grid spacing. Start at 20 mm for a rough fit.
+   Use 10–15 mm for the folds. The cotton weighs 200 g/m².
+2. `place(u, v)` returns an array of XYZ points, one for each grid point.
+   Both inputs have shape `(rows, columns)`. The left edge is at `u=0`,
+   the upper selvedge at `v=0`. Place the layers in their winding order
+   with space between them. Include the turn of a folded edge here.
+3. `tie(u, v, xyz)` returns the tied positions and one pin weight per
+   point. Gather or tuck the corners before releasing the rest. Use 1 for
+   held points, ease through the fold and use 0 for the free panel.
+4. For an ordinary wrap call `cloth.settle(scene, collision, material, pattern)`.
+   Blender measures the springs on the flat cloth, places it, draws in
+   the pins and releases the guides. It returns the mesh with the flat
+   UVs intact. Check winding, settle time and movement before cutting
+   the hem. Compare the front, side and back with the turnaround.
+   Look again at both foot strikes and both passing poses.
+
+**The boy** uses an [86.8 × 72.4 cm pattern](../art/blender/people/boy_drape.py).
+Start at his left shoulder, cross the back, pass under the right arm and
+bring the outside edge back to his left. Turn the bands by 30° and gather
+about 19 cm at each end. His shoulder needs a separate position solve
+with a sliding overlap, friction against the arm and a 4% take-up along
+the top. After at least 2.5 seconds the fastest point must move less than
+1 mm/s. Split the grid around the gathered corners, turn in the upper
+edge and cut the hem level across the weave. Preserve the interpolated
+UVs through the cut so the loose warp ends keep their dye.
+
+**A waist wrap like Dad’s** uses the same pattern contract. For his
+154 × 77 cm cut, wind the ends across the front, leave the outside edge
+at his left hip and reduce the overlap towards his feet. Turn the top
+3 cm down on the outside. Cast rays from the centre to find the waist
+under the gathers, pin the first 43 mm and taper to zero by 83 mm. Use
+10 mm spacing and 0.045 bending stiffness.
+
 ## Dressed exports
 
 Build the neutral portrait and its projection first. Use the same art
 directory for the people study, motion study, targets and portrait.
+Build the [child motion library](motion.md) before exporting the boy.
+The exporter reads `out/motion/child.glb` next to `out/art` by default.
+Pass `--motion` to select a different build of the same library. Keep
+the clip’s heel and ball labels. The boy uses the motion study for the
+64-joint skeleton only. His `Walk` comes from the child library and retains
+its key times and travel. The scaled armature needs the pelvis track
+divided by the armature scale exactly once.
+
 Choose a separate output directory when the engine has a file open.
+Repeat the boy command with `--level 1`, `--level 2` and `--level 3`
+to check the same folds and motion at all four distances.
 
 ```sh
 timeout 600 blender -b -t 4 --factory-startup --python-exit-code 1 \

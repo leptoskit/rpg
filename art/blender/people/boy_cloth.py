@@ -1,8 +1,9 @@
 """A single shoulder wrap, gathered onto a knot over the anatomical left clavicle."""
 
+import bmesh
 import bpy
 import numpy as np
-from boy_body import dress_line
+from boy_drape import KNOT, WRAP, pleats, settle
 from mathutils.bvhtree import BVHTree
 from model import mesh
 from sculpt import smooth
@@ -11,54 +12,75 @@ from studio import simple
 
 def cotton(out):
     """One UV tile follows the selvedge through pleats, across both faces and into the knot."""
-    n = 1024
+    n = 1536
     rng = np.random.default_rng(1612)
-    row, col = np.mgrid[:n, :n]
-    u = row / n + 0.0013 * np.sin(col / 55) + rng.normal(0, 0.00060, row.shape)
-    rgb = np.full((*row.shape, 3), [0.67, 0.573, 0.414])
-    # Unequal bands of faded indigo. A single fine ochre stripe passes the waist.
-    for c, w in (
-        (0.027, 0.004),
-        (0.043, 0.009),
-        (0.085, 0.003),
-        (0.133, 0.013),
-        (0.153, 0.003),
-        (0.229, 0.017),
-        (0.25, 0.003),
-        (0.28, 0.003),
-        (0.303, 0.012),
-        (0.444, 0.008),
-        (0.607, 0.003),
-        (0.674, 0.009),
-        (0.697, 0.002),
-        (0.767, 0.010),
-        (0.811, 0.003),
-        (0.872, 0.011),
-        (0.918, 0.002),
+    row, col = np.mgrid[:n, :n].astype("f")
+    # Yarn runs across the whole uncut sheet. A displaced pick bends
+    # the dye boundary with it, and the next pick has a different load.
+    pick = row + 1.35 * np.sin(col / 94) + 0.62 * np.sin(col / 35 + row / 79)
+    pick += 0.48 * rng.standard_normal(row.shape, dtype="f")
+    warp = col + 0.74 * np.sin(row / 37 + col / 45)
+    v = 1 - pick / n
+    rgb = np.full((*row.shape, 3), [0.565, 0.516, 0.411], dtype="f")
+    yarn = rng.random((n, 1), dtype="f")
+    for centre, width in (
+        (0.024, 0.003),
+        (0.041, 0.010),
+        (0.076, 0.003),
+        (0.103, 0.014),
+        (0.131, 0.002),
+        (0.167, 0.003),
+        (0.301, 0.008),
+        (0.392, 0.004),
+        (0.418, 0.013),
+        (0.455, 0.003),
+        (0.472, 0.019),
+        (0.548, 0.003),
+        (0.586, 0.009),
+        (0.614, 0.017),
+        (0.72, 0.003),
+        (0.746, 0.011),
+        (0.795, 0.008),
+        (0.862, 0.002),
+        (0.885, 0.011),
+        (0.936, 0.004),
     ):
-        dye = [0.465, 0.271, 0.071] if c == 0.444 else [0.132, 0.169, 0.225]
-        rgb[abs(u - c) < w] = dye
+        dye = [0.44, 0.249, 0.065] if centre == 0.301 else [0.116, 0.148, 0.193]
+        # Short undyed lengths at the edges where the yarn took less colour.
+        spread = width * (
+            1
+            + 0.09 * np.sin(19 * centre + col / 47)
+            + 0.055 * np.cos(col / 16 - 41 * centre)
+        )
+        edge = smooth(spread + 0.0024, spread - 0.002, abs(v - centre))
+        edge *= 1 - 0.64 * (rng.random(row.shape, dtype="f") < 0.12) * smooth(
+            0.44 * spread, spread, abs(v - centre)
+        )
+        saturation = edge * (0.74 + 0.23 * yarn)
+        rgb += saturation[:, :, None] * (np.array(dye, dtype="f") - rgb)
+    reed = np.sin(warp * 2.18)
+    thread = np.sin(pick * 2.62)
     grain = (
         1
-        + 0.16 * rng.standard_normal(row.shape)
-        + 0.09 * rng.standard_normal((1, n))
-        + 0.088 * rng.standard_normal((n, 1))
-        + 0.09 * np.sin(row * 2.35)
-        + 0.08 * np.sin(col * 1.61)
+        + 0.125 * rng.standard_normal(row.shape, dtype="f")
+        + 0.11 * rng.standard_normal((1, n), dtype="f")
+        + 0.13 * (yarn - 0.5)
+        + 0.12 * reed
+        + 0.105 * thread
+        + 0.145 * reed * thread
     )
-    # Occasional undyed weft over the indigo warp.
-    fleck = (rng.random((n, n)) + rng.random((n, 1)) * 0.41) > 1.125
-    rgb[fleck] = 0.48 * rgb[fleck] + 0.52 * np.array([0.65, 0.53, 0.37])
+    fleck = (rng.random(row.shape, dtype="f") + 0.48 * yarn) > 1.17
+    rgb[fleck] = 0.45 * rgb[fleck] + 0.55 * np.array([0.65, 0.59, 0.49])
     rgb *= grain[:, :, None]
-    rgb[rng.random(row.shape) > 0.973] = [0.43, 0.34, 0.25]
     tex = bpy.data.images.new("Strip weave", n, n, alpha=False)
     tex.pixels.foreach_set(
-        np.dstack((np.clip(rgb, 0, 1), np.ones_like(u))).astype("f").ravel()
+        np.dstack((np.clip(rgb, 0, 1), np.ones_like(row))).astype("f").ravel()
     )
     tex.filepath_raw = str(out / "strip_weave.png")
     tex.file_format = "PNG"
     tex.save()
     m = simple("Strip weave", (0.53, 0.42, 0.3), 0.81)
+    m.use_backface_culling = False
     t = m.node_tree
     shader = t.nodes["Principled BSDF"]
     image = t.nodes.new("ShaderNodeTexImage")
@@ -78,109 +100,40 @@ def grid(name, p, uv, m, level=0):
     return obj
 
 
-KNOT = np.array([0.087, -0.015, 1.058])
+HEM = 0.361
 
 
-def gather_edges(p, s, t):
-    """Pin both ends to one knot. Relax warp and weft against the shoulder.
-
-    Each edge pulls equally at its endpoints. Keep the lower folds at
-    their cut lengths and let only the free upper cloth take up tension.
-    """
-    pin = smooth(0.22, 0.50, s) * smooth(0.85, 0.68, s) * smooth(0.87, 1.0, t)
-    flat = p.copy()
-    flat[:, :, 2] += 0.054 * pin
-    high = smooth(1.014, 1.062, flat[:, :, 2])
-    flat[:, :, 0] += high * (KNOT[0] - flat[:, :, 0])
-    flat[:, :, 1] += high * (KNOT[1] - flat[:, :, 1])
-    result = flat.copy()
-    top = pin > 0.97
-    shape = smooth(0.78, 0.98, t) * smooth(-0.06, 0.5, s)
-    length = [np.linalg.norm(np.diff(flat, axis=axis), axis=2) for axis in (0, 1)]
-    for _ in range(28):
-        change = np.zeros_like(p)
-        for axis in (0, 1):
-            line = np.diff(result, axis=axis)
-            norm = np.maximum(1e-6, np.linalg.norm(line, axis=2))
-            delta = line * (1 - length[axis] / norm)[:, :, None]
-            force = change.swapaxes(0, axis)
-            force[:-1] += delta.swapaxes(0, axis)
-            force[1:] -= delta.swapaxes(0, axis)
-        result += shape[:, :, None] * (0.18 * change + 0.09 * (flat - result))
-        result[top] = KNOT + 0.18 * (flat[top] - KNOT)
-    return result
-
-
-def shell(mat):
-    t, a = np.mgrid[0:1:54j, -np.pi : np.pi : 105j]
-    s, c = np.sin(a), np.cos(a)
-    hem = 0.367 + 0.015 * s + 0.004 * np.sin(5 * a) + 0.0016 * np.sin(23 * a)
-    # Both edges of the strip turn down under the arm. The left ends
-    # come back up over the chest and shoulder blade to meet the knot.
-    top = dress_line(0.101 * s) + 0.006 * np.cos(2 * a) + 0.034 * smooth(0.33, 0.65, s)
-    top -= 0.192 * smooth(0.63, 0.95, s) + 0.039 * smooth(-0.80, -1.0, s)
-    z = hem + (top - hem) * t
-    waist = np.exp(-(((z - 0.808) / 0.125) ** 2))
-    gather = smooth(0.65, 1.0, t) * smooth(-0.82, 0.96, s)
-    # Cloth hangs free below the waist. Diagonal tension from the knot
-    # gives way to shorter compression folds above the opposite hip.
-    slope = z - 0.475 * 0.125 * s
-    fall = 0.0032 * np.sin(9 * a + z * 4.0) + 0.0022 * np.sin(
-        15 * a - 3 * z + 0.4 * np.cos(6 * a)
-    )
-    fold = np.cos((slope + 0.012 * np.cos(3 * a + t * 2)) * 112)
-    pleat = 0.008 * np.exp(-(((fold + 0.83) / 0.39) ** 2)) * smooth(0.61, 0.91, z)
-    radial = (
-        fall
-        - pleat
-        + 0.006 * gather * np.sin(a * 19 + z * 4)
-        + 0.003 * np.sin(140 * slope + np.sin(6 * a)) * smooth(0.54, 0.84, z)
-    )
-    shoulder = smooth(0.79, 0.94, z)
-    radius = (
-        0.137
-        - 0.020 * t
-        - 0.019 * waist
-        - 0.011 * np.exp(-(((z - 0.595) / 0.132) ** 2))
-    )
-    x = (radius * (1 - shoulder) + 0.103 * shoulder + radial * (1 - 0.5 * shoulder)) * s
-    y = 0.003 - (0.106 - 0.013 * waist + radial) * c
-    y += 0.034 * smooth(0.52, 0.37, z) * smooth(-0.56, -1.0, c)
-    y *= 1 - 0.065 * shoulder
-    # Widen around the shoulder instead of shrinking the gathered folds
-    # through the chest. Keep a clear channel beneath the swinging arm.
-    y -= 0.008 * c * smooth(0.93, 1.015, z)
-    # Converging crease lines follow the load from the left shoulder.
-    radius = np.arctan2(0.087 - x, 1.048 - z)
-    depth = 0.007 * smooth(0.52, 0.934, z) * (0.5 + 0.5 * c * c)
-    y -= c * depth * (0.53 * np.cos(19 * radius) + 0.47 * np.sin(36 * radius + 0.32))
-    points = gather_edges(np.stack((x, y, z), 2), s, t)
-    # Align the warp threads to the gather. Leave the seam at centre back.
-    uv = np.stack(
-        (
-            a / (2 * np.pi) + 0.5,
-            (z - 0.27 - 0.47 * x + 0.004 * np.cos(4 * a + t)) / 0.865,
-        ),
-        2,
-    )
-    wrap = grid("Shoulder wrapper", points, uv, mat, 1)
-    hem_edge = wrap.modifiers.new("Folded edge", "SOLIDIFY")
-    hem_edge.thickness = 0.00145
-    hem_edge.offset = -1
-    return wrap, points[0], uv[0]
+def cut(fabric):
+    """Level the lower edge after settling. Interpolate the weave through the cut."""
+    bm = bmesh.new()
+    try:
+        bm.from_mesh(fabric.data)
+        bmesh.ops.bisect_plane(
+            bm,
+            geom=list(bm.verts) + list(bm.edges) + list(bm.faces),
+            plane_co=(0, 0, HEM),
+            plane_no=(0, 0, 1),
+            dist=1e-6,
+            clear_inner=True,
+        )
+        bm.to_mesh(fabric.data)
+    finally:
+        bm.free()
 
 
 def fringe(edge, uv, mat):
     """Uneven short warp ends, in small groups along the lower edge."""
     rng = np.random.default_rng(1612)
-    u = np.linspace(0, len(edge) - 1, 346, endpoint=False)
-    i = u.astype(int)
-    mix = (u - i)[:, None]
+    distance = np.r_[0, np.cumsum(np.linalg.norm(np.diff(edge, axis=0), axis=1))]
+    u = np.linspace(0, distance[-1], 488, endpoint=False)
+    i = np.searchsorted(distance, u, side="right") - 1
+    mix = ((u - distance[i]) / (distance[i + 1] - distance[i]))[:, None]
     start = edge[i] + mix * (edge[i + 1] - edge[i])
     across = edge[i + 1] - edge[i]
     across /= np.linalg.norm(across, axis=1, keepdims=True)
     tip = start + rng.normal(0, 0.0012, start.shape)
-    tip[:, 2] -= rng.uniform(0.004, 0.013, len(u))
+    tip[:, 2] -= rng.uniform(0.010, 0.018, len(u)) + 0.002 * np.sin(145 * u)
+    tip[:, :2] += 0.0027 * np.cos(169 * u[:, None] + np.array([0, 2]))
     w = across * rng.uniform(0.00045, 0.0016, (len(u), 1))
     points = np.stack((start - w, start + w, tip + 0.4 * w, tip - 0.4 * w), 1)
     faces = np.arange(4 * len(u)).reshape(-1, 4)
@@ -269,9 +222,34 @@ def cord(surface):
     )
 
 
+def wrap(mat, points, pattern):
+    points, pattern = pleats(points, pattern)
+    if np.max(points[-1, :, 2]) >= HEM:
+        raise ValueError("The cut is too short to level the hem")
+    fabric = grid(WRAP.name, points, pattern, mat)
+    cut(fabric)
+    me = fabric.data
+    me.flip_normals()
+    tex = me.uv_layers[0]
+    uv = np.empty((len(me.loops), 2), np.float32)
+    tex.data.foreach_get("uv", uv.ravel())
+    height = np.array([v.co.z for v in me.vertices])
+    loops = np.empty(len(me.loops), dtype=np.int32)
+    me.loops.foreach_get("vertex_index", loops)
+    hem = np.flatnonzero(abs(height[loops] - HEM) < 1e-5)
+    if not len(hem) or np.ptp(uv[hem, 0]) < 0.999:
+        raise ValueError("The hem must cross the full width of the cloth")
+    # The repeated border of the weave follows the flat pattern even
+    # where the gathered edge twists through the shoulder knot.
+    uv[:, 1] = 1 - uv[:, 1]
+    tex.data.foreach_set("uv", uv.ravel())
+    _, indices = np.unique(uv[hem, 0], return_index=True)
+    border = hem[indices]
+    edge = np.array([me.vertices[me.loops[i].vertex_index].co[:] for i in border])
+    return [fabric, tie(mat), fringe(edge, uv[border], mat)]
+
+
 def dress(o, out):
     bpy.context.view_layer.update()
     surface = BVHTree.FromObject(o, bpy.context.evaluated_depsgraph_get())
-    mat = cotton(out)
-    fabric, edge, uv = shell(mat)
-    return [fabric, tie(mat), fringe(edge, uv, mat), cord(surface)]
+    return [*wrap(cotton(out), *settle(out)), cord(surface)]

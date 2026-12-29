@@ -144,30 +144,19 @@ def build(args, out):
         import boy_game
         import game
         import rig
-        import stride
 
-        arm, take = rig.create(sc, out, joints, boy)
+        arm, _ = rig.create(sc, out, joints, boy, retarget=False)
         eyes.portrait(sc, H, L, f, o, boy)
         strands.brows(sc, o, L, boy.BROW_DENSITY)
         groom = coils.build(o, L, out, args.level, growth=growth, batch=True)
-        scale = 1.27 / max(v.co.z for v in groom.data.vertices)
-        walk = stride.clips(
-            sc,
-            arm,
-            take,
-            o,
-            boy_game.resting_pose,
-            "hero",
-            scale,
-            wrist_clearance=0.195,
-            toe_lift=0.135,
-        )
+        arm.scale = (1.27 / max(v.co.z for v in groom.data.vertices),) * 3
+        stand = boy_game.standing_clip(sc, arm)
         game.build(
             args,
             sc,
             out,
             arm,
-            walk,
+            stand,
             o,
             H,
             L,
@@ -183,6 +172,7 @@ def build(args, out):
             profile=boy,
             outfit=boy_game.outfit(clothes, arm, args.level),
             hem_motion=None,
+            motion_path=args.motion or out.parent.parent / "motion" / "child.glb",
             offset=14062,
         )
         return
@@ -213,6 +203,11 @@ def main():
     ap.add_argument("--views", nargs="+", default=["front", "three", "side", "back"])
     ap.add_argument("--level", type=int, choices=(0, 1, 2, 3), default=0)
     ap.add_argument("--output", type=Path)
+    ap.add_argument(
+        "--motion",
+        type=Path,
+        help="Child clip library, by default out/motion/child.glb",
+    )
     ap.add_argument("--size", type=int, default=1024)
     args = ap.parse_args(sys.argv[sys.argv.index("--") + 1 :])
     art = args.art.resolve()
