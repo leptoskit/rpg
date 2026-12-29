@@ -99,7 +99,7 @@ LeptosKit was read at `18aa26937`, not run. It already accepts 64 face shapes, 2
 - **[MetaHuman](https://dev.epicgames.com/documentation/metahuman/platform-support-and-lod-specifications-for-metahumans), closest level:** head 24,000 and body 30,500 vertices, 713 head joints, 669 face shapes, 50,000 hair strands. **Epic's best level for phones:** head 2,500 and body 1,507 vertices, 283 head joints, no face shapes, 2K textures and hair cards.
 - **[*God of War*, PS4](https://blog.playstation.com/2019/12/16/the-polygonal-evolution-of-5-iconic-playstation-characters/):** Kratos has 80,000 polygons, 32,000 of them in the face.
 
-**Our starting budgets**, not measured. We propose them in place of the character rows in [graphics.md](graphics.md#characters-and-props), which were set for a stylised look.
+**Our starting budgets**, not measured. The [realism plan](realism.md#6-new-budgets) uses them.
 
 | Level | Used at | Triangles, with hair and clothes | Joints | Face shapes | Desktop | Phone |
 | --- | --- | --- | --- | --- | --- | --- |

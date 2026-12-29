@@ -38,18 +38,19 @@ The [art direction](art-direction.md#draw-the-target-then-match-it) has the deta
 
 ## Targets
 
-None has been measured yet; the shipped build decides. The first six rows come from [the graphics research](research/graphics.md). The last two are too low for a photoreal frame on desktop, and the rendering plan will replace them. Do not make a model simpler to fit them.
+None has been measured yet; the shipped build decides. [The realism plan](research/realism.md) gives the time for each pass, what one model may use, and the order of the engine work. [The graphics research](research/graphics.md#budgets) says where the phone figures come from.
 
 | Target | Desktop | Mobile web |
 | --- | --- | --- |
 | Device | MacBook Pro, M2 Max | Pixel 9a or iPhone 16e; floor, Galaxy A56 |
 | Frame rate | 60 fps | 30 fps |
-| Internal resolution | 2560×1440 | About 1280×720; 960×540 on the floor device |
-| GPU time per frame | 12 ms | 22 ms, so the phone stays cool |
-| Download before play | 40 MB | 20 MB |
-| Memory for the tab | 1.5 GB | 450 MB |
-| Draw calls, shadows included | 1,000 | 300 |
-| Triangles, shadows included | 1.2 million | 200,000 |
+| Drawn at, then shown at | 1707×960, then 2560×1440 | About 1280×720; 960×540 on the floor device |
+| GPU time per frame | 14 ms | 22 ms, so the phone stays cool |
+| Download before play | 120 MB | 20 MB |
+| Streamed after that, for the village | 500 MB | 120 MB |
+| Memory for the tab | 2.5 GB | 450 MB |
+| Draw calls, shadows included | 1,500 | 300 |
+| Triangles, shadows included | 6 million | 200,000 |
 
 ## The engine
 

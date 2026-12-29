@@ -1,6 +1,6 @@
 # Art direction
 
-How the game should look, written so a modeller, a lighting artist or an agent can act on it and check the result. The game is **photoreal**: a frame should look filmed. The renderer that has to get us there is described in [research/graphics.md](research/graphics.md) and [engine-gaps.md](engine-gaps.md).
+How the game should look, written so a modeller, a lighting artist or an agent can act on it and check the result. The game is **photoreal**: a frame should look filmed. The renderer that has to get us there is planned in [research/realism.md](research/realism.md), and what it lacks is in [engine-gaps.md](engine-gaps.md).
 
 Unless a line cites a source, it is our decision. Numbers marked **starting value** have not been tested in a render. Calibrate them on the first frame the owner approves, then edit this file. This is the look for the whole game; the village comes first.
 

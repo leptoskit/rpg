@@ -86,7 +86,7 @@ Never use a grey filter, a red border or blood on the lens. Children are never s
 
 ## Performance is part of the look
 
-Give machine, device, resolution, render scale, scene and frame time with every render. Budgets are in [docs/research/graphics.md](../../../docs/research/graphics.md#budgets). If an effect does not show in a side-by-side at playing distance, cut it.
+Give machine, device, resolution, render scale, scene and frame time with every render. Budgets are in [docs/research/realism.md](../../../docs/research/realism.md#6-new-budgets). If an effect does not show in a side-by-side at playing distance, cut it.
 
 Check the WebGL2 version of the same shot. It must be the same place at the same time of day, with fewer leaves.
 
