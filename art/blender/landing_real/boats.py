@@ -178,19 +178,25 @@ def build(out, level):
     wood = material("blackened dugout", out, HULL)
     for name, (_, spec) in L.CANOES.items():
         hull(name, spec, level, wood)
-    stakes, line = Batch(), Batch()
+    stakes = Batch()
+    cord = material("palm cord", rough=0.77)
     rng = np.random.default_rng(610)
-    for x, y, tip in [(*L.STAKE, (4.342, 7.61, -0.273)), (*L.SECOND, (0.286, 24.396, -0.404))]:
-        mooring(stakes, line, x, y, np.array(tip), rng, level)
+    for name, (x, y), tip in [
+        ("painter_long", L.STAKE, (4.342, 7.61, -0.273)),
+        ("painter_efiong", L.SECOND, (0.286, 24.396, -0.404)),
+    ]:
+        line = Batch()
+        tie = np.array([x + 0.01, y, -0.407])
+        mooring(stakes, line, x, y, tie, np.array(tip), rng, level)
+        line.make(name, cord, tie)
     stakes.make("moorings", material("waterlogged stakes", out, BARK))
-    line.make("painter", material("palm cord", rough=0.77))
 
 
-def mooring(stakes, line, x, y, tip, rng, level):
+def mooring(stakes, line, x, y, tie, tip, rng, level):
     first = len(stakes.v)
     pole(stakes, (x - 0.014, y, -1.42), (x + 0.024, y, -0.155), 0.059, rng, level, (0.74, 0.6, 0.42))
-    wrap(line, (x + 0.01, y, -0.407), 0.061, level, 4, 0.011)
-    start = np.array([x + 0.01, y, -0.403])
+    wrap(line, tie, 0.061, level, 4, 0.011)
+    start = tie + [0, 0, 0.004]
     start += 0.048 * (tip - start) / np.linalg.norm(tip - start)
     t = np.linspace(0, 1, 94 if level == 0 else 12)[:, None]
     cable(line, start + (tip - start) * t - [0, 0, 1] * np.sin(t * np.pi) * 0.054, 0.013, level)
@@ -226,7 +232,6 @@ def mooring(stakes, line, x, y, tip, rng, level):
                 [0.0018, 0.0011, 0.00046],
                 [0.52, 0.34, 0.18],
                 3,
-                caps=False,
             )
     for i, v in enumerate(stakes.v[first:], first):
         d = v[2] - L.WATER

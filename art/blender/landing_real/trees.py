@@ -87,6 +87,10 @@ def tree(seed, lod, close=False):
                 q = p + unit(k * 2.4 + a) * rng.uniform(0.06, 0.51) + UP * rng.uniform(-0.24, 0.43)
                 if lod <= 1:
                     b.tube([p, q], [0.013, 0.004], bark, 3, caps=False)
+                else:
+                    # A tapered, two-sided twig keeps distant sprays attached.
+                    side = unit(k * 2.4 + a + math.pi / 2)
+                    b.grid([[p - side * 0.012, p + side * 0.012], [q - side * 0.004, q + side * 0.004]], bark)
                 spray(leaves, q, fork, 0.69 if close else [1.29, 1.69, 3.15, 6.08][lod], lod, rng)
     return b, leaves
 

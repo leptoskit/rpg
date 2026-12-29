@@ -36,7 +36,10 @@ def build(out, level):
 
 
 def pictures(out, args):
-    frame.figures(args.dad)
+    dad = args.dad
+    if dad and args.export:
+        dad = deliver.paddle_copy(dad, out / "dad_with_paddle.glb")
+    frame.figures(dad)
     boats.caught_leaf()
     s = frame.setup(args.gpu)
 

@@ -59,7 +59,7 @@ def check(file, entry):
         raise ValueError(f"Bad scan {file.name}")
 
 
-def lock(out, shared):
+def lock(out, shared, dad=False):
     """Seal only the deliverables, after the final labels and reports are written."""
     files = [
         out / name
@@ -75,6 +75,8 @@ def lock(out, shared):
     ]
     for pattern in ("landing_lod?.glb", "landing_lod?.json", "*.ktx2", "terrain/*_normal.png"):
         files.extend(sorted(out.glob(pattern)))
+    if dad:
+        files.append(out / "dad_with_paddle.glb")
     if shared:
         for pattern in ("*.glb", "*.json", "*.ktx2", "cycles_sky.exr"):
             files.extend(sorted((out / "shared").glob(pattern)))
@@ -97,7 +99,9 @@ def main():
     parser.add_argument("--samples", type=int, default=24)
     parser.add_argument("--scans-only", action="store_true")
     parser.add_argument("--shared", action="store_true", help="Also write external KTX2 textures and meshopt GLBs")
-    parser.add_argument("--dad", type=Path, help="Use the seated Dad GLB in Cycles only")
+    parser.add_argument(
+        "--dad", type=Path, help="Copy the seated Dad GLB with a local paddle pivot and use it in Cycles"
+    )
     parser.add_argument(
         "--reuse-terrain", action="store_true", help="Reuse a completed bake for camera or prop iterations"
     )
@@ -169,7 +173,7 @@ def main():
         import footprint
 
         footprint.measure(out / "shared")
-    lock(out, args.shared)
+    lock(out, args.shared, bool(args.dad))
 
 
 if __name__ == "__main__":

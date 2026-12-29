@@ -38,6 +38,19 @@ def inspect(path):
     )
     if missing := required - nodes.keys():
         raise ValueError(f"Missing {sorted(missing)}")
+    # These objects can be lifted independently. Packing must preserve both
+    # the local origins and the material shared by each family.
+    for family in (
+        ("basket_path", "basket_shelter", "basket_net", "basket_creek", "stool"),
+        ("painter_long", "painter_efiong"),
+        ("trunk", "loose_log", "log"),
+    ):
+        props = [nodes[name] for name in family]
+        if len({n["mesh"] for n in props}) != len(family) or any("translation" not in n for n in props):
+            raise ValueError(f"Lost an independent mesh or pivot in {family}")
+        materials = [p["material"] for n in props for p in meshes[n["mesh"]]["primitives"]]
+        if len(materials) != len(family) or len(set(materials)) != 1:
+            raise ValueError(f"Expected one shared material and one primitive per object in {family}")
     # Apply the actual glTF quaternion to a character's local +Z.
     for name, yaw in {"dad_carve": 17, "dad_kneel": 32, "seat_dad": 189, "seat_boy": 189, "path_home": 180}.items():
         node = nodes[name]
