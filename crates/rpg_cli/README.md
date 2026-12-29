@@ -1,0 +1,77 @@
+# `rpg`
+
+The whole game, with no graphics. People and agents use it to set up any situation, step into it at any moment, see what everybody is doing and why, and prove that a quest can be finished.
+
+A game is one JSON file. Each command reads it and answers. The ones that move time on write it back. Copy the file to branch, and keep the old one to go back.
+
+```sh
+mbx build --release -p rpg_cli
+export PATH="$PWD/target/release:$PATH"
+rpg --help
+```
+
+## A short game
+
+```sh
+rpg start quest1-start out/play.json
+rpg step out/play.json --until 'at q1_first_pit'                        # listen to the old people
+rpg act  out/play.json look at pit_big
+rpg act  out/play.json use --until free                                 # say it, and take what comes
+rpg act  out/play.json walk to shed_corner --until 'still hero 0'       # until he gets there
+rpg act  out/play.json run to path_bend --until 'still hero 0'
+rpg map  out/play.json --around hero
+rpg act  out/play.json walk to leaf_patch --until 'not open leaf_patch' # here comes the goat
+rpg act  out/play.json stop --until 'open leaf_patch'                   # six still seconds
+rpg act  out/play.json walk to leaf_patch --until prompt
+rpg act  out/play.json use
+```
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `rpg list` | Lists the scenarios that ship |
+| `rpg check [scenario…]` | Checks all the content, and every scenario or the ones you name |
+| `rpg start <scenario> <file>` | Starts a scenario, or a copy of a saved game. `--seed` changes chance |
+| `rpg step <file>` | Lets time pass: `--ticks`, `--seconds`, or `--until <condition>` |
+| `rpg act <file> <action>` | Does something, then lets time pass the same way. One tick by default |
+| `rpg inspect <file> [who]` | Shows the moment, or one person: what they are doing, and why |
+| `rpg events <file>` | Shows what has happened. `--since <seconds>` |
+| `rpg map <file>` | Draws a map. `--around <id> --metres 36` for a closer look |
+| `rpg assert <file> <condition…>` | Exits with 0 if all are true, and 1 if not |
+| `rpg hash <file>` | Prints the hash of the state |
+| `rpg record <file>` | Prints everything the player did |
+| `rpg replay <scenario> <recording>` | Does it all again |
+| `rpg autoplay [scenario]` | Finishes Quest 1 by itself. `--pit`, `--hasty`, or `--all` for every branch |
+| `rpg bench` | Measures how fast the simulation runs |
+
+- `--json` works on all of them, errors included.
+- `--out <file>` on `step` and `act` writes somewhere else and leaves the game's own file alone.
+- Exit codes: **0** yes or done. **1** no: an assertion failed, an action was refused, a condition was never met, or content is broken. **2** the command could not be run.
+
+## Actions
+
+`walk <where>` · `run <where>` · `stop` · `look <where>` · `use` · `next`
+
+`<where>` is a compass word (`north`, `southwest`), a direction (`dir:0.6,0.8`), a point in metres (`152,158`), or the id of a place, person or thing. `to`, `toward` and `at` can be added and are ignored.
+
+`use` presses the button for the prompt on the screen. `next` skips the line being spoken.
+
+## Conditions
+
+`rpg assert --help` has the list: `quest q1 done`, `near hero spring 8`, `not open shy_leaf`, `at Q1-130`, `free` and so on. Content files use the same ones to start scenes.
+
+## Files
+
+| Where | What |
+| --- | --- |
+| `content/cast.toml`, `items.toml` | People, animals, and what can be carried |
+| `content/places/` | Maps: landmarks, spots, paths, obstacles, leaves |
+| `content/quests/` | Quests: steps, scenes, lines, choices |
+| `content/scenarios/` | Moments to start from |
+
+`rpg` uses the nearest `content` folder at or above the working directory. `--content <folder>` picks another.
+
+**A scenario** has a `version`, a `title`, an `about` and a `state`: the place, the time of day, the cast and where they stand, quests, flags and a seed. A saved game is the same file with everything filled in, and a `history` of what was done and what happened.
+
+How to test with all this is in the [scenario-testing skill](../../.agents/skills/scenario-testing/SKILL.md).
