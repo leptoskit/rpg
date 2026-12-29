@@ -16,7 +16,12 @@ This is the owner's vision, written down so every contributor works from the sam
 
 **Travel.** Once the real game begins, the player moves between Africa and Europe freely, and to other countries over time.
 
+**The fighting.** The world is open and dangerous. In Africa he learns the bow and the spear. In Lisbon he learns guns and cannons. Everywhere he can punch, roll and dodge. He also learns to build mechanical things that do work for him, and that skill carries into the strategy game.
+
 ## What it must be
+
+- **For adults, 18+.** Fights are violent, with visible blood and gore, and must be visually compelling. The game is made, rated and marketed for adults, and a public build says so before it starts.
+- **Open world.** The references for feel are *Red Dead Redemption* for what you can do and how people respond to you, and *The Witcher* for fighting. As with *Fable*, nothing is copied.
 
 - **Beautiful.** Graphics come first. The reference is *Fable*: warm, storybook, a little exaggerated, full of character. It is a feeling to aim for, never assets, names or designs to copy.
 - **Fast.** Great looks that miss the frame budget do not count.
@@ -33,6 +38,19 @@ This is the owner's vision, written down so every contributor works from the sam
 3. **The period.** The brief says Lisbon in the 1600s and also the first ship to reach this part of Africa. Portuguese ships reached the West African coast in the mid to late 1400s. Until the owner decides, the village sits on a *fictional* stretch of coast that no European ship has charted, and Lisbon is in the 1600s.
 4. **The culture the village draws on.** Specific beats generic. Research proposes options; the owner picks.
 
+## Decided
+
+| Decision | Date |
+| --- | --- |
+| Adults only, 18+, violent, with visible blood | 29 December 2026 |
+| Open world, with melee, bows, spears, then guns and cannons | 29 December 2026 |
+| The first-choice voices in [voices.md](research/voices.md) are the starting cast, and may change | 29 December 2026 |
+
 ## How we treat the subject
+
+**No gore is done to a child or by one.** The prologue's hero is eight. He learns the bow and the spear by hunting, fishing, playing and training, and meets danger by hiding, running and being clever. Bloody combat starts once he is grown. This is a design rule set by the team, not by the owner, who can change it.
+
+**Enemies are people with reasons.** Neither Africans nor Europeans are a faceless horde.
+
 
 The people in this game are people. The village is a particular place with its own names, food, music, architecture, politics and jokes. "Tribal" as a look is not a design direction. The Atlantic slave trade was under way in this period and place, so the story has to know about it even where the game does not dwell on it, and a child aboard a ship is written with that in mind.

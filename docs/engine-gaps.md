@@ -33,4 +33,6 @@ Treat each as unproven until it draws or runs in a real frame.
 4. **Skinned characters in the game layer.** `Mesh3d` has no clip, blend or bone attachment, and clips replace each other rather than layer.
 5. **Input.** No gamepad, no pointer lock, no touch sticks, no action mapping.
 6. **Large worlds.** No streaming, no LOD selection, no instanced foliage or wind, no terrain material blending, no water.
-7. **Debugging.** `SceneInspectorSnapshot` reports counters. There is no pause, step, free camera, entity inspector or scenario loading.
+7. **Combat.** No animation layers or masks, so a character cannot aim while walking. No root motion, animation events, weapon hit volumes, ragdolls or lock-on camera.
+8. **Blood and wounds.** `ProjectedDecal` in `procedural.rs` cuts a decal mesh to fit a still model on the CPU, and a render test covers it. Nothing puts a decal on a moving, skinned character, or fades one over time.
+9. **Debugging.** `SceneInspectorSnapshot` reports counters. There is no pause, step, free camera, entity inspector or scenario loading.

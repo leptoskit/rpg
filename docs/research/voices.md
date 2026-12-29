@@ -9,11 +9,11 @@ How to voice this game with ElevenLabs. Read from ElevenLabs' documentation, pri
 3. **The boy: an adult woman's voice**, as animation often does it. Do not clone, design or remix a child's voice.
 4. **Live conversation later: `eleven_v4_turbo`**, or `eleven_v3_conversational` if v4 loses the Portuguese accents.
 5. **Record ahead and ship files.** Only live conversation should call ElevenLabs while someone plays.
-6. **Get written approval before release if the game is aimed at under-18s.** See [Terms](#terms). This is the largest risk here.
+6. **Keep the game for adults.** ElevenLabs bans products directed at under-18s without its written approval. The owner has set the game at 18+, so this holds only while the game is really made, rated and marketed that way. See [Terms](#terms).
 
 ### Voices to start from
 
-These are provisional. They rest on the library's own descriptions, clean transcripts and simple audio measurements. **Nobody has approved an accent yet.**
+The owner listened on 29 December 2026 and approved the first choices as the starting cast. They may change, and no Portuguese or regional West African listener has checked the accents.
 
 | Role | First choice | Alternative | Model |
 | --- | --- | --- | --- |
@@ -101,7 +101,7 @@ NPG is listed with one year's notice and the other eleven with two years or more
 
 ### The boy
 
-A boy hero in a warm storybook world can look like a children's product. Decide the intended age rating, then ask ElevenLabs in writing, describing the game, the boy and the scenes where he is in danger. Until then:
+The game is for adults, but a boy hero in a warm storybook world can look like a children's product. Keep store pages, trailers and the age gate plainly adult. For his voice:
 
 - Use an ordinary adult woman's voice that is naturally light and quick.
 - Get youth from the writing: short sentences, questions, breathlessness. Direct the feeling (`[excited, out of breath]`), never the age (`[childlike]`).
@@ -155,7 +155,7 @@ One JSON object per line, one file per scene, for example `voices/village/herb_e
 
 | Risk | What to do |
 | --- | --- |
-| ElevenLabs treats the game as directed at under-18s | Settle the age rating and get written approval before full production |
+| ElevenLabs treats the game as directed at under-18s | It is rated 18+. Market it that way, and ask for approval in writing if that ever changes |
 | v4 flattens Portuguese accents | Compare the models by ear; use v3, or a Portuguese actor's clone |
 | "West African" becomes generic Nigerian | Choose the culture first; have a listener from there approve the cast |
 | A voice is withdrawn halfway | Save it, prefer long notice, watch `disable_at_unix`, finish a character in one go |
@@ -165,7 +165,7 @@ One JSON object per line, one file per scene, for example `voices/village/herb_e
 
 ## What the audition did not show
 
-- **Accents.** Not judged. They need a West African and a Portuguese listener.
-- **Acting.** Not judged by ear. The checks covered words, loudness, pitch and noise only.
+- **Accents.** Approved by the owner as a start, not yet checked by a Portuguese or regional West African listener.
+- **Acting range.** Shouting, pain, fear and dying were not tried, and combat needs all of them.
 - **Consistency over many lines.** Each voice said one line.
 - Names in IPA, voice design, remixing, live speech and lip sync were read about, not run.
