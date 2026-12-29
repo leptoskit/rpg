@@ -284,6 +284,50 @@ layer and its alpha fades the roots along the hairline and cheeks. Inspect
 the reimported GLB under a broad light and against a low sun. Check for
 holes in the crown, solid brows and visible corners on the cards.
 
+To customise the cut, pass the same growth fields to both operations.
+
+```python
+surface = strands.surface(o)
+coverage = None
+if profile.BEARD:
+    coverage = beard.project(o.data, surface[0], L, out / "projection", target,
+                             shape=getattr(profile, "shape_beard", None))
+growth = coils.groom(surface, L, beard=profile.BEARD, beard_density=coverage)
+coils.undercoat(o, L, beard=profile.BEARD, growth=growth)
+# Bake the skin and grow the brow and lash curves on the same mesh.
+hair = coils.build(o, L, out, level, beard=profile.BEARD, growth=growth)
+```
+
+`groom` accepts two optional arrays with one entry per neutral vertex.
+`density` multiplies coverage from zero to one. `length` sets the length
+in metres. Supply `edge(points, landmarks)` to draw a different hairline.
+Return signed distances in metres, positive where the hair grows.
+For a beard, use the registration files from the skin projection.
+Pass the turnaround PNG as `target`. The fraction of dark pixels in
+7 × 7 windows (about 3 mm on Dad) sets beard coverage and lengths
+from 2 to 8 mm. The rays facing each cheek carry the most weight.
+The opposite cheek supplies points that no camera sees well.
+
+Compare the visible result with `beard.compare(profile, out, target, label)`
+in Blender. It reads `cycles_<label>_{front,three,side}.png` at the
+turnaround framing. The same windows and colour test apply to both
+pictures. Each point inside `BEARD_REGIONS` counts once, including
+bare patches. Aim for a mean absolute difference under 10 percentage
+points in each view.
+
+When the face fills the frame, pass `close=True` at level zero. This
+keeps more of the smooth root surface, adds small rings at different
+depths and follows each brow and lash curve with a tapered ribbon.
+Reserve 60,000 triangles for this separate groom. Ordinary level zero
+stays below 15,000 triangles including brows, lashes and beard.
+
+The hair takes its normals from the curved scalp and jaw. Keep custom
+normals and both UV sets when exporting. The first addresses the shared
+curl atlas. The second reads a linear 32 × 4 visibility ramp, with a
+low value near each root. It feeds glTF occlusion, leaving direct light
+independent. Check that every hair primitive has `TEXCOORD_1` and its
+material sets `occlusionTexture.texCoord` to one.
+
 ## Projecting skin from an invented turnaround
 
 Use the same three neutral crops and fitted cameras as the portrait.
