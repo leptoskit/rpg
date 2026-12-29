@@ -1,0 +1,191 @@
+# Quest 1: The Shy Leaf. The story, and why each scene is there, is in docs/story/prologue.md.
+#
+# A scene starts when everything in `when` is true, and plays once. Its beats run from top to
+# bottom. An option's beats run, and then the scene carries on below the choice, so branches
+# always rejoin. A scene with `holds = true` keeps the boy where he is: he can only look.
+#
+# Never reuse or renumber a line id: it is the name of the recorded voice.
+# Run `rpg check` after every change.
+
+[quest]
+id = "q1"
+title = "The Shy Leaf"
+
+# A step with a `journal` adds that line to the journal when the quest reaches it.
+steps = [
+  { id = "listen" },
+  { id = "fetch", journal = "Etebom has a bad knee. Or two. He needs a leaf from the spring." },
+  { id = "carry" },
+  { id = "done" },
+]
+
+# What the world remembers, and what each memory means.
+[flags]
+shy_leaf_planted = "Etebom planted one shy leaf beside his own step."
+
+# ---------------------------------------------------------------- Scene 1: the step of the Shed
+
+[[scene]]
+id = "q1_the_step"
+when = ["quest q1 listen"]
+holds = true
+beats = [
+  { line = "Q1-010", who = "nkoyo", says = "Your turn, Etebom.", how = "patient" },
+  { line = "Q1-020", who = "etebom", says = "I know whose turn it is." },
+  { line = "Q1-030", who = "nkoyo", says = "It has been your turn since that goat was young." },
+  { line = "Q1-040", who = "etebom", says = "A good move is like a yam. You don't pull it up early." },
+  # Three pits glow as the player looks at them.
+  { choice = "q1_first_pit", prompt = "Say it.", options = [
+    { look = ["pit_big"], beats = [
+      { line = "Q1-050a", who = "hero", says = "The big one! Take from the big one!", how = "can't hold it in" },
+    ] },
+    { look = ["pit_near", "pit_far"], beats = [
+      { line = "Q1-050b", who = "hero", says = "That one! No... wait. The big one! Take the big one!" },
+    ] },
+  ] },
+  # Nkoyo calmly moves her seeds out of danger.
+  { line = "Q1-060", who = "nkoyo", says = "Thank you, small one. I hadn't seen that.", how = "she had" },
+  { line = "Q1-070", who = "etebom", says = "Whose child is this?", how = "eyes closed" },
+  { line = "Q1-080", who = "nkoyo", says = "Everybody's. That is the trouble." },
+  { line = "Q1-090", who = "etebom", says = "Small one. My knee is bad today." },
+  { line = "Q1-100", who = "hero", says = "Which knee?" },
+  { line = "Q1-110", who = "etebom", says = "...Both. I need a leaf. From the spring." },
+  { line = "Q1-120", who = "hero", says = "Which leaf?" },
+  { line = "Q1-130", who = "etebom", says = "The shy leaf. It shuts its hands if you rush at it." },
+  { line = "Q1-140", who = "etebom", says = "Bring me one that is still open." },
+  { line = "Q1-145", who = "nkoyo", says = "And come straight back. The goats are nervous today." },
+  { order = "goat", route = ["shed_corner", "shed_turn", "path_bend", "fern_bank"], pace = "run", doing = "bolting for the spring", why = "The goats are nervous today, and nobody will say why." },
+  { line = "Q1-150", who = "hero", says = "What if it closes?" },
+  { line = "Q1-160", who = "etebom", says = "Then you rushed." },
+  { line = "Q1-170", who = "nkoyo", says = "The spring? That is far, for a knee." },
+  { line = "Q1-180", who = "etebom", says = "It is exactly far enough." },
+  { quest = "q1", step = "fetch" },
+]
+
+# ---------------------------------------------------------------- Scene 2: the spring
+
+# The first time he frightens them.
+[[scene]]
+id = "q1_first_shut"
+when = ["quest q1 fetch", "startled hero leaf_patch 1"]
+beats = [
+  { line = "Q1-200", who = "hero", says = "Oh! All of you?" },
+]
+
+# And again.
+[[scene]]
+id = "q1_shut_again"
+when = ["quest q1 fetch", "startled hero leaf_patch 2"]
+beats = [
+  { line = "Q1-210", who = "hero", says = "Sorry. Sorry, sorry, sorry.", how = "backing away on tiptoe" },
+]
+
+# He has nearly reached a leaf at a walk, so the goat goes straight through them.
+[[scene]]
+id = "q1_goat_comes_through"
+when = ["quest q1 fetch", "near hero leaf_patch 3.5", "open leaf_patch", "pace hero walk"]
+beats = [
+  { order = "goat", route = ["through_the_leaves", "far_bank"], pace = "run", doing = "trotting straight through the shy leaves", why = "The best grass is always on the other side." },
+]
+
+[[scene]]
+id = "q1_the_goat_did_it"
+when = ["quest q1 fetch", "startled goat leaf_patch 1"]
+beats = [
+  { line = "Q1-220", who = "hero", says = "No. No! We were nearly friends!" },
+]
+
+# Stand still. They open, one at a time. Walk in.
+[[scene]]
+id = "q1_only_me"
+when = ["quest q1 fetch", "startled goat leaf_patch 1", "open leaf_patch", "near hero leaf_patch 3", "pace hero walk"]
+beats = [
+  { line = "Q1-230", who = "hero", says = "It's only me.", how = "a whisper" },
+]
+
+# He lifts one plant and carries it in two cupped hands.
+[[scene]]
+id = "q1_lifted"
+when = ["quest q1 fetch", "has hero shy_leaf"]
+beats = [
+  { quest = "q1", step = "carry" },
+  { order = "efiong", route = ["shed_turn", "path_bend", "spring_edge"], pace = "walk", doing = "carrying nets up the spring path", why = "Wet nets want sun, and the clearing by the spring gets the last of it." },
+  { line = "Q1-240", who = "hero", says = "Small walk. No running." },
+]
+
+# ---------------------------------------------------------------- Scene 3: the way back
+
+# He only says it to a boy who is walking.
+[[scene]]
+id = "q1_efiong_passes"
+when = ["quest q1 carry", "near hero efiong 5", "pace hero walk"]
+beats = [
+  { line = "Q1-300", who = "efiong", says = "Small one! Since when do you *walk*?", how = "passing, nets on his shoulder" },
+  { line = "Q1-310", who = "hero", says = "Since now. Don't make me laugh." },
+]
+
+[[scene]]
+id = "q1_leaf_shut"
+when = ["quest q1 carry", "not open shy_leaf", "still hero 1"]
+beats = [
+  { line = "Q1-320", who = "hero", says = "All right. All right. I'm standing still. See?" },
+]
+
+# ---------------------------------------------------------------- Scene 4: the step again
+
+# Nobody looks up until the leaf is open.
+[[scene]]
+id = "q1_back_at_the_step"
+when = ["quest q1 carry", "near hero shed_step 2.5", "open shy_leaf"]
+holds = true
+beats = [
+  { line = "Q1-400", who = "nkoyo", says = "He is back." },
+  { line = "Q1-410", who = "etebom", says = "So soon?", how = "dismay" },
+  { line = "Q1-420", who = "hero", says = "I got it. And it's open. Look!" },
+  # He can move here. If he rushes, the leaf shuts and the scene has to start again.
+  { hold_still = "q1_show_the_leaf", seconds = 2 },
+  { take = "shy_leaf" },
+  { line = "Q1-430", who = "nkoyo", says = "Let me see. This is for a sore stomach.", how = "sniffs it" },
+  { line = "Q1-435", who = "nkoyo", says = "I'll keep two. There is a lot of sore stomach about." },
+  { line = "Q1-440", who = "nkoyo", says = "What is wrong with your knee, Etebom?" },
+  { line = "Q1-450", who = "etebom", says = "It has been sitting near you." },
+  { line = "Q1-460", who = "nkoyo", says = "There is nothing wrong with your knee. It is your playing that limps." },
+  { line = "Q1-470", who = "hero", says = "You sent me away!" },
+  { line = "Q1-480", who = "etebom", says = "I sent your mouth away. The rest of you had to go with it." },
+  { line = "Q1-490", who = "etebom", says = "Sit. Look at the board. What do you see?" },
+  # The seeds have moved, and there is one good pit.
+  { choice = "q1_good_pit", prompt = "Whisper it.", options = [
+    { look = ["pit_good"], beats = [
+      { line = "Q1-500", who = "hero", says = "Take the..." },
+    ] },
+  ] },
+  { line = "Q1-510", who = "etebom", says = "Ah-ah. In my ear." },
+  # A whisper we can't hear. Etebom's eyebrows rise. He moves. Click, click, click, click.
+  { line = "Q1-520", who = "nkoyo", says = "...That move is eight years old.", how = "after a long look at the board" },
+  { line = "Q1-530", who = "etebom", says = "I am younger than I look." },
+  { line = "Q1-540", who = "nkoyo", says = "Thirty years I wait for you to beat me. And you borrow it." },
+  { line = "Q1-550", who = "etebom", says = "Small one. A good thought is like this leaf." },
+  { line = "Q1-560", who = "etebom", says = "Run at people with it, and they close." },
+  { line = "Q1-570", who = "hero", says = "And if I walk?" },
+  { line = "Q1-580", who = "etebom", says = "Then, sometimes, they hold still." },
+  # He takes one seed from the board and folds the boy's fingers round it.
+  { line = "Q1-590", who = "etebom", says = "Keep this. One seed." },
+  { give = "board_seed" },
+  { line = "Q1-600", who = "nkoyo", says = "Now the board is one short!" },
+  { line = "Q1-610", who = "etebom", says = "Yes. From today, nobody can say who won." },
+  { line = "Q1-620", who = "etebom", says = "Go home, small one. Your mother is calling." },
+  { line = "Q1-630", who = "hero", says = "I don't hear her." },
+  { line = "Q1-640", who = "etebom", says = "You will." },
+  { line = "Q1-650", who = "mum", says = "Small one! Come here!", how = "far off, sung more than shouted" },
+  { quest = "q1", step = "done" },
+  { order = "etebom", route = ["south_of_shed", "road_to_etebom", "etebom_step"], pace = "walk", doing = "walking home with the leaf, quite easily", why = "Both knees are fine." },
+]
+
+# Behind him, Etebom plants the leaf beside his own step.
+[[scene]]
+id = "q1_planting"
+when = ["quest q1 done", "near etebom etebom_step 1"]
+beats = [
+  { set = "shy_leaf_planted" },
+  { order = "etebom", doing = "kneeling to plant the leaf beside his own step", why = "He asked for it, so he may as well keep it." },
+]

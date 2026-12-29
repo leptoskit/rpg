@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "title": "The start of Quest 1",
+  "about": "Two old people and a board game. The boy can only look, until he says the wrong thing.",
+  "state": {
+    "place": "village",
+    "day": 1,
+    "time_of_day": "afternoon",
+    "seed": 1612,
+    "cast": {
+      "hero": { "at": "by_the_board", "look": "board" },
+      "etebom": { "at": "etebom_seat", "look": "board" },
+      "nkoyo": { "at": "nkoyo_seat", "look": "board" },
+      "goat": { "at": "goat_corner" },
+      "efiong": { "at": "shed_back" },
+      "mum": { "at": "west_wall", "look": "home" }
+    },
+    "quests": { "q1": "listen" }
+  }
+}

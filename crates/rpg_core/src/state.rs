@@ -1,0 +1,225 @@
+//! Everything that changes while the game runs. Plain data, and nothing hidden.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize};
+
+use crate::{Going, HERO, Heading, Pace, Vec3};
+
+/// The whole world at one tick.
+///
+/// Fields with a default may be left out of a scenario file.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct State {
+    /// The map everybody is on. The name of a file in `content/places`.
+    pub place: String,
+    /// The day of the story, from 1.
+    pub day: u32,
+    /// The light. The story sets it, not a clock.
+    pub time_of_day: TimeOfDay,
+    /// Everything that varies by chance varies with this.
+    pub seed: u64,
+    /// How many ticks have passed.
+    #[serde(default)]
+    pub tick: u64,
+    /// Who is here.
+    pub cast: BTreeMap<String, Character>,
+    /// The shy leaves that are growing. Any patch left out starts whole and open.
+    #[serde(default)]
+    pub plants: BTreeMap<String, Plants>,
+    /// The step each quest has reached. A quest that has not begun is not here.
+    #[serde(default)]
+    pub quests: BTreeMap<String, String>,
+    /// What the world remembers.
+    #[serde(default)]
+    pub flags: BTreeSet<String>,
+    /// Scenes that have played, and will not play again.
+    #[serde(default)]
+    pub scenes_done: BTreeSet<String>,
+    /// The scene that is playing.
+    #[serde(default)]
+    pub scene: Option<Playing>,
+}
+
+/// The six kinds of light in the story's day.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[expect(missing_docs, reason = "the names are the table in docs/story/world.md")]
+pub enum TimeOfDay {
+    FirstLight,
+    Morning,
+    HotNoon,
+    Afternoon,
+    GoldenHour,
+    Night,
+}
+
+/// One person or animal.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Character {
+    /// Where they stand. A scenario file may name a spot instead.
+    pub at: Vec3,
+    /// The way they face, one metre long.
+    #[serde(default = "south")]
+    pub facing: Vec3,
+    /// What they are looking at on purpose. Without it they look where they go.
+    #[serde(default)]
+    pub look: Option<Heading>,
+    /// Where they are going now.
+    #[serde(default)]
+    pub going: Option<Going>,
+    /// How many ticks they have stood still.
+    #[serde(default)]
+    pub still_ticks: u32,
+    /// What is in their hands.
+    #[serde(default)]
+    pub carrying: Vec<Carried>,
+    /// What they have been told to do.
+    #[serde(default)]
+    pub order: Option<Order>,
+    /// The spot an animal wanders around when it has no order.
+    #[serde(default)]
+    pub grazes_at: Option<String>,
+}
+
+fn south() -> Vec3 {
+    Vec3::new(0.0, -1.0, 0.0)
+}
+
+/// Something in somebody's hands.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Carried {
+    /// The item's id.
+    pub item: String,
+    /// If it is a shy leaf, how it feels about that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plant: Option<Plants>,
+}
+
+/// What somebody has been told to do, and why. It stands until the next order.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Order {
+    /// The spots still to reach, in order.
+    #[serde(default)]
+    pub route: Vec<String>,
+    /// How quickly.
+    #[serde(default = "walk")]
+    pub pace: Pace,
+    /// What they would say they are doing.
+    pub doing: String,
+    /// What they would say if you asked why.
+    pub why: String,
+}
+
+fn walk() -> Pace {
+    Pace::Walk
+}
+
+/// A group of shy leaves that feel the same footsteps. A leaf in the boy's
+/// hands is a group of one.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Plants {
+    /// Each leaf, in the order the content lists them.
+    pub leaves: Vec<Leaf>,
+    /// How long nothing has moved near them.
+    #[serde(default)]
+    pub still_ticks: u32,
+    /// Who has made them shut, and how many times.
+    #[serde(default)]
+    pub startled: BTreeMap<String, u32>,
+}
+
+/// How one leaf is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Leaf {
+    /// Open.
+    Open,
+    /// Folded shut, like a hand.
+    Shut,
+    /// Lifted out of the ground.
+    Taken,
+}
+
+impl Plants {
+    /// A group with every leaf open.
+    #[must_use]
+    pub fn open(count: usize) -> Self {
+        Self { leaves: vec![Leaf::Open; count], still_ticks: 0, startled: BTreeMap::new() }
+    }
+
+    /// Whether any leaf is open.
+    #[must_use]
+    pub fn any_open(&self) -> bool {
+        self.leaves.contains(&Leaf::Open)
+    }
+}
+
+/// Where a scene has got to.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Playing {
+    /// The scene's id.
+    pub scene: String,
+    /// The line, choice or pause it is on. An id, so that a saved game still
+    /// loads after a writer adds a line above it.
+    pub at: String,
+    /// How long this line has left. Left out, it starts from the beginning.
+    #[serde(default)]
+    pub ticks_left: u32,
+}
+
+impl State {
+    /// The player's character.
+    ///
+    /// # Panics
+    ///
+    /// If there is none. [`crate::Scenario::parse`] refuses such a state.
+    #[must_use]
+    pub fn hero(&self) -> &Character {
+        self.cast.get(HERO).expect("a checked state has a hero")
+    }
+
+    /// The player's character, to change.
+    pub(crate) fn hero_mut(&mut self) -> &mut Character {
+        self.cast.get_mut(HERO).expect("a checked state has a hero")
+    }
+
+    /// Sixteen letters that are the same for the same state, on every machine.
+    ///
+    /// It is FNV-1a over the state's compact JSON, so any tool can work it out
+    /// from a saved game. It finds accidents, not forgeries.
+    ///
+    /// # Panics
+    ///
+    /// Never: a state is plain data, and plain data always has a JSON form.
+    #[must_use]
+    pub fn hash(&self) -> String {
+        let json = serde_json::to_vec(self).expect("a state is plain data");
+
+        format!("{:016x}", fnv1a(&json))
+    }
+
+    /// A number from 0 up to, but not including, `sides`.
+    ///
+    /// It depends only on the seed, the tick and what it is for, so a new use
+    /// of chance somewhere else never changes this one.
+    pub(crate) fn roll(&self, what_for: &str, sides: u32) -> u32 {
+        // The last steps are SplitMix64's. FNV alone barely stirs the low bits.
+        let mut mixed = fnv1a(what_for.as_bytes()) ^ self.seed.rotate_left(32) ^ self.tick;
+        mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        mixed ^= mixed >> 31;
+
+        u32::try_from(mixed % u64::from(sides)).expect("the remainder is smaller than `sides`")
+    }
+}
+
+fn fnv1a(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3))
+}

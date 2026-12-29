@@ -1,0 +1,148 @@
+//! A mistake in the content is refused with the file, the id and the reason.
+
+mod common;
+
+use common::{content, files, read};
+use rpg_core::{Content, Scenario};
+
+const QUEST: &str = "quests/q1_the_shy_leaf.toml";
+const VILLAGE: &str = "places/village.toml";
+
+/// Makes one mistake in the real content, and returns what the loader says.
+fn mistake(file: &str, right: &str, wrong: &str) -> String {
+    let mut files = files();
+    let text = files.get_mut(file).expect(file);
+
+    assert!(text.contains(right), "{file} has no {right:?} to break");
+    *text = text.replacen(right, wrong, 1);
+
+    Content::load(&files).expect_err("broken content was accepted").to_string()
+}
+
+#[test]
+fn a_mistake_names_the_file_the_id_and_the_problem() {
+    let cases = [
+        (
+            QUEST,
+            r#""Q1-070", who = "etebom""#,
+            r#""Q1-070", who = "etebomm""#,
+            r#"quests/q1_the_shy_leaf.toml: Q1-070: nobody in cast.toml is called "etebomm""#,
+        ),
+        (QUEST, r#""Q1-020""#, r#""Q1-010""#, "quests/q1_the_shy_leaf.toml: Q1-010: this id is used twice"),
+        (
+            QUEST,
+            r#"says = "Which knee?""#,
+            r#"says = """#,
+            "quests/q1_the_shy_leaf.toml: Q1-100: `says` is missing or empty",
+        ),
+        (
+            QUEST,
+            r#"look = ["pit_big"]"#,
+            r#"look = ["pit_bigg"]"#,
+            r#"quests/q1_the_shy_leaf.toml: q1_first_pit: there is no person, place or thing called "pit_bigg""#,
+        ),
+        (
+            QUEST,
+            r#"step = "fetch" }"#,
+            r#"step = "fetchh" }"#,
+            r#"quests/q1_the_shy_leaf.toml: q1_the_step: quest "q1" has no step called "fetchh""#,
+        ),
+        (
+            QUEST,
+            r#"when = ["quest q1 listen"]"#,
+            r#"when = ["quest q1 begun yet"]"#,
+            r#"quests/q1_the_shy_leaf.toml: q1_the_step: "quest q1 begun yet" is not a condition"#,
+        ),
+        (
+            QUEST,
+            r#"route = ["through_the_leaves", "far_bank"]"#,
+            r#"route = ["through_the_leaves", "the_moon"]"#,
+            r#"quests/q1_the_shy_leaf.toml: q1_goat_comes_through: there is no spot or landmark called "the_moon""#,
+        ),
+        (
+            QUEST,
+            r#"{ order = "goat", route = ["through"#,
+            r#"{ order = "hero", route = ["through"#,
+            "quests/q1_the_shy_leaf.toml: q1_goat_comes_through: only the player tells the hero what to do",
+        ),
+        (
+            QUEST,
+            r#"{ give = "board_seed" }"#,
+            r#"{ give = "two_seeds" }"#,
+            r#"quests/q1_the_shy_leaf.toml: q1_back_at_the_step: nothing in items.toml is called "two_seeds""#,
+        ),
+        (
+            VILLAGE,
+            "box = [94, 120, 106, 128]",
+            "box = [106, 120, 94, 128]",
+            "places/village.toml: the Meeting Shed: needs either box",
+        ),
+        (
+            VILLAGE,
+            r#""by_the_board", "shed_corner""#,
+            r#""by_the_board", "shed_cornr""#,
+            r#"places/village.toml: shed_to_spring: there is no spot called "shed_cornr""#,
+        ),
+        (VILLAGE, r#"id = "square""#, r#"id = "shed""#, "places/village.toml: shed: two places have this id"),
+        ("cast.toml", "walk = 0.7", "walk = 0", "cast.toml: goat: walk must be more than 0"),
+    ];
+
+    for (file, right, wrong, expected) in cases {
+        let said = mistake(file, right, wrong);
+
+        assert!(said.contains(expected), "expected {expected:?}, but it said:\n{said}");
+    }
+}
+
+#[test]
+fn a_misspelt_field_is_shown_where_it_is() {
+    let said = mistake(QUEST, r#"says = "Your turn, Etebom.""#, r#"sayz = "Your turn, Etebom.""#);
+
+    assert!(said.starts_with("quests/q1_the_shy_leaf.toml: "), "{said}");
+    assert!(said.contains("unknown field `sayz`"), "{said}");
+    assert!(said.contains("Q1-010"), "{said}");
+}
+
+#[test]
+fn every_mistake_is_reported_at_once() {
+    let mut files = files();
+    let quest = files.get_mut(QUEST).expect("the quest");
+    *quest = quest.replace(r#"who = "nkoyo""#, r#"who = "nkoya""#);
+    let problems = Content::load(&files).expect_err("nobody is called nkoya").0;
+
+    assert!(problems.len() > 10, "only {} were reported", problems.len());
+}
+
+#[test]
+fn a_broken_scenario_is_refused() {
+    let content = content();
+    let text = read("scenarios/quest1-carrying.json");
+    let cases = [
+        (
+            r#""at": "shed_turn""#,
+            r#""at": "shed_tern""#,
+            r#"x.json: efiong: there is no spot or landmark called "shed_tern""#,
+        ),
+        (r#""q1": "carry""#, r#""q1": "carried""#, r#"x.json: q1: quest "q1" has no step called "carried""#),
+        (
+            r#""item": "shy_leaf""#,
+            r#""item": "bold_leaf""#,
+            r#"x.json: hero: nothing in items.toml is called "bold_leaf""#,
+        ),
+        (r#""version": 1"#, r#""version": 2"#, "x.json: this file is version 2, and this build reads version 1"),
+        (r#""at": "spring_edge""#, r#""at": [100, 124, 0]"#, "x.json: hero: is standing inside the Meeting Shed"),
+        (r#""hero": {"#, r#""efiong_too": {"#, r#"x.json: cast: there is no "hero""#),
+        (r#""time_of_day": "afternoon""#, r#""time_of_day": "teatime""#, "x.json: unknown variant `teatime`"),
+        (r#""open", "taken","#, r#""open","#, "x.json: leaf_patch: has 5 leaves here, but the map has 6"),
+        (r#""seed": 1612"#, r#""seed": 1612, "weather": "rain""#, "x.json: unknown field `weather`"),
+    ];
+
+    for (right, wrong, expected) in cases {
+        assert!(text.contains(right), "the scenario has no {right:?} to break");
+        let said = Scenario::parse("x.json", &text.replacen(right, wrong, 1), &content)
+            .expect_err("a broken scenario was accepted")
+            .to_string();
+
+        assert!(said.contains(expected), "expected {expected:?}, but it said:\n{said}");
+    }
+}
