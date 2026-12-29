@@ -184,6 +184,29 @@ def prepare(sc, o, H, L, joints, out, size):
         shape=dad.shape_beard,
     )
     growth = coils.groom(surface, L, dad.BEARD, beard_density=coverage)
+    # Close crop at the back of the crown. Preserve the front hairline and
+    # the short taper where the temple joins the sideburn.
+    from sculpt import smooth
+
+    crown, beard, lengths = growth
+    x, y, z = (surface[0] - L[36:48].mean(0)).T
+    # The beard gets longer under the chin and sweeps past the jaw.
+    lengths += 0.0052 * smooth(-0.060, -0.093, z) * smooth(0.053, 0.029, abs(x)) * beard
+    crop = smooth(0.018, 0.092, y) * smooth(0.044, 0.102, z)
+    lengths *= 1 - 0.72 * crop
+    # Soften the corner of the temple over the neighbouring scalp faces.
+    # Both the baked shadow and the projected fibres use this same taper.
+    triangles = surface[2]
+    boundary = smooth(0.071, 0.047, y) * smooth(0.004, 0.028, z)
+    neighbours = np.bincount(triangles.ravel(), minlength=len(crown))
+    for _ in range(2):
+        mean = np.bincount(
+            triangles.ravel(),
+            np.repeat(crown[triangles].mean(1), 3),
+            minlength=len(crown),
+        ) / np.maximum(1, neighbours)
+        crown += boundary * (mean - crown)
+    crown *= 1 - 0.18 * boundary * (1 - crown)
     coils.undercoat(o, L, growth=growth, beard=dad.BEARD)
     mat = bake.maps(o, out, size, dad)
     return mat, growth, nails

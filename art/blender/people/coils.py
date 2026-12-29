@@ -147,7 +147,11 @@ def undercoat(
     shadow = smooth(0.009, 0.002, brow) * smooth(0.051, 0.026, abs(S[0][:, 0]))
     shadow *= brow_taper(S[0][:, 0], inner_brow)
     roots = np.maximum.reduce(
-        (smooth(0.0, 0.83, crown), face**0.74 * 0.57, shadow * 0.25)
+        (
+            smooth(0.0, 0.83, crown),
+            face**0.74 * (0.94 if beard else 0.57),
+            shadow * 0.25,
+        )
     )
     if beard:
         data.attributes["beard"].data.foreach_set("value", face.astype("f"))
@@ -184,14 +188,14 @@ def undercoat(
     t.links.new(fibres.outputs[0], shade.inputs[0])
     mix = t.nodes.new("ShaderNodeMixRGB")
     coverage = root.outputs["Fac"]
-    if tufts:
+    if tufts or beard:
         # Resolve tiny breaks in the hairline in the base map, even when
         # the individual hairs are smaller than a pixel.
         strokes = t.nodes.new("ShaderNodeMath")
         strokes.operation = "MULTIPLY_ADD"
         t.links.new(fibres.outputs[0], strokes.inputs[0])
-        strokes.inputs[1].default_value = 1.32
-        strokes.inputs[2].default_value = 0.67
+        strokes.inputs[1].default_value = 1.32 if tufts else 1.08
+        strokes.inputs[2].default_value = 0.67 if tufts else 0.76
         mask = t.nodes.new("ShaderNodeMath")
         mask.operation = "MULTIPLY"
         mask.use_clamp = True
@@ -263,7 +267,11 @@ def atlas(folder, rng, pigment=None, tufts=None, *, resolve=False):
             rgb[:768] *= (0.64 + 1.58 * fibre**1.6)[:, :, None]
             # Light catches the outside turn of a free curl, leaving the
             # short stem against the skin dark. Do not lift brow ribbons.
-            rgb[768:896] *= 1.28 + 0.44 * alpha[768:896, :, None]
+            rgb[768:832] *= 0.89 + 0.37 * alpha[768:832, :, None]
+            rgb[832:896] *= 0.73 + 0.20 * alpha[832:896, :, None]
+            # Warm charcoal even in the skylight. Limit the albedo at the
+            # exposed turns so the mip chain cannot turn into white rings.
+            rgb[:896] = np.minimum(rgb[:896], 0.31) * [1.04, 0.97, 0.84]
         else:
             rgb[:768] *= (0.74 + 0.48 * shape)[:, :, None]
     else:
@@ -562,6 +570,8 @@ def build(
         density = w**0.45 * (
             0.34 + 0.66 * smooth(0.001, 0.012 if chin else 0.015, distance)
         )
+        if beard and not chin:
+            density *= 0.32 + 0.68 * smooth(0.001, 0.010, distance)
         if chin:
             # The sparse zone is carried by individual small loops. Only
             # turn on full layers where the reference hides most of the skin.
@@ -650,8 +660,11 @@ def build(
             weight = mask * (1 - mask + (0.72 if close else 0.10))
             if not chin:
                 weight += mask * smooth(0.30, 0.82, S[1][:, 2]) * 0.23
+                if beard:
+                    # Wind curls right around the head, including the sides.
+                    weight += mask * 0.24
             if chin:
-                weight = 0.42 + 1.43 * smooth(0.01, 0.18, mask) * smooth(
+                weight = 0.08 + 1.24 * smooth(0.11, 0.31, mask) * smooth(
                     0.79, 0.21, mask
                 )
                 weight += (
@@ -674,13 +687,19 @@ def build(
                 amount,
                 field=lengths if chin else lengths * smooth(0.08, 0.86, mask),
             )
-            h = rng.uniform(0.0031, 0.0047, amount) * (0.75 if chin else 1)
+            h = rng.uniform(0.0031, 0.0047, amount) * (0.73 if chin else 1)
             if chin:
                 h *= 1 - 0.32 * smooth(0.034, 0.022, abs(p[:, 0])) * smooth(
                     -0.002, 0.005, p[:, 2] - landmarks[48, 2]
                 )
             rise = reach * rng.uniform(0.51, 0.90, amount) + 0.34 * h
-            if not chin:
+            if beard and not chin:
+                # The turns overlap the coat. Their outer arcs project only
+                # a couple of millimetres past it even along the silhouette.
+                edge = smooth(0.0004, 0.004, reach)
+                h *= 0.48 + 0.98 * edge
+                rise = reach + (0.0007 + 0.0018 * edge)
+            elif not chin:
                 rise = np.minimum(rise, reach + 0.0005)
             else:
                 rise *= 0.85 + 0.15 * smooth(0.003, 0.006, reach)

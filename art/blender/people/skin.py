@@ -353,9 +353,11 @@ def skin(L, profile, projection=(), *, finish=None):
     col = g.mix(g.step(0.3, 0.7, n1), (0.095, 0.047, 0.021), (0.158, 0.086, 0.043))
     col = g.mix(g.mul(g.step(0.35, 0.75, n2), 0.55), col, (0.095, 0.040, 0.025))
     col = g.mix(g.mul(g.step(0.45, 0.7, n3), 0.34), col, (0.190, 0.095, 0.061))
-    col = g.mix(g.mul(A["cheek"], 0.41), col, (0.158, 0.066, 0.039))
-    col = g.mix(g.mul(A["nose"], 0.4), col, (0.140, 0.054, 0.034))
-    col = g.mix(g.mul(A["fore"], 0.25), col, (0.146, 0.081, 0.046))
+    tint = getattr(profile, "SKIN_TINT", None)
+    if tint is None:
+        col = g.mix(g.mul(A["cheek"], 0.41), col, (0.158, 0.066, 0.039))
+        col = g.mix(g.mul(A["nose"], 0.4), col, (0.140, 0.054, 0.034))
+        col = g.mix(g.mul(A["fore"], 0.25), col, (0.146, 0.081, 0.046))
     col = g.mix(g.mul(A["dark"], 0.72), col, (0.070, 0.028, 0.018))
     mole = g.mul(
         inv(g.step(0.05, 0.11, g.vor(wv, 0.013))),
@@ -380,13 +382,20 @@ def skin(L, profile, projection=(), *, finish=None):
         (0.115, 0.055, 0.041),
     )
     lipc = g.mix(g.mul(A["lipin"], 0.75), lipc, (0.153, 0.062, 0.047))
-    col = g.n("VectorMath", 0, {"operation": "MULTIPLY"}, _0=col, _1=(1.04, 0.85, 0.78))
+    col = g.n(
+        "VectorMath",
+        0,
+        {"operation": "MULTIPLY"},
+        _0=col,
+        _1=tint or (1.04, 0.85, 0.78),
+    )
     col = g.mix(g.mul(A["lip"], getattr(profile, "LIP_TINT", 1.0)), col, lipc)
     col = g.mix(g.mul(g.at("wet"), 0.69), col, (0.062, 0.017, 0.010))
     hairy = g.add(g.mul(g.at("scalp_tint"), 0.62), g.mul(A["beard"], 0.55))
     col = g.mix(hairy, col, (0.030, 0.016, 0.012))
-    temple = g.mul(g.step(0.042, 0.073, ax), g.mul(A["face"], g.at("fore")))
-    col = g.mix(g.mul(temple, 0.55), col, (0.068, 0.033, 0.016))
+    if tint is None:
+        temple = g.mul(g.step(0.042, 0.073, ax), g.mul(A["face"], g.at("fore")))
+        col = g.mix(g.mul(temple, 0.55), col, (0.068, 0.033, 0.016))
     col = g.mix(g.mul(g.at("ear"), 0.58), col, (0.148, 0.043, 0.026))
     col = g.mix(g.mul(g.at("elbows"), 0.68), col, (0.05, 0.019, 0.009))
     col = g.mix(g.mul(vein, 0.33), col, (0.052, 0.041, 0.022))
