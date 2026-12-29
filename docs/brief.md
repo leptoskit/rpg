@@ -52,6 +52,7 @@ This is the owner's vision, written down so every contributor works from the sam
 | The prologue has a danger he must run from, answered when he returns | 29 December 2026 |
 | Traditional medicine, religion and elders' stories are a pillar | 29 December 2026 |
 | The first-choice voices in [voices.md](research/voices.md) are the starting cast, and may change | 29 December 2026 |
+| The repository is licensed under Apache-2.0 | 29 December 2026 |
 
 ## How we treat the subject
 

@@ -8,6 +8,7 @@ Read [docs/brief.md](docs/brief.md) and [docs/plan.md](docs/plan.md) first. This
 - **Performance is measured, not assumed.** Give the machine, resolution, scene and frame time.
 - **No binaries in Git.** Models, textures, audio, images and video live outside the repository, named in a manifest with a URL, a SHA-256, a licence and an author.
 - **Only CC0 and CC BY assets**, or work made for this game. No NC, ND, SA or "free for personal use", and nothing ripped from a game. Read the licence on the asset's own page. Record the author's credit line for CC BY.
+- **The repository is Apache-2.0.** Every new crate sets `license = "Apache-2.0"`, through the workspace once there is one. Do not copy in code under GPL, AGPL or another licence that Apache-2.0 cannot include.
 - **Never copy *Fable*.** It is a reference for a feeling.
 - **The simulation is deterministic** and knows nothing about rendering.
 - **Engine changes are general** and go to `feat/rpg-engine` in `leptoskit/leptoskit`. Never merge anything to LeptosKit's `main` from this project.
