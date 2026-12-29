@@ -646,6 +646,33 @@ def trim_hidden(obj, bounds):
         bm.free()
 
 
+def fit_head(objects, eye, scale):
+    """Scale the fitted head and every expression together in bind space.
+
+    Keep the shoulder seam fixed. A single weight per neutral vertex
+    prevents expressions from sliding through the feathered neck region.
+    """
+    if scale == 1:
+        return
+    for obj in objects:
+        mesh = obj.data
+        p = np.empty((len(mesh.vertices), 3), dtype="f")
+        mesh.vertices.foreach_get("co", p.ravel())
+        x, _, z = (p - eye).T
+        amount = smooth(-0.168, -0.106, z) * smooth(0.125, 0.084, abs(x))
+        if not amount.any():
+            continue
+        factor = ((scale - 1) * amount)[:, None]
+        blocks = [mesh.vertices]
+        if mesh.shape_keys:
+            blocks.extend(key.data for key in mesh.shape_keys.key_blocks)
+        for block in blocks:
+            block.foreach_get("co", p.ravel())
+            p += (p - eye) * factor
+            block.foreach_set("co", p.ravel())
+        mesh.update()
+
+
 def build(
     args,
     sc,
@@ -789,6 +816,11 @@ def build(
         if parts:
             objects = [item for item in objects if item not in parts]
             join_parts(o, parts)
+    fit_head(
+        [item for item in objects if item not in outfit],
+        L[36:48].mean(0),
+        getattr(profile, "HEAD_SCALE", 1.0),
+    )
     for item in sc.objects:
         if item not in objects + [arm]:
             item.hide_render = True
