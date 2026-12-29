@@ -158,6 +158,8 @@ def alert():
 
 def complexion(g, v, landmarks, colour, height, roughness):
     """Replace stretched portrait texels where the cheek turns away from the lens."""
+    import skin_detail
+
     eye = landmarks[36:48].mean(0)
     x, y, z = (g.n("SeparateXYZ", k, Vector=v) for k in range(3))
     signed_x = x
@@ -177,6 +179,9 @@ def complexion(g, v, landmarks, colour, height, roughness):
     front = g.step(0.069, 0.018, y)
     fore = g.mul(front, g.step(0.021, 0.039, z))
     colour = g.mix(g.mul(fore, 0.80), colour, (0.132, 0.049, 0.035))
+    temple = g.mul(g.step(0.026, 0.051, x), g.step(0.015, 0.034, z))
+    temple = g.mul(temple, g.step(0.072, 0.045, y))
+    colour = g.mix(temple, colour, g.stretch(colour, 0.52, 0.58, 0.55))
     chin = g.mul(front, g.step(0.047, 0.018, x))
     chin = g.mul(chin, g.mul(g.step(-0.066, -0.074, z), g.step(-0.106, -0.088, z)))
     colour = g.mix(g.mul(chin, 0.74), colour, (0.178, 0.072, 0.044))
@@ -188,22 +193,25 @@ def complexion(g, v, landmarks, colour, height, roughness):
     colour = g.mix(lower, colour, g.stretch(colour, 1, 1, 0.66))
     region = g.ma("MAXIMUM", flank, g.ma("MAXIMUM", fore, chin))
     grain = g.add(g.noise(v, 0.0013), -0.5)
-    colour = g.n(
-        "VectorMath",
-        0,
-        {"operation": "SCALE"},
-        _0=colour,
-        Scale=g.add(1, g.mul(0.21, g.mul(grain, region))),
-    )
 
     def blend(mask, a, b):
         return g.add(a, g.mul(mask, g.ma("SUBTRACT", b, a)))
 
-    height = blend(region, height, g.mul(grain, 0.23))
+    height = blend(region, height, g.mul(grain, 0.035))
     height = g.mul(height, g.add(1, g.mul(lip, -0.65)))
     roughness = blend(g.mul(region, 0.85), roughness, 0.49)
     roughness = g.add(roughness, g.mul(g.mul(region, grain), 0.17))
     roughness = blend(lip, roughness, g.add(0.47, g.mul(g.at("lipin"), -0.14)))
+    # Tiny flat flecks, including the one above the right brow in the drawing.
+    for cx, cz, radius in (
+        (-0.047, 0.034, 0.00115),
+        (0.023, 0.048, 0.00076),
+        (0.044, -0.024, 0.00094),
+    ):
+        dx, dz = g.add(signed_x, -cx), g.add(z, -cz)
+        distance = g.add(g.mul(dx, dx), g.mul(dz, dz))
+        mark = g.mul(front, g.step(radius**2, 0, distance))
+        colour = g.mix(g.mul(mark, 0.75), colour, (0.026, 0.008, 0.004))
     # Tiny raised marks above the right brow and a short healed nick at
     # its tail. They catch the key as the head turns.
     for cx, cz, width, length in (
@@ -234,6 +242,19 @@ def complexion(g, v, landmarks, colour, height, roughness):
     keep = g.add(1, g.mul(body, -0.86), g.mul(arm, 0.18), g.mul(hand, 0.28))
     height = g.add(g.mul(height, keep), g.mul(g.mul(grain, arm), 0.13))
     roughness = blend(g.mul(body, 0.83), roughness, g.add(0.50, g.mul(0.09, warm)))
+    # Keep the original cheek and scratch detail. Carry the pores past the
+    # ears and down the neck, fading out before the top of the wrapper.
+    neck = g.step(-0.165, -0.107, z)
+    strength = g.ma("MAXIMUM", region, g.ma("MAXIMUM", temple, g.at("ear")))
+    strength = g.ma("MAXIMUM", strength, g.mul(body, 0.61))
+    strength = g.add(strength, g.mul(flank, -0.48), g.mul(temple, 0.15))
+    strength = g.mul(
+        g.add(0.26, g.mul(strength, 0.74)), g.mul(neck, g.add(1, g.mul(lip, -0.93)))
+    )
+    colour, height, roughness = skin_detail.grain(
+        g, v, colour, height, roughness, strength=strength
+    )
+    height = g.mul(height, g.add(1, g.mul(chin, -0.92)))
     return colour, height, roughness
 
 
@@ -265,12 +286,16 @@ def curls(surface, landmarks):
     # Continue the temple down in front of the ear. The taper widens
     # into the hair above the ear rather than ending in a separate spot.
     temple = smooth(0.042, 0.058, abs(x)) * smooth(0.093, 0.072, y)
-    front_edge = 0.046 - 0.27 * z + 0.58 * ripple
+    front_edge = 0.044 - 0.27 * z + 1.24 * ripple
     lower_edge = -0.010 + 1.04 * abs(y - 0.056) + 0.46 * ripple
     point = smooth(front_edge - 0.010, front_edge + 0.013, y)
     point *= smooth(lower_edge - 0.006, lower_edge + 0.015, z)
     point *= smooth(0.068, 0.039, z) * temple * (1 - rim)
     roots = np.maximum(roots, 0.85 * point)
+    # Carry a few hooks in front of the line above each temple.
+    fringe = smooth(front_edge - 0.018, front_edge + 0.004, y)
+    fringe *= temple * smooth(0.006, 0.026, z) * smooth(0.080, 0.047, z)
+    roots = np.maximum(roots, 0.54 * fringe)
     # The rendered fibres reach about four fifths of this height. Keep
     # short uneven tips at the hairline and a round, broken silhouette.
     length = 0.004 + 0.010 * smooth(-0.018, 0.040, z)
@@ -279,7 +304,7 @@ def curls(surface, landmarks):
     # Keep the front 11 mm flush with the scalp. Only the short hooks
     # continue to the forehead. Take a few millimetres off above each ear.
     length *= smooth(0.009, 0.022, edge)
-    length *= 1 - 0.23 * smooth(0.052, 0.073, abs(x)) * smooth(0.091, 0.040, z)
+    length *= 1 - 0.44 * smooth(0.049, 0.070, abs(x)) * smooth(0.082, 0.039, z)
     length = 0.001 + smooth(0.04, 0.97, roots) * length
     return roots, beard, length
 

@@ -184,6 +184,14 @@ the pictures in the teeth and the creases.
   width above its centre and the lower lid about half a width below.
   Both the stand and the walk use the same open rest shape. Check the
   full blink and the laugh whenever its opening changes.
+- **Check the skin after baking.** In the game's complexion pass, call
+  [`skin_detail.grain`](../art/blender/people/skin_detail.py) with rest
+  positions in metres, linear colour, height in millimetres and roughness.
+  Its `strength` can be a number or a mask. Start at one on smooth areas.
+  Reduce it where the projection already carries pores, and fade it at
+  the lips. The same cells break the shine and dent the surface. Look
+  across the forehead and chin in low sun, then in soft light at 400 px.
+  If the pores read as dirt in the shadows, reduce the pigment first.
 - **Start at the front at full size.** Check the neutral face and the
   laugh side by side. The iris should never have white both above and
   below it. Avoid wide eyes with a round mouth. In side light, look for
@@ -484,20 +492,38 @@ independent of the density map. Brightening the thickest clumps makes
 grey streaks in broad light. Give `coils.undercoat` the same `inner_brow`
 as the groom. Pass the `tufts` module to both calls. The ground is a
 69 mm repeat of the portrait locks seen from above. Bake the same hooks
-into the root shadow on the skin. On the two inner layers, the height
-of each lock gives the roll of the normal and the occlusion in the
-hollows. Check this layer in isolation before judging the outer curls.
+into the root shadow on the skin. The textured layer uses the height of
+each lock for its normal and the occlusion in the hollows. At the two
+nearest levels a darker repeat of these curls under the tips keeps the
+sky out of the crown. Break up its edge and fade its height and coverage
+about 25 mm behind the hairline and above the ear. Leave the hooks
+visible against skin at the temples.
+Check the silhouette against the Landing sky in both renderers. At
+400 px head height, look for sky more than 8 px inside the outline.
 
 [tufts.py](../art/blender/people/tufts.py)
-projects sixteen groups of two or three portrait coils from the side into
+projects sixteen pairs of portrait coils from the side into
 the strip used for beard tips on other faces. Check the holes in the loops
 on the alpha map. The shading runs from root to tip and the normal map
 follows each strand. The crossed cards share the scalp normal, with a
-small turn towards each plane. At level zero, 2,250 pairs stand 4 to 6 mm
+small turn towards each plane. At level zero, 2,250 pairs stand about 4 mm
 above two darker layers. The same curls taper to 2 mm at the temples. At
-level one, use half the pairs, slightly wider. At level two, keep a few
-pairs over a single layer. The last level has just the cap. Check the
-side view against the sky for rows of horizontal strokes.
+level one, use half the pairs, slightly wider. At levels two and three,
+keep one layer with denser vertex alpha over the crown. Splitting the
+same face budget in two leaves a visibly angular outline. Only level
+two still has separate tips. Check the
+side view against the sky for rows of horizontal strokes. Check for
+visible scalp from behind and above at levels one and two.
+
+Pack the game copy with [`gpu_textures.py`](../art/gpu_textures.py).
+The short hooks and the long ones use different rows of the fibre atlas.
+Their vertex opacity halves on the short row, so its texture needs twice
+the alpha to pass the same cutoff. The image's `extras.alphaTiles` records
+the left and top in PNG pixels, side length and effective cutoff of each
+square. The packer preserves the covered fraction separately in each mip
+while whole squares still fit, down to three texels per hook pair. It
+leaves the ground, brows and lashes at their filtered values. Check the
+decoded GPU blocks at six and three texels as well as the PNG in Blender.
 
 To customise the cut, pass the same growth fields to both operations.
 

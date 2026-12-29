@@ -1,6 +1,26 @@
 """Shared portrait microrelief in rest space. Positions in metres, height in millimetres."""
 
 
+def grain(g, v, colour, height, roughness, *, strength=1.0):
+    """Fine game skin in rest space. Strength can be a number or a mask."""
+    # Each pore is under half a millimetre across. Break the fine creases
+    # before they join up, especially where sunlight grazes the forehead.
+    cells = g.stretch(v, 0.93, 1.0, 1.13)
+    pit = g.step(0.29, 0.08, g.vor(cells, 0.00072))
+    groove = g.step(0.12, 0.02, g.vor(cells, 0.00086, 0, "DISTANCE_TO_EDGE"))
+    grain = g.add(g.noise(v, 0.00062, 1.5), -0.5)
+    groove = g.mul(groove, g.step(-0.08, 0.16, grain))
+    relief = g.mul(strength, grain)
+    hollow = g.mul(strength, g.add(pit, g.mul(groove, 0.50), -0.12))
+    height = g.add(height, g.mul(relief, 0.058), g.mul(hollow, -0.016))
+    roughness = g.add(roughness, g.mul(relief, -0.43), g.mul(hollow, 0.17))
+    # Pigment varies over groups of pores, even in a smaller mip.
+    pigment = g.mul(strength, g.add(g.noise(v, 0.00185, 1.7), -0.5))
+    tint = g.add(1, g.mul(pigment, 0.78), g.mul(hollow, -0.09))
+    colour = g.n("VectorMath", 0, {"operation": "SCALE"}, _0=colour, Scale=tint)
+    return colour, height, roughness
+
+
 def pores(g, v, colour, height, roughness):
     # A shallow interrupted network around pores. Both the tangent change
     # and the roughness follow the same skin cells in the rest frame.

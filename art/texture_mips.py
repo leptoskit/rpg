@@ -82,7 +82,7 @@ def to_srgb(rgb):
     return np.where(rgb <= 0.0031308, rgb * 12.92, 1.055 * rgb ** (1 / 2.4) - 0.055)
 
 
-def levels(rgba, role, cutoff=None):
+def levels(rgba, role, cutoff=None, *, tiles=None):
     image = rgba.copy()
     rgb = image[..., :3]
     if role == "colour":
@@ -95,6 +95,17 @@ def levels(rgba, role, cutoff=None):
         raise ValueError(f"Unknown texture role {role}")
     mask = cutoff is not None and 0 < cutoff <= 1
     coverage = (image[..., 3] >= cutoff).mean() if mask else None
+    # An atlas can mix cards with different vertex opacity. Match each
+    # square at its effective threshold. Leave the rest of the map alone.
+    regions = []
+    for x, y, size, threshold in (tiles or {}).values():
+        if any(v < 0 or int(v) != v for v in (x, y, size)):
+            raise ValueError("Alpha tile coordinates must be whole pixels")
+        x, y, size = int(x), int(y), int(size)
+        area = image[y : y + size, x : x + size, 3]
+        if not mask or size < 1 or area.shape != (size, size) or not 0 < threshold <= 1:
+            raise ValueError("Invalid alpha tile")
+        regions.append((x, y, size, threshold, (area >= threshold).mean()))
     for level in range(max(image.shape[:2]).bit_length()):
         if level:
             image = average(image)
@@ -109,16 +120,30 @@ def levels(rgba, role, cutoff=None):
             if cutoff is not None:
                 rgb /= out[..., 3:].clip(1e-8)
             rgb[:] = to_srgb(rgb)
-            if level and mask:
+            if level and regions:
+                step = 1 << level
+                for x, y, size, threshold, fraction in regions:
+                    if x % step or y % step or size % step:
+                        continue  # A texel would include a neighbouring tile.
+                    tile = out[y // step : (y + size) // step, x // step : (x + size) // step, 3]
+                    tile[:] = preserve_coverage(tile, threshold, fraction)
+                    # At three BC7 blocks across or less, compression can move
+                    # whole rows back over the cutoff. Separate the two sides.
+                    if tile.shape[0] <= 12:
+                        keep = tile >= threshold
+                        margin = 0.28 if tile.shape[0] <= 6 else 0.12
+                        tile[keep] = np.maximum(tile[keep], threshold + margin)
+                        tile[~keep] = np.minimum(tile[~keep], threshold - margin)
+            elif level and mask:
                 out[..., 3] = preserve_coverage(out[..., 3], cutoff, coverage)
         yield np.rint(out.clip(0, 1) * 255).astype(np.uint8)
 
 
-def encode(source, dest, role, target="bc7", quality=1, cutoff=None):
+def encode(source, dest, role, target="bc7", quality=1, cutoff=None, *, tiles=None):
     with tempfile.TemporaryDirectory(dir=dest.parent) as folder:
         basis = Path(folder) / "basis.ktx2"
         files = []
-        for level, data in enumerate(levels(pixels(source), role, cutoff)):
+        for level, data in enumerate(levels(pixels(source), role, cutoff, tiles=tiles)):
             if not level:
                 height, width = data.shape[:2]
             path = Path(folder) / f"{level}.raw"
@@ -188,6 +213,25 @@ def check():
     cover = [(m[..., 3] / 255 >= cutoff).mean() for m in levels(leaf, "colour", cutoff) if m.shape[0] >= 16]
     if max(abs(c / cover[0] - 1) for c in cover) > 0.05:
         raise ValueError(f"Cutout cover {cover}")
+    # Identical fibres at different opacities need different corrections.
+    # The rest of the atlas must retain its ordinary filtered alpha.
+    x, y = np.indices((96, 96))
+    hook = np.ones((96, 96, 4), np.float32)
+    hook[..., 3] = (abs(np.hypot(x - 48, y - 53) - 28) < 6) & (x < 72)
+    atlas = np.tile(hook, (1, 3, 1))
+    tiles = {"tips": (0, 0, 96, 0.428), "crown": (96, 0, 96, 0.214)}
+    for mip, plain in zip(levels(atlas, "colour", 0.124, tiles=tiles), levels(atlas, "colour", 0)):
+        n = mip.shape[0]
+        if n < 3:
+            break
+        if not np.array_equal(mip[:, 2 * n :], plain[:, 2 * n :]):
+            raise ValueError("Alpha correction escaped its tiles")
+        for column, threshold in enumerate((0.428, 0.214)):
+            alpha = mip[:, column * n : (column + 1) * n, 3] / 255
+            if abs((alpha >= threshold).mean() - hook[..., 3].mean()) > max(0.015, 0.5 / alpha.size):
+                raise ValueError(f"Lost alpha coverage in tile {column} at {n} px")
+            if n <= 6 and abs(alpha - threshold).min() < 0.20:
+                raise ValueError(f"Fragile alpha in tile {column} at {n} px")
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         for kind, data, target in (("colour", checker, "bc7"), ("normal", normals, "bc5"), ("data", checker, "bc7")):
