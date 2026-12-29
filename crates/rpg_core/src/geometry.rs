@@ -288,13 +288,13 @@ fn leave_box(at: Vec3, min: [f64; 2], max: [f64; 2]) -> Vec3 {
 /// Where a body ends up when it tries to stand at `at`: outside every shape,
 /// and inside the map.
 pub(crate) fn settle<'a>(at: Vec3, shapes: impl Iterator<Item = &'a Shape> + Clone, size: [f64; 2]) -> Vec3 {
-    let mut settled = at;
+    let push_out = |from: Vec3| shapes.clone().fold(from, |at, shape| shape.push_out(at));
+    let mut settled = push_out(at);
 
-    // Twice, because leaving one wall of a corner can push into the other.
-    for _ in 0..2 {
-        for shape in shapes.clone() {
-            settled = shape.push_out(settled);
-        }
+    // Again, because leaving one wall of a corner can push into the other. If
+    // nothing was in the way, nothing is now.
+    if settled != at {
+        settled = push_out(settled);
     }
 
     Vec3::new(settled.x.clamp(0.0, size[0]), settled.y.clamp(0.0, size[1]), settled.z)
