@@ -1,0 +1,43 @@
+; vork: one folder and the GPU, no network, no programs but its own and ffmpeg.
+; TOOL is vork's own folder, FFMPEG the folder of an ffmpeg from Nix.
+; WORK is the only folder it may write.
+(version 1)
+(deny default)
+
+; vork starts its render worker through /bin/sh, which macOS runs as bash.
+(allow process-fork)
+(allow process-exec
+  (subpath (param "TOOL")) (subpath (param "FFMPEG"))
+  (literal "/bin/sh") (literal "/bin/bash"))
+(allow signal (target same-sandbox))
+(allow sysctl-read)
+
+; Metadata lets the program resolve paths. It can learn that a path exists,
+; but cannot list a folder or read a file outside those named here.
+(allow file-read-metadata)
+(allow file-read*
+  (literal "/")
+  (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom") (literal "/dev/zero")
+  (subpath "/dev/fd")
+  (subpath "/System") (subpath "/usr/lib") (subpath "/usr/share")
+  (subpath "/private/var/db/dyld") (subpath "/private/var/db/timezone")
+  (literal "/bin/sh") (literal "/bin/bash") (literal "/private/var/select/sh")
+  (subpath "/nix/store") ; ffmpeg's libraries
+  (subpath (param "TOOL"))
+  (subpath (param "WORK")))
+(allow file-map-executable
+  (subpath "/System") (subpath "/usr/lib") (subpath "/nix/store") (subpath (param "TOOL")))
+(allow file-write* (literal "/dev/null") (subpath (param "WORK")))
+
+; Metal: the GPU, the shader compiler, and the lookup of this user's cache folder.
+(allow iokit-get-properties)
+(allow iokit-open
+  (iokit-user-client-class "AGXDeviceUserClient")
+  (iokit-user-client-class "IOSurfaceRootUserClient"))
+(allow mach-lookup
+  (global-name "com.apple.bsd.dirhelper")
+  (xpc-service-name "com.apple.MTLCompilerService")
+  ; The denoiser in std/final and std/path aborts without this group lookup.
+  (global-name "com.apple.system.opendirectoryd.membership"))
+
+(deny network*)

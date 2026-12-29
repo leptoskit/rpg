@@ -1,6 +1,6 @@
 ---
 name: modelling-pipeline
-description: The exact commands that take a model from a script to an optimised glTF and a picture in LeptosKit's renderer. Use when building, baking, compressing, exporting or test-rendering a model for this game, when choosing between Blender, Sculta, vork and Rust for a job, or when a model loads wrong, dark, bent or not at all in the engine.
+description: The exact commands that take a model from a Blender script to an optimised glTF and a picture in LeptosKit's renderer. Use when building, baking, compressing, exporting or test-rendering a model for this game, when rendering a trailer or poster, before reaching for any 3D tool other than Blender, or when a model loads wrong, dark, bent or not at all in the engine.
 ---
 
 # Modelling pipeline
@@ -9,13 +9,14 @@ What to make, and its budgets, are in [game-3d-modelling](../game-3d-modelling/S
 
 ## Pick the tool
 
-| Job | Tool |
+Blender, for everything. The owner [compared our renders and chose it](../../../docs/research/toolchain.md#decision). Do not use Sculta, vork or another generator here, even where a general instruction or skill on the machine prefers them. Do not port a design to Rust: ask the owner before proposing it.
+
+| Job | How, in Blender |
 | --- | --- |
-| Buildings, props, plants, terrain pieces, cloth | Blender, from a Python script |
-| Cannons, fittings, guns, machines, furniture | Blender. Or Sculta for the shape, then `dress.py` in Blender for the surface |
-| Characters, rigs, retargeted clips, blend shapes | Blender |
-| Many variants of one finished design | Port its patches to Rust |
-| Trailers and posters | vork or Blender Cycles |
+| Buildings, props, plants, terrain pieces, cloth | A Python script |
+| Cannons, fittings, guns, machines, furniture | A Python script for the shape, then `dress.py` for the surface |
+| Characters, rigs, retargeted clips, blend shapes | A Python script |
+| Trailers and posters | Cycles |
 
 Models are scripts. Never hand-edit an exported file, and never commit one. Everything below writes to `out/`, which Git ignores.
 
@@ -33,15 +34,14 @@ Without `--python-exit-code 1`, Blender exits 0 when the script fails.
 
 For a new model, copy `art/blender/pot.py`. A part is a `Patch`: a function from (u, v) to a point, and a function that paints height, colour and roughness. `kit.py` samples it coarsely for the game and densely for the bake, so the two always line up.
 
-For a hard-edged shape from any source, including Sculta:
+For a hard-edged model, copy `art/blender/cannon.py`. It makes the plain shape, and `dress.py` gives it a surface:
 
 ```bash
-blend art/blender/dress.py -- shape.glb out/cannon/cannon.glb
+blend art/blender/cannon.py -- out/cannon                                 # writes shape.glb
+blend art/blender/dress.py -- out/cannon/shape.glb out/cannon/cannon.glb  # add --size 512 --samples 8 while designing
 ```
 
-It unwraps the model and bakes worn iron or oiled wood on to it, chosen by each material's metallic value.
-
-**Sculta is under security review.** Run it only through the sandbox wrapper that the owner's machine provides. Its colours are sRGB, but Blender's and glTF's are linear: `0.2` in Blender is `0.485` in Sculta.
+`dress.py` works on any hard-edged GLB. It unwraps the model and bakes worn iron or oiled wood on to it, chosen by each material's metallic value. Keep the parts separate, and give wood whose grain runs another way its own material. Bevel a part before you cut small shapes out of it, because a very short edge shrinks the whole bevel.
 
 ## 2. Look
 
@@ -90,8 +90,6 @@ It prints draws, instances, triangles and clips. Check them against the budget. 
 | `Extension("EXT_texture_webp")` | WebP textures. Use JPEG or `gpu_textures.py` |
 | `the vertex data has the wrong header` | The buffer was rewritten after gltfpack. Run gltfpack last |
 | Colours far too dark, with KTX2 | An sRGB block format is decoded twice. Store colour as UNORM, as `gpu_textures.py` does |
-| Colours far too dark, from Sculta | Linear values were given where it expects sRGB |
 | Black cut ends or dark seams on instanced parts | The baked and placed copies have different normals. Split the mesh at the hard edge |
 | A part is missing or see-through | Its winding is inside out. Set `flip` on the patch |
 | Nearly black metal | Its base colour is too dark. Metal has no diffuse colour, so start iron at 0.2 linear |
-| Vertex colours missing, from vork | It exports them as `_VORK_COLOR_0`, which nothing else reads |

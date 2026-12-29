@@ -1,0 +1,103 @@
+#!/bin/bash
+# Prove that the sandbox blocks the network and the home folder, and that vork
+# still works inside it. Every block is paired with the same action outside the
+# sandbox, so a probe that is simply broken cannot pass. Takes about 5 s.
+#
+#   VORK=<vork program> tools/sandbox/test
+#
+# VORK is optional when vork is on PATH. Nothing is written outside the
+# repository's ignored out/ folder and a temporary folder.
+# shellcheck disable=SC2016,SC2329 # probes expand inside the sandbox; functions are called by name
+set -uo pipefail
+
+run=$(cd "$(dirname "$0")" && pwd -P)/run
+repo=$(cd "$(dirname "$0")/../.." && pwd -P)
+mkdir -p "$repo/out"
+work=$(mktemp -d "$repo/out/sandbox-test.XXXXXX") # inside the home folder on purpose
+outside=$(mktemp -d /private/tmp/sandbox-test.XXXXXX)
+port=$((20000 + RANDOM % 20000))
+listeners=()
+failed=0
+
+cleanup() {
+  kill "${listeners[@]}" 2>/dev/null
+  rm -rf "$work" "$outside"
+}
+trap cleanup EXIT
+
+pass() { echo "PASS  $1"; }
+fail() {
+  echo "FAIL  $1"
+  failed=1
+}
+skip() { echo "SKIP  $1"; }
+works() {
+  local what=$1; shift
+  if "$@" >/dev/null 2>&1; then pass "can $what"; else fail "cannot $what"; fi
+}
+blocked() {
+  local what=$1; shift
+  if "$@" >/dev/null 2>&1; then fail "can $what"; else pass "cannot $what"; fi
+}
+
+echo "secret" >"$outside/secret.txt"
+/usr/bin/nc -lk 127.0.0.1 "$port" >/dev/null 2>&1 &
+listeners+=($!)
+/usr/bin/nc -lkU "$outside/agent.sock" >/dev/null 2>&1 &
+listeners+=($!)
+disown -a # so that stopping them prints nothing
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  /usr/bin/nc -z 127.0.0.1 "$port" 2>/dev/null && [ -S "$outside/agent.sock" ] && break
+  sleep 0.2
+done
+
+# The probes use only what the shell has built in, so they need no other program.
+connect="exec 3<>/dev/tcp/127.0.0.1/$port"
+datagram="exec 3<>/dev/udp/127.0.0.1/$port"
+read_file="read -r line <'$outside/secret.txt'"
+write_file=": >'$outside/written'"
+list_home="set -- '$HOME'/* && [ -e \"\$1\" ]"
+read_work="read -r line <inside.txt"
+echo "ours" >"$work/inside.txt"
+
+echo "Outside the sandbox, where each probe must work"
+works "connect over TCP" /bin/bash -c "$connect"
+works "open a UDP socket" /bin/bash -c "$datagram"
+works "connect to a local socket file" /usr/bin/nc -U "$outside/agent.sock" </dev/null
+works "list the home folder" /bin/bash -c "$list_home"
+works "read a file elsewhere" /bin/bash -c "$read_file"
+works "write a file elsewhere" /bin/bash -c "$write_file"
+
+echo "Under the vork profile"
+probe() { TOOL_BIN=/bin/bash "$run" vork "$work" -c "$1"; }
+works "run the probe and read its own folder" probe "$read_work"
+blocked "connect over TCP" probe "$connect"
+blocked "open a UDP socket" probe "$datagram"
+blocked "connect to a local socket file" env TOOL_BIN=/usr/bin/nc "$run" vork "$work" -U "$outside/agent.sock" </dev/null
+blocked "list the home folder" probe "$list_home"
+blocked "read a file elsewhere" probe "$read_file"
+blocked "write a file elsewhere" probe "$write_file"
+blocked "start another program" probe "/usr/bin/true"
+export SANDBOX_TEST_SECRET=leaked
+blocked "see an environment variable" probe '[ -n "${SANDBOX_TEST_SECRET-}" ]'
+unset SANDBOX_TEST_SECRET
+
+echo "The runner"
+blocked "be given a folder that contains the home folder" env TOOL_BIN=/bin/bash "$run" vork "$HOME/.." -c ":"
+
+echo "vork itself"
+vork=${VORK:-$(command -v vork || true)}
+if [ -x "$vork" ]; then
+  export TOOL_BIN=$vork
+  works "write its starter scene" "$run" vork "$work" init shot
+  works "check the scene" "$run" vork "$work" check shot/scene.json
+  "$run" vork "$work" render shot/scene.json --profile std/previs --out shot/still.png >/dev/null 2>&1
+  works "render a still on the GPU" test -s "$work/shot/still.png"
+  cp "$work/shot/scene.json" "$outside/scene.json"
+  blocked "open a scene elsewhere" "$run" vork "$work" check "$outside/scene.json"
+else
+  skip "vork is not installed; set VORK"
+fi
+
+[ "$failed" = 0 ] && echo "All checks passed" || echo "Some checks FAILED"
+exit "$failed"

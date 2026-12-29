@@ -1,0 +1,59 @@
+#!/bin/bash
+# Run vork with no network and one folder of files. macOS only.
+#
+#   tools/sandbox/run vork <folder> [arguments…]
+#
+# The tool starts inside <folder>, so give paths relative to it. It gets none of
+# your environment variables. TOOL_BIN names the program when it is not on PATH.
+# The rules are in docs/research/tool-safety.md.
+set -euo pipefail
+
+die() {
+  echo "sandbox: $*" >&2
+  exit 64
+}
+
+[ "$(uname -s)" = Darwin ] || die "this needs macOS"
+[ $# -ge 2 ] || die "usage: run vork <folder> [arguments…]"
+
+here=$(cd "$(dirname "$0")" && pwd -P)
+name=$1
+work=$(cd "$2" && pwd -P)
+shift 2
+
+# A folder that holds the home folder would hand the tool everything in it.
+home=$(cd "$HOME" && pwd -P)
+case "$home/" in
+  "${work%/}/"*) die "$work contains your home folder; choose a smaller folder" ;;
+esac
+
+found=${TOOL_BIN:-$(command -v "$name" || true)}
+[ -n "$found" ] || die "$name is not on PATH; set TOOL_BIN"
+bin=$(/bin/realpath "$found")
+
+ffmpeg=
+case "$name" in
+  vork)
+    profile=vork.sb
+    # The Nix package puts a shell wrapper in front of the real program.
+    wrapped=$(dirname "$bin")/../libexec/vork/vork
+    [ ! -x "$wrapped" ] || bin=$(/bin/realpath "$wrapped")
+    # Only video needs this. The ffmpeg that vork ships cannot encode.
+    ffmpeg=$(command -v ffmpeg || true)
+    ;;
+  *) die "unknown tool $name" ;;
+esac
+
+tool_dir=$(dirname "$bin")
+ffmpeg_dir=$tool_dir
+[ -z "$ffmpeg" ] || ffmpeg_dir=$(dirname "$(/bin/realpath "$ffmpeg")")
+
+state=$work/.sandbox
+mkdir -p "$state/home" "$state/tmp"
+cd "$work"
+exec /usr/bin/env -i \
+  HOME="$state/home" TMPDIR="$state/tmp" PATH="$ffmpeg_dir:/usr/bin:/bin" \
+  VORK_NO_UPDATE_NOTIFIER=1 VORK_NATIVE_CACHE_URL= \
+  /usr/bin/sandbox-exec \
+  -D BIN="$bin" -D TOOL="$tool_dir" -D FFMPEG="$ffmpeg_dir" -D WORK="$work" \
+  -f "$here/$profile" "$bin" "$@"
