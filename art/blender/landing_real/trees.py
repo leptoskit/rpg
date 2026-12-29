@@ -1,0 +1,263 @@
+"""Prop roots at the creek, branch-tip rosettes and oil palms behind them."""
+
+import math
+
+import bpy
+import numpy as np
+from geometry import Batch, link, unit
+from kit import srgb
+from layout import WATER
+from materials import BARK, material
+
+UP = np.array([0.0, 0.0, 1.0])
+
+
+def spray(batch, base, angle, size, lod, rng):
+    # A leathery leaf holds a shallow V along the midrib. Model both flanks.
+    count = [8, 7, 6, 5][lod]
+    for i in range(count):
+        a = angle + 2.4 * i + rng.uniform(-0.31, 0.31)
+        axis = unit(a)
+        length = rng.uniform(0.11, 0.185) * size
+        start = base
+        tilt = rng.uniform(-0.48, 0.27) + i / count * 0.69
+        end = start + (axis + UP * tilt) * length
+        across = unit(a + math.pi / 2) + UP * rng.uniform(-0.51, 0.51)
+        tint = srgb(rng.choice(["526b27", "74903a", "415622", "758939", "9dab4d"])) * rng.uniform(0.62, 1.37)
+        rows = []
+        for t in [0, 0.22, 0.56, 0.81, 1] if lod == 0 else [0, 0.57, 1]:
+            p = start * (1 - t) + end * t + UP * (t * (1 - t) * 0.56 * length)
+            width = (0.008 + 0.251 * math.sin(t * math.pi) ** 0.76) * length
+            rim = UP * width * 0.37
+            rows.append(
+                [p - across * width + rim, p, p + across * width + rim]
+                if lod < 2
+                else [p - across * width, p + across * width]
+            )
+        batch.grid(rows, tint)
+
+
+def tree(seed, lod):
+    b, leaves = Batch(), Batch()
+    rng = np.random.default_rng(seed)
+    bark = np.array([0.40, 0.35, 0.29])
+    count = [13, 9, 6, 4][lod]
+    for i in range(count):
+        a = i * 2.4 + rng.uniform(-0.33, 0.33)
+        start = UP * rng.uniform(1.14, 3.3)
+        end = unit(a) * rng.uniform(0.54, 2.74) - UP * rng.uniform(0.38, 0.72)
+        knee = end * 0.8 + UP * rng.uniform(0.53, 2.25)
+        t = np.linspace(0, 1, [8, 6, 4, 3][lod])[:, None]
+        curve = start * (1 - t) ** 2 + 2 * knee * t * (1 - t) + end * t * t
+        root = curve + unit(a + 1.57) * np.sin(t * 6.28) * rng.uniform(-0.16, 0.16)
+        b.tube(
+            root,
+            np.linspace(0.114, 0.026, len(t)),
+            bark * (0.35 + 0.65 * np.clip(root[:, 2:3, None] * 1.9, 0, 1)),
+            [7, 5, 4, 3][lod],
+        )
+        if lod < 2 and i % 3 == 0:
+            anchor = root[len(t) // 3]
+            b.tube([anchor, anchor - UP * 0.42, anchor * [1, 1, 0] - UP * 0.26], [0.022, 0.017, 0.012], bark * 0.74, 4)
+        if lod == 0:
+            for k in (-1, 1):
+                tip = end + unit(a + 1.44 * k) * rng.uniform(0.31, 0.84)
+                b.tube(
+                    [root[len(t) // 2], knee * 0.47 + tip * 0.53 + UP * 0.25, tip],
+                    [0.048, 0.033, 0.022],
+                    bark * 0.86,
+                    4,
+                )
+    stem = np.array([[0, 0, 1.08], [-0.04, 0, 1.73], [0.15, 0.12, 2.4], [0.13, 0.04, 3.6], [0, 0.15, 4.53]])
+    b.tube(stem, [0.12, 0.235, 0.21, 0.147, 0.06], bark, 9, rough=0.06)
+    for i in range([12, 10, 8, 7][lod]):
+        a = i * 2.4
+        base = stem[1 + i % 3]
+        tip = base + unit(a) * rng.uniform(1.15, 2.7) + UP * rng.uniform(0.62, 1.64)
+        mid = base * 0.48 + tip * 0.52 + unit(a + 1.5) * 0.32 + UP * 0.12
+        b.tube([base, mid, tip], [0.125, 0.088, 0.023], bark, 5)
+        for j in range([5, 4, 4, 3][lod]):
+            fork = a + j * 2.4
+            start = mid * 0.55 + tip * 0.45 if j % 2 else tip
+            p = start + unit(fork) * rng.uniform(0.41, 1.08) + UP * rng.uniform(-0.56, 0.84)
+            b.tube([start, p], [0.036, 0.012], bark, 4, caps=False)
+            for k in range([3, 3, 2, 2][lod]):
+                q = p + unit(k * 2.4 + a) * rng.uniform(0.06, 0.51) + UP * rng.uniform(-0.24, 0.43)
+                if lod <= 1:
+                    b.tube([p, q], [0.013, 0.004], bark, 3, caps=False)
+                spray(leaves, q, fork, [2.29, 3.09, 4.12, 5.36][lod], lod, rng)
+    return b, leaves
+
+
+def palm(seed, lod):
+    rng = np.random.default_rng(seed)
+    b, f = Batch(), Batch()
+    top = np.array([rng.uniform(-1.0, 1.0), 0.1, rng.uniform(7.0, 10.6)])
+    b.tube([[0, 0, -1], top * 0.46 + unit(1) * 0.44, top], [0.35, 0.24, 0.23], [0.45, 0.37, 0.23], 8)
+    for i in range(24 - lod * 3):
+        a = 2.4 * i
+        t = np.linspace(0, 1, 16 - lod * 2)
+        reach = unit(a) * rng.uniform(2.65, 4.05)
+        curve = top + np.outer(t, reach) + np.outer(3.95 * t * (1 - t) - rng.uniform(-0.95, 3.3) * t, UP)
+        b.tube(curve, np.linspace(0.075, 0.009, len(t)), [0.45, 0.39, 0.21], 4, caps=False)
+        for j, p in enumerate(curve[1:]):
+            for way in (-1, 1):
+                width = (0.59 - 0.46 * t[j]) * way
+                end = p + unit(a + 1.56) * width + unit(a) * 0.29 - UP * 0.7
+                f.grid([[p, p + unit(a) * 0.24], [end, end + unit(a) * 0.092]], srgb("4c6024") * rng.uniform(0.6, 1.23))
+    return b, f
+
+
+def forest(out, level):
+    rng = np.random.default_rng(270)
+    bark = material("tidal bark", out, BARK)
+    green = material("wax leaf", rough=0.48, transmission=0.51)
+    sources = {}
+
+    def plant(x, y, scale, lod, oil=False):
+        lod = min(3, lod + level)
+        key = (oil, lod, int(rng.integers(0, 3)))
+        if key not in sources:
+            wood, leaves = (palm if oil else tree)(89 + key[2], lod)
+            sources[key] = [wood.make("roots", bark), leaves.make("crown", green)]
+        rot = rng.uniform(-math.pi, math.pi)
+        size = (scale, scale, scale * rng.uniform(0.8, 1.16))
+        for source in sources[key]:
+            o = link("oil palm" if oil else "mangrove", source.data)
+            rise = min(2.8, max(0, (y - 105) * 0.1))
+            o.location = (x, y, WATER + rise + (0.34 if oil else -0.08 * (key[2] + 1)))
+            o.rotation_euler.z = rot
+            o.scale = size
+
+    for i in range(10):
+        y = 5.84 + i * 3.09
+        plant(
+            -6.07 - 0.075 * y - (2.2 if y > 13 else 0) + rng.normal(0, 0.37),
+            y,
+            rng.uniform(0.74, 0.96),
+            0 if i < 2 else 2,
+        )
+    plant(-6.34, 9.14, 0.89, 2)
+    plant(-6.61, 13.6, 0.82, 2)
+    for i in range(12):
+        y = 15 + i * 2.35
+        plant(10.9 + 0.105 * y + rng.normal(0, 1.2), y, rng.uniform(0.6, 0.99), 2 if y > 22 else 1)
+    plant(11.4, 19.32, 0.76, 0)
+    plant(12.66, 21.22, 0.68, 1)
+    for d in (96, 112, 132):
+        for x in np.arange(-65, 98, 4.5):
+            bend = 14 * math.exp(-(((x - 12) / 17) ** 2))
+            growth = (0.74 + 0.63 * min(1, abs(x - 15) / 23)) * (1.34 if d == 132 else 1)
+            plant(x, d + bend + rng.uniform(-4, 4), rng.uniform(0.78, 1.16) * growth, 3)
+    for x in (-35, -22, -15, -9, 1, 6, 23, 28.5, 32, 38, 42.8, 48, 56, 67):
+        plant(x, 105 + rng.uniform(0.1, 13), rng.uniform(0.76, 0.99), 2, True)
+    # Low intertidal shelf and a second line of younger trees under the tall crowns.
+    for x in np.arange(-49, 74, 3.15):
+        plant(x, 91 + 14 * math.exp(-(((x - 12) / 17) ** 2)) + rng.uniform(-3, 3), rng.uniform(0.50, 0.88), 3)
+    for sign in [-1, 1]:
+        for y in np.arange(36, 94, 3.1):
+            x = (9 + 0.17 * y if sign > 0 else -6 - 0.1 * y) + rng.uniform(-1.6, 1.6)
+            plant(x, y, rng.uniform(0.63, 1.11), 2 if y < 45 else 3)
+    for x in [23.8, 28.4, 31.95, 35.42, 39.3, 42.93, 45.61]:
+        plant(x, 99 + rng.uniform(-3, 3), rng.uniform(0.74, 0.88), 2, True)
+    if level == 0:
+        for x in np.arange(-42, 93, 3.85):
+            scale = 0.79 + min(abs(x - 21) / 19, 1) * 1.42
+            plant(x, 136 + rng.uniform(-4, 5), scale, 3)
+    bank = Batch()
+    xs = np.linspace(-102, 102, 214)
+    bank.grid(
+        [
+            [
+                [
+                    x,
+                    y + 14 * math.exp(-(((x - 12) / 17) ** 2)) + 0.85 * math.sin(0.65 * x) + rng.uniform(-0.7, 0.7),
+                    z + rng.uniform(-0.16, 0.16),
+                ]
+                for x in xs
+            ]
+            for y, z in [(88, -1.47), (93, -0.65), (98, 0.26), (110, 1.12), (121, 2.1), (138, 3.4)]
+        ],
+        srgb("374125"),
+    )
+    bank.make("far mud bank", material("deep green"))
+    for pair in sources.values():
+        for obj in pair:
+            bpy.data.objects.remove(obj, do_unlink=True)
+
+
+def overhang(out, level):
+    """One leaning tree by the left gable, with a low spray over the light."""
+    wood = Batch()
+    leaves = Batch()
+    rng = np.random.default_rng(761)
+    path = np.array(
+        [
+            [-5.61, 4.3, -0.18],
+            [-5.34, 4.43, 1.31],
+            [-4.93, 4.34, 2.79],
+            [-3.47, 4.46, 3.41],
+            [-1.8, 5.63, 3.74],
+            [-0.81, 6.61, 3.4],
+            [-0.29, 6.78, 2.97],
+            [0.24, 6.89, 2.45],
+            [0.62, 7.18, 2.15],
+        ]
+    )
+    wood.tube(path, np.geomspace(0.24, 0.009, len(path)), [0.51, 0.46, 0.39], 10, rough=0.055)
+    for i in range(3, len(path)):
+        for side in (-1, 1):
+            root = path[i]
+            tip = root + np.array([rng.uniform(0.13, 0.47), side * rng.uniform(0.24, 0.78), rng.uniform(-0.19, 0.38)])
+            mid = (root + tip) / 2 + UP * 0.09
+            wood.tube([root, mid, tip], [0.029, 0.014, 0.005], [0.52, 0.43, 0.31], 6)
+            for j in range(6 - level):
+                a = j * 2.4
+                end = tip + unit(a) * rng.uniform(0.17, 0.33) + UP * rng.uniform(-0.14, 0.21)
+                if level == 0:
+                    rosette(wood, leaves, tip, end, rng)
+                else:
+                    wood.tube([tip, end], [0.007, 0.002], [0.51, 0.37, 0.27], 4, caps=False)
+                    spray(leaves, end, a, 1.13, min(3, level), rng)
+    wood.make("overhanging branch", material("branch bark", out, BARK))
+    leaves.make("overhanging leaves", material("backlit leaves", rough=0.42, transmission=0.42))
+
+
+def rosette(twigs, leaves, base, tip, rng):
+    # Opposed pairs on a woody tip. A thin turned rim gives each blade an
+    # underside. Preserve a pale central rib even when the sun is behind it.
+    twigs.tube([base, (base + tip) * 0.5 + UP * 0.008, tip], [0.008, 0.005, 0.0016], [0.56, 0.43, 0.31], 5)
+    a0 = math.atan2(*(tip - base)[1::-1])
+    for j in range(6):
+        a = a0 + (1 if j % 2 else -1) * (1.3 - 0.17 * j) + rng.normal(0, 0.19)
+        t = 0.27 + j * 0.14
+        p = (1 - t) * base + t * tip + UP * (0.008 * (1 - abs(2 * t - 1)))
+        long = unit(a) + UP * rng.uniform(-0.31, 0.6)
+        cross = unit(a + math.pi / 2) + UP * rng.uniform(-0.52, 0.46)
+        length = rng.uniform(0.115, 0.19)
+        colour = srgb(rng.choice(["59702c", "5e732c", "778535", "465b20", "93a438"]))
+        rows = []
+        tint = []
+        width = rng.uniform(0.146, 0.223)
+        bend = rng.uniform(0.42, 1.18)
+        for u in np.linspace(0, 1, 12):
+            c = p + long * length * u + UP * (bend * u * (1 - u) * length)
+            r = length * width * (0.026 + math.sin(u * math.pi) ** 0.74) * rng.uniform(0.94, 1.04)
+            left = c - r * cross + UP * r * 0.37
+            right = c + cross * r + UP * r * 0.19
+            # One closed section, with actual thickness at the cut edge.
+            rows.append(
+                [
+                    left,
+                    c - cross * 0.001,
+                    c + cross * 0.001,
+                    right,
+                    right - UP * 0.00056,
+                    c - UP * 0.00075,
+                    left - UP * 0.00056,
+                    left,
+                ]
+            )
+            light = 1 + 0.33 * u + rng.uniform(-0.09, 0.09)
+            tint.append(np.array([1.15, 1.48, 1.61, 0.92, 1.06, 0.78, 0.87, 1.15])[:, None] * colour * light)
+        leaves.grid(rows, tint)

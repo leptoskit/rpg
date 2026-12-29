@@ -2,8 +2,8 @@
 # Why these were chosen, and what is missing: docs/research/assets.md
 # How to add one: .agents/skills/asset-sourcing/SKILL.md
 #
-# Nothing here has been downloaded into the game yet. This is a shopping list, not
-# the shipping manifest, so there are no file hashes.
+# The Landing build pins individual downloads in assets/landing-scans.json.
+# This catalogue records the source pages and credits.
 #
 # licence           SPDX identifier. CC0 and CC BY for anything. MIT, Apache-2.0 and BSD for
 #                   models, rigs and data, with the notices in assets/notices/<id>.txt.
@@ -1710,6 +1710,66 @@ restyle = "none"
 use = "placeholder"
 priority = "later"
 notes = "Licence: https://3dtextures.me/about/. A 4K copy is on stylizedtextures.com, also marked CC0, whose terms ask people not to repackage textures unmodified."
+
+[[asset]]
+id = "polyhaven-red-dirt-mud-01"
+name = "Red Dirt Mud 01"
+author = "Rob Tuytel (Poly Haven)"
+source_url = "https://polyhaven.com/a/red_dirt_mud_01"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Red Dirt Mud 01\" by Rob Tuytel (Poly Haven), CC0 1.0, https://polyhaven.com/a/red_dirt_mud_01"
+category = "surface"
+style = "Compacted path and clay above the tide."
+restyle = "light"
+use = "base"
+priority = "village-slice"
+
+[[asset]]
+id = "polyhaven-brown-mud-02"
+name = "Brown Mud 02"
+author = "Rob Tuytel (Poly Haven)"
+source_url = "https://polyhaven.com/a/brown_mud_02"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Brown Mud 02\" by Rob Tuytel (Poly Haven), CC0 1.0, https://polyhaven.com/a/brown_mud_02"
+category = "surface"
+style = "Wet clods and ruts at the edge of the creek."
+restyle = "light"
+use = "base"
+priority = "village-slice"
+
+[[asset]]
+id = "polyhaven-tree-bark-03"
+name = "Tree Bark 03"
+author = "Rob Tuytel (Poly Haven)"
+source_url = "https://polyhaven.com/a/tree_bark_03"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Tree Bark 03\" by Rob Tuytel (Poly Haven), CC0 1.0, https://polyhaven.com/a/tree_bark_03"
+category = "surface"
+style = "Fissured bark on shelter poles and roots."
+restyle = "light"
+use = "base"
+priority = "village-slice"
+
+[[asset]]
+id = "polyhaven-rough-wood"
+name = "Rough Wood"
+author = "Rob Tuytel (Poly Haven)"
+source_url = "https://polyhaven.com/a/rough_wood"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Rough Wood\" by Rob Tuytel (Poly Haven), CC0 1.0, https://polyhaven.com/a/rough_wood"
+category = "surface"
+style = "Tool-worn wood on the hulls, log and seats."
+restyle = "light"
+use = "base"
+priority = "village-slice"
 
 [[asset]]
 id = "polyhaven-brown-mud-leaves-01"

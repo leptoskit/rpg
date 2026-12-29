@@ -2,7 +2,27 @@
 
 Models are written as code, in Blender's Python. These scripts write to `out/`, and no model or texture is committed.
 
-**The goal is photoreal**, and the scripts below were not written for it. Use them for what still holds, and replace the rest:
+## The Landing
+
+[The current build](blender/landing_real/run.py) needs Blender 5.1 with NumPy and OpenImageIO, Python 3.11+, curl, ImageMagick 7 with DejaVu Sans and KTX-Software 4.4. Put `ktx` on PATH. Pass `--blender` if Blender is elsewhere. The optional `--gpu` selects Metal.
+
+```sh
+timeout 3600 python3 art/blender/landing_real/run.py out/art/landing-real --gpu
+```
+
+The command verifies the [16 source files](../assets/landing-scans.json), bakes the terrain and HDR sky, writes four GLBs and audits them before rendering the wide, waterline, net, leaf and neutral views. Point it at a folder beside `targets/` containing `target_01-landing.png` and `target_02-waterline.png` for the two comparison sheets. Without those local references it still builds and labels the Cycles images. Use `--reuse-terrain` for a camera or prop change after the first bake. Rebuild the maps whenever the shore, the footprints, the paths or their sources change.
+
+Use `look.json` for the bench cameras, sky, exposure, sun and omissions. It names the current GLB. `ground.json` locates the 80 tiles. Their embedded tangent normals use the second UV set. Keep the ten KTX2 files next to the model for the [ground shader](../docs/engine-steps.md#the-grounds-masks-and-layers). Scans are 4K for the ground and 2K for wood. The three dry reference layers are 2K per two metres. A single 2K mask covers 40 m. The shader applies wetness.
+
+```sh
+python3 art/blender/landing_real/audit.py out/art/landing-real/landing_lod*.glb
+```
+
+Each audit reads the exported geometry. The counts include repeated meshes and objects behind the camera. The 60 m split uses root positions for trees. The distant mud shelf belongs to the far count. Start at level 0 for M2 Max and level 1 for M4. Actual draw calls and frame times depend on the renderer.
+
+## Earlier studies
+
+These scripts predate the photoreal target. Keep the useful parts of their plans.
 
 | Scripts | Keep | Replace |
 | --- | --- | --- |

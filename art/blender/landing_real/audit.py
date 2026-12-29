@@ -1,0 +1,112 @@
+"""Check the shipped mesh payload, including instance counts and ground channels."""
+
+import json
+import math
+import struct
+import sys
+from collections import Counter
+from pathlib import Path
+
+import handover
+
+
+def inspect(path):
+    with path.open("rb") as f:
+        magic, version, size, length, kind = struct.unpack("<4sIIII", f.read(20))
+        if (magic, version, size, kind) != (b"glTF", 2, path.stat().st_size, 0x4E4F534A):
+            raise ValueError(f"Bad GLB header: {path}")
+        document = json.loads(f.read(length))
+    nodes = {n["name"]: n for n in document["nodes"]}
+    meshes = document["meshes"]
+    counts = Counter(n["mesh"] for n in nodes.values() if "mesh" in n)
+    required = {
+        "dad_kneel",
+        "dad_carve",
+        "seat_dad",
+        "seat_boy",
+        "under_net",
+        "path_home",
+        "landing_ground",
+        "mooring_efiong",
+        "mooring_long",
+        "mooring_dad",
+        "mooring_little",
+        "mooring_mended",
+    }
+    required.update(
+        {"trap_door", "spear_net", "spear", "log", "rack_a", "rack_b", "rest", "trap", "canoe_dad_net", "shelter"}
+    )
+    if missing := required - nodes.keys():
+        raise ValueError(f"Missing {sorted(missing)}")
+    tiles = [meshes[n["mesh"]] for name, n in nodes.items() if name.startswith("landing_ground")]
+    if len(tiles) != 80:
+        raise ValueError("Expected 80 ground tiles")
+    for ground in tiles:
+        for primitive in ground["primitives"]:
+            attrs = primitive["attributes"]
+            if not {"TEXCOORD_0", "TEXCOORD_1", "TANGENT"} <= attrs.keys() or "COLOR_1" in attrs:
+                raise ValueError(f"Incorrect tile attributes {attrs}")
+            mat = document["materials"][primitive["material"]]
+            if mat["normalTexture"].get("texCoord") != 1 or mat["extras"]["ground"]["mask"] != "landing_mask.ktx2":
+                raise ValueError("Missing tile normal or surface mask")
+            if sum(document["accessors"][p["indices"]]["count"] // 3 for p in ground["primitives"]) > 51200:
+                raise ValueError("Tile exceeds 51,200 triangles")
+
+    def triangles(m):
+        return sum(document["accessors"][p["indices"]]["count"] // 3 for p in m["primitives"])
+
+    numbers = {m["name"]: {"instances": counts[i], "triangles": triangles(m)} for i, m in enumerate(meshes)}
+    palm = {k: v for k, v in numbers.items() if k.startswith("leaflets_")}
+    if len(palm) > 24 or sum(m["instances"] for m in palm.values()) < 300:
+        raise ValueError("Lost palm instancing")
+    bank = sum(map(triangles, tiles))
+    if bank > 250000:
+        raise ValueError(f"Bank has {bank} triangles")
+    # Include every placement, even behind the camera. The distant shelf is
+    # authored in world space, the linked trees have local origins at the roots.
+    views = {}
+    for name, eye in (("wide", handover.EYE), ("waterline", handover.EDGE_EYE)):
+        near = far = 0
+        for node in nodes.values():
+            if "mesh" not in node:
+                continue
+            m = meshes[node["mesh"]]
+            distance = math.dist(handover.gltf(eye), node.get("translation", [0, 0, 0]))
+            if distance > 60 or m["name"] == "far mud bank":
+                far += triangles(m)
+            else:
+                near += triangles(m)
+        views[name] = {"near": near, "far": far}
+        scale = 1 if path.stem.endswith("lod0") else 2
+        if near * scale > 1200000 or far * scale > 600000 or bank * scale > 250000:
+            raise ValueError(f"Over budget at {name}: {near} near, {far} far, {bank} ground")
+    report = {
+        "file": path.name,
+        "views": views,
+        "max_tile_triangles": max(map(triangles, tiles)),
+        "ground_triangles": bank,
+        "ground_tiles": len(tiles),
+        "bytes": size,
+        "meshes": len(meshes),
+        "nodes": len(nodes),
+        "primitives": sum(len(m["primitives"]) for m in meshes),
+        "textures": len(document["textures"]),
+        "images": len(document["images"]),
+        "materials": len(document["materials"]),
+        "stored_triangles": sum(map(triangles, meshes)),
+        "placed_triangles": sum(triangles(meshes[k]) * v for k, v in counts.items()),
+        "bundles": len(palm),
+        "bundle_instances": sum(v["instances"] for v in palm.values()),
+        "roof_triangles": sum(
+            v["instances"] * v["triangles"]
+            for k, v in numbers.items()
+            if k.startswith(("leaflets_", "palm verge", "palm undersides"))
+        ),
+    }
+    path.with_suffix(".json").write_text(json.dumps({**report, "parts": numbers}, indent=2) + "\n")
+    print(json.dumps(report))
+
+
+if __name__ == "__main__":
+    for name in sys.argv[1:]:
+        inspect(Path(name))

@@ -1,12 +1,12 @@
 # The Meeting Shed and the Landing
 
-The sets for the first two quests, next to the family home. `art/blender/shed.py`, `board.py`, `landing.py` and `craft.py` build them and explain each choice where it is made. This page holds what the rest of the game needs: the names to look for, what is true, what we made up, and how the creek should behave.
+The sets for the first two quests, next to the family home. `art/blender/shed.py`, `board.py`, `landing.py`, `craft.py` and [the current Landing](../art/blender/landing_real/layout.py) build them and explain each choice where it is made. This page holds what the rest of the game needs: the names to look for, what is true, what we made up, and how the creek should behave.
 
-**These models are a plan of the place, not its look.** The game is [photoreal](art-direction.md), so every shape and surface here will be rebuilt: scanned earth, mud, wood and thatch first, then handwork on top. A rebuild starts from its [target picture](look-targets.md) and passes [both gates](art-direction.md#draw-the-target-then-match-it), Cycles and then our engine. The layout, sizes, story props, names and sources stay. The next section says what a rebuild must keep.
+**The original models give the plan.** The game is [photoreal](art-direction.md), so every shape and surface here will be rebuilt: scanned earth, mud, wood and thatch first, then handwork on top. A rebuild starts from its [target picture](look-targets.md) and passes [both gates](art-direction.md#draw-the-target-then-match-it), Cycles and then our engine. The layout, sizes, story props, names and sources stay. The next section says what a rebuild must keep.
 
 ## What a rebuild must keep
 
-Metres. East, north, up, from each place's own origin: the Shed at (100, 124) on the map and the Landing at (32, 92). The scripts named above hold every number.
+The map uses metres east, north and up. The Shed is at (100, 124) and the Landing at (32, 92). The rebuilt Landing has its own local axes below.
 
 **The Shed**
 
@@ -18,13 +18,22 @@ Metres. East, north, up, from each place's own origin: the Shed at (100, 124) on
 
 **The Landing**
 
-- The bank falls 0.8 from the village's clay to half tide (-0.82). The last high tide stopped at -0.34.
-- The shelter stands at (3.7, -2.1), turned 24 degrees, its ridge at 3.5 and its low eave at about 1.55, so an adult stoops. The boy comes from `path_home` in the north-east and sees shelter, net, canoes, creek and low sun in one look, from (10.4, 3.5).
-- The log is at (-0.55, -6.3), turned 62 degrees, 2.55 long, with two seats 0.98 apart. From them the view runs past the trap to open water and the setting sun, at 247 degrees. Keep it clear.
-- The net lies on two forked sticks at (1.05, 0.75), turned 118 degrees. It must sag everywhere except along one dead straight line, with a pale round butt sticking out of one end. The spear under it is the boy's size.
-- Five canoes: Efiong's 6.3 long, black and new, afloat; Dad's 5.7, with nets in it, half out of the water; the long one 9.4; the mended one 5.2, upside down with its split sewn; the little one 3.7 and old. The new trunk by the shelter is too short for a man.
-- The trap's two wings open to the creek, and its door slides straight up.
-- The ground's `wet` channels: red wet, green mud, blue wear. Wetness follows the height above the water, and mud starts lower than the clay, with ragged edges.
+The approach in [target 01](look-targets.md) fixes the layout. The origin is `path_home`. In Blender, +Y looks down the path at bearing 238.5°, +X points right, and +Z points up. Convert (x, y, z) to (x, z, −y) for glTF. The local angles below turn anticlockwise from +X.
+
+- The bank falls from the village's clay to half tide (−0.82 m). High tide stopped at −0.34 m. At Efiong's mooring the last 30 cm slope into the water at about four degrees.
+- The boy starts at (0, 3.10). Dad sits at (−1.64, 5.66), just in front of the shelter's ridge post at (−1.18, 6.16). The ridge rises to 3.5 m and an adult stoops under the ragged eave. Keep the approach clear.
+- The 2.55 m log lies at (−4.75, 16.9), turned 9°. Its seats are 0.98 m apart. Keep open water and the sunset at bearing 247° visible past the trap.
+- The spear lies across two forks at (−1.91, 8.65), turned −4°, 0.64 m above the clay. The one dead straight line in the net and a pale round butt at its right end give the spear away.
+- The trap at (8.4, 23.8) opens towards the creek. Its door slides straight up. The short trunk near Dad is too small for a man.
+- The wide picture looks past the stake at (4.29, 7.04). The waterline picture looks across the stake at (−0.34, 24.33) beside Efiong's bow. Both belong to the same model, tide and sun.
+
+| Canoe | Centre (m) | Turn | Length (m) | What to look for |
+| --- | --- | --- | --- | --- |
+| Long | (3.85, 12.25) | −84° | 9.4 | Three seats, near end tied off |
+| Dad | (−2.79, 27.91) | −65° | 5.7 | Nets inside, nose up the bank |
+| Efiong | (2.95, 22.92) | 151° | 6.3 | Black and new, afloat |
+| Little | (9.23, 17.67) | −24° | 3.7 | Old, by the roots |
+| Mended | (−6, 5) | 50° | 5.2 | Overturned, split sewn shut |
 
 **What the old budgets forced.** None of this is design. Do it properly.
 
@@ -44,13 +53,13 @@ Every place is an empty node. Its x axis points where the person or thing faces.
 | --- | --- |
 | `shed_lod*.glb` | `board` (stand `board.glb` here), `seat_etebom`, `seat_nkoyo`, `lie_boy`, `drum_strike`, `step_top` |
 | `board.glb` | `pit_01` to `pit_12`, anticlockwise from Etebom's left, the end nearest the boy; `store_etebom`, `store_nkoyo`; 48 loose seeds, `seed_01` to `seed_48`, of which the twelfth is called `the_seed` and leaves the board |
-| `landing_lod*.glb` | `dad_kneel`, `seat_dad`, `seat_boy`, `path_home`, `under_net`, `mooring_efiong`, `mooring_dad`, `mooring_long`, `mooring_mended`, `mooring_little`; the mesh `trap_door` slides up from its own origin |
+| `landing_lod*.glb` | `dad_carve`, `dad_kneel`, `seat_dad`, `seat_boy`, `path_home`, `under_net`, `mooring_efiong`, `mooring_dad`, `mooring_long`, `mooring_mended`, `mooring_little`; the mesh `trap_door` slides up from its own origin |
 
-`landing_ground` has a second vertex colour, `wet` (`COLOR_1` in glTF), for the engine's ground blend: red is how wet the ground is, green how much of it is mud and not clay, blue how far feet and keels have worked it. The photoreal Landing uses [a mask texture](engine-steps.md#the-grounds-masks-and-layers) instead.
+In the original model, `landing_ground` has a second vertex colour, `wet` (`COLOR_1` in glTF), for the engine's ground blend: red is how wet the ground is, green how much of it is mud and not clay, blue how far feet and keels have worked it. The rebuilt Landing shares [one mask texture](engine-steps.md#the-grounds-masks-and-layers) across 80 four-metre tiles. Red is wetness, green silt, blue wear and alpha standing water. The tile on the path keeps the name `landing_ground`. The other names end in column and row.
 
 ## The creek's water
 
-A tidal creek is slow and brown, and nearly all of what you see on it is sky. Look down and it is `#5C5A3C`, clear for about a hand's depth and then nothing. Look across and it is a mirror that is never quite still: long, low swells a metre or two apart and a centimetre high, sliding one way with the tide, and small cat's paws where the one wind touches it. It never has waves, foam or a sharp glitter. The tide shows at the edge and not in the middle: a dark wet band as wide as a stride where the water was a minute ago, a line of leaves and husks at the top of it, and water standing in every footprint below. Things tell you which way it runs: a leaf goes past, a moored canoe swings on its rope, a stake in the water trails a small V. At golden hour the sun lays one broken path from the far bank to your feet, and the mangroves' reflections are darker than the mangroves. Rain takes the mirror away: rings first, then a grey skin. One thing the engine must do: never draw water inside a hull. A canoe's floor sits lower than the creek, so the surface needs a mask in the shape of each hull at the waterline (`bail` in `places.py` cuts one for the pictures). The pictures made so far use a flat plane that traces the screen for its reflection. They show the colour and the mirror, and nothing of the movement.
+A tidal creek is slow and brown, and nearly all of what you see on it is sky. Look down and it is `#5C5A3C`, clear for about a hand's depth and then nothing. Look across and it is a mirror that is never quite still: long, low swells a metre or two apart and a centimetre high, sliding one way with the tide, and small cat's paws where the one wind touches it. It never has waves, foam or a sharp glitter. The tide shows at the edge and not in the middle: a dark wet band as wide as a stride where the water was a minute ago, a line of leaves and husks at the top of it, and water standing in every footprint below. Things tell you which way it runs: a leaf goes past, a moored canoe swings on its rope, a stake in the water trails a small V. At golden hour the sun lays one broken path from the far bank to your feet, and the mangroves' reflections are darker than the mangroves. Rain takes the mirror away: rings first, then a grey skin. One thing the engine must do: never draw water inside a hull. A canoe's floor sits lower than the creek, so the surface needs a mask in the shape of each hull at the waterline (`bail` in `places.py` cuts one for the pictures). The current Cycles reference cuts the water around each dugout in `landing_real/boats.py`. Its ripple field, the pools and trapped bubbles are stills. The engine supplies moving water.
 
 ## What is recorded
 

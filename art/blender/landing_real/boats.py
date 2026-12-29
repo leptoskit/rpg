@@ -1,0 +1,234 @@
+"""Hollowed trunks and their painters. Keep the water outside the hulls."""
+
+from math import radians
+
+import bpy
+import layout as L
+import numpy as np
+from geometry import Batch, link
+from kit import noise, smoothstep
+from materials import BARK, WOOD, material
+from mathutils import Euler
+from shelter import cable, pole, wrap
+
+
+def profile(t, spec):
+    beam = spec["beam"] * 0.5
+    tip = abs(t)
+    wide = min(0.156, beam * 0.36) + (beam - min(0.156, beam * 0.36)) * (1 - tip**2.3) ** 0.64
+    rise = np.where(t > 0, spec["bow"], spec["stern"]) * tip**5
+    keel = 0.62 * rise
+    gunwale = spec["depth"] + 0.72 * rise
+    return wide, keel, gunwale
+
+
+def place(o, name):
+    x, y, z, a, p, r = L.place_of(name)
+    o.location = (x, y, z)
+    o.rotation_euler = Euler((r, p, radians(a)))
+
+
+def hull(name, spec, level, wood):
+    # Sections run continuously round the outside, over the worn lip and back
+    # through the hollow. The visible inner floor lies below the tide.
+    rows = ([155, 72, 44, 22] if name in ("canoe_long", "canoe_efiong") else [68, 47, 36, 19])[level]
+    across = [30, 18, 12, 8][level]
+    t = np.linspace(-1, 1, rows + 1)
+    rng = np.random.default_rng(spec["seed"])
+    wide, keel, rail = profile(t, spec)
+    half = spec["length"] / 2
+    a = np.linspace(-np.pi / 2, np.pi / 2, across + 1)
+    y = np.sin(a)
+    bottom = 1 - np.cos(a) ** 0.78
+    side = np.r_[y, 1, 1, y[::-1], -1, -1, y[0]]
+    inset = np.r_[np.zeros_like(a), 0.18, 0.74, np.ones_like(a), 0.74, 0.18, 0]
+    height = np.r_[bottom, 1.019, 1.015, bottom[::-1], 1.016, 1.018, 1]
+    x = t[:, None] * half * (1 - 0.016 * inset) - 0.225 * (1 - height) * np.sign(t[:, None]) * abs(t[:, None]) ** 7
+    y = side * (wide[:, None] - np.minimum(0.092, 0.64 * wide[:, None]) * inset)
+    z = keel[:, None] + (rail - keel)[:, None] * height + 0.064 * inset * (1 - height)
+    points = np.stack([x, y, z], -1)
+    marks = noise(points.reshape(-1, 3) * [0.5, 1.2, 1.4], 15, spec["seed"]).reshape(x.shape)
+    y += 0.004 * marks + 0.008 * np.sin(x * 2.9)
+    z += 0.004 * marks + 0.003 * np.cos(7 * x + 3 * y)
+    points = np.stack([x, y, z], -1)
+    age = spec["age"]
+    tint = (0.52 + 0.32 * age) * np.array([1, 0.86, 0.7])
+    flakes = noise(points.reshape(-1, 3), 19, 101).reshape(x.shape)
+    stain = 1 - 0.74 * smoothstep(0.66 * spec["depth"], 0.55 * spec["depth"], z + 0.029 * marks)
+    wear = smoothstep(0.32, 0.69, flakes + 0.16 * marks) * (0.83 + 0.88 * age) * stain
+    colour = tint * stain[..., None] * (1 + 0.26 * marks[..., None]) + wear[..., None] * [0.8, 0.69, 0.51]
+    colour[:, height >= 1] *= np.array([2.34, 2.03, 1.82])
+    uv = (
+        np.stack([np.cumsum(np.linalg.norm(np.diff(points, axis=1, prepend=points[:, :1]), axis=-1), axis=1), x], -1)
+        * 2.35
+    )
+    b = Batch()
+    b.grid(points, colour, uv)
+    for end in (0, -1):
+        k = len(b.v)
+        b.v.append(np.mean(points[end], axis=0))
+        b.c.append(tint)
+        b.uv.append((0.5, 0.5))
+        start = 0 if end == 0 else rows * len(side)
+        for i in range(len(side) - 1):
+            b.f.append((k, start + i + 1, start + i) if end == 0 else (k, start + i, start + i + 1))
+    for k, t0 in enumerate(np.linspace(-0.56, 0.56, spec["thwarts"])):
+        w, _, h = profile(t0, spec)
+        x0 = t0 * half
+        z0 = h - 0.076 + rng.uniform(-0.01, 0.01)
+        # Hewn thwarts with a clipped corner at the gunwale.
+        rect = np.array(
+            [
+                [-0.085, -0.013],
+                [-0.069, -0.025],
+                [0.078, -0.025],
+                [0.085, -0.014],
+                [0.082, 0.021],
+                [0.073, 0.024],
+                [-0.076, 0.024],
+                [-0.085, 0.017],
+                [-0.085, -0.013],
+            ]
+        )
+        b.grid([[[x0 + dx, v, z0 + dz + 0.016 * v] for dx, dz in rect] for v in (w - 0.02, 0, -w + 0.02)], tint * 1.67)
+    if name == "canoe_mended":
+        for x0 in np.linspace(-0.37, 0.43, 12):
+            b.tube(
+                [[x0, -0.09, 0.028], [x0 + 0.011, 0, -0.009], [x0 + 0.026, 0.105, 0.022]], 0.009, [1.63, 1.32, 0.74], 6
+            )
+    o = b.make(name, wood)
+    smooth = np.ones(len(b.f), bool)
+    # Adze flats inside the hollow, continuous outer skin.
+    smooth[: rows * (len(side) - 1) * 2] = np.tile(np.repeat(inset[:-1] < 0.7, 2), rows)
+    o.data.polygons.foreach_set("use_smooth", smooth)
+    place(o, name)
+    return o
+
+
+def bail(water):
+    # Cut a closed solid just inside the planking. Its bottom follows the
+    # rising keel, so the surface survives under the projecting bow.
+    for name, (_, spec) in L.CANOES.items():
+        hull = bpy.data.objects.get(name)
+        if hull is None or name == "canoe_mended":
+            continue
+        t = np.linspace(-0.985, 0.985, 64)
+        wide, keel, rail = profile(t, spec)
+        rings = []
+        for f, w, b, h in zip(t, wide, keel, rail):
+            x = f * spec["length"] * 0.5 - 0.19 * np.sign(f) * abs(f) ** 7
+            w = max(0.008, w - 0.02)
+            rings.append(
+                [
+                    (x, -w, h + 0.3),
+                    (x, -w, h * 0.69),
+                    (x, -w * 0.74, b + 0.085),
+                    (x, 0, b + 0.022),
+                    (x, w * 0.74, b + 0.085),
+                    (x, w, h * 0.69),
+                    (x, w, h + 0.3),
+                ]
+            )
+        data = bpy.data.meshes.new("bailer")
+        n = len(rings[0])
+        faces = [
+            (j * n + i, j * n + (i + 1) % n, (j + 1) * n + (i + 1) % n, (j + 1) * n + i)
+            for j in range(len(t) - 1)
+            for i in range(n)
+        ]
+        faces += [tuple(reversed(range(n))), tuple(range(n * (len(t) - 1), n * len(t)))]
+        data.from_pydata([p for row in rings for p in row], [], faces)
+        data.update()
+        tool = link("cycles_bailer", data)
+        place(tool, name)
+        tool.hide_render = True
+        tool.display_type = "WIRE"
+        cut = water.modifiers.new("keep water outside " + name, "BOOLEAN")
+        cut.operation = "DIFFERENCE"
+        cut.object = tool
+
+
+def build(out, level):
+    wood = material("blackened dugout", out, WOOD)
+    for name, (_, spec) in L.CANOES.items():
+        hull(name, spec, level, wood)
+    stakes, line = Batch(), Batch()
+    rng = np.random.default_rng(610)
+    for x, y, tip in [(*L.STAKE, (4.342, 7.61, -0.273)), (*L.SECOND, (0.286, 24.396, -0.404))]:
+        mooring(stakes, line, x, y, np.array(tip), rng, level)
+    stakes.make("moorings", material("waterlogged stakes", out, BARK))
+    line.make("painter", material("palm cord", rough=0.77))
+
+
+def mooring(stakes, line, x, y, tip, rng, level):
+    first = len(stakes.v)
+    pole(stakes, (x - 0.014, y, -1.42), (x + 0.024, y, -0.155), 0.059, rng, level, (0.74, 0.6, 0.42))
+    wrap(line, (x + 0.01, y, -0.407), 0.061, level, 4, 0.011)
+    start = np.array([x + 0.01, y, -0.403])
+    start += 0.048 * (tip - start) / np.linalg.norm(tip - start)
+    t = np.linspace(0, 1, 94 if level == 0 else 12)[:, None]
+    cable(line, start + (tip - start) * t - [0, 0, 1] * np.sin(t * np.pi) * 0.054, 0.013, level)
+    wrap(line, tip, 0.081, level, 3, 0.011)
+    tail = np.array([x + 0.061, y - 0.046, -0.42])
+    cable(
+        line,
+        tail + np.array([[0.014 * np.sin(t * 4), 0.023 * t, -0.126 * t * t] for t in np.linspace(0, 1, 25)]),
+        0.007,
+        level,
+    )
+    for angle in [0.45, 0.83, 2.45, 3.29, 4.72]:
+        p = np.array([x + 0.024, y, -0.187])
+        side = np.array([np.sin(angle), np.cos(angle), 0])
+        stakes.tube(
+            [
+                p + 0.039 * side,
+                p + 0.042 * side + [0.002, 0, 0.023],
+                p + 0.049 * side + [0, 0, rng.uniform(0.017, 0.03)],
+            ],
+            [0.016, 0.014, 0.002],
+            [1.54, 1.31, 1.05],
+            6,
+            rough=0.09,
+        )
+    if not level:
+        for i in range(46):
+            a = rng.uniform(0, 6.28)
+            p = np.array([x + 0.011 + 0.076 * np.sin(a), y + 0.076 * np.cos(a), rng.uniform(-0.444, -0.38)])
+            q = p + rng.normal(0, 0.013, 3)
+            line.tube(
+                [p, q, q + rng.normal(0, 0.014, 3) - [0, 0, 0.021]],
+                [0.0018, 0.0011, 0.00046],
+                [0.52, 0.34, 0.18],
+                3,
+                caps=False,
+            )
+    for i, v in enumerate(stakes.v[first:], first):
+        d = v[2] - L.WATER
+        stakes.c[i] = stakes.c[i] * np.array([0.62, 0.71, 0.56]) * (0.25 + 0.9 * smoothstep(-0.012, 0.20, d))
+
+
+def caught_leaf():
+    """Air held along the waterline of the newer canoe by a fallen blade."""
+    import scene
+    from geometry import unit
+
+    rng = np.random.default_rng(454)
+    p = np.array([0.719, 23.792, L.WATER + 0.003])
+    axis = unit(-0.39)
+    side = unit(1.18)
+    leaf = Batch()
+    rings = Batch()
+    rows = []
+    for t in np.linspace(-1, 1, 17):
+        w = 0.041 * (1.001 - t * t) ** 0.67
+        c = p + axis * t * 0.105 + [0, 0, 0.011 * t * t]
+        rows.append([c - side * w + [0, 0, 0.005], c, c + side * w + [0, 0, 0.003]])
+    leaf.grid(rows, [0.37, 0.199, 0.023])
+    leaf.tube([row[1] + [0, 0, 0.001] for row in rows], 0.001, [0.63, 0.346, 0.052], 4)
+    leaf.make("cycles_trapped_leaf", material("fallen beside hull", rough=0.39))
+    theta = np.linspace(0, 2 * np.pi, 11)
+    for i in range(83):
+        r = rng.uniform(0.0014, 0.0064)
+        q = p + axis * rng.normal(0.01, 0.084) + side * rng.normal(0.048, 0.012)
+        rings.tube([q + [np.cos(t) * r, np.sin(t) * r, 0.0008] for t in theta], r * 0.164, 1, 3, caps=False)
+    rings.make("cycles_air", scene.flat("trapped air", (0.36, 0.33, 0.265), 0.043))
