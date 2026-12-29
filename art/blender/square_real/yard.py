@@ -1,6 +1,7 @@
 """The swept yard. Mask order and orientation match the tidal bed."""
 
 import json
+from itertools import pairwise
 
 import bpy
 import drifts
@@ -88,8 +89,8 @@ def bake(out):
     print("Baked", len(tiles), "tile normals. Mask ranges", mask.min((0, 1)), mask.max((0, 1)), flush=True)
 
 
-def build(out, level):
-    n = [34, 15, 14, 8][level]
+def build(out, level, bark):
+    n = [31, 15, 14, 8][level]
     x, y = np.meshgrid(np.linspace(-12, 12, 6 * n + 1), np.linspace(-32, 8, 10 * n + 1))
     indices = np.arange(x.size).reshape(x.shape)
     v = indices[:-1, :-1].ravel()
@@ -100,11 +101,21 @@ def build(out, level):
     depth = marks(x, y)
     p = np.column_stack([x, y, plan.ground(x, y) - depth])
     uv = p[:, :2] / 2 + 0.128 * np.stack((noise(p, 0.47, 50), noise(p, 0.58, 18)), axis=-1)
-    tint = np.array([0.84, 0.48, 0.36]) * (1 + 0.13 * patch + 0.104 * rough)[:, None] + np.outer(
-        dust, [0.08, 0.21, 0.26]
-    )
+    # The swept approach gives way to denser, redder clay by the step.
+    tint = np.array([0.738, 0.431, 0.36]) * (1 + 0.17 * patch + 0.139 * rough)[:, None]
+    tint += np.outer(dust, [0.052, 0.127, 0.161])
+    tint *= 1 - np.outer(smoothstep(-17, -3, y + 1.9 * patch), [0.15, 0.22, 0.35])
+    if bark is not None:
+        # Soil and decomposed leaves bank up against the actual root surface.
+        near = np.flatnonzero(np.hypot(x, y + 24) < 7)
+        distances = np.array([bark.find_nearest(p[i])[3] for i in near])
+        bank = smoothstep(0.61, 0.055, distances + 0.096 * rough[near])
+        p[near, 2] += bank * (0.092 + 0.065 * rough[near])
+        tint[near] *= 1 - np.outer(bank, [0.73, 0.68, 0.57])
     mat = materials.material("swept laterite", out, materials.CLAY)
-    tiles_mesh(p, faces, uv, tint.clip(0.15, 1), np.stack((wet, silt, wear), -1), mat, tile, ORIGIN, SHAPE)
+    tint = tint.clip(0.075, 1)
+    tiles_mesh(p, faces, uv, tint, np.stack((wet, silt, wear), -1), mat, tile, ORIGIN, SHAPE)
+    apron(mat, p, tint, uv, indices, n)
     for entry in json.loads((out / "ground.json").read_text())["tiles"]:
         # Lay the fine strokes over the scan in the same tangent frame as the export.
         obj = bpy.data.objects[entry["node"]]
@@ -122,6 +133,11 @@ def build(out, level):
         combined = materials.mix(tree, color.links[0].from_socket, detail.outputs[0], 1, "LINEAR_LIGHT")
         l.new(combined, color)
 
+    drifts.build(level, ground_height(p, faces), bark)
+    grit(level)
+
+
+def apron(mat, points, colours, uv, indices, steps):
     # Keep the four grids on one lattice so the bank cannot split.
     # Beyond the road its slope changes little over eight metres.
     def lattice(a, b):
@@ -135,11 +151,32 @@ def build(out, level):
         distance = np.maximum(abs(x) - 12, abs(y + 12) - 20)
         road = smoothstep(9, 4, abs(x - 0.55 * (y + 10))) * smoothstep(5, 14, y) * smoothstep(63, 36, y)
         organic = smoothstep(0, 6, distance) * (1 - road)
-        tint = [0.56, 0.32, 0.24] + organic[:, :, None] * np.array([-0.526, -0.285, -0.216])
+        tint = [0.53, 0.294, 0.18] + organic[:, :, None] * np.array([-0.496, -0.259, -0.156])
         verge.grid(np.stack((x, y, plan.grade(x, y) + rise(x, y) - 0.042), -1), tint, np.stack((x / 2, y / 2), -1))
+
+    # Split each four-metre edge at the real tile vertices. Copy the
+    # warped UVs and soil colours too, so the road continues across it.
+    border = np.r_[indices[0], indices[-1], indices[:, 0], indices[:, -1]]
+    rim = {tuple(points[i, :2]): i for i in border}
+    joins = {i: rim[tuple(v[:2])] for i, v in enumerate(verge.v) if tuple(v[:2]) in rim}
+    for i, j in joins.items():
+        verge.v[i], verge.uv[i], verge.c[i] = points[j], uv[j], colours[j]
+    faces, verge.f = verge.f, []
+    for face in faces:
+        for k in range(3):
+            a, b, c = face[k:] + face[:k]
+            if a in joins and b in joins:
+                start = len(verge.v)
+                ids = np.linspace(joins[a], joins[b], steps + 1, dtype=int)[1:-1]
+                verge.v.extend(points[ids])
+                verge.c.extend(colours[ids])
+                verge.uv.extend(uv[ids])
+                chain = [a, *range(start, len(verge.v)), b]
+                verge.f.extend((i, j, c) for i, j in pairwise(chain))
+                break
+        else:
+            verge.f.append(face)
     verge.make("outer yard", mat)
-    drifts.build(level, ground_height(p, faces))
-    grit(level)
 
 
 def grit(level):

@@ -119,6 +119,7 @@ def great_tree(out, level):
             kit.vine(b, g, p, 1.8, i, level, cling)
     b.make("climbing_stems", material("vine stem", out, BARK, smooth_bark=True), TREE)
     kit.wind(g.make("root_pockets", green, TREE))
+    return bark
 
 
 def village(out, level):

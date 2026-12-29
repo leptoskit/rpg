@@ -85,11 +85,15 @@ def buttresses(b, level):
         )
         d = 0.68 + (length - 0.68) * t
         crest = height * (1 - t) ** 2.21 + 0.44 * (1 - t) + 0.09 * np.sin(14 * t + k) + 0.041 * np.cos(24 * t - k)
-        crown = np.maximum(0, 1 - v * v) ** 0.42
+        # The high flutes spread into low, twisting spurs before they disappear.
+        toe = smoothstep(0.43, 0.86, t)
+        crown = np.maximum(0, 1 - v * v) ** (0.42 + 0.56 * toe)
         width = (0.46 - 0.34 * t + 0.062 * np.sin(11 * t + k)) * (1 + 0.74 * v**4)
+        width += toe * (0.072 + 0.058 * np.cos(22 * t + 3 * v + k))
         drift = bend * np.sin(t * 5) + 0.06 * np.sin(11 * t + v * 0.86 + k) + 0.24 * v * v * np.sin(t * 7)
         p = TREE + d[..., None] * axis + (drift + width * v)[..., None] * across
-        p[..., 2] = grade(p[..., 0], p[..., 1]) - 0.15 + crest * crown - 0.23 * t**9 - 0.22 * abs(v) ** 13
+        p[..., 2] = grade(p[..., 0], p[..., 1]) - 0.15 + crest * crown * (1 - 0.39 * toe)
+        p[..., 2] -= 0.23 * t**9 + 0.22 * abs(v) ** 13
         flat = p.reshape(-1, 3)
         relief = (0.103 * noise(flat, 2.1, 47) + 0.041 * noise(flat, 6.5, 12) + 0.011 * noise(flat, 15, 71)).reshape(
             t.shape
@@ -104,9 +108,12 @@ def buttresses(b, level):
         base = smoothstep(1.71, 0.71, flat[:, 2] + 0.42 * fleck)
         crust = smoothstep(0.04, 0.81, fleck + 0.34 * fold) * smoothstep(3.5, 0.9, flat[:, 2])
         moss = crust * smoothstep(0.08, 0.71, side + 0.23 * base)
-        tint = np.array([0.425, 0.294, 0.171]) + np.outer(smoothstep(0.44, 0.06, side), [0.49, 0.45, 0.397])
-        tint *= 1 - (0.44 * fold + 0.24 * base)[:, None]
+        tint = np.array([0.57, 0.59, 0.58]) + np.outer(smoothstep(0.51, 0.06, side), [0.21, 0.27, 0.38])
+        tint *= 1 - (0.36 * fold + 0.19 * base)[:, None]
         tint += moss[:, None] * ([0.087, 0.168, 0.032] - tint)
+        above = flat[:, 2] - grade(flat[:, 0], flat[:, 1])
+        damp = smoothstep(0.51, 0.05, above + 0.11 * fleck)
+        tint *= 1 - np.outer(damp, [0.41, 0.51, 0.61])
 
         # UV distance follows the folds down both sides and along the back.
         def arc(ax, p=p):
@@ -120,7 +127,7 @@ def buttresses(b, level):
     p = np.stack((r * np.cos(a) - 0.026 * t, r * np.sin(a) - 24 + 0.12 * np.cos(t * 1.2), t), axis=-1)
     fold = smoothstep(-0.04, 0.12, 1.06 + 1.05 * np.exp(-t * 0.44) - r)
     stain = smoothstep(4.2, 0.43, t) * fold
-    tint = [0.417, 0.301, 0.181] + stain[..., None] * np.array([-0.311, -0.175, -0.163])
+    tint = [0.63, 0.57, 0.51] + stain[..., None] * np.array([-0.43, -0.38, -0.42])
     b.grid(p, tint, np.stack((a * 0.92, t * 0.58), -1))
 
 

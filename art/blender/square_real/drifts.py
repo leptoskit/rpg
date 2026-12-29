@@ -14,6 +14,8 @@ RUNS = {
             (441, 0.29, [(-5.74, -28.85), (-5.3, -27.08), (-4.39, -26.8), (-4.15, -25.6), (-3.1, -25.44)]),
             (347, 0.26, [(-4.68, -25.1), (-3.04, -24.35), (-3.17, -23.56)]),
             (426, 0.22, [(-4.11, -24.31), (-4.4, -23.17), (-3.75, -22.27), (-3.82, -20.85)]),
+            (248, 0.135, [(-4.24, -26.31), (-4.28, -25.52), (-4.28, -25.09), (-3.45, -24.92)]),
+            (158, 0.14, [(-2.78, -27.61), (-2.18, -28.53), (-1.43, -28.91)]),
         ],
     ),
     "litter_west": (
@@ -39,7 +41,14 @@ RUNS = {
 }
 
 
-def build(level, land):
+def build(level, land, bark):
+    def pocket(x, y):
+        z = land(x, y)
+        # Let the edges of a curled leaf rest on a low root lip. A steep
+        # wall catches the leaf at its foot, never half way up the trunk.
+        hit = bark.ray_cast((x, y, z + 0.052), (0, 0, -1), 0.052)[0]
+        return hit.z if hit is not None else z
+
     material = materials.material("dry litter", rough=0.79)
     for group, (name, (origin, runs)) in enumerate(RUNS.items()):
         b = Batch()
@@ -48,5 +57,5 @@ def build(level, land):
             points = drift(seed, count, spread, path)
             rng = np.random.default_rng([*seed, 1])
             for xy in points[: round(count * [1, 0.66, 0.48, 0.21][level])]:
-                blade(b, rng, level, xy, land)
+                blade(b, rng, level, xy, pocket if bark is not None and name == "litter_root" else land)
         b.make(name, material, [*origin, float(plan.ground(*origin))])

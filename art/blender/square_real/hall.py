@@ -56,14 +56,15 @@ def dais(b, level, xy, half, radius, height):
     p = np.array(rows)
     uv = np.stack(np.meshgrid(distance, np.linspace(0, height + 0.36, len(rows))), -1) * 0.64
     dirt = smoothstep(-0.02, height - 0.03, p[..., 2])
-    b.grid(p, np.array([0.88, 0.64, 0.55]) * (0.56 + 0.44 * dirt[..., None]), uv)
+    stain = 0.22 + 0.51 * dirt + 0.26 * noise(p.reshape(-1, 3), 3, 84).reshape(dirt.shape)
+    b.grid(p, np.array([0.27, 0.148, 0.091]) * stain.clip(0.15, 1)[..., None], uv)
     for t in np.linspace(0.94, 0, [23, 14, 7, 3][level]):
         inner = rows[-1].copy()
         inner[:, :2] = xy + (rows[-1][:, :2] - xy) * t
         inner[:, 2] = height + 0.004 * noise(inner, 3, 18)
         rows.append(inner)
     top = np.array(rows[6:])
-    b.grid(top, [0.97, 0.79, 0.65], top[:, :, :2] * 0.62)
+    b.grid(top, [0.59, 0.37, 0.29], top[:, :, :2] * 0.62)
 
 
 def bench(b, level):
@@ -95,7 +96,7 @@ def bench(b, level):
         p += noise(p, 6, 3)[:, None] * 0.013
         rows.append(p)
     p = np.array(rows)
-    tint = np.broadcast_to([0.84, 0.68, 0.61], p.shape).copy()
+    tint = np.broadcast_to([0.60, 0.39, 0.30], p.shape).copy()
     tint[9:12] *= 1 - 0.22 * worn[None, :, None]
     b.grid(p, tint, np.stack(np.meshgrid(arc * 0.61, np.linspace(0, 1.4, len(rows))), -1))
     for end in [0, -1]:
