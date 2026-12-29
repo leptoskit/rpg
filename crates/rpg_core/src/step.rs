@@ -1,11 +1,12 @@
 //! One tick: do what the player asked, move everyone, then let the world notice.
 
+use crate::bodies::{self, Step};
 use crate::geometry::settle;
 use crate::scene::{Beat, Hold};
 use crate::shy::{self, Body, Roots};
 use crate::{
-    Action, Character, Content, Event, Going, HERO, Heading, Highlight, Leaf, Order, Pace, State, TICKS_PER_SECOND,
-    Thing, Vec3, ticks,
+    Action, Character, Content, Event, Going, HERO, Heading, Highlight, Leaf, Obstacle, Order, Pace, State,
+    TICKS_PER_SECOND, Thing, Vec3, ticks,
 };
 
 /// How close to stop beside a person, a thing or a leaf, in metres.
@@ -26,6 +27,8 @@ struct Aim {
     left: Option<f64>,
     /// How far up it is, or down.
     rise: f64,
+    /// The point itself and how near counts, if somebody else could be standing on it.
+    goal: Option<(Vec3, f64)>,
 }
 
 impl State {
@@ -231,7 +234,17 @@ impl State {
         let aims: Vec<Option<Aim>> =
             self.cast.iter().map(|(who, person)| self.aim(content, who, person.at, person.going.as_ref())).collect();
 
-        for ((who, person), aim) in self.cast.iter_mut().zip(aims) {
+        let mut bodies: Vec<bodies::Body> = self
+            .cast
+            .iter()
+            .map(|(who, person)| bodies::Body {
+                at: person.at,
+                radius: content.cast.get(who).map_or(0.0, |entry| entry.body),
+                is_going: person.going.is_some(),
+            })
+            .collect();
+
+        for (index, ((who, person), aim)) in self.cast.iter_mut().zip(aims).enumerate() {
             let Some(going) = &person.going else {
                 person.still_ticks = person.still_ticks.saturating_add(1);
                 continue;
@@ -244,18 +257,31 @@ impl State {
 
             if let Some(aim) = &aim {
                 let reach = aim.left.map_or(stride, |left| left.clamp(0.0, stride));
-                let mut to = person.at.along(aim.direction, reach);
-
-                if let Some(left) = aim.left {
-                    to.z += aim.rise * (reach / left);
-                }
+                let rise = aim.left.map_or(0.0, |left| aim.rise * (reach / left));
 
                 // Walls only stop those on the ground. A goat on her way up one
                 // is not.
                 let is_up = person.at.z > 0.0 || aim.rise > 0.0;
-                let shapes = place.obstacles.iter().filter(|_| !is_up).map(|obstacle| &obstacle.shape);
+                let is_in_the_way = |wall: &&Obstacle| !is_up && wall.is_in_the_way_of(person);
+                let walls: Vec<&Obstacle> = place.obstacles.iter().filter(is_in_the_way).collect();
+                let posts = walls.iter().filter_map(|wall| wall.post());
+                let shapes = walls.iter().filter(|wall| wall.post().is_none()).map(|wall| &wall.shape);
 
-                person.at = settle(to, shapes, place.size);
+                let body = bodies[index];
+                let others = bodies
+                    .iter()
+                    .enumerate()
+                    .filter(|(other, _)| *other != index)
+                    .map(|(_, other)| *other)
+                    .chain(posts);
+                let step =
+                    body.step(aim.direction, reach, aim.goal, others, |to| settle(to, shapes.clone(), place.size));
+
+                if let Step::Taken(to) | Step::Round(to) = step {
+                    person.at = Vec3 { z: to.z + rise, ..to };
+                    bodies[index].at = person.at;
+                }
+
                 person.facing = aim.direction;
 
                 if going.pace == Pace::Run {
@@ -264,7 +290,13 @@ impl State {
                     }
                 }
 
-                if aim.left.is_none_or(|left| left > stride) {
+                let is_there = match step {
+                    Step::Taken(_) => aim.left.is_some_and(|left| left <= stride),
+                    Step::Round(_) | Step::Waits => false,
+                    Step::Arrives => true,
+                };
+
+                if !is_there {
                     continue;
                 }
             }
@@ -301,7 +333,7 @@ impl State {
         let heading = &going?.heading;
         let (to, radius) = match heading {
             Heading::Direction(to) => {
-                return Some(Aim { direction: Vec3::default().direction_to(*to)?, left: None, rise: 0.0 });
+                return Some(Aim { direction: Vec3::default().direction_to(*to)?, left: None, rise: 0.0, goal: None });
             }
             Heading::Point(to) => (*to, INSIDE),
             Heading::Toward(id) => self.find(content, id, from)?,
@@ -315,8 +347,9 @@ impl State {
         // Only a spot can be up high, and the boy is not allowed on the roof.
         let is_a_spot = matches!(heading, Heading::Toward(id) if content.place(self).spots.contains_key(id));
         let rise = if is_a_spot && who != HERO { to.z - from.z } else { 0.0 };
+        let goal = (is_a_spot || matches!(heading, Heading::Point(_))).then_some((to, radius));
 
-        Some(Aim { direction: from.direction_to(to)?, left: Some(left), rise })
+        Some(Aim { direction: from.direction_to(to)?, left: Some(left), rise, goal })
     }
 
     /// Points people at whatever they are looking at on purpose.

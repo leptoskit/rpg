@@ -2,8 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
-/// How wide a body is, from its middle to its edge, in metres.
-const BODY_RADIUS: f64 = 0.3;
+/// How close a body comes to a wall, from its middle, in metres. Everybody keeps the same.
+pub(crate) const BODY_RADIUS: f64 = 0.3;
 
 /// How high the eyes are, in metres. They are the boy's.
 const EYES: f64 = 1.1;

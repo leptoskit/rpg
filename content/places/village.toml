@@ -300,6 +300,12 @@ at = [34.01, 84.42]
 radius = 0.2
 
 [[spot]]
+id = "end_of_the_rack"
+name = "between the net rack and the water"
+at = [37.1, 93.2]
+radius = 0.4
+
+[[spot]]
 # Birds go up from here when the sea breathes. It is on the way to `the_sea`, so whoever turns
 # to the birds has turned to the sound.
 id = "mangrove_edge"
@@ -340,7 +346,7 @@ spots = ["home_west", "nearly_home", "path_home", "by_the_net"]
 
 [[path]]
 id = "along_the_landing"
-spots = ["by_the_net", "dad_seat", "efiong_canoe", "by_dads_canoe"]
+spots = ["by_the_net", "end_of_the_rack", "dad_seat", "efiong_canoe", "by_dads_canoe"]
 
 [[path]]
 id = "shed_to_etebom"
@@ -776,7 +782,8 @@ leaves = [
 ]
 
 # --- What a body cannot walk through. box = [west, south, east, north], circle = [x, y, radius], or
-# outline = [[x, y], …] for anything else with straight sides. ---
+# outline = [[x, y], …] for anything else with straight sides. People go round a circle of up to half a
+# metre, and slide along the rest. `seats` are the spots and things on it that somebody can sit on. ---
 
 [[obstacle]]
 name = "the creek"
@@ -882,6 +889,82 @@ circle = [182, 125, 8]
 [[obstacle]]
 name = "the Old Canoe"
 box = [156, 41, 164, 43]
+
+# The Landing's own, measured on its model (docs/places.md). What moves when it is touched is not here.
+
+[[obstacle]]
+name = "a post of the shelter"
+circle = [41.71, 92.26, 0.06]
+
+[[obstacle]]
+name = "a post of the shelter"
+circle = [40.96, 93.48, 0.07]
+
+[[obstacle]]
+name = "a post of the shelter"
+circle = [40.54, 94.17, 0.05]
+
+[[obstacle]]
+name = "a post of the shelter"
+circle = [38.82, 90.49, 0.06]
+
+[[obstacle]]
+name = "a post of the shelter"
+circle = [38.07, 91.7, 0.07]
+
+[[obstacle]]
+name = "a post of the shelter"
+circle = [37.65, 92.39, 0.05]
+
+[[obstacle]]
+name = "Dad's stump"
+circle = [41.63, 93.34, 0.22]
+
+[[obstacle]]
+name = "the log"
+outline = [[34.72, 83.93], [32.96, 86], [32.62, 85.71], [34.39, 83.64]]
+seats = ["dad_seat", "log"]
+
+[[obstacle]]
+# Only its two poles. He can hide in the net between them.
+name = "the net rack by the path"
+circle = [43.75, 91.88, 0.05]
+
+[[obstacle]]
+name = "the net rack by the path"
+circle = [42.89, 93.27, 0.05]
+
+[[obstacle]]
+name = "the net rack at the back of the shelter"
+outline = [[39.04, 89.52], [37.91, 91.36], [37.68, 91.22], [38.81, 89.37]]
+
+[[obstacle]]
+name = "a mangrove at the Landing"
+outline = [[40, 86.2], [42.2, 86.6], [42.4, 87.2], [42.4, 88.8], [41, 89.4], [40, 87.8]]
+
+[[obstacle]]
+name = "a mangrove at the Landing"
+outline = [[37, 86.2], [37.8, 85.2], [38.8, 84.6], [40.4, 85], [39.6, 86.6], [38.6, 87.2], [37.2, 86.6]]
+
+[[obstacle]]
+name = "a mangrove at the Landing"
+outline = [[36.6, 82.4], [37.2, 80.8], [38, 81], [38.6, 84], [37.4, 84.2], [36.8, 83]]
+
+[[obstacle]]
+name = "a mangrove at the Landing"
+outline = [[34.6, 78.8], [35.6, 78.2], [36.2, 79], [36.2, 79.2], [35.6, 79.4], [35.4, 79.4]]
+
+[[obstacle]]
+name = "a mangrove at the Landing"
+outline = [[31, 78.6], [31.4, 78], [32.8, 78], [33.2, 78.4], [33.2, 79.2], [32.6, 80], [32, 80.4]]
+
+[[obstacle]]
+name = "a mangrove at the Landing"
+outline = [[39.2, 87], [39.8, 86.4], [40.8, 86.4], [41.8, 87], [41.4, 87.6], [40.8, 88], [40.4, 87.8]]
+
+[[obstacle]]
+name = "a mangrove at the Landing"
+outline = [[36.4, 85.2], [36.8, 84.4], [37.8, 84.6], [38.2, 86], [37.2, 86.8], [36.6, 86], [36.4, 85.6]]
 
 # --- What can be done to things, whatever the story is up to. ---
 #

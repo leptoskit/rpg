@@ -286,7 +286,9 @@ impl State {
                 check(who, content.check_spot(spot));
             }
 
-            let is_in = |obstacle: &&crate::Obstacle| person.at.z <= 0.0 && obstacle.shape.contains(person.at);
+            let is_in = |obstacle: &&crate::Obstacle| {
+                person.at.z <= 0.0 && obstacle.is_in_the_way_of(person) && obstacle.shape.contains(person.at)
+            };
 
             if let Some(wall) = place.obstacles.iter().find(is_in) {
                 check(who, Err(format!("is standing inside {}", wall.name)));

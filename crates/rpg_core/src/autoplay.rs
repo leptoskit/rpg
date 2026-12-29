@@ -11,9 +11,10 @@
 use std::collections::BTreeSet;
 
 use crate::condition::{Condition, Test};
+use crate::geometry::Shape;
 use crate::scene::{Beat, Choice, Hold, Scene};
 use crate::verb::Verb;
-use crate::{Action, Content, Going, HERO, Heading, Highlight, Pace, State, Vec3, ticks};
+use crate::{Action, Character, Content, Going, HERO, Heading, Highlight, Pace, State, Vec3, ticks};
 
 const LEAVES: &str = "leaf_patch";
 const PATH: &str = "shed_to_spring";
@@ -310,13 +311,17 @@ impl Player {
     }
 
     /// Goes straight there if nothing solid is in the way, and otherwise by the
-    /// path that begins and ends closest.
+    /// path that begins and ends closest. Once he is on a path he goes as far as
+    /// its next spot. If he turned off whenever the way looked clear, somebody
+    /// standing there could send him to and fro for ever.
     fn travel(&self, state: &State, content: &Content, to: &str) -> Option<Action> {
         let place = content.place(state);
         let pace = if self.style == Style::Hasty { Pace::Run } else { Pace::Walk };
         let (here, there) = (state.hero().at, state.locate(content, to)?);
 
-        if is_clear(content, state, here, there) {
+        let is_straight = is_clear(content, state, here, there);
+
+        if is_straight && state.hero().going.is_none() {
             return go(state, pace, to);
         }
 
@@ -335,9 +340,20 @@ impl Player {
             }
         }
 
-        let (_, path, backwards) = best?;
+        let next = best.and_then(|(_, path, backwards)| spot_to_follow(state, content, path, backwards));
+        let is_on_the_path = next.is_some_and(|next| {
+            state.hero().going.as_ref().is_some_and(|going| going.heading == Heading::toward(next))
+        });
 
-        follow(state, content, path, backwards, pace)
+        // The path only leads to where he is when he is at the end of it. From
+        // there he steps round whoever is in the way.
+        let is_at_the_end = next.and_then(|next| state.distance(content, HERO, next)).is_none_or(|far| far <= 1.0);
+
+        if is_at_the_end || (is_straight && !is_on_the_path) {
+            return go(state, pace, to);
+        }
+
+        go(state, pace, next?)
     }
 }
 
@@ -412,7 +428,39 @@ fn stand_still(state: &State) -> Option<Action> {
 }
 
 fn follow(state: &State, content: &Content, path: &str, backwards: bool, pace: Pace) -> Option<Action> {
-    go(state, pace, next_on_path(state, content, path, backwards)?)
+    go(state, pace, spot_to_follow(state, content, path, backwards)?)
+}
+
+/// The spot to walk to now, to get along a path from wherever he is.
+fn spot_to_follow<'a>(state: &State, content: &'a Content, path: &str, backwards: bool) -> Option<&'a str> {
+    let next = next_on_path(state, content, path, backwards)?;
+
+    Some(way_to(state, content, next).unwrap_or(next))
+}
+
+/// The spot to go by when something solid is between him and the one he wants:
+/// next to it on any path, with nothing in the way before it or after it.
+fn way_to<'a>(state: &State, content: &'a Content, to: &str) -> Option<&'a str> {
+    let place = content.place(state);
+    let (here, there) = (state.hero().at, place.spots.get(to)?.at);
+
+    if is_clear(content, state, here, there) {
+        return None;
+    }
+
+    let beside = place.paths.values().flat_map(|spots| spots.windows(2)).filter_map(|pair| match pair {
+        [one, other] if one == to => Some(other),
+        [one, other] if other == to => Some(one),
+        _ => None,
+    });
+    let on_the_way = beside.filter_map(|id| {
+        let at = place.spots.get(id)?.at;
+        let is_open = is_clear(content, state, here, at) && is_clear(content, state, at, there);
+
+        is_open.then(|| (here.distance(at) + at.distance(there), id.as_str()))
+    });
+
+    on_the_way.min_by(|one, other| one.0.total_cmp(&other.0)).map(|(_, id)| id)
 }
 
 /// The next spot along a path, from wherever he is.
@@ -430,10 +478,12 @@ fn next_on_path<'a>(state: &State, content: &'a Content, path: &str, backwards: 
     };
 
     // On to the next once he is as good as at this one, or already past it:
-    // closer to the next than the two spots are to each other.
+    // closer to the next than the two spots are to each other, with nothing in
+    // between.
     let at = |spot: &str| content.place(state).spots.get(spot).map(|spot| spot.at);
     let gap = at(spots[nearest])?.distance(at(next)?);
-    let is_done_here = distance(spots[nearest]) <= 1.0 || distance(next) <= gap;
+    let is_past_it = distance(next) <= gap && is_clear(content, state, state.hero().at, at(next)?);
+    let is_done_here = distance(spots[nearest]) <= 1.0 || is_past_it;
 
     Some(if is_done_here { next } else { spots[nearest] })
 }
@@ -446,6 +496,32 @@ fn is_clear(content: &Content, state: &State, from: Vec3, to: Vec3) -> bool {
     };
 
     let nearly = from.along(direction, (from.distance(to) - 1.0).max(0.0));
+    // Going round somebody moves the line. He doesn't change his mind for that,
+    // as long as nothing cuts it: he slides round the corner of a wall.
+    let is_on_his_way = match &state.hero().going {
+        Some(Going { heading: Heading::Toward(id), .. }) => state.locate(content, id) == Some(to),
+        _ => false,
+    };
+    let room = if is_on_his_way { 0.0 } else { ELBOW_ROOM };
 
-    !content.place(state).obstacles.iter().any(|obstacle| obstacle.shape.is_between(from, nearly, ELBOW_ROOM))
+    // He goes round a post without having to think about it.
+    let is_walled = content.place(state).obstacles.iter().any(|obstacle| {
+        obstacle.post().is_none()
+            && obstacle.is_in_the_way_of(state.hero())
+            && obstacle.shape.is_between(from, nearly, room)
+    });
+    // Somebody who stands between two posts leaves no way through.
+    let is_in_the_way = |(who, person): (&String, &Character)| {
+        who != HERO
+            && person.going.is_none()
+            && person.at.z == from.z
+            && person.at != to
+            && content.cast.get(who).is_some_and(|entry| {
+                let body = Shape::Circle { centre: [person.at.x, person.at.y], radius: entry.body };
+
+                body.is_between(from, nearly, room)
+            })
+    };
+
+    !is_walled && !state.cast.iter().any(is_in_the_way)
 }
