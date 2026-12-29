@@ -2,21 +2,22 @@
 
 from pathlib import Path
 
-import adze
 import bpy
-import clay
 import numpy as np
 import OpenImageIO as oiio
 import scene
-from handover import SPECULAR, TRANSLUCENCY, WET_COLOUR, WET_ROUGHNESS
+
+from . import adze, clay
+from .surface import SPECULAR, TRANSLUCENCY, WET_COLOUR, WET_ROUGHNESS
+
+DRY_MIX = 0.75
+DRY_TARGET = 0.75
 
 CLAY = "red_dirt_mud_01"
 MUD = "brown_mud_02"
 BARK = "tree_bark_03"
 WOOD = "rough_wood"
 HULL = "adze"
-DRY_MIX = 0.75
-DRY_TARGET = 0.75
 
 
 def scan_path(out, key, kind):
@@ -32,7 +33,7 @@ def path(out, key, kind):
     return scan_path(out, key, kind)
 
 
-def prepare(out):
+def prepare(out, *, clay_tint=None):
     # Each Blender process reads the same prepared maps. An interrupted
     # write must not count as a completed bake.
     for source, key, maps, recipe, build in (
@@ -43,13 +44,14 @@ def prepare(out):
         inputs = [Path(recipe.__file__), *[scan_path(out, source, k) for k in maps]]
         if (
             stamp.is_file()
+            and (key != CLAY or stamp.read_text() == (str(clay_tint) if clay_tint else ""))
             and all(f.stat().st_mtime <= stamp.stat().st_mtime for f in inputs)
             and all(path(out, key, k).is_file() for k in maps)
         ):
             continue
         stamp.unlink(missing_ok=True)
-        build(out, lambda k, source=source: scan_path(out, source, k))
-        stamp.touch()
+        build(out, lambda k, source=source: scan_path(out, source, k), **({"tint": clay_tint} if key == CLAY else {}))
+        stamp.write_text(str(clay_tint) if key == CLAY and clay_tint else "")
 
 
 def relief(out, key):
@@ -89,11 +91,15 @@ def bark_colour(out):
     return dest
 
 
-def scan(tree, out, key):
+def scan(tree, out, key, smooth_bark=False):
     outputs = []
     for kind in ("diff", "nor_gl", "arm"):
         tex = tree.nodes.new("ShaderNodeTexImage")
-        source = bark_colour(out) if key == BARK and kind == "diff" else path(out, key, kind)
+        source = path(out, key, kind)
+        if key == BARK and smooth_bark and kind != "arm":
+            source = out / f"ceiba_{kind}.png"
+        elif key == BARK and kind == "diff":
+            source = bark_colour(out)
         tex.image = bpy.data.images.load(str(source), check_existing=True)
         if kind != "diff":
             tex.image.colorspace_settings.name = "Non-Color"
@@ -107,7 +113,7 @@ def channels(tree, color):
     return split.outputs
 
 
-def material(name, out=None, key=None, rough=0.7):
+def material(name, out=None, key=None, rough=0.7, *, lift_bounce=False, smooth_bark=False):
     mat = scene.flat(name, (1, 1, 1), rough)
     tree = mat.node_tree
     n, l = tree.nodes, tree.links
@@ -115,7 +121,7 @@ def material(name, out=None, key=None, rough=0.7):
     tint = attribute(tree, "tint")
     base = tint
     if key:
-        albedo, normal, arm = scan(tree, out, key)
+        albedo, normal, arm = scan(tree, out, key, smooth_bark)
         if key == CLAY:
             wet, mud, wear = channels(tree, attribute(tree, "wet"))[:3]
             other = scan(tree, out, MUD)
@@ -139,14 +145,15 @@ def material(name, out=None, key=None, rough=0.7):
             shader.inputs["Specular IOR Level"].default_value = 0.48
             # Wet, mud and wear remain separate from albedo in the GLB.
             base = mix(tree, base, mix(tree, base, (*WET_COLOUR, 1), 1, "MULTIPLY"), wet)
-            # Warm return from sunlit red clay beneath the eaves. Limit the
-            # lift to indirect diffuse paths. The bench gets the same sun,
-            # camera and sky and a dry base layer for its own lighting.
-            indirect = n.new("ShaderNodeLightPath").outputs["Is Diffuse Ray"]
-            bounced = mix(tree, base, (3.12, 2.58, 1.97, 1), 1, "MULTIPLY")
-            bounced.node.use_clamp = True
-            base = mix(tree, base, bounced, indirect)
-            base.node.name = "Clay bounce"
+            if lift_bounce:
+                # Warm return from sunlit red clay beneath the eaves. Limit the
+                # lift to indirect diffuse paths. The bench gets the same sun,
+                # camera and sky and a dry base layer for its own lighting.
+                indirect = n.new("ShaderNodeLightPath").outputs["Is Diffuse Ray"]
+                bounced = mix(tree, base, (3.12, 2.58, 1.97, 1), 1, "MULTIPLY")
+                bounced.node.use_clamp = True
+                base = mix(tree, base, bounced, indirect)
+                base.node.name = "Clay bounce"
             # Silt scatters light through the grains. Reserve strong Fresnel
             # reflections for the tiny flooded pockets and the creek itself.
             dull = n.new("ShaderNodeBsdfDiffuse")

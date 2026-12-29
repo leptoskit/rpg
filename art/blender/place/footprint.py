@@ -31,7 +31,7 @@ def texture_bytes(path):
         return total
 
 
-def measure(folder):
+def measure(folder, place, texture_count):
     from compression import zstd
 
     # One zstd stream per resource, as it would be served over HTTP. A
@@ -57,10 +57,10 @@ def measure(folder):
     common = {"look.json", look["terrain"], look["sky"]["file"]}
     reports = []
     for level in range(4):
-        file = f"landing_lod{level}.glb"
+        file = f"{place}_lod{level}.glb"
         doc, _ = gpu_textures.read(folder / file)
         textures = {image["uri"] for image in doc["images"]}
-        if not normals <= textures or len(textures) != 91:
+        if not normals <= textures or len(textures) != texture_count:
             raise ValueError(f"Missing tile or prop textures on level {level}")
         groups = {
             "ground": layers,

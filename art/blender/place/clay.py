@@ -43,7 +43,7 @@ def cracks(height):
     return edge.astype(np.float32)
 
 
-def compact(out, source):
+def compact(out, source, tint=None):
     def read(kind):
         return oiio.ImageBuf(str(source(kind))).get_pixels(oiio.FLOAT)
 
@@ -75,6 +75,8 @@ def compact(out, source):
     luminance = compressed.mean(2)
     for k, gain in enumerate((0.94, 1.055, 1.133)):
         compressed[:, :, k] = (0.74 * compressed[:, :, k] + 0.26 * luminance) * gain * (1 - 0.52 * cut)
+    if tint is not None:
+        compressed *= np.asarray(tint) / compressed.mean((0, 1))
     save("diff", compressed)
     del rgb, compressed
     normals = read("nor_gl")[:, :, :3]

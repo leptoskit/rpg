@@ -4,10 +4,10 @@ import math
 
 import layout as plan
 import numpy as np
-from geometry import Batch, unit
 from kit import srgb
-from materials import BARK, WOOD, material
-from shelter import pole, wrap
+from place.geometry import Batch, unit
+from place.materials import BARK, WOOD, material
+from place.palm import basket, pole, wrap
 
 UP = np.array([0.0, 0.0, 1.0])
 
@@ -172,27 +172,6 @@ def trap(out, level, rng):
     gate.tube([[-0.21, 0, 0.87], [0, 0.02, 1.19], [0.21, 0, 0.89]], 0.012, [1.71, 1.24, 0.91])
     gate.make("trap_door", reed).location = origin + [0, 1.284, 0]
     wall.make("trap", reed)
-
-
-def basket(b, at, radius, height, level, rng):
-    count = [30, 22, 16, 12][level]
-
-    def point(angle, t, delta):
-        radial = radius * (0.87 + 0.132 * math.sin(math.pi * 0.79 * t) + 0.023 * math.sin(angle * 3))
-        return at + unit(angle) * (radial + delta) + UP * (height * t + 0.007 * math.sin(angle * 2))
-
-    for a in np.arange(count) * 2 * math.pi / count:
-        b.tube([point(a, t, 0) for t in (0, 0.32, 0.69, 1)], 0.007, [1.23, 0.91, 0.59], 4)
-    rows = max(5, int(height / (0.014 + level * 0.008)))
-    for j, t in enumerate(np.linspace(0, 1, rows)):
-        p = [point(i * 2 * math.pi / count, t, (-1) ** (i + j) * 0.006) for i in range(count + 1)]
-        b.tube(
-            p,
-            (0.012 if j in (0, rows - 1) else 0.0069) + level * 0.002,
-            np.array([1.62, 1.08, 0.63]) * rng.uniform(0.68, 1.47),
-            5 if level == 0 else 3,
-        )
-    b.tube([at, at + UP * 0.016], radius * 0.90, [0.57, 0.44, 0.33], count)
 
 
 def build(out, level):

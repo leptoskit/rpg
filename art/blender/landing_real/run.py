@@ -1,62 +1,20 @@
 """Fetch pinned scans, build the set, make both comparison sheets. See art/readme.md."""
 
 import argparse
-import hashlib
 import json
 import os
 import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 import handover
 import sheets
 
 HERE = Path(__file__).resolve().parent
-MANIFEST = HERE.parents[2] / "assets/landing-scans.json"
-
-
-def scans(out):
-    library = json.loads(MANIFEST.read_text())["scans"]
-    root = out / "scans"
-    root.mkdir(parents=True, exist_ok=True)
-    for record in library.values():
-        if record["licence"] != "CC0-1.0":
-            raise ValueError("Unreviewed licence")
-        for entry in record["files"]:
-            url = entry["url"]
-            name = Path(url).name
-            folder = root / Path(name).stem
-            if not folder.exists():
-                with tempfile.TemporaryDirectory(dir=root) as tmp:
-                    saved = Path(tmp) / name
-                    subprocess.run(
-                        [
-                            "curl",
-                            "--fail",
-                            "--silent",
-                            "--show-error",
-                            "--max-time",
-                            "90",
-                            "--max-filesize",
-                            str(entry["bytes"]),
-                            url,
-                            "-o",
-                            saved,
-                        ],
-                        check=True,
-                        timeout=95,
-                    )
-                    check(saved, entry)
-                    folder.mkdir()
-                    saved.rename(folder / name)
-            check(folder / name, entry)
-
-
-def check(file, entry):
-    if file.stat().st_size != entry["bytes"] or hashlib.sha256(file.read_bytes()).hexdigest() != entry["sha256"]:
-        raise ValueError(f"Bad scan {file.name}")
+sys.path.insert(0, str(HERE.parent))
+from place.sources import scans, seal
+from place.surface import GROUND_RESPONSE
 
 
 def lock(out, shared, dad=False, web=False):
@@ -78,17 +36,7 @@ def lock(out, shared, dad=False, web=False):
         files.extend(sorted(out.glob(pattern)))
     if dad:
         files.append(out / "dad_with_paddle.glb")
-    for package, enabled in (("shared", shared), ("web", web)):
-        if not enabled:
-            continue
-        for pattern in ("*.glb", "*.json", "*.ktx2", "cycles_sky.exr"):
-            files.extend(sorted((out / package).glob(pattern)))
-    with (out / "locked.sha256").open("w") as manifest:
-        for file in files:
-            with file.open("rb") as f:
-                digest = hashlib.file_digest(f, "sha256").hexdigest()
-            manifest.write(f"{digest}  {file.relative_to(out).as_posix()}\n")
-    print("Locked", len(files), "files")
+    seal(out, files, shared, web)
 
 
 def main():
@@ -149,7 +97,7 @@ def main():
 
     if args.reuse_terrain:
         meta = json.loads((out / "ground.json").read_text())
-        if any(meta.get(k) != v for k, v in handover.GROUND_RESPONSE.items()):
+        if any(meta.get(k) != v for k, v in GROUND_RESPONSE.items()):
             raise ValueError("Ground material changed. Run without --reuse-terrain to rebake the roughness maps.")
         for key in [
             "dry_clay_arm.png",
@@ -181,13 +129,13 @@ def main():
             "shared.py", *(["--reuse-terrain"] if args.reuse_terrain else []), *(["--shared"] if args.shared else [])
         )
     if args.shared:
-        import footprint
+        from place import footprint
 
-        footprint.measure(out / "shared")
+        footprint.measure(out / "shared", "landing", 91)
     if args.web:
-        import web
+        from place import web as delivery
 
-        web.build(out)
+        delivery.build(out, "landing", 91)
         if args.bench:
             blender("web.py", "--bench", args.bench.resolve())
     lock(out, args.shared, bool(args.dad), args.web)

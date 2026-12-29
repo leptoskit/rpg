@@ -3,11 +3,12 @@
 import math
 
 import layout as plan
-import materials
 import numpy as np
 import scene
-from geometry import Batch, mesh, unit
 from kit import noise, smoothstep
+from place import materials
+from place.earth import press, tiles_mesh
+from place.geometry import Batch, unit
 
 
 def steps():
@@ -116,49 +117,6 @@ def layout(level):
     return xy, triangles
 
 
-def press(x, y, z):
-    depth = np.zeros_like(x)
-    for px, py, a, side, scale, force in PRINTS:
-        mask = (abs(x - px) < 0.19) & (abs(y - py) < 0.19)
-        u, v = (
-            np.column_stack([x[mask] - px, y[mask] - py]) @ np.array([unit(a)[:2], unit(a + np.pi / 2)[:2]]).T / scale
-        ).T
-        v *= side
-
-        # Heel, outside arch, forefoot and a fan of toes, big toe inboard.
-        def ellipse(cx, cy, rx, ry, u=u, v=v):
-            return np.hypot((u - cx) / rx, (v - cy) / ry)
-
-        d = np.minimum.reduce(
-            [
-                ellipse(-0.069, 0.004, 0.049, 0.033),
-                ellipse(-0.011, 0.019, 0.059, 0.016),
-                ellipse(0.033, 0, 0.044, 0.044),
-            ]
-        )
-        for i in range(5):
-            r = 0.0117 - i * 0.00151
-            d = np.minimum(d, ellipse(0.099 - 0.00125 * i * i, -0.037 + 0.022 * i, r * 1.08, r * 0.93))
-        broken = np.sin(219 * u + 31 * v) * np.cos(411 * v - 36 * u)
-        d += 0.079 * broken + 0.041 * np.sin(298 * v)
-        # The return wash takes the seaward lip. Pieces survive on the
-        # landward side where the foot has forced up drier clay.
-        p = np.column_stack([x[mask], y[mask], z[mask]])
-        squeeze = noise(p, 16, 926) + 0.16 * noise(p, 53, 927)
-        rim = smoothstep(-0.46, 0.27, squeeze + 0.34 * np.tanh(33 * v))
-        # A wider, lower ridge passes behind the ball of the foot. Only
-        # occasional grains hold together at the outer ends of the toes.
-        lip = np.exp(-(((d - 1.20 - 0.064 * squeeze) / (0.39 + 0.13 * squeeze)) ** 2))
-        rim *= (0.42 + 0.58 * smoothstep(-0.089, 0.048, u)) * smoothstep(0.101, 0.072, u)
-        if py > 23:
-            rim *= smoothstep(0.012, -0.031, x[mask] - px + 0.22 * (y[mask] - py))
-        depth[mask] += force * (
-            (0.010 + 0.005 * smoothstep(-0.015, -0.065, u)) * smoothstep(1.08, 0.56, d)
-            - rim * (0.0042 + 0.00072 * broken) * lip
-        )
-    return depth
-
-
 def tile_name(i, j):
     return "landing_ground" if (i, j) == (4, 2) else f"landing_ground_{i}_{j}"
 
@@ -182,7 +140,7 @@ class Bank:
             return height[-1 - j, i] - 0.5
 
         a, b = sample(self.dry), sample(self.wet)
-        depth = press(x, y, base) if prints else np.zeros_like(base)
+        depth = press(x, y, base, PRINTS) if prints else np.zeros_like(base)
         tide = smoothstep(-0.07, 1.15, x + ragged * 5 + 0.15 * (y - 5)) * smoothstep(2.15, 3.17, y)
         mud = np.maximum(tide * 0.87, smoothstep(-0.06, -0.39, base + ragged + (a - b) * 0.07))
         grit = noise(p, 24, 84)
@@ -231,26 +189,10 @@ class Bank:
         worn = np.maximum(plan.trodden(*xy.T), smoothstep(0.002, 0.014, depth))
         tint = np.ones(3)
         tint = np.broadcast_to(tint, (len(worn), 3))
-        mat = materials.material("laterite and mud", out, materials.CLAY)
+        mat = materials.material("laterite and mud", out, materials.CLAY, lift_bounce=True)
         points = np.column_stack([xy, z])
         wetness = np.column_stack([wet, mud, worn])
-        vectors = points[faces]
-        face_normals = np.cross(vectors[:, 1] - vectors[:, 0], vectors[:, 2] - vectors[:, 0])
-        normals = np.zeros_like(points)
-        for indices in faces.T:
-            np.add.at(normals, indices, face_normals)
-        normals /= np.linalg.norm(normals, axis=1, keepdims=True).clip(1e-12)
-        tiles = ((vectors[:, :, :2].mean(axis=1) + [18, 5]) // 4).astype(int)
-        for i in range(8):
-            for j in range(10):
-                tris = faces[(tiles[:, 0] == i) & (tiles[:, 1] == j)]
-                ids, local = np.unique(tris, return_inverse=True)
-                obj = mesh(tile_name(i, j), mat, points[ids], local.reshape(-1, 3), uv[ids], tint[ids], wetness[ids])
-                local_uv = (xy[ids] - [-18 + 4 * i, -5 + 4 * j]) / 4
-                tile = obj.data.uv_layers.new(name="tile")
-                tile.data.foreach_set("uv", local_uv[local.ravel()].astype(np.float32).ravel())
-                obj.data.uv_layers.active_index = 0
-                obj.data.normals_split_custom_set_from_vertices(normals[ids].tolist())
+        tiles_mesh(points, faces, uv, tint, wetness, mat, tile_name, (-18, -5), (8, 10))
         print("bank", len(faces), "triangles", flush=True)
         pools = Batch()
         for px, py, a, _, scale, force in PRINTS:

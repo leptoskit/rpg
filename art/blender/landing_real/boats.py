@@ -5,12 +5,12 @@ from math import radians
 import bpy
 import layout as L
 import numpy as np
-from geometry import Batch, link
-from geometry import colour as vertex_colour
 from kit import noise, smoothstep
-from materials import BARK, HULL, material
 from mathutils import Euler
-from shelter import cable, pole, wrap
+from place.geometry import Batch, link
+from place.geometry import colour as vertex_colour
+from place.materials import BARK, HULL, material
+from place.palm import cable, pole, wrap
 
 
 def profile(t, spec):
@@ -241,7 +241,7 @@ def mooring(stakes, line, x, y, tie, tip, rng, level):
 def caught_leaf():
     """Air held along the waterline of the newer canoe by a fallen blade."""
     import scene
-    from geometry import unit
+    from place.geometry import unit
 
     rng = np.random.default_rng(454)
     p = np.array([0.719, 23.792, L.WATER + 0.003])

@@ -4,8 +4,8 @@ from math import cos, radians, sin
 
 import landing
 import numpy as np
-from geometry import link
 from kit import noise, smoothstep
+from place.geometry import link
 from village import distance_to
 
 WATER, HIGH, REST = landing.WATER, landing.HIGH, landing.REST
