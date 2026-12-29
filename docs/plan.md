@@ -27,12 +27,20 @@ Quality before quantity: milestone 4 does not start until the owner is happy wit
 
 ## Starting targets
 
-To be confirmed or corrected by research, then measured in the shipped build.
+Corrected by [the graphics research](research/graphics.md), which says where each number comes from. None has been measured yet; the shipped build decides.
 
 | Target | Desktop | Mobile web |
 | --- | --- | --- |
-| Frame rate | 60 fps at 1440p on an M2 Max | 30 fps on a mid-range phone |
-| Download before play | 40 MB | 25 MB |
+| Device | MacBook Pro, M2 Max | Pixel 9a or iPhone 16e; floor, Galaxy A56 |
+| Frame rate | 60 fps | 30 fps |
+| Internal resolution | 2560×1440 | About 1280×720; 960×540 on the floor device |
+| GPU time per frame | 12 ms | 22 ms, so the phone stays cool |
+| Download before play | 40 MB | 20 MB |
+| Memory for the tab | 1.5 GB | 450 MB |
+| Draw calls, shadows included | 1,000 | 300 |
+| Triangles, shadows included | 1.2 million | 200,000 |
+
+How it should look is in [art-direction.md](art-direction.md).
 
 ## The engine
 
