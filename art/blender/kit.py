@@ -371,13 +371,15 @@ def bake(low, high, size, cage=0.06, ao_samples=64, ao_distance=0.5):
     return maps
 
 
-def _save(name, rgb, folder, color):
+def _save(name, rgb, folder, color, alpha=None):
     size = rgb.shape[0]
     if color:
         rgb = np.where(rgb <= 0.0031308, rgb * 12.92, 1.055 * np.maximum(rgb, 1e-6) ** (1 / 2.4) - 0.055)
-    image = bpy.data.images.new(name, size, size, is_data=not color)
+    image = bpy.data.images.new(name, size, size, alpha=alpha is not None, is_data=not color)
     rgba = np.ones((size, size, 4), dtype=np.float32)
     rgba[:, :, :3] = np.clip(rgb, 0, 1)
+    if alpha is not None:
+        rgba[:, :, 3] = np.clip(alpha, 0, 1)
     image.pixels.foreach_set(rgba.ravel())
     image.filepath_raw = os.path.join(folder, name + ".png")
     image.file_format = "PNG"
@@ -409,8 +411,11 @@ def load_maps(name, folder):
     return images
 
 
-def pbr_material(name, images):
-    """A glTF metallic-roughness material tinted by the vertex colours."""
+def pbr_material(name, images, cutout=False):
+    """A glTF metallic-roughness material tinted by the vertex colours.
+
+    With `cutout`, the colour's alpha cuts holes at one half.
+    """
     material = bpy.data.materials.new(name)
     material.use_nodes = True
     material.use_backface_culling = True
@@ -430,6 +435,12 @@ def pbr_material(name, images):
     links.new(texture("color"), multiply.inputs["A"])
     links.new(tint.outputs["Color"], multiply.inputs["B"])
     links.new(multiply.outputs["Result"], shader.inputs["Base Color"])
+    if cutout:
+        # The exporter reads a rounded alpha as MASK with a cutoff of 0.5.
+        cut = nodes.new("ShaderNodeMath")
+        cut.operation = "ROUND"
+        links.new(multiply.inputs["A"].links[0].from_node.outputs["Alpha"], cut.inputs[0])
+        links.new(cut.outputs[0], shader.inputs["Alpha"])
     normal = nodes.new("ShaderNodeNormalMap")
     links.new(texture("normal"), normal.inputs["Color"])
     links.new(normal.outputs["Normal"], shader.inputs["Normal"])
@@ -437,8 +448,11 @@ def pbr_material(name, images):
     links.new(texture("orm"), split.inputs[0])
     links.new(split.outputs["Green"], shader.inputs["Roughness"])
     links.new(split.outputs["Blue"], shader.inputs["Metallic"])
-    group = bpy.data.node_groups.new("glTF Material Output", "ShaderNodeTree")
-    group.interface.new_socket("Occlusion", socket_type="NodeSocketFloat")
+    # One group for every material: the exporter looks for it by name.
+    group = bpy.data.node_groups.get("glTF Material Output")
+    if group is None:
+        group = bpy.data.node_groups.new("glTF Material Output", "ShaderNodeTree")
+        group.interface.new_socket("Occlusion", socket_type="NodeSocketFloat")
     settings = nodes.new("ShaderNodeGroup")
     settings.node_tree = group
     links.new(split.outputs["Red"], settings.inputs["Occlusion"])

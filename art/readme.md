@@ -4,6 +4,12 @@ Models are written as code, in Blender's Python. These scripts write to `out/`, 
 
 | Script | Makes |
 | --- | --- |
+| `village_home.py` | Everything for the family home, from nothing to one contact sheet, in about two minutes |
+| `blender/surfaces.py` | The village's two shared 2048 sheets, `earth` and `palm`, and the tint and roughness that make each one wet |
+| `blender/painted_wall.py` | The family's painted wall in its two states |
+| `blender/village.py` | The kit of house parts, and `House`, which joins them |
+| `blender/home.py` | The family home, a second house and the kit laid out, at four levels of detail |
+| `blender/scene.py` | Pictures of them with a sun, a sky, a yard and two people for scale |
 | `blender/house.py` | A round earthen house with bundled thatch, two levels of detail, one 2048 texture set |
 | `blender/pot.py` | A coiled clay pot with a painted band, one 1024 texture set |
 | `blender/cannon.py` | The plain shape of a ship's gun, as input for `dress.py` |
@@ -13,10 +19,11 @@ Models are written as code, in Blender's Python. These scripts write to `out/`, 
 | `gpu_textures.py` | BC7 or ASTC textures that LeptosKit accepts |
 
 ```bash
+python3 art/village_home.py out/art/home --draft    # needs ImageMagick for the sheet; see the skill for the engine's pictures
 /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python-exit-code 1 \
     --python art/blender/house.py -- out/house
 ```
 
 Tested with Blender 5.1.1. The commands from here to a picture in the engine are in the [modelling-pipeline skill](../.agents/skills/modelling-pipeline/SKILL.md).
 
-The house was modelled before the village was set on the Nigerian coast, where rectangular, mud-plastered, palm-thatched houses are common. It proves the pipeline. It is not a design for the village.
+The round house was modelled before the village was set on the Nigerian coast, where rectangular, mud-plastered, palm-thatched houses are common. It proves the pipeline. It is not a design for the village.

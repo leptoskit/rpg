@@ -78,6 +78,13 @@ def main():
         image["mimeType"] = "image/ktx2"
     for texture in document.get("textures", []):
         texture["extensions"] = {"KHR_texture_basisu": {"source": texture.pop("source")}}
+    for material in document.get("materials", []):
+        if material.get("alphaMode", "OPAQUE") != "OPAQUE":
+            # gltfpack cannot see alpha inside KTX2, and makes the material
+            # opaque unless its colour factor is a little transparent as well.
+            surface = material.setdefault("pbrMetallicRoughness", {})
+            red, green, blue, alpha = surface.get("baseColorFactor", [1, 1, 1, 1])
+            surface["baseColorFactor"] = [red, green, blue, min(alpha, 0.999)]
     for key in ("extensionsUsed", "extensionsRequired"):
         document[key] = sorted({*document.get(key, []), "KHR_texture_basisu"})
 
