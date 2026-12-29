@@ -24,3 +24,19 @@ Read [docs/brief.md](docs/brief.md) and [docs/plan.md](docs/plan.md) first. This
 - Return evidence: the commands you ran with their real output, the changed paths, and links to any renders. Say what you did not check.
 - Project skills live in `.agents/skills` (`.claude/skills` points there). Read the relevant one before modelling, texturing, lighting or sourcing.
 - Run `cargo` through `mbx`. Lint and format what you touch. Full CI is not required yet.
+
+## The simulation
+
+`crates/rpg_core` is the game with no graphics, `crates/rpg_cli` is the `rpg` command, and `content/` is the village, the cast, the quests and the scenarios. A line or a landmark changes there, with nothing to compile.
+
+```sh
+mbx build --release -p rpg_cli      # target/release/rpg
+rpg check                           # after any change to content/
+rpg autoplay --all                  # Quest 1 can still be finished, on every branch
+mbx fmt --check
+mbx clippy --workspace --all-targets -- -D warnings
+mbx test --workspace
+mbx check -p rpg_core --target wasm32-unknown-unknown
+```
+
+Read the [scenario-testing skill](.agents/skills/scenario-testing/SKILL.md) before you set up or check a situation, and [the command's README](crates/rpg_cli/README.md) for the rest. Nothing in `rpg_core` may read a clock, a file or a random source: its `clippy.toml` says what is refused, and why.

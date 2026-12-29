@@ -1,0 +1,287 @@
+//! A moment of the game in a file. A saved game is one of these too.
+
+use std::collections::BTreeSet;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::content::{Problem, Problems};
+use crate::{Action, Content, Event, HERO, Happened, Heading, Plants, State};
+
+/// The version of the format this crate reads and writes. Raise it when an old
+/// file would be misread, and teach [`Scenario::parse`] to bring old ones up.
+pub const VERSION: u32 = 1;
+
+/// What is in a scenario file.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Scenario {
+    /// The version of the format.
+    pub version: u32,
+    /// A few words for a list.
+    pub title: String,
+    /// What it is good for.
+    #[serde(default)]
+    pub about: String,
+    /// The moment itself.
+    pub state: State,
+    /// How it got here since it was started. Not part of the state's hash.
+    #[serde(default)]
+    pub history: History,
+}
+
+/// What was done and what came of it, since a scenario was started.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct History {
+    /// What the player did.
+    pub actions: Vec<Recorded>,
+    /// What happened.
+    pub events: Vec<Happened>,
+}
+
+/// An action, and the tick it was done on.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Recorded {
+    /// The tick.
+    pub tick: u64,
+    /// The action.
+    #[serde(rename = "do")]
+    pub action: Action,
+}
+
+/// Enough to do it all again: play this from the same scenario and you get the
+/// same state.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Recording {
+    /// The tick to stop at.
+    pub until_tick: u64,
+    /// What to do, in order.
+    pub actions: Vec<Recorded>,
+}
+
+impl Scenario {
+    /// Reads and checks a scenario.
+    ///
+    /// `file` is only used in error messages.
+    ///
+    /// # Errors
+    ///
+    /// Every problem found, each with the file and the id it is about.
+    pub fn parse(file: &str, text: &str, content: &Content) -> Result<Self, Problems> {
+        let problem =
+            |at: Option<&str>, problem: String| Problem { file: file.to_owned(), at: at.map(str::to_owned), problem };
+        let one = |text: String| Problems(vec![problem(None, text)]);
+
+        let mut json: Value = serde_json::from_str(text).map_err(|error| one(error.to_string()))?;
+        let version = json.get("version").and_then(Value::as_u64);
+
+        if version != Some(u64::from(VERSION)) {
+            let found = version.map_or("has no version".to_owned(), |found| format!("is version {found}"));
+
+            return Err(one(format!("this file {found}, and this build reads version {VERSION}")));
+        }
+
+        find_named_spots(&mut json, content).map_err(|(who, text)| Problems(vec![problem(Some(&who), text)]))?;
+
+        let mut scenario: Self = serde_json::from_value(json).map_err(|error| one(error.to_string()))?;
+        let problems: Vec<Problem> =
+            scenario.state.check(content).into_iter().map(|(at, text)| problem(Some(&at), text)).collect();
+
+        if !problems.is_empty() {
+            return Err(Problems(problems));
+        }
+
+        scenario.state.fill_in(content);
+
+        Ok(scenario)
+    }
+
+    /// The file for this moment.
+    ///
+    /// # Panics
+    ///
+    /// Never: a scenario is plain data, and plain data always has a JSON form.
+    #[must_use]
+    pub fn to_json(&self) -> String {
+        serde_json::to_string_pretty(self).expect("a scenario is plain data")
+    }
+
+    /// Moves on by one tick, and writes down what was done and what happened.
+    pub fn step(&mut self, content: &Content, action: Option<&Action>) -> Vec<Event> {
+        let tick = self.state.tick;
+        let events = self.state.step(content, action.map_or(&[], std::slice::from_ref));
+
+        self.history.actions.extend(action.map(|action| Recorded { tick, action: action.clone() }));
+        self.history.events.extend(events.iter().map(|event| Happened { tick, event: event.clone() }));
+
+        events
+    }
+
+    /// What to replay to get here again.
+    #[must_use]
+    pub fn recording(&self) -> Recording {
+        Recording { until_tick: self.state.tick, actions: self.history.actions.clone() }
+    }
+
+    /// Does everything in a recording, each action on its own tick.
+    ///
+    /// # Errors
+    ///
+    /// Stops at the first action that is refused, or that is in the past: the
+    /// recording was not made from this scenario, or the content has changed.
+    pub fn replay(&mut self, content: &Content, recording: &Recording) -> Result<(), String> {
+        let mut actions = recording.actions.iter().peekable();
+
+        while self.state.tick < recording.until_tick {
+            let tick = self.state.tick;
+            let action = actions.next_if(|next| next.tick <= tick);
+
+            if let Some(late) = action.filter(|action| action.tick < tick) {
+                return Err(format!("tick {}: \"{}\" should already have been done", late.tick, late.action));
+            }
+
+            let events = self.step(content, action.map(|recorded| &recorded.action));
+
+            if let Some(Event::Refused { action, why }) = events.first() {
+                return Err(format!("tick {tick}: \"{action}\" was refused: {why}"));
+            }
+        }
+
+        match actions.next() {
+            Some(left) => Err(format!("tick {}: \"{}\" comes after the end of the recording", left.tick, left.action)),
+            None => Ok(()),
+        }
+    }
+}
+
+/// Lets a scenario say `"at": "spring_edge"` in place of numbers, so that it
+/// still makes sense after a writer moves the spring.
+fn find_named_spots(json: &mut Value, content: &Content) -> Result<(), (String, String)> {
+    let place = json.pointer("/state/place").and_then(Value::as_str).and_then(|id| content.places.get(id));
+    let cast = json.pointer_mut("/state/cast").and_then(Value::as_object_mut);
+
+    let (Some(place), Some(cast)) = (place, cast) else {
+        return Ok(());
+    };
+
+    for (who, person) in cast {
+        let Some(at) = person.get_mut("at") else {
+            continue;
+        };
+
+        let Some(name) = at.as_str() else {
+            continue;
+        };
+
+        let Some(spot) = place.spots.get(name) else {
+            return Err((who.clone(), format!("there is no spot or landmark called \"{name}\"")));
+        };
+
+        *at = serde_json::json!(<[f64; 3]>::from(spot.at));
+    }
+
+    Ok(())
+}
+
+impl State {
+    /// Adds what a hand-written scenario may leave out.
+    fn fill_in(&mut self, content: &Content) {
+        for (id, patch) in &content.place(self).patches {
+            self.plants.entry(id.clone()).or_insert_with(|| Plants::open(patch.leaves.len()));
+        }
+
+        let whole = self.now_playing(content).map_or(0, |(scene, at)| scene.beats[at].ticks());
+
+        if let Some(playing) = self.scene.as_mut().filter(|playing| playing.ticks_left == 0) {
+            playing.ticks_left = whole;
+        }
+
+        // So that they are already looking where the file says, before the first
+        // tick. In a saved game they are, and this changes nothing.
+        self.turn_heads(content);
+    }
+
+    /// Everything here that the content does not know, with what it is about.
+    fn check(&self, content: &Content) -> Vec<(String, String)> {
+        let mut problems = Vec::new();
+        let mut check = |at: &str, result: Result<(), String>| {
+            problems.extend(result.err().map(|problem| (at.to_owned(), problem)));
+        };
+
+        let Some(place) = content.places.get(&self.place) else {
+            check("place", Err(format!("there is no map called \"{}\"", self.place)));
+            return problems;
+        };
+
+        if !self.cast.contains_key(HERO) {
+            check("cast", Err(format!("there is no \"{HERO}\", so there is nobody to play")));
+        }
+
+        for (who, person) in &self.cast {
+            check(who, content.check_person(who));
+
+            let headings = [person.look.as_ref(), person.going.as_ref().map(|going| &going.heading)];
+
+            for heading in headings.into_iter().flatten() {
+                if let Heading::Toward(id) = heading {
+                    check(who, content.check_findable(id));
+                }
+            }
+
+            for carried in &person.carrying {
+                check(who, content.check_item(&carried.item));
+            }
+
+            let route = person.order.iter().flat_map(|order| &order.route);
+
+            for spot in route.chain(&person.grazes_at) {
+                check(who, content.check_spot(spot));
+            }
+
+            if let Some(wall) = place.obstacles.iter().find(|obstacle| obstacle.shape.contains(person.at)) {
+                check(who, Err(format!("is standing inside {}", wall.name)));
+            }
+        }
+
+        for (id, plants) in &self.plants {
+            let growing = place.patches.get(id).map(|patch| patch.leaves.len());
+
+            if growing != Some(plants.leaves.len()) {
+                let grows = growing.map_or("there is no such patch".to_owned(), |count| format!("the map has {count}"));
+                check(id, Err(format!("has {} leaves here, but {grows}", plants.leaves.len())));
+            }
+        }
+
+        for (quest, step) in &self.quests {
+            check(quest, content.check_step(quest, step));
+        }
+
+        check_all(&self.flags, |flag| content.check_flag(flag), &mut check);
+        check_all(&self.scenes_done, |scene| content.check_scene(scene), &mut check);
+
+        if let Some(playing) = &self.scene {
+            let is_lost = content.scene(&playing.scene).is_some_and(|scene| scene.find(&playing.at).is_none());
+
+            check(&playing.scene, content.check_scene(&playing.scene));
+
+            if is_lost {
+                check(&playing.scene, Err(format!("has no line or choice called \"{}\"", playing.at)));
+            }
+        }
+
+        problems
+    }
+}
+
+fn check_all(
+    ids: &BTreeSet<String>,
+    is_known: impl Fn(&str) -> Result<(), String>,
+    check: &mut impl FnMut(&str, Result<(), String>),
+) {
+    for id in ids {
+        check(id, is_known(id));
+    }
+}

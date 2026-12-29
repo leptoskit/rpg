@@ -1,0 +1,41 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+license = "Apache-2.0"
+repository = "https://github.com/leptoskit/rpg"
+publish = false
+
+[workspace.dependencies]
+rpg_core = { path = "crates/rpg_core" }
+
+clap = { version = "4.6.10", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
+serde = { version = "1.0.230", features = ["derive"] }
+# Without `float_roundtrip`, a saved position can come back a hair away from
+# where it was, and then the same game has two hashes.
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
+toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+# Each of these has caught a real mistake somewhere: a truncated number, a
+# forgotten debug line, a panic where an error belonged.
+cast_possible_truncation = "warn"
+cast_sign_loss = "warn"
+dbg_macro = "warn"
+semicolon_if_nothing_returned = "warn"
+todo = "warn"
+unwrap_used = "warn"
+
+# The tests play whole games, and take minutes without this.
+[profile.dev.package.rpg_core]
+opt-level = 1

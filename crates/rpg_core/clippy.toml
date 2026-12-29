@@ -1,0 +1,32 @@
+# The simulation must give the same bits on every machine. These do not, or
+# would let the outside world in. See the top of src/lib.rs.
+
+disallowed-types = [
+  { path = "std::collections::HashMap", reason = "its order changes from run to run. Use BTreeMap" },
+  { path = "std::collections::HashSet", reason = "its order changes from run to run. Use BTreeSet" },
+  { path = "std::time::Instant", reason = "the simulation has no clock. Count ticks" },
+  { path = "std::time::SystemTime", reason = "the simulation has no clock. Count ticks" },
+]
+
+disallowed-methods = [
+  { path = "f64::sin", reason = "differs between platforms" },
+  { path = "f64::cos", reason = "differs between platforms" },
+  { path = "f64::tan", reason = "differs between platforms" },
+  { path = "f64::sin_cos", reason = "differs between platforms" },
+  { path = "f64::asin", reason = "differs between platforms" },
+  { path = "f64::acos", reason = "differs between platforms" },
+  { path = "f64::atan", reason = "differs between platforms" },
+  { path = "f64::atan2", reason = "differs between platforms" },
+  { path = "f64::exp", reason = "differs between platforms" },
+  { path = "f64::ln", reason = "differs between platforms" },
+  { path = "f64::log", reason = "differs between platforms" },
+  { path = "f64::log2", reason = "differs between platforms" },
+  { path = "f64::log10", reason = "differs between platforms" },
+  { path = "f64::powf", reason = "differs between platforms" },
+  { path = "f64::powi", reason = "differs between platforms. Multiply" },
+  { path = "f64::cbrt", reason = "differs between platforms" },
+  { path = "f64::hypot", reason = "differs between platforms. Use sqrt" },
+  { path = "std::fs::read", reason = "the simulation opens no files. Take the text" },
+  { path = "std::fs::read_to_string", reason = "the simulation opens no files. Take the text" },
+  { path = "std::thread::spawn", reason = "the simulation has no threads" },
+]

@@ -1,0 +1,51 @@
+//! What happened. Sound, pictures and tests listen to these.
+
+use serde::{Deserialize, Serialize};
+
+/// One thing that happened during a tick.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "event", rename_all = "snake_case")]
+#[expect(missing_docs, reason = "the variants say it, and every field is an id from the content")]
+pub enum Event {
+    /// The player asked for something that cannot be done now.
+    Refused { action: String, why: String },
+    /// Somebody began to speak.
+    Said { line: String, who: String },
+    /// A scene began.
+    SceneStarted { scene: String },
+    /// A scene ran to its end, and will not play again.
+    SceneEnded { scene: String },
+    /// A scene stopped half-way because its conditions stopped being true. It
+    /// starts again when they are.
+    SceneBroken { scene: String },
+    /// The player has to pick one of these.
+    ChoiceOffered { choice: String, prompt: String, options: Vec<String> },
+    /// The player picked.
+    Chose { choice: String, picked: String },
+    /// A quest reached a step.
+    QuestStep { quest: String, step: String },
+    /// The world will remember this.
+    Remembered { flag: String },
+    /// The boy has something new in his hands.
+    Gained { item: String },
+    /// The boy no longer has it.
+    Lost { item: String },
+    /// Something fast came near, and the shy leaves folded.
+    LeavesShut { plant: String, by: String },
+    /// One shy leaf opened again.
+    LeafOpened { plant: String },
+    /// Somebody was given something to do.
+    Ordered { who: String, doing: String, why: String },
+    /// Somebody got where they were going.
+    Arrived { who: String, at: String },
+}
+
+/// An event, and the tick it happened on.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Happened {
+    /// The tick.
+    pub tick: u64,
+    /// The event.
+    #[serde(flatten)]
+    pub event: Event,
+}

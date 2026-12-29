@@ -1,0 +1,305 @@
+# Esuk Eyo, "the Landing". The map and its reasons are in docs/story/world.md.
+#
+# Metres. x runs east, y runs north, z runs up, and (0, 0) is the south-west corner.
+# Every id must be unique across the whole content folder.
+
+name = "Esuk Eyo"
+size = [200, 200]
+
+# --- The eleven landmarks. `radius` is how close counts as being there. ---
+
+[[landmark]]
+id = "landing"
+number = 1
+name = "the Landing"
+at = [32, 92]
+radius = 8
+
+[[landmark]]
+id = "square"
+number = 2
+name = "the Square"
+at = [100, 100]
+radius = 15
+
+[[landmark]]
+id = "shed"
+number = 3
+name = "the Meeting Shed"
+at = [100, 124]
+radius = 9
+
+[[landmark]]
+id = "home"
+number = 4
+name = "Home"
+at = [70, 126]
+radius = 12
+
+[[landmark]]
+id = "etebom_house"
+number = 5
+name = "Etebom's house"
+at = [130, 122]
+radius = 6
+
+[[landmark]]
+id = "market"
+number = 6
+name = "the Market"
+at = [95, 62]
+radius = 12
+
+[[landmark]]
+id = "smoke_houses"
+number = 7
+name = "the Smoke Houses"
+at = [58, 58]
+radius = 8
+
+[[landmark]]
+id = "spring"
+number = 8
+name = "the Spring"
+at = [152, 158]
+radius = 8
+
+[[landmark]]
+id = "farm_edge"
+number = 9
+name = "the Farm Edge"
+at = [100, 182]
+radius = 12
+
+[[landmark]]
+id = "quiet_grove"
+number = 10
+name = "the Quiet Grove"
+at = [182, 125]
+radius = 10
+
+[[landmark]]
+id = "old_canoe"
+number = 11
+name = "the Old Canoe"
+at = [160, 42]
+radius = 4
+
+# --- Smaller spots that people walk to. ---
+
+[[spot]]
+id = "by_the_board"
+name = "the ground by the board"
+at = [91.9, 124]
+
+[[spot]]
+id = "shed_step"
+name = "the west step of the Shed"
+at = [93, 124]
+
+[[spot]]
+id = "etebom_seat"
+name = "Etebom's end of the step"
+at = [93.2, 125.2]
+
+[[spot]]
+id = "nkoyo_seat"
+name = "Mma Nkoyo's end of the step"
+at = [93.2, 122.8]
+
+[[spot]]
+id = "goat_corner"
+name = "the scraps by the Shed"
+at = [88, 120.5]
+
+[[spot]]
+id = "shed_corner"
+name = "the corner of the Shed"
+at = [91.5, 130]
+
+[[spot]]
+id = "shed_back"
+name = "the shade behind the Shed"
+at = [100, 134]
+
+[[spot]]
+id = "shed_turn"
+name = "the turn by Mma Nkoyo's house"
+at = [112, 135]
+
+[[spot]]
+id = "path_bend"
+name = "the bend in the spring path"
+at = [128, 147]
+
+[[spot]]
+id = "spring_edge"
+name = "the end of the spring path"
+at = [143, 152]
+
+[[spot]]
+id = "fern_bank"
+name = "the fern bank"
+at = [150, 147]
+
+[[spot]]
+id = "through_the_leaves"
+name = "the middle of the shy leaves"
+at = [148.4, 154.2]
+
+[[spot]]
+id = "far_bank"
+name = "the far bank of the Spring"
+at = [144, 163]
+
+[[spot]]
+id = "south_of_shed"
+name = "the south side of the Shed"
+at = [92, 117.5]
+
+[[spot]]
+id = "road_to_etebom"
+name = "the path to Etebom's house"
+at = [107, 117]
+
+[[spot]]
+id = "etebom_step"
+name = "Etebom's own step"
+at = [125, 121]
+
+[[spot]]
+id = "west_wall"
+name = "the west wall of Home"
+at = [60, 126]
+
+# --- Paths join spots. The map draws them, and the automatic player follows them. ---
+
+[[path]]
+id = "shed_to_spring"
+spots = ["by_the_board", "shed_corner", "shed_turn", "path_bend", "spring_edge"]
+
+[[path]]
+id = "shed_to_etebom"
+spots = ["south_of_shed", "road_to_etebom", "etebom_step"]
+
+# --- Things worth looking at. ---
+
+[[thing]]
+id = "board"
+name = "the game board"
+at = [93, 124, 0.4]
+
+[[thing]]
+id = "pit_near"
+name = "the pit nearest Mma Nkoyo"
+at = [93, 123.7, 0.4]
+
+[[thing]]
+id = "pit_big"
+name = "the big pit, heavy with seeds"
+at = [93, 123.85, 0.4]
+
+[[thing]]
+id = "pit_far"
+name = "the pit nearest Etebom"
+at = [93, 124.3, 0.4]
+
+[[thing]]
+id = "pit_good"
+name = "the one good pit"
+at = [93, 124.15, 0.4]
+
+# --- Shy leaves. The rules for how they fold are in crates/rpg_core/src/shy.rs. ---
+
+[[patch]]
+id = "leaf_patch"
+name = "the shy leaves"
+gives = "shy_leaf"
+prompt = "Lift one."
+take_when = ["quest q1 fetch"]
+leaves = [
+  [147.6, 154.2],
+  [148.2, 153.6],
+  [148.8, 154.4],
+  [148.3, 155.0],
+  [149.3, 153.7],
+  [147.9, 154.7],
+]
+
+# --- What a body cannot walk through. box = [west, south, east, north], circle = [x, y, radius]. ---
+
+[[obstacle]]
+name = "the creek"
+box = [0, 0, 28, 200]
+water = true
+
+[[obstacle]]
+name = "the mangrove"
+box = [28, 0, 64, 30]
+water = true
+
+[[obstacle]]
+name = "the river mouth"
+box = [64, 0, 176, 22]
+water = true
+
+[[obstacle]]
+name = "the pool"
+circle = [152, 158, 2.5]
+water = true
+
+[[obstacle]]
+name = "the great tree"
+circle = [100, 100, 3.5]
+
+[[obstacle]]
+name = "the Meeting Shed"
+box = [94, 120, 106, 128]
+
+[[obstacle]]
+name = "Home"
+box = [61, 119, 79, 133]
+
+[[obstacle]]
+name = "Etebom's house"
+box = [126, 118.5, 134, 125.5]
+
+[[obstacle]]
+name = "Mma Nkoyo's house"
+box = [108, 142.5, 116, 149.5]
+
+[[obstacle]]
+name = "Mma Adiaha's house"
+box = [118, 66.5, 126, 73.5]
+
+[[obstacle]]
+name = "Uko's house"
+box = [57, 96, 67, 104]
+
+[[obstacle]]
+name = "Efiong's house"
+box = [41, 79.5, 47, 84.5]
+
+[[obstacle]]
+name = "a smoke house"
+box = [52, 60, 56, 64]
+
+[[obstacle]]
+name = "a smoke house"
+box = [60, 60, 64, 64]
+
+[[obstacle]]
+name = "a smoke house"
+box = [52, 52, 56, 56]
+
+[[obstacle]]
+name = "a smoke house"
+box = [60, 52, 64, 56]
+
+[[obstacle]]
+name = "the Quiet Grove"
+circle = [182, 125, 8]
+
+[[obstacle]]
+name = "the Old Canoe"
+box = [156, 41, 164, 43]
