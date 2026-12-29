@@ -449,6 +449,46 @@ rigged = true
 animated = true
 notes = "Optical markers at 120 Hz: eight children and nine adults. Walk, jog, run, skip, jump, hopscotch, kick, throw, punch. The children's walks were checked and are good. The record gives no sex or age for each child. What we use is pinned in art/motion/sources.toml."
 
+[[asset]]
+id = "notre-dame-non-cyclic"
+name = "Whole-body optical marker and ground reaction force data of healthy humans performing non-cyclic activities"
+author = "Mohsen Alizadeh Noghani, Sebastian Green and Edgar Bolivar Nieto"
+source_url = "https://doi.org/10.7274/28689221.v1"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "source-record"
+credit = "\"Whole-body optical marker and ground reaction force data of healthy humans performing non-cyclic activities\" by Alizadeh Noghani, Green and Bolivar Nieto, CC BY 4.0, https://doi.org/10.7274/28689221.v1. Cropped, cleaned and retargeted."
+format = ["C3D"]
+category = "animation"
+restyle = "none"
+use = "ship"
+priority = "village-slice"
+size_mb = 1000
+size_note = "ten people at about 100 MB each; art/motion/fetch.py takes single files"
+rigged = true
+animated = true
+notes = "57 skin markers at 200 Hz. Sit down, get up, pick up, tie a shoe, squat, turn. The markers of the still take fill in those the others lack. The floor of the room is 2.7 degrees off level. What we use is pinned in art/motion/sources.toml."
+
+[[asset]]
+id = "osu-accad-open-motion"
+name = "Open Motion Data"
+author = "Advanced Computing Center for the Arts and Design, The Ohio State University"
+source_url = "https://accad.osu.edu/research/motion-lab/system-data"
+licence = "CC-BY-3.0"
+licence_url = "https://creativecommons.org/licenses/by/3.0/"
+licence_evidence = "source-record"
+credit = "\"Open Motion Data\" by the Advanced Computing Center for the Arts and Design, The Ohio State University, CC BY 3.0, https://accad.osu.edu/research/motion-lab/system-data. Cropped, cleaned and retargeted."
+format = ["BVH", "C3D", "FBX"]
+category = "animation"
+restyle = "none"
+use = "ship"
+priority = "village-slice"
+size_mb = 16
+size_note = "the three zips of BVH files; art/motion/fetch.py takes single files"
+rigged = true
+animated = true
+notes = "Three adults, mostly 30 frames a second. Crouch, lift and carry a box, turns, wait, sway. Two of the three rigs rest at odd angles. What we use is pinned in art/motion/sources.toml."
+
 # ---- Nigerian coast: plants ------------------------------------------------
 
 [[asset]]

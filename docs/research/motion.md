@@ -81,6 +81,9 @@ One 64-bone skeleton carried the same clip on the adult and the eight-year-old. 
 | --- | --- | --- |
 | **RoboMoCap** | CC BY 4.0, card of 8 Dec 2026 | 197 hours of adults in shoes. Starts, stops, turns; loads on head, shoulder and hip; water; sitting on the floor; handovers; carrying together; stumbles; punches. No children, hugs, weapons or fingers |
 | **Kinder-Gator 2.0** | CC BY 4.0, 11 Oct 2020 | Eight children of 5–10 and nine adults. Walk, run, jump, throw, punch, kick |
+| **[Notre Dame, non-cyclic activities](https://doi.org/10.7274/28689221.v1)** | CC BY 4.0, 2025 | Ten adults, 57 markers at 200 Hz. Sit down, get up, pick up, tie a shoe, squat, look behind, turn, foot on a chair |
+| **[Ohio State, Open Motion Data](https://accad.osu.edu/research/motion-lab/system-data)** | CC BY 3.0 | Three adults. Crouch, lift a box, carry it while they walk or run, turns of 45°, 90° and 135°, wait, sway |
+| **[Cornell, bimanual handovers](https://doi.org/10.5281/zenodo.7767535)** | CC BY 4.0, 2023 | Pairs of adults who give and take with one or two hands. Upper bodies only |
 | **[100STYLE](https://zenodo.org/records/8127870)** | CC BY 4.0, 4 May 2022 | One actor walking 100 ways, old age included |
 | Quaternius, Mesh2Motion | CC0, in the [asset survey](assets.md#everyday-animation) | Stylised. Blocking out, and some weapons |
 

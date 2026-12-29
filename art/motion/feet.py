@@ -67,7 +67,7 @@ def flat_turn(source, side, joint):
     toe_speed = np.linalg.norm(np.gradient(toe, source.step, axis=0), axis=1)
     still = (speed < 0.12) & (toe_speed < 0.12) & (height < np.quantile(height, 0.5))
     if still.sum() < 5:
-        still = speed < np.quantile(speed, 0.08)
+        still = speed <= np.quantile(speed, 0.08)
     free = about_y(-yaw(turn[still])) @ turn[still]
     return mean_turn(free)
 

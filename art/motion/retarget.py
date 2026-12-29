@@ -71,13 +71,15 @@ class Source:
         return self.turn[:, self.names.index(name)]
 
     def cut(self, times):
-        """The take at `times`, in seconds."""
+        """The take at `times`, in seconds. Before and after it, its ends hold still."""
+        step = times[1] - times[0]
+        times = np.clip(times, 0, (len(self.at) - 1) * self.step)
         clock = np.arange(len(self.at)) * self.step
         i = np.clip((times / self.step).astype(int), 0, len(clock) - 2)
         t = (times / self.step - i)[:, None]
         at = self.at[i] * (1 - t[..., None]) + self.at[i + 1] * t[..., None]
         turn = mix(self.turn[i], self.turn[i + 1], np.repeat(t, self.at.shape[1], 1))
-        return Source(self.names, at, turn, times[1] - times[0])
+        return Source(self.names, at, turn, step)
 
     def moved(self, turn, place):
         """Turned about +Y and shifted, frame by frame."""
@@ -118,13 +120,27 @@ def cycle(source, start, end, frames, settle, upper):
     return Source(source.names, at, turn, step), travel
 
 
+def again(source, start, end, frames, settle):
+    """A loop on one spot, its end turned into what came before the start."""
+    clock = np.arange(frames) / frames
+    now = source.cut(start + clock * (end - start))
+    before = source.cut(start + (clock - 1) * (end - start))
+    w = np.repeat(smooth((clock[:, None] - 1 + settle) / settle), len(source.names), 1)
+    at = now.at + (before.at - now.at) * w[..., None]
+    loop = Source(source.names, at, mix(now.turn, before.turn, w), now.step)
+    face = np.unwrap(yaw(loop.turns("Hips"))).mean()
+    turn = np.repeat(about_y(np.array(-face))[None], frames, 0)
+    place = -(turn[0] @ (loop["Hips"].mean(0) * [1, 0, 1]))
+    return loop.moved(turn, np.repeat(place[None], frames, 0))
+
+
 def stretch(source, start, end, frames, pad, ahead):
     """A piece of a take that is not a loop, set down at the origin.
 
     `ahead` says what points along +Z: "travel" is the way it goes from start
     to end, "mean" the way the hips look on average, and "face" the way they
-    look at the start. `pad` more frames on each side give the feet something to
-    come from and go to.
+    look at the start. A number is the heading in the room, in degrees. `pad`
+    more frames on each side give the feet something to come from and go to.
     """
     step = (end - start) / frames
     piece = source.cut(start + (np.arange(frames + 2 * pad + 1) - pad) * step)
@@ -132,6 +148,8 @@ def stretch(source, start, end, frames, pad, ahead):
     if ahead == "travel":
         way = hips[pad + frames] - hips[pad]
         heading = np.arctan2(way[0], way[2])
+    elif not isinstance(ahead, str):
+        heading = np.radians(ahead)
     else:
         face = np.unwrap(yaw(piece.turns("Hips")[pad : pad + frames]))
         heading = face.mean() if ahead == "mean" else face[0]
@@ -321,14 +339,14 @@ def rest_hands(body, turns, free, kept=0.35):
     return turns
 
 
-def curl(body, turn, amount, gather=0.9):
+def curl(body, turn, amounts, gather=0.9):
     """Fingers bent toward the palm and drawn together.
 
-    `amount` is 0 for the bind pose and 1 for a fist, per frame or fixed.
+    `amounts` is 0 for the bind pose and 1 for a fist, for each hand and frame.
     """
-    amount = np.broadcast_to(np.asarray(amount, float), (len(turn),))
     most = np.radians([74, 88, 52])
     for s in SIDES:
+        amount = amounts[s]
         hand = body.index["hand_" + s]
         along, palm, across = palm_of(body, s)
         axis = np.cross(along, palm)

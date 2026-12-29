@@ -3,9 +3,11 @@
 
 [set.child]
 body = "fit07/boy_L0.glb"
+seat = 0.30 # metres: the top of what they sit on
 
 [set.adult]
 body = "dad_L0.glb"
+seat = 0.41
 
 [who.child008]
 # They only stand still with their arms raised, so `stand` gives the height of
@@ -94,3 +96,115 @@ start = 5.85
 end = 7.35
 turn = -180
 quick = 0.6 # a foot that swivels is slow, so let go of it sooner
+
+[who.accad_male1]
+stand = "accad/Male1/Male1_A7_Crouch.bvh"
+still = [0.0, 0.4]
+squared = [0.0, 0.4] # his joints rest at odd angles: this is where he stands straight
+arms_in = 4.0
+credit = "Open Motion Data by the Advanced Computing Center for the Arts and Design, The Ohio State University, https://accad.osu.edu/research/motion-lab/system-data, CC BY 3.0, https://creativecommons.org/licenses/by/3.0/, cropped, cleaned and retargeted"
+
+[[clip]]
+set = "child"
+name = "crouch_down"
+who = "accad_male1"
+take = "accad/Male1/Male1_A7_Crouch.bvh"
+start = 0.6
+end = 2.3
+flat = true
+hold = [{ hands = "lr", on = "leg", start = 1.15, into = 0.6, along = 0.96, inward = 15, drop = 35, curl = 0.3 }]
+
+[[clip]]
+set = "child"
+name = "crouch"
+who = "accad_male1"
+over = "child006"
+take = "kinder/bvh/child/POSE-child006-idle-001.bvh"
+start = 1.4
+end = 6.9
+loop = true
+settle = 0.2
+flat = true
+base = "crouch_down"
+hold = [{ hands = "lr", on = "leg", along = 0.96, inward = 15, drop = 35, curl = 0.3 }]
+
+[[clip]]
+set = "child"
+name = "crouch_up"
+who = "accad_male1"
+take = "accad/Male1/Male1_A7_Crouch.bvh"
+start = 3.4
+end = 4.95
+flat = true
+slack = 3.0
+base = "crouch_down"
+lean = 0.2 # seconds to go over from the pose they share
+hold = [{ hands = "lr", on = "leg", end = 0.55, off = 0.5, along = 0.96, inward = 15, drop = 35, curl = 0.3 }]
+
+[who.child006]
+stand = "kinder/bvh/child/POSE-child006-idle-001.bvh"
+still = [1.0, 2.4]
+credit = "Kinder-Gator 2.0 by Dong, Aristidou, Shamir, Mahler and Jain, https://zenodo.org/records/4079507, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/, cropped, cleaned and retargeted"
+
+[who.ab04]
+markers = "notredame/AB04/static.c3d"
+floor = ["static.c3d", "stand_to_sit_1.c3d", "object_pickup_1.c3d", "object_pickup_3.c3d"]
+stand = "notredame/AB04/static.c3d"
+still = [1.0, 10.0]
+arms_in = 10.0
+credit = "Whole-body optical marker and ground reaction force data of healthy humans performing non-cyclic activities by Alizadeh Noghani, Green and Bolivar Nieto, https://doi.org/10.7274/28689221.v1, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/, cropped, cleaned and retargeted"
+
+[[clip]]
+set = "child"
+name = "pick_up"
+who = "ab04"
+take = "notredame/AB04/object_pickup_1.c3d"
+start = 0.0
+end = 2.7
+hold = [{ hands = "r", on = "floor", start = 1.38, end = 1.52, into = 0.5, off = 0.4, stoop = 30, sink = 0.08, ahead = 0.1, aside = 0.06, curl = [0.22, 0.6], keeps = true }]
+
+[who.ab01]
+markers = "notredame/AB01/static.c3d" # with every marker on, and standing still
+floor = ["static.c3d", "stand_to_sit_2.c3d", "sit_to_stand_1.c3d", "object_pickup_1.c3d"] # where they stood
+stand = "notredame/AB01/static.c3d"
+still = [1.0, 10.0]
+arms_in = 13.0
+credit = "Whole-body optical marker and ground reaction force data of healthy humans performing non-cyclic activities by Alizadeh Noghani, Green and Bolivar Nieto, https://doi.org/10.7274/28689221.v1, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/, cropped, cleaned and retargeted"
+
+[[clip]]
+set = "child"
+name = "sit_down"
+who = "ab01"
+take = "notredame/AB01/stand_to_sit_2.c3d"
+start = 0.0
+end = 1.16
+base = "sit_down"
+lean = 0.8 # seconds from where the seat takes the weight to sitting at ease
+clear = 0.005
+hold = [{ hands = "lr", on = "leg", start = 1.25, into = 0.55, over = 0.018, elbow = 0.7, along = 0.58, outer = 22, inward = 25, drop = 4, curl = 0.18 }]
+
+[[clip]]
+set = "child"
+name = "sit"
+who = "ab01"
+over = "child001"
+take = "kinder/bvh/child/POSE-child001-idle-001.bvh"
+start = 4.6
+end = 12.6
+loop = true
+settle = 0.3
+base = "sit_down"
+clear = 0.005
+hold = [{ hands = "lr", on = "leg", over = 0.018, elbow = 0.7, along = 0.58, outer = 22, inward = 25, drop = 4, curl = 0.18 }]
+
+[[clip]]
+set = "child"
+name = "get_up"
+who = "ab01"
+take = "notredame/AB01/sit_to_stand_1.c3d"
+start = 0.0
+end = 1.12
+base = "sit_down"
+lean = 0.7
+clear = 0.005
+hold = [{ hands = "lr", on = "leg", end = 0.85, off = 0.45, over = 0.018, elbow = 0.7, along = 0.58, outer = 22, inward = 25, drop = 4, curl = 0.18 }]
