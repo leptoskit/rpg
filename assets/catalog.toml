@@ -1883,6 +1883,40 @@ use = "reference"
 priority = "village-slice"
 
 [[asset]]
+id = "polyhaven-island-tree-01"
+name = "Island Tree 01"
+author = "Rico Cilliers and Rob Tuytel (Poly Haven)"
+source_url = "https://polyhaven.com/a/island_tree_01"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Island Tree 01\" by Rico Cilliers and Rob Tuytel (Poly Haven), CC0 1.0, https://polyhaven.com/a/island_tree_01"
+format = ["glTF", "JPEG", "PNG"]
+notes = "The source files for the eight views are pinned in assets/woodland.json."
+category = "tree"
+style = "A spreading tree with a low fork."
+restyle = "light"
+use = "base"
+priority = "village-slice"
+
+[[asset]]
+id = "polyhaven-pachira-aquatica-01"
+name = "Pachira Aquatica 01"
+author = "Rico Cilliers and Rob Tuytel (Poly Haven)"
+source_url = "https://polyhaven.com/a/pachira_aquatica_01"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Pachira Aquatica 01\" by Rico Cilliers and Rob Tuytel (Poly Haven), CC0 1.0, https://polyhaven.com/a/pachira_aquatica_01"
+format = ["JPEG"]
+notes = "The source files for the eight views are pinned in assets/woodland.json."
+category = "plant"
+style = "One long blade from the scan on real curved leaves in the Square."
+restyle = "light"
+use = "base"
+priority = "village-slice"
+
+[[asset]]
 id = "polyhaven-tree-bark-03"
 name = "Tree Bark 03"
 author = "Rob Tuytel (Poly Haven)"

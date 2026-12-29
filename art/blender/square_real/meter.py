@@ -10,10 +10,11 @@ import OpenImageIO as oiio
 import plan
 from mathutils import Vector
 from place import camera, sheets
+from place.surface import CUTOUTS, LEAVES
 
 
-def check_leaves(scene):
-    material = bpy.data.materials["backlit leaves"]
+def check_leaves(scene, name):
+    material = bpy.data.materials[name]
     plants = [obj for obj in scene.objects if obj.type == "MESH" and obj.active_material == material]
     for obj in plants:
         if not (obj.visible_diffuse and obj.visible_glossy and obj.visible_transmission and obj.visible_shadow):
@@ -26,7 +27,6 @@ def check_leaves(scene):
     if thin.inputs["Color"].links[0].from_socket != color:
         raise ValueError("Leaf transmission must use the blade pigment")
     print("Foliage blocking indirect light", len(plants), "objects. Translucency uses the leaf colour.", flush=True)
-    return material
 
 
 def render(out: Path, gpu, level=0):
@@ -36,18 +36,19 @@ def render(out: Path, gpu, level=0):
     s.cycles.samples = 4
     s.cycles.use_denoising = False
     s.cycles.max_bounces = 0
-    s.cycles.transparent_max_bounces = 48
+    s.cycles.transparent_max_bounces = 72
     s.world = bpy.data.worlds.new("White sky")
     s.world.use_nodes = True
     s.world.node_tree.nodes["Background"].inputs[0].default_value = (1, 1, 1, 1)
-    leaves = check_leaves(s)
+    for name in LEAVES:
+        check_leaves(s, name)
     for m in bpy.data.materials:
         if m.users and m.use_nodes:
             tree = m.node_tree
             black = tree.nodes.new("ShaderNodeEmission")
             black.inputs[1].default_value = 0
             socket = tree.nodes["Material Output"].inputs[0]
-            if m == leaves:
+            if m.name in CUTOUTS:
                 # Preserve exactly the alpha-tested holes in the leaf atlas.
                 socket = socket.links[0].from_node.inputs[2]
             tree.links.new(black.outputs[0], socket)

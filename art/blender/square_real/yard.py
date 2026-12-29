@@ -11,6 +11,7 @@ from place import materials
 from place.earth import LAYERS, png, press, repeat, tiles_mesh
 from place.geometry import Batch, unit
 from place.surface import GROUND_RESPONSE
+from woodland.stand import rise
 
 ORIGIN = (-12, -32)
 SHAPE = (6, 10)
@@ -119,10 +120,22 @@ def build(out, level):
         color = normal.inputs["Color"]
         combined = materials.mix(tree, color.links[0].from_socket, detail.outputs[0], 1, "LINEAR_LIGHT")
         l.new(combined, color)
+
+    # Keep the four grids on one lattice so the bank cannot split.
+    # Beyond the road its slope changes little over eight metres.
+    def lattice(a, b):
+        return [v for v in range(a, b + 1, 4) if abs(v) <= 36 or (abs(v) - 36) % 8 == 0]
+
     verge = Batch()
-    for x0, x1, y0, y1 in [(-110, -12, -90, 140), (12, 110, -90, 140), (-12, 12, 8, 140), (-12, 12, -90, -32)]:
-        x, y = np.meshgrid(np.linspace(x0, x1, 31), np.linspace(y0, y1, 41))
-        verge.grid(np.stack((x, y, plan.grade(x, y) - 0.042), -1), [0.56, 0.32, 0.24], np.stack((x / 2, y / 2), -1))
+    for x0, x1, y0, y1 in [(-132, -12, -140, 140), (12, 132, -140, 140), (-12, 12, 8, 140), (-12, 12, -140, -32)]:
+        x, y = np.meshgrid(lattice(x0, x1), lattice(y0, y1))
+        # Decaying leaves replace swept clay beyond the apron. Follow the
+        # footpath out between the compounds before the last turn.
+        distance = np.maximum(abs(x) - 12, abs(y + 12) - 20)
+        road = smoothstep(9, 4, abs(x - 0.55 * (y + 10))) * smoothstep(5, 14, y) * smoothstep(63, 36, y)
+        organic = smoothstep(0, 6, distance) * (1 - road)
+        tint = [0.56, 0.32, 0.24] + organic[:, :, None] * np.array([-0.526, -0.285, -0.216])
+        verge.grid(np.stack((x, y, plan.grade(x, y) + rise(x, y) - 0.042), -1), tint, np.stack((x / 2, y / 2), -1))
     verge.make("outer yard", mat)
     scatter(level)
 

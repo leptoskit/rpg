@@ -4,11 +4,17 @@ Species, sizes, wind and movement here stand. The leaves, bark and triangle coun
 
 ## Square kit
 
-[The shared plant builder](../art/blender/place/plants.py) uses the leaf atlas from `forest_bake.atlas(out, grove=True)`. The lower left cell holds a dense crown for distant trees. Fruit has its own mesh. Make one `Grove(out, level)` per scene. Call `put` with `palm` or `tree`, a unique name, a foot position in Blender metres, a seed, scale and turn in radians. Reuse a seed to share meshes. Set `distance` to 1 or 2 for the forest edge. Add `rosette` and `vine` to local batches for seedlings, ground cover and climbers. A vine can follow a surface point by point.
+Make a [`Grove(out, level)`](../art/blender/place/plants.py) per scene. Call `put` with `palm`, a name, the foot position in metres, a seed, scale and turn in radians. Reuse the seed to share meshes. Each fruit bunch detaches. Add `rosette` and `vine` to local batches. A vine can follow a surface point by point. Leaf nodes carry `wind = bend_phase`.
 
-Levels run from 0 through 3. The near oil palm has 41 green fronds and 102 pairs of leaflets per frond. Level 1 keeps 32 fronds with 36 pairs of wider leaflets each. Levels 2 and 3 use whole fronds cut from the atlas. Old fronds droop from separate heels and some have broken tips. The far forest tree uses three crossing sprays over a trunk. Bunches detach. Leaf nodes carry `wind = bend_phase`. The Square's silk-cotton tree has its own eight roots and a high crown with real gaps. Levels 0 and 1 keep the same leaf positions, holes and wind. Level 1 sheds the thin twigs.
+Levels run from 0 through 3. The oil palm has 24 green fronds and 97 pairs of leaflets per frond. Level 1 has 21 fronds with 30 pairs each. Levels 2 and 3 use folded fronds from `forest_bake.atlas(out)`. Old fronds hang below the fruit. The Square's silk-cotton tree has eight roots. Levels 0 and 1 keep the same crown, gaps and wind.
 
-Shape references are the [oil palm profile](https://apps.worldagroforestry.org/usefultrees/pdflib/Elaeis_guineensis_UGA.pdf) and [silk-cotton leaves](https://www.nparks.gov.sg/florafaunaweb/flora/2/7/2797). The leaf atlas comes from the game's own blades. The bark uses the [pinned scan](../assets/landing-scans.json) with shallower cracks and small lichen colonies.
+[The woodland kit](../art/blender/woodland) uses [two CC0 sources](../assets/woodland.json). Bend individual Pachira leaves along the path. Use `card_bake.bake(out)` to capture a bush, a sapling and an island tree from eight sides. The bush and sapling grow from the same scan, with 10 to 17 cm blades. Two extra views keep the closest sprays sharp. Only the back row uses the island tree.
+
+Place the views with `cards.plant`. The near pair meets at a fork. Leave gaps between groups and give the trunks real depth. Keep the colour, normal and surface maps at 2048 square on the web. Alpha clips both faces. Red in the surface map stores occlusion for the renderer. Cycles traces its own shadows. The three leaf materials pass light using the same colour as the front of the leaf.
+
+The [texel check](../art/blender/woodland/texels.py) reads the triangles and UVs from each export. It allows one pixel per tree texel at 2560 by 1440, even at a corner of the widest or longest lens. The test covers the whole 24 by 40 m yard, another five metres for the camera and 20 cm for wind. Recheck those bounds in a new place.
+
+Shape references are the [oil palm profile](https://apps.worldagroforestry.org/usefultrees/pdflib/Elaeis_guineensis_UGA.pdf) and [silk-cotton leaves](https://www.nparks.gov.sg/florafaunaweb/flora/2/7/2797). The palm atlas comes from the game's own blades. The bark uses the [pinned scan](../assets/landing-scans.json) with shallower cracks and small lichen colonies.
 
 ## Earlier forest study
 

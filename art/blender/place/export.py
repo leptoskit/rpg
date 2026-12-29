@@ -7,7 +7,7 @@ import bpy
 import kit
 import scene
 
-from .surface import check_normal_scales, specular
+from .surface import CUTOUTS, check_normal_scales, leaf_transmission, specular
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import gpu_textures
@@ -25,7 +25,7 @@ def normal_strength(mat):
 def pbr(mat, out, tile=None, *, compact=False):
     textures = [n.image for n in mat.node_tree.nodes if n.type == "TEX_IMAGE"]
     if len(textures) == 1:
-        # Masked foliage needs only its unlit colour and alpha.
+        # Single-image leaves carry unlit colour and optional alpha.
         m = scene.flat(
             mat.name + " PBR", (1, 1, 1), mat.node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value
         )
@@ -34,10 +34,11 @@ def pbr(mat, out, tile=None, *, compact=False):
         tex.image = textures[0]
         shader = n["Principled BSDF"]
         l.new(tex.outputs[0], shader.inputs["Base Color"])
-        cut = n.new("ShaderNodeMath")
-        cut.operation = "ROUND"
-        l.new(tex.outputs["Alpha"], cut.inputs[0])
-        l.new(cut.outputs[0], shader.inputs["Alpha"])
+        if mat.name in CUTOUTS:
+            cut = n.new("ShaderNodeMath")
+            cut.operation = "ROUND"
+            l.new(tex.outputs["Alpha"], cut.inputs[0])
+            l.new(cut.outputs[0], shader.inputs["Alpha"])
         m.use_backface_culling = False
         return m
     if not textures:
@@ -58,7 +59,7 @@ def pbr(mat, out, tile=None, *, compact=False):
             images[key] = bpy.data.images.load(str(out / f"dry_clay_{kind}.png"), check_existing=True)
             if key != "color":
                 images[key].colorspace_settings.name = "Non-Color"
-    m = kit.pbr_material(f"{tile}_normal" if tile else mat.name + " PBR", images)
+    m = kit.pbr_material(f"{tile}_normal" if tile else mat.name + " PBR", images, cutout=mat.name in CUTOUTS)
     m.use_backface_culling = False
     tree = m.node_tree
     for n in list(tree.nodes):
@@ -135,7 +136,7 @@ def export(out, level, place, ground, *, compact=False):
                 if key.endswith("Texture"):
                     entry["index"] = remap[entry["index"]]
     for mat in document["materials"]:
-        if mat["name"] == "backlit leaves PBR" and "baseColorTexture" in mat.get("pbrMetallicRoughness", {}):
+        if mat["name"].removesuffix(" PBR") in CUTOUTS and "baseColorTexture" in mat.get("pbrMetallicRoughness", {}):
             mat.update(alphaMode="MASK", alphaCutoff=0.5, doubleSided=True)
         pbr_map = mat.get("pbrMetallicRoughness", {})
         orm = pbr_map.get("metallicRoughnessTexture")
@@ -145,5 +146,6 @@ def export(out, level, place, ground, *, compact=False):
                 # B is water absorption, not metal content.
                 pbr_map["metallicFactor"] = 0
     specular(document)
+    leaf_transmission(document)
     gpu_textures.write(path, document, binary)
     print("exported", path.name, path.stat().st_size, flush=True)

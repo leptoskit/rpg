@@ -16,6 +16,7 @@ PROPS = FURNITURE | {
     "seed_board",
     "path_palm_fruit",
     "far_palm_fruit",
+    "west_palm_fruit",
     "litter_west",
     "litter_root",
     "litter_open",

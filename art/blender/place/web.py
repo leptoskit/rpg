@@ -59,12 +59,12 @@ def downshift(source, target):
         raise ValueError(f"Block or colour space mismatch in {target.name}")
 
 
-def build(out, place, texture_count):
+def build(out, place, texture_count, *, full_size=()):
     desktop, web = out / "shared", out / "web"
     web.mkdir(exist_ok=True)
     ground = json.loads((desktop / "ground.json").read_text())
     # Keep 2 cm samples. A 4 cm mask loses much of the water in a toe print.
-    keep = {ground["mask"], *(tile["normal"] for tile in ground["tiles"])}
+    keep = {*full_size, ground["mask"], *(tile["normal"] for tile in ground["tiles"])}
     for source in sorted(desktop.iterdir()):
         if source.name == "sizes.json" or source.suffix not in (".ktx2", ".json", ".glb", ".exr"):
             continue

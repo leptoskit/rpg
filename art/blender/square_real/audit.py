@@ -8,8 +8,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from place import audit
+from place import audit, surface
 from props import MOVABLE, PROPS, SEEDS
+from woodland import texels
 
 
 def check_nodes(document, nodes, meshes):
@@ -95,11 +96,40 @@ def check_nodes(document, nodes, meshes):
         raise ValueError("The sea bean must start in pit 2")
     if want:
         raise ValueError(f"Missing seeds {sorted(want)}")
-    for name in ("ceiba_crown", "path_palm_leaves", "root_pockets", "understorey"):
+    if surface.DIFFUSE_TRANSMISSION not in document["extensionsUsed"]:
+        raise ValueError("Missing diffuse transmission on foliage")
+    for name in (
+        "ceiba_crown",
+        "path_palm_leaves",
+        "west_palm_leaves",
+        "far_palm_leaves",
+        "verge_sprays",
+        "root_pockets",
+        "understorey",
+        "woodland",
+        "verge_plants",
+    ):
         node = nodes[name]
         prim = meshes[node["mesh"]]["primitives"][0]
         mat = document["materials"][prim["material"]]
-        if not mat.get("doubleSided") or mat.get("alphaMode") != "MASK" or mat.get("alphaCutoff", 0.5) != 0.5:
+        pbr = mat["pbrMetallicRoughness"]
+        leaf_name = {"woodland": "tree profiles", "verge_plants": "broad leaves"}.get(name, "backlit leaves")
+        if mat["name"] != leaf_name + " PBR" or not mat.get("doubleSided"):
+            raise ValueError(f"Wrong leaf material on {name}")
+        transmission = mat["extensions"][surface.DIFFUSE_TRANSMISSION]
+        if transmission.get("diffuseTransmissionColorTexture") != pbr["baseColorTexture"] or not math.isclose(
+            transmission["diffuseTransmissionFactor"], surface.TRANSLUCENCY[leaf_name], abs_tol=1e-6
+        ):
+            raise ValueError(f"Wrong transmitted light on {name}")
+        if name == "woodland":
+            for slot, role in [
+                (pbr["baseColorTexture"], "colour"),
+                (mat["normalTexture"], "normal"),
+                (mat["occlusionTexture"], "arm"),
+            ]:
+                if image_name(slot) != "woodland_" + role:
+                    raise ValueError(f"Missing {role} on woodland")
+        if leaf_name in surface.CUTOUTS and (mat.get("alphaMode") != "MASK" or mat.get("alphaCutoff", 0.5) != 0.5):
             raise ValueError(f"Bad cutout in {name}")
         if "TEXCOORD_1" not in prim["attributes"] or node.get("extras", {}).get("wind") != "bend_phase":
             raise ValueError(f"Missing wind data in {name}")
@@ -131,12 +161,12 @@ def check_pivots(folder):
     print(f"Matching pivots for {len(MOVABLE)} movable nodes across four levels")
 
 
-def crown(path):
+def crown(path, name="ceiba_crown"):
     """Check every leaf position, triangle and cutout UV in the embedded export."""
     # Read just the crown's buffer views. No full model copies during finish.
     with path.open("rb") as file:
         size, document = read_header(file)
-        node = next(n for n in document["nodes"] if n["name"] == "ceiba_crown")
+        node = next(n for n in document["nodes"] if n["name"] == name)
         primitive = document["meshes"][node["mesh"]]["primitives"][0]
         digest = hashlib.sha256()
         for index in [
@@ -147,7 +177,7 @@ def crown(path):
             view = document["bufferViews"][accessor["bufferView"]]
             file.seek(28 + size + view.get("byteOffset", 0))
             digest.update(file.read(view["byteLength"]))
-        return node["translation"], digest.hexdigest()
+        return node.get("translation", [0, 0, 0]), digest.hexdigest()
 
 
 def inspect(path):
@@ -158,6 +188,18 @@ def inspect(path):
     look = json.loads((root / "look.json").read_text())
     if set(look["movable_nodes"]) != MOVABLE:
         raise ValueError("Incorrect static sky exclusions")
+    if path.parent.name in ("shared", "web"):
+        # Packing verifies the mesh first. The final audit also checks the
+        # byte dimensions of the delivered maps, including the browser set.
+        for role in ("colour", "normal", "arm"):
+            with (path.parent / f"woodland_{role}.ktx2").open("rb") as file:
+                file.seek(20)
+                if struct.unpack("<II", file.read(8)) != (texels.SIZE, texels.SIZE):
+                    raise ValueError(f"Downsampled tree {role}")
+    else:
+        with path.open("rb") as file:
+            size, document = read_header(file)
+            texels.check(file, document, 28 + size, look["cameras"])
     eyes = {k: v["eye"] for k, v in look["cameras"].items()}
     audit.inspect(path, "square", 60, eyes, check_nodes, limits={0: 1_500_000, 1: 450_000})
 

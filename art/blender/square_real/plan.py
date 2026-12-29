@@ -95,13 +95,18 @@ def buttresses(b, level):
             t.shape
         )
         p += relief[..., None] * (UP * crown[..., None] + v[..., None] * across)
-        moss = smoothstep(
-            0.16, 0.88, noise(flat, 1.43, 71) + 0.31 * noise(flat, 7.1, 49) + 0.42 * np.abs(v.ravel()) ** 4
-        )
-        moss *= smoothstep(3.2, 0.74, flat[:, 2]) * smoothstep(0.14, 0.76, abs(v.ravel()))
-        tint = np.array([1.0, 0.89, 0.75]) + np.outer(moss, [-0.67, -0.45, -0.72])
-        stain = smoothstep(0.47, 0.96, np.abs(v.ravel()))
-        tint *= 1 - 0.34 * stain[:, None]
+        # The narrow crest dries first. Soil collects in the damp folds
+        # and in the foot of each flute. Stain the bark, leaving the
+        # rib geometry and the scan's normal and occlusion intact.
+        side = abs(v.ravel())
+        fleck = noise(flat, 1.43, 71) + 0.39 * noise(flat, 7.1, 49)
+        fold = smoothstep(0.38, 0.97, side + 0.18 * fleck - 1.08 * relief.ravel())
+        base = smoothstep(1.71, 0.71, flat[:, 2] + 0.42 * fleck)
+        crust = smoothstep(0.04, 0.81, fleck + 0.34 * fold) * smoothstep(3.5, 0.9, flat[:, 2])
+        moss = crust * smoothstep(0.08, 0.71, side + 0.23 * base)
+        tint = np.array([0.425, 0.294, 0.171]) + np.outer(smoothstep(0.44, 0.06, side), [0.49, 0.45, 0.397])
+        tint *= 1 - (0.44 * fold + 0.24 * base)[:, None]
+        tint += moss[:, None] * ([0.087, 0.168, 0.032] - tint)
 
         # UV distance follows the folds down both sides and along the back.
         def arc(ax, p=p):
@@ -113,7 +118,10 @@ def buttresses(b, level):
     t, a = np.meshgrid(z, np.linspace(0, 2 * np.pi, [129, 81, 44, 21][level]), indexing="ij")
     r = 1.06 + 1.05 * np.exp(-t * 0.44) + 0.117 * np.cos(8 * a + t * 0.65) + 0.074 * np.sin(5 * a + t * 1.51)
     p = np.stack((r * np.cos(a) - 0.026 * t, r * np.sin(a) - 24 + 0.12 * np.cos(t * 1.2), t), axis=-1)
-    b.grid(p, [0.94, 0.91, 0.88], np.stack((a * 0.92, t * 0.58), -1))
+    fold = smoothstep(-0.04, 0.12, 1.06 + 1.05 * np.exp(-t * 0.44) - r)
+    stain = smoothstep(4.2, 0.43, t) * fold
+    tint = [0.417, 0.301, 0.181] + stain[..., None] * np.array([-0.311, -0.175, -0.163])
+    b.grid(p, tint, np.stack((a * 0.92, t * 0.58), -1))
 
 
 def figures():

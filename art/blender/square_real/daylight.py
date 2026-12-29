@@ -42,13 +42,14 @@ def measure(path):
             j = 3 * (y * w + round(x1 * w / 1664))
             yield list(zip(raw[i:j:3], raw[i + 1 : j : 3], raw[i + 2 : j : 3], strict=True))
 
-    # Matching review rectangles on a 1248 by 702 panel. Keep the full
-    # encoded RGB precision until after selecting the percentiles.
+    # Keep the full encoded RGB precision until after choosing a percentile.
+    def luma(box, ranks):
+        pixels = sorted(0.2126 * r + 0.7152 * g + 0.0722 * b for row in crop(*box) for r, g, b in row)
+        return [round(pixels[round((len(pixels) - 1) * f / 100)]) for f in ranks]
+
     def percentiles(box):
-        pixels = sorted(
-            0.2126 * r + 0.7152 * g + 0.0722 * b for row in crop(*(v * 4 / 3 for v in box)) for r, g, b in row
-        )
-        return [round(pixels[round((len(pixels) - 1) * f / 100)]) for f in (5, 25, 50, 75, 95)]
+        # Earlier review rectangles were marked on a 1248 by 702 panel.
+        return luma(tuple(v * 4 / 3 for v in box), (5, 25, 50, 75, 95))
 
     def brightness(rgb):
         r, g, b = rgb
@@ -90,6 +91,11 @@ def measure(path):
             "under_roof": percentiles((310, 382, 425, 414)),
             "between_roots": percentiles((1075, 452, 1125, 503)),
             "open_clay": percentiles((805, 420, 902, 442)),
+        },
+        "haze_luma_5_50_95": {
+            "left_edge": luma((10, 80, 138, 370), (5, 50, 95)),
+            "hall_shade": luma((356, 378, 644, 416), (5, 50, 95)),
+            "far_huts": luma((1084, 430, 1344, 486), (5, 50, 95)),
         },
         "split": threshold,
         "bright_percent": coverage(threshold),

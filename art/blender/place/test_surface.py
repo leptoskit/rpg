@@ -26,3 +26,30 @@ class NormalScales(unittest.TestCase):
             with self.subTest(slot=slot), self.assertRaisesRegex(ValueError, "veranda"):
                 doc["materials"][1]["normalTexture"] = slot
                 check_normal_scales(doc, expected)
+
+
+class LeafTransmission(unittest.TestCase):
+    def test_landing_leaf_without_texture_is_untouched(self):
+        from .surface import leaf_transmission
+
+        leaf = {"name": "backlit leaves PBR", "pbrMetallicRoughness": {"roughnessFactor": 0.42}}
+        doc = {"materials": [leaf]}
+        leaf_transmission(doc)
+        self.assertNotIn("extensionsUsed", doc)
+        self.assertNotIn("extensions", leaf)
+
+    def test_rebinds_leaf_colour_after_pack(self):
+        from .surface import DIFFUSE_TRANSMISSION, leaf_transmission
+
+        pigment = {"index": 10, "texCoord": 0}
+        leaf = {"name": "tree profiles PBR", "pbrMetallicRoughness": {"baseColorTexture": pigment}}
+        wood = {"name": "forest bark"}
+        doc = {"materials": [leaf, wood], "extensionsUsed": []}
+        for new_id in (10, 3):
+            pigment["index"] = new_id
+            leaf_transmission(doc)
+            extension = leaf["extensions"][DIFFUSE_TRANSMISSION]
+            self.assertEqual(extension["diffuseTransmissionFactor"], 0.4)
+            self.assertEqual(extension["diffuseTransmissionColorTexture"], pigment)
+            self.assertEqual(doc["extensionsUsed"], [DIFFUSE_TRANSMISSION])
+            self.assertNotIn("extensions", wood)

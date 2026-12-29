@@ -75,18 +75,18 @@ Use [the Square build](../art/readme.md#the-square). Put its origin at the Shed,
 | `broom` | Sweep a fan through the dust | Lower grip. Move the ends of the ribs along the ground. |
 | `pot_1` to `pot_3` | Lift or roll | Base of each pot. |
 | `hanging_gourd` | Push and let swing | Top of the cord at the eaves pole. |
-| `path_palm_fruit`, `far_palm_fruit` | Cut a bunch free | Centre of the bunch below each crown. |
+| `path_palm_fruit`, `far_palm_fruit`, `west_palm_fruit` | Cut a bunch free | Centre of the bunch below each crown. |
 | `windfall_01` to `windfall_12` | Pick up or roll | Centre of each fruit under the path palm. |
 | `loose_branch_1` to `loose_branch_3` | Pick up or kick | Thick end of each fork. |
 | `litter_root`, `litter_west`, `litter_open` | Scatter or sweep | Each group turns about its own patch of earth. |
 
-Leave the 84 mesh nodes in `look.json` under `movable_nodes` out of the static sky calculation. Their second UV samples a linear ramp in `occlusionTexture`. Red gives the share of light that gets past the object itself. Each mesh was traced alone, including the inside of the drum and pots. The ground keeps no trace of where a basket stood.
+Leave the 85 mesh nodes in `look.json` under `movable_nodes` out of the static sky calculation. Their second UV samples a linear ramp in `occlusionTexture`. Red gives the share of light that gets past the object itself. Each mesh was traced alone, including the inside of the drum and pots. The ground keeps no trace of where a basket stood.
 
 Use `step_top` to enter. The `opening` camera is the boy's eye at (−5.34, 0.42, 0.13). The body anchor `lie_boy` stays at (−5.23, 0.10, −0.14). The wide view keeps the seated figures in the positions in the picture. The game itself stays on the west step.
 
 ### Matching the Square's light
 
-Use the noon sky and sun in `look.json`. A meter facing the sun reads 90,000 lux from the sun alone. On level ground the sky adds 28,000 lux. The open clay sets the exposure at EV 11.7. Cycles leaves the first 72 m clear of haze. The engine starts its haze at the eye. Both use 1,850 m visibility. Expect the nearer trees to look paler in the engine even with the same light.
+Use the noon sky and sun in `look.json`. A meter facing the sun reads 90,000 lux from the sun alone. On level ground the sky adds 28,000 lux. The open clay sets the exposure at EV 11.7. Both views start the haze at the eye with 1,190 m visibility. The fraction of light that reaches the eye from a surface at distance `d` metres is `exp(−3.912 × d / 1190)`. In the wide reference Cycles traces the sun and sky through air in the gaps between the trees. Other views estimate the colour of the air from the sky along the view ray.
 
 ### Matching the Landing's light
 

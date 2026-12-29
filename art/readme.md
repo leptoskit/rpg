@@ -88,10 +88,10 @@ timeout 900 blender -b --factory-startup -t 4 --python-exit-code 1 -P art/blende
 
 ## The Square
 
-Use the same tools as for the Landing web build, including Python 3.14. Put `target_03-square.png` in `out/art/targets/`. The build verifies the 16 shared [CC0 scans](../assets/landing-scans.json) and skips the Landing's bank studies. All other shapes and maps come from the project. Keep each place in its own output folder.
+Use the same tools as for the Landing web build, including Python 3.14. Put `target_03-square.png` in `out/art/targets/`. The build verifies the 16 [shared CC0 scans](../assets/landing-scans.json) and the [CC0 tree and leaf files](../assets/woodland.json). It skips the Landing’s bank studies. Keep each place in its own output folder.
 
 ```sh
-out=out/art/square-real
+out=out/art/square-forest
 timeout 5400 python3 art/blender/square_real/run.py "$out" --gpu
 python3 art/blender/square_real/audit.py "$out"/shared/square_lod*.glb
 python3 art/blender/square_real/daylight.py out/art/targets/target_03-square.png "$out/cycles_wide_plain.png" "$out/cycles_wide_nobounce_plain.png"
@@ -100,17 +100,19 @@ timeout 1200 python3 art/blender/square_real/compare.py "$out" --bench crates/rp
 (cd "$out" && sha256sum --check --quiet locked.sha256)
 ```
 
-Use `shared/look.json` on desktop and `web/look.json` on the web. Both load the same four meshes and 60 tiles. The web set starts at level 1. See [the pivots](../docs/places.md#what-moves-in-the-square) and [the plant kit](../docs/plants.md#square-kit).
+Use `shared/look.json` on desktop and `web/look.json` on the web. Both load the same four meshes and 60 tiles. The web set starts at level 1. See [the pivots](../docs/places.md#what-moves-in-the-square) and [the plant kit](../docs/plants.md#square-kit). The tree maps keep their full resolution in both sets. Read `KHR_materials_diffuse_transmission` on leaves. It uses the same texture as the front face.
 
 The [builder](blender/square_real/build.py) also accepts one stage at a time. Run `sky` and `bake` before rendering. Use `grey` to overlay the layout, `bare` to meter the clay in open sun, `tree` for the ground and crown, and `render` for the whole set. The sky meter integrates the upper half of the actual EXR. There is no change to clay colour for indirect rays. Compare `cycles_wide_sheet.png` and inspect `cycles_post.png`, `cycles_root.png`, `cycles_earth.png` and `cycles_opening.png`.
 
 Run `render --views approach crossing step` to walk from the tree to the game at the boy’s eye height, 1.15 m above the ground. Add `--level 1` to check the web mesh. The builder puts those pictures in `lod1/`. The full build pairs both levels in `cycles_approach_levels.png`, `cycles_crossing_levels.png` and `cycles_step_levels.png`.
 
-The final check compares the pivots of all 84 movable nodes across four levels. It also compares the great tree’s leaf positions, triangles, cutouts and wind data at levels 0 and 1. Run `run.py "$out" --finish` to repeat those checks, rebuild the web set and write new checksums.
+The final check compares the pivots of all 85 movable nodes across four levels. It also compares the forest and great tree leaf positions, triangles, cutouts and wind data at levels 0 and 1. Run `run.py "$out" --finish` to repeat those checks, rebuild the web set and write new checksums.
 
 Run `render --no-bounce` to keep a second wide frame with zero bounces. The engine comparison draws the packed desktop and web models through [the look bench](../crates/rpg_look/README.md). Read `engine_wide_sheet.png`, `engine_post_sheet.png` and `engine_root_sheet.png` at full size. Only the wide camera has target art. The other two sheets keep it for context.
 
-Set the exposure from open clay at noon. Its median luma was 212 at EV 11.7. The `meter` stage turns the sky white and the surfaces black. From 1.6 m above the yard it records a fisheye and a full panorama. Read `sky_share.json` and `sky_share_lod1.json` for the cosine-weighted share of sky overhead and the share within 20 degrees of the horizon. Both use the same holes as the leaves in the model. The engine draws the noon sky with the same colours, sun and exposure. It estimates the light on the air close by from the 40% of sky visible here. Cycles leaves the first 72 m clear.
+Set the exposure from open clay at noon. Its median luma was 212 at EV 11.7. The `meter` stage turns the sky white and the surfaces black. From 1.6 m above the yard it records a fisheye and a full panorama. Read `sky_share.json` and `sky_share_lod1.json` for the cosine-weighted share of sky overhead and the share within 20 degrees of the horizon. Both use the same holes as the leaves in the model. The engine draws the noon sky with the same colours, sun and exposure. Both start the haze at the eye with 1,190 m visibility. The wide Cycles sheet uses a volume. Its extinction is 3.912 / 1190 per metre. Its scattering albedo is 0.95 and its anisotropy is 0.7. The air extends from four metres below ground to 36 m above it. Short views keep the comparison formula with a fixed near-air weight of 0.02. The new tree line admits about 14% of the sky near the horizon. The volume traces light through those gaps.
+
+To compare the two, run the builder with `render --level 1 --width 832 --samples 12 --air volume` and again with `--air law`. Both keep the same geometry and bounces. Use a fresh output folder for a new comparison. Run `daylight.py` on the target and the two plain images. Its `haze_luma_5_50_95` covers the left tree line, the shade under the eaves and the far houses.
 
 The daylight check reads a rectangle of earth between the figures and the roots. It reports the 5th, 25th, 50th, 75th and 95th percentiles of luma for the ground, forest, roof, trunk, drum under the roof, gap between roots and open clay. It also reports the share of bright pixels, the median length of bright runs in target pixels and two bark swatches. It fits a brightness threshold per image and also reports the share above a fixed 155 out of 255. These are image measurements. Leaf shadows, litter and pale dust can all affect them.
 

@@ -6,7 +6,18 @@ SPECULAR = {"dry": 0.034, "wet": 0.65}
 WET_ROUGHNESS = 0.258
 WET_COLOUR = [0.77, 0.72, 0.65]
 GROUND_RESPONSE = {"specular": SPECULAR, "wet_roughness": WET_ROUGHNESS, "wet_colour": WET_COLOUR}
-TRANSLUCENCY = {"spent leaves": 0.12, "dried palm": 0.395, "dry litter": 0.16, "wax leaf": 0.65, "backlit leaves": 0.42}
+TRANSLUCENCY = {
+    "spent leaves": 0.12,
+    "dried palm": 0.395,
+    "dry litter": 0.16,
+    "wax leaf": 0.65,
+    "backlit leaves": 0.42,
+    "tree profiles": 0.4,
+    "broad leaves": 0.46,
+}
+CUTOUTS = ("backlit leaves", "tree profiles")
+LEAVES = (*CUTOUTS, "broad leaves")
+DIFFUSE_TRANSMISSION = "KHR_materials_diffuse_transmission"
 SPECULAR_EXTENSION = "KHR_materials_specular"
 
 
@@ -35,3 +46,21 @@ def check_normal_scales(doc, expected):
     for name, scale in expected.items():
         if name not in actual or not math.isclose(actual[name], scale, abs_tol=1e-6):
             raise ValueError(f"Wrong normal scale on {name}: expected {scale:g}, got {actual.get(name)}")
+
+
+def leaf_transmission(doc):
+    """Both faces share the leaf scan. Remap again after gltfpack rewrites texture IDs."""
+    for mat in doc["materials"]:
+        name = mat["name"].removesuffix(" PBR")
+        if name not in LEAVES:
+            continue
+        # The Landing shares the name "backlit leaves" for its vertex
+        # colours. Only a leaf with a scan has a texture to rebind.
+        pigment = mat.get("pbrMetallicRoughness", {}).get("baseColorTexture")
+        if pigment is None:
+            continue
+        mat.setdefault("extensions", {})[DIFFUSE_TRANSMISSION] = {
+            "diffuseTransmissionFactor": TRANSLUCENCY[name],
+            "diffuseTransmissionColorTexture": pigment.copy(),
+        }
+        doc["extensionsUsed"] = sorted({*doc.get("extensionsUsed", []), DIFFUSE_TRANSMISSION})

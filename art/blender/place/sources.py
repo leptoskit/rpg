@@ -14,39 +14,56 @@ def scans(out, *, bank=()):
     library = manifest["scans"]
     for key in bank:
         library[key] = manifest["bank"][key]
-    root = out / "scans"
-    root.mkdir(parents=True, exist_ok=True)
     for record in library.values():
-        if record["licence"] != "CC0-1.0":
-            raise ValueError("Unreviewed licence")
-        for entry in record["files"]:
-            url = entry["url"]
-            name = Path(url).name
-            folder = root / Path(name).stem
-            if not folder.exists():
-                with tempfile.TemporaryDirectory(dir=root) as tmp:
-                    saved = Path(tmp) / name
-                    subprocess.run(
-                        [
-                            "curl",
-                            "--fail",
-                            "--silent",
-                            "--show-error",
-                            "--max-time",
-                            "90",
-                            "--max-filesize",
-                            str(entry["bytes"]),
-                            url,
-                            "-o",
-                            saved,
-                        ],
-                        check=True,
-                        timeout=95,
-                    )
-                    check(saved, entry)
-                    folder.mkdir()
-                    saved.rename(folder / name)
-            check(folder / name, entry)
+        for entry in reviewed(record):
+            name = Path(entry["url"]).name
+            fetch(out / "scans" / Path(name).stem / name, entry)
+
+
+def woodland(out):
+    trees = json.loads(MANIFEST.with_name("woodland.json").read_text())["trees"]
+    for species, record in trees.items():
+        for entry in reviewed(record):
+            name = Path(entry["url"]).name
+            # The glTF has relative references to the original JPEGs.
+            folder = out / "sources" / species
+            if name.endswith(".jpg"):
+                folder /= "textures"
+            fetch(folder / name, entry)
+
+
+def reviewed(record):
+    if record["licence"] != "CC0-1.0":
+        raise ValueError("Unreviewed licence")
+    return record["files"]
+
+
+def fetch(path, entry):
+    if not path.exists():
+        path.parent.mkdir(exist_ok=True, parents=True)
+        with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+            saved = Path(tmp) / path.name
+            subprocess.run(
+                [
+                    "curl",
+                    "-q",
+                    "--fail",
+                    "--silent",
+                    "--show-error",
+                    "--max-time",
+                    "90",
+                    "--max-filesize",
+                    str(entry["bytes"]),
+                    entry["url"],
+                    "-o",
+                    saved,
+                ],
+                check=True,
+                timeout=95,
+            )
+            check(saved, entry)
+            saved.rename(path)
+    check(path, entry)
 
 
 def check(file, entry):
