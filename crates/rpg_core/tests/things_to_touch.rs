@@ -88,6 +88,22 @@ fn a_stone_can_be_carried_off_and_put_down_somewhere_else() {
 }
 
 #[test]
+fn a_stone_in_his_hand_is_nothing_to_do_by_itself() {
+    let content = content();
+    let mut game = scenario("quest1-spring", &content);
+    put(&mut game, HERO, 126.6, 147.6);
+    assert!(game.state.has_something_to_do(&content), "there is a stone at his feet");
+
+    touch(&mut game, &content, "carry", "path_stone");
+    put(&mut game, HERO, 60.0, 40.0);
+    assert_eq!(game.state.prompts(&content), []);
+    assert!(!game.state.has_something_to_do(&content), "he already has the stone");
+
+    act(&mut game, &content, "put down");
+    assert!(game.state.has_something_to_do(&content), "now he can pick it up again");
+}
+
+#[test]
 fn there_is_never_more_than_one_thing_in_his_hand() {
     let content = content();
     let mut game = scenario("quest2-parcel", &content);

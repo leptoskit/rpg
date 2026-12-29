@@ -180,8 +180,14 @@ impl State {
         let is_held = self.is_held(content);
         let further = if is_held { 0.0 } else { A_STEP_ASIDE };
 
+        // What is in his hands is always within reach, and nobody offers it to him.
+        let in_hand = self.in_hand(HERO);
+
         content.verbs.iter().any(|verb| {
-            (verb.even_held || !is_held) && self.can_reach(content, verb, further) && self.is_wanted(content, verb)
+            (verb.even_held || !is_held)
+                && in_hand != Some(verb.on.as_str())
+                && self.can_reach(content, verb, further)
+                && self.is_wanted(content, verb)
         })
     }
 
