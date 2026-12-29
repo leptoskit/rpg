@@ -22,11 +22,13 @@ pub(crate) enum Words {
     Label(Vec<String>),
     /// For whoever looks for what is wrong. In the top right corner, on a plate.
     Panel(Vec<String>),
-    /// A mark at a thing, and one line beside it.
+    /// One line, beside the thing it is about.
     Prompt {
-        mark: (f32, f32),
+        at: (f32, f32),
+        /// Whether there is a mark there. It is never anywhere but on the thing.
+        has_mark: bool,
         line: String,
-        /// The line ends at the mark, and does not begin there.
+        /// The line ends there, and does not begin there.
         is_left: bool,
         /// How much of the holding is done, from 0 to 1.
         held: Option<f32>,
@@ -90,10 +92,10 @@ fn prompt(game: &Game, aspect: f32) -> Option<Words> {
         line += &format!("   {}/{}", game.rules.picked + 1, view.prompts.len());
     }
 
-    let at = game.on_screen(game.place_of(&prompt.target)?, aspect)?;
-    let (mark, is_left) = beside(at, line.chars().count(), game.boy_on_screen(aspect));
+    let thing = game.place_of(&prompt.target).and_then(|at| game.on_screen(at, aspect));
+    let (at, has_mark, is_left) = beside(thing, line.chars().count(), game.boy_on_screen(aspect));
     let held = view.held_seconds.map(|[held, long]| part(held, long));
-    Some(Words::Prompt { mark, line, is_left, held })
+    Some(Words::Prompt { at, has_mark, line, is_left, held })
 }
 
 #[expect(clippy::cast_possible_truncation, reason = "it is from 0 to 1")]
@@ -101,18 +103,22 @@ fn part(done: f64, all: f64) -> f32 {
     (done / all.max(f64::EPSILON)).clamp(0.0, 1.0) as f32
 }
 
-/// Where the mark goes, and whether its line is to the left of it: at the thing, but never over the boy or the edge.
+/// Where the line goes, whether it has a mark, and whether it is to the left of it. The mark is on the thing. A thing
+/// that is behind him or out of the picture has none, and then the line is at his side.
 #[expect(clippy::cast_precision_loss, reason = "lines are short")]
-fn beside((across, down): (f32, f32), letters: usize, boy: Option<[f32; 3]>) -> ((f32, f32), bool) {
+fn beside(thing: Option<(f32, f32)>, letters: usize, boy: Option<[f32; 3]>) -> ((f32, f32), bool, bool) {
     let long = (letters + 3) as f32 * LETTER;
-    let (across, down) = (across.clamp(0.02, 0.98 - long), down.clamp(0.12, 0.72));
+    let [left, right, top] = boy.unwrap_or([0.5, 0.5, 1.0]);
+    let in_picture = |(across, down): &(f32, f32)| (0.02..0.98).contains(across) && (0.05..0.8).contains(down);
+    let behind_him = |(across, down): &(f32, f32)| *down > top && (left..right).contains(across);
 
-    match boy {
-        Some([left, right, top]) if down + LINE > top && across < right && across + long > left => {
-            if across < left && across > long + 0.02 { ((across, down), true) } else { ((right, down), false) }
-        }
-        _ => ((across, down), false),
-    }
+    let Some((across, down)) = thing.filter(|at| in_picture(at) && !behind_him(at)) else {
+        return ((right.clamp(0.02, 0.98 - long), (top + 0.12).clamp(0.12, 0.72)), false, false);
+    };
+    // To the side with room for it, clear of him.
+    let runs_into_him = down + LINE > top && across < left && across + long > left;
+    let is_left = across > long + 0.02 && (runs_into_him || across + long > 0.98);
+    ((across, down), true, is_left)
 }
 
 /// Who is speaking, what they say, and what he can answer.
@@ -222,7 +228,7 @@ fn drawn(words: Words) -> Element {
     match words {
         Words::Label(lines) => column(lines, "absolute left-4 top-3"),
         Words::Panel(lines) => column(lines, "absolute right-4 top-4 p-2 bg-black/60"),
-        Words::Prompt { mark: (across, down), line, is_left, held } => {
+        Words::Prompt { at: (across, down), has_mark, line, is_left, held } => {
             let at = format!("top-[{:.2}%]", down * 100.0);
             let at = if is_left {
                 format!("absolute right-[{:.2}%] {at} flex-row-reverse", (1.0 - across) * 100.0)
@@ -234,7 +240,7 @@ fn drawn(words: Words) -> Element {
                 Some(held) => line.child(View().class(format!("h-[2px] w-[{:.0}px] bg-white", held * 96.0))),
                 None => line,
             };
-            let mark = View().class("w-2 h-2 mt-2 bg-white");
+            let mark = View().class(if has_mark { "w-2 h-2 mt-2 bg-white" } else { "w-2 h-2" });
             View().class(format!("{at} gap-3")).child(mark).child(line)
         }
         Words::Spoken(lines) => {
@@ -267,13 +273,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_prompt_is_at_its_thing_and_never_over_him() {
+    fn a_mark_is_on_its_thing_or_there_is_none() {
         let boy = Some([0.25, 0.42, 0.4]);
-        assert_eq!(beside((0.6, 0.5), 12, boy), ((0.6, 0.5), false));
-        assert_eq!(beside((0.3, 0.5), 12, boy), ((0.42, 0.5), false), "behind him");
-        assert_eq!(beside((0.2, 0.5), 12, boy), ((0.2, 0.5), true), "left of him");
-        assert_eq!(beside((0.3, 0.2), 12, boy), ((0.3, 0.2), false), "over his head");
-        assert!(beside((1.4, 2.0), 12, None).0.0 < 0.9, "at the edge");
+        assert_eq!(beside(Some((0.6, 0.5)), 12, boy), ((0.6, 0.5), true, false));
+        assert_eq!(beside(Some((0.2, 0.5)), 12, boy), ((0.2, 0.5), true, true), "left of him");
+        assert_eq!(beside(Some((0.3, 0.2)), 12, boy), ((0.3, 0.2), true, false), "over his head");
+        assert_eq!(beside(Some((0.95, 0.5)), 12, boy), ((0.95, 0.5), true, true), "at the edge");
+
+        // Behind him, out of the picture, and behind the camera.
+        for thing in [Some((0.3, 0.5)), Some((1.4, 0.5)), None] {
+            let (at, has_mark, is_left) = beside(thing, 12, boy);
+            assert_eq!((at.0, has_mark, is_left), (0.42, false, false), "{thing:?}");
+        }
     }
 
     #[test]

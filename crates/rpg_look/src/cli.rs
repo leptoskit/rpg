@@ -96,7 +96,7 @@ struct Scene {
 }
 
 impl Scene {
-    /// `landing` is `landing-real/look.json` in the art folder.
+    /// `landing` is `landing-real/look.json` in the art folder, and a path with a `/` starts there.
     fn read(&self) -> Result<Look, String> {
         read(&self.scene, self.art.as_deref())
     }
@@ -113,7 +113,7 @@ pub(crate) fn read(scene: &str, art: Option<&Path>) -> Result<Look, String> {
         Some(folder) => folder.to_owned(),
         None => nearest_art()?,
     };
-    Look::read(&art.join(format!("{scene}-real")))
+    Look::read(&art.join(if scene.contains('/') { scene.to_owned() } else { format!("{scene}-real") }))
 }
 
 /// The nearest `out/art` here or above.

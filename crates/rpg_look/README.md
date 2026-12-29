@@ -7,10 +7,10 @@ cd crates/rpg_look
 mbx build --release
 alias rpg-look="$PWD/target/release/rpg-look"
 
-rpg-look shot landing-terms-02 --camera wide --size 1920x1080 --out out/engine_wide.png
-rpg-look sheet landing-terms-02 --round 03 --before out/art/landing-terms-02-real/engine_02_wide.png
-rpg-look time landing-terms-02 --size 2560x1440 --without shadows
-rpg-look open landing-terms-02
+rpg-look shot landing-real/terms-03/shared --camera wide --size 1920x1080 --out out/engine_wide.png
+rpg-look sheet landing-real/terms-03/shared --round 03 --before out/engine_02_wide.png
+rpg-look time landing-real/terms-03/shared --size 2560x1440 --without shadows
+rpg-look open landing-real/terms-03/shared
 ```
 
 `shot` writes the same bytes every time. Add `--plain` to leave the label off when you compare pixels.
@@ -60,7 +60,7 @@ For a before and after, build both and keep a copy of the first `rpg-look`.
 
 ## Scenes
 
-A scene is a folder with a `look.json`. `landing-terms-02`, the newest Landing, means `landing-terms-02-real` in the nearest `out/art`, here or above. Name another place with `--art <folder>`, or give the scene's own folder instead of its name. `out/` is not committed, so in a worktree point `--art` at the checkout that has it.
+A scene is a folder with a `look.json`. `landing` means `landing-real` in the nearest `out/art`, here or above. A path with a `/` starts there too: `landing-real/terms-03/shared` is the newest Landing. Name another place with `--art <folder>`, or give the scene's own folder instead of its name. `out/` is not committed, so in a worktree point `--art` at the checkout that has it.
 
 A new scene or camera is a new file or entry, and no code. `look.json` holds the model, the cameras, the sun, the [sky](#sky), the exposure, the tone curve and the [water](#water). Paths start at its folder, directions are glTF's, and `fov_degrees` is from top to bottom. A missing or impossible value is named, and nothing is drawn.
 

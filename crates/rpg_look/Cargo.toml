@@ -18,8 +18,8 @@ members = ["../rpg_game"]
 # The engine: `feat/rpg-engine`, at one commit. Move all of its `rev`s together.
 # The README says how to use a checkout of your own instead.
 [workspace.dependencies]
-leptoskit_game = { git = "https://github.com/leptoskit/leptoskit", rev = "fd026b9b0aebef1eacb51ab5897b8ac38b93c393", features = ["window"] }
-leptoskit_native = { git = "https://github.com/leptoskit/leptoskit", rev = "fd026b9b0aebef1eacb51ab5897b8ac38b93c393" }
+leptoskit_game = { git = "https://github.com/leptoskit/leptoskit", rev = "94255d2e05ee9cac50e0faca6b374c8e848fd452", features = ["window"] }
+leptoskit_native = { git = "https://github.com/leptoskit/leptoskit", rev = "94255d2e05ee9cac50e0faca6b374c8e848fd452" }
 
 clap = { version = "4.6.10", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
 image = { version = "0.25.10", default-features = false, features = ["exr", "png"] }
