@@ -155,7 +155,8 @@ The art follows this table, and step 3 reads it. It replaces the vertex colours 
 | `<layer>_surface` | BC7, linear | Red occlusion, green roughness **when dry**, blue how much water it soaks up. Never metal |
 
 - **Nothing is darkened for water in the art:** not the colour, not the vertex colour, not the roughness. The engine does it from red. Lighten a scan that was taken wet. Vertex colour is white, or variation that has nothing to do with water.
-- **At full wetness the engine starts from the Landing's own Cycles material:** colour × 0.63, 0.57, 0.53, and roughness 0.30.
+- **At full wetness the engine starts from the Landing's own Cycles material:** colour × 0.77, 0.72, 0.65, and roughness 0.258.
+- **Dry clay hardly shines.** In Cycles its glossy layer counts for 0.034 when dry and 0.65 when wet, mixed by wetness squared. The engine needs the same as a specular strength, on F0 and F90 alike. Without it, the low sun's shine on the Landing's path is 32 times too strong, and the clay looks like pale concrete (**run**).
 - **Relief finer than the mesh,** such as the rim of a print, goes in each tile's ordinary normal map, on `TEXCOORD_1`, 0 to 1 across the tile: 1,024 pixels within reach, 256 beyond. It must be in tangent space. The Landing bakes world space today, which the engine cannot read.
 - **The material names them** in glTF `extras`: `{"ground": {"mask": "landing_mask.ktx2", "origin_xz": […], "size_m": 40, "layers": ["dry_clay", "damp_clay", "wet_silt"]}}`. The files sit beside the model.
 - **It fits:** 53 MB for the mask and three layers, and four more textures in the shader, 14 of 16.
@@ -209,7 +210,7 @@ The [limits](#two-machines) of 6 and 3 million include every shadow. Half is for
 6. **`irradiance()` returns light ÷ π,** not lux.
 7. **The built-in studio has its own lamp.** A scene with a `Sky` must never fall back to it.
 8. **Every other app must look the same.** The backdrop is transparent by default, augmented reality depends on that, and a device's light probe still wins over the sky.
-9. **Haze takes the colour of the sky behind it,** near the horizon, or the far bank gets an outline. Use 900 m for the Landing, as `scene.py` does. The light table's 2 km is too clear for the target.
+9. **Haze takes the colour of the sky behind it,** near the horizon, or the far bank gets an outline. Use 2,810 m for the Landing, as its `frame.py` does, and not the light table's 2 km. The sun's glow in the haze has a strength of its own: trees shade the air close by, so at full strength it pales the ground a few metres away.
 10. **Write "far away" once,** as a constant. Step 4 turns depth round.
 
 **Proof.** The ported `sky()`, with Blender's own colours, within 2% of Blender's linear values at noon, afternoon and gold, and of the Landing's `cycles_sky.exr`, which is linear and can be read directly. The owner's yes to the sheet. π × `irradiance(up)` within 5% of 6,000 lux at gold, 28,000 at noon and 4,100 at the Landing. Then the Landing, and every old test picture unchanged.
@@ -251,7 +252,7 @@ The [limits](#two-machines) of 6 and 3 million include every shadow. Half is for
 | | |
 | --- | --- |
 | Owns | `upload.rs`, `ktx2.rs`, `image.rs`, the surface module; material reading in `asset.rs` and `gltf/mod.rs`; the material layout in `gpu.rs` |
-| Must not touch | `lighting.rs`, the sky files, `write_globals`, `post.*`, the game's `realtime` folder. Shading formulas stay as they are |
+| Must not touch | `lighting.rs`, the sky files, `write_globals`, `post.*`, the game's `realtime` folder. Shading formulas stay as they are, except that specular strength also scales F90 |
 | Judged on | The Waterline beside `target_02`; then the Landing's path at a low angle |
 | Limit | 0.3 ms on both, over today's materials, with the ground filling half the screen |
 | Time it by | The ground's blended material against a plain one, in turn |
@@ -270,7 +271,7 @@ The [limits](#two-machines) of 6 and 3 million include every shadow. Half is for
 7. **Follow [the mask table](#the-grounds-masks-and-layers) exactly,** because the art is being made to it. `ktx2.rs` refuses array files, so load the layers' separate files and stack them into three arrays. Refuse sets whose sizes, formats or mips differ, and say which file.
 8. **Do not build this on the old `landing_lod0`.** Its ground reads one strip of a shared sheet, its first vertex colour is already darkened where it is wet, and its second arrives as `COLOR_1`, which the engine reads as line weight. The new model replaces all three.
 9. **Data is not colour.** Read the mask, normals and surface maps as linear. An sRGB mask turns damp (128) into nearly dry (55).
-10. **Wetness lowers roughness and darkens colour. It does not raise reflectance.** Aim for 0.72–0.92 on dry clay, 0.18–0.38 on wet silt and 0.04–0.10 on pools.
+10. **Wetness lowers roughness, darkens colour and brings back the shine** that dry clay lacks. It never raises reflectance above an ordinary surface's. Aim for 0.72–0.92 on dry clay, 0.18–0.38 on wet silt and 0.04–0.10 on pools.
 11. **Shiny detail sparkles until step 6.** Widen roughness in the mips by how much the normals there disagree.
 12. **Every textured test picture will change a little.** Show them all, before and after, as one set to approve.
 
