@@ -23,12 +23,8 @@ def ankles(arm):
     )
 
 
-def sample(sc, arm, clip, doc, binary, scale, foot_weights):
+def timeline(clip, doc, binary):
     """Keep the source keys, including their exact final time."""
-    data = arm.animation_data
-    strip = data.nla_tracks[clip["name"]].strips[0]
-    data.action = strip.action
-    data.action_slot = strip.action_slot
     accessors = doc["accessors"]
     index = max(
         (sampler["input"] for sampler in clip["samplers"]),
@@ -44,11 +40,19 @@ def sample(sc, arm, clip, doc, binary, scale, foot_weights):
         count=accessor["count"],
         offset=view.get("byteOffset", 0) + accessor.get("byteOffset", 0),
     )
+    return index, times
+
+
+def sample(sc, arm, clip, times, scale, foot_weights):
+    data = arm.animation_data
+    strip = data.nla_tracks[clip["name"]].strips[0]
+    data.action = strip.action
+    data.action_slot = strip.action_slot
     values = []
     for frame in times.astype(float) * sc.render.fps / sc.render.fps_base:
         sc.frame_set(int(frame), subframe=frame % 1)
         values.append(foot_weights(*ankles(arm), scale=scale))
-    return index, np.asarray(values, dtype="<f4")
+    return np.asarray(values, dtype="<f4")
 
 
 def build(
@@ -62,6 +66,8 @@ def build(
     include=None,
     foot_weights=cloth.foot_weights,
     scaled=False,
+    panels=(),
+    pressed=None,
 ):
     """Add only the requested tracks. Unselected clips and arm layers stay intact."""
     if output.resolve() in {actor.resolve(), source.resolve()}:
@@ -91,8 +97,10 @@ def build(
         and foot_weights is cloth.foot_weights
     ):
         foot_weights = cloth.resting_weights
-    elif names != list(cloth.HEM_SHAPES):
+    elif names != [*cloth.HEM_SHAPES, *panels]:
         raise ValueError(f"Unexpected cloth controls {names}")
+    if panels and (not pressed or not pressed.keys() <= selected):
+        raise ValueError("Missing motion for the pressed panels")
     # Only bones are needed to sample the ankles.
     for obj in meshes:
         bpy.data.objects.remove(obj, do_unlink=True)
@@ -138,12 +146,23 @@ def build(
     doc["nodes"].append({"name": mesh_name, "mesh": 0})
     doc["scenes"][doc["scene"]]["nodes"].append(node)
     for clip in clips:
-        timeline, weights = sample(sc, arm, clip, doc, payload[8:], scale, foot_weights)
+        index, times = timeline(clip, doc, payload[8:])
+        if pressed and clip["name"] in pressed:
+            # Independent panels can move together. None of the travel
+            # controls should lift the hem while the hands press it down.
+            values = pressed[clip["name"]]
+            if values.shape != (len(times), len(panels)) or np.any(values > 1):
+                raise ValueError(f"Invalid panel weights for {clip['name']}")
+            weights = np.pad(values, ((0, 0), (len(cloth.HEM_SHAPES), 0)))
+        else:
+            values = sample(sc, arm, clip, times, scale, foot_weights)
+            if np.any(values.sum(1) > 1.00001):
+                raise ValueError(f"Invalid hem weights for {clip['name']}")
+            weights = np.pad(values, ((0, 0), (0, len(panels))))
         if (
             weights.shape[1] != len(names)
             or not np.isfinite(weights).all()
             or np.any(weights < 0)
-            or np.any(weights.sum(1) > 1.00001)
         ):
             raise ValueError(f"Invalid cloth controls for {clip['name']}")
         clip["channels"].append(
@@ -154,7 +173,7 @@ def build(
         )
         clip["samplers"].append(
             {
-                "input": timeline,
+                "input": index,
                 "output": store(weights.reshape(-1, 1), "SCALAR"),
                 "interpolation": "LINEAR",
             }

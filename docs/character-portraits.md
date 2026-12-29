@@ -410,20 +410,54 @@ directory for the people study, motion study, targets and portrait.
 Build the [child motion library](motion.md) before exporting the boy.
 The exporter reads `out/motion/child.glb` next to `out/art` by default.
 For the 29-clip reference build, pass
-`--motion out/motion/ready/child_5_things.glb`. Keep
+`--motion out/motion/ready/child_6.glb`. Keep
 the clip’s heel and ball labels. The boy uses the motion study for the
 64-joint skeleton only. His `Walk` comes from the child library and retains
 its key times and travel. The scaled armature needs the pelvis track
 divided by the armature scale exactly once.
 
-Level zero also writes `boy_clips.glb` beside the actor. Use this one
-library for all four levels. It keeps the original joints, labels and
-one-arm layers. Only `run` and `set_off` get an extra weights track.
+Level zero writes the full joint library as `boy_clips.glb` beside the actor.
+Only `run` and `set_off` get an extra weights track at this step.
 Use the same four named controls on the shoulder wrapper at every
 level. Add them after reduction so the warp ends follow the woven hem.
 As the heel rises under the knee, the back panel rolls up over the
 calf. The other pair of shapes opens the edge over a trailing foot.
 The driver reads both ankles in the pelvis's bind axes.
+
+Once all four levels are in the proof directory, fit the rest of the
+wrapper in one pass. Give it the original joint library, before any cloth
+tracks were added. The last directory receives four dressed actors, their
+inspection reports and one shared `boy_clips.glb`. Use that set together.
+
+```sh
+timeout 360 blender -b -t 4 --factory-startup --python-exit-code 1 \
+  -P art/blender/people/boy_lap.py -- out/art/boy-real/proof \
+  out/motion/ready/child_6.glb out/art/boy-real/fitted
+```
+
+The first four weights keep the travel motion. The next four fold the
+back above the heels and clear the hands in `pick_up` and `put_down`.
+Knee flexion and the distance from wrist to knee drive the fold. Both
+ankles rise towards the pelvis when he sits. That brings in the lap,
+followed by the pressure of the seat and a tuck as the hands cross the
+knees. The last control gives the left thumb room in `idle_look`.
+The controls add together on one wrapper track. After fitting, bake
+normal deltas for every cloth shape on the final triangles of each
+level. The face and hair keep their original targets.
+
+The seam is on the boy's left. Lay the front across both knees in the
+recorded `sit` pose and run `cloth.settle_pose` against both hands once.
+Transfer the result through each level's own skin weights. Fit the
+underside to a flat seat 30 cm across and 30 cm high. Keep the loose
+ends in the same folds as the woven edge. The shoulder and finger
+adjustments are timed to this take. When replacing it, check the
+crossings again and remove any corrections already in the new motion.
+The right hand stays on its recorded path at the `passes` label.
+
+Use the same level-zero UV mask for all four scalp bakes. The colour
+under the coils is the dark root pigment with roughness 0.90. Fade
+back into skin over 9 mm, keeping the ears out of the painted area.
+Check the back of the head at 65 and 400 pixels under low side light.
 
 Check the exported library with the dressed mesh. In Blender, load
 the clips with `clip_proof.load(..., scaled=True)` and switch with
@@ -432,8 +466,9 @@ back to rest when switching from run to walk. Sample the original
 keys and the intervening motion at 60 Hz. Check the woven fabric
 separately from the loose ends, and look from behind as well as the
 side. For this fit, keep contact within 5 mm and check that no finger
-or knee comes through the opposite side. The seated and crouching
-poses still need a cloth simulation for the lap.
+or knee comes through the opposite side. Inspect the lap from 40 cm
+above the ground, then test the halfway blends in both directions with
+`idle`, `walk` and `run`. Crouching still needs its own fit.
 
 Choose a separate output directory when the engine has a file open.
 Repeat the boy command with `--level 1`, `--level 2` and `--level 3`
@@ -442,7 +477,7 @@ to check the same folds and motion at all four distances.
 ```sh
 timeout 600 blender -b -t 4 --factory-startup --python-exit-code 1 \
   -P art/blender/boy.py -- out/art --stage export --level 0 --size 2048 \
-  --output out/art/boy-real/proof
+  --motion out/motion/ready/child_6.glb --output out/art/boy-real/proof
 timeout 600 blender -b -t 4 --factory-startup --python-exit-code 1 \
   -P art/blender/dad.py -- out/art --stage walk --size 2048 \
   --output out/art/dad-real/proof

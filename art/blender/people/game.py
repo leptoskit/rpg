@@ -10,6 +10,8 @@ import bake
 import bases
 import bmesh
 import bpy
+import clip_proof
+import cloth_normals
 import expression
 import face
 import model
@@ -594,16 +596,9 @@ def serialize_pose(path, arm, sitting, hem_motion, motion_path=None):
                 channel["sampler"] = i
     tail, cache = vertex_cache.optimise(doc, tail)
     print("Cache FIFO32", [row for row in cache if row[1] > 250], flush=True)
-    data = json.dumps(doc, separators=(",", ":")).encode()
-    data += b" " * (-len(data) % 4)
-    packet = (
-        struct.pack(
-            "<4sIII4s", b"glTF", 2, len(data) + len(tail) + 20, len(data), b"JSON"
-        )
-        + data
-        + tail
-    )
-    path.write_bytes(packet)
+    binary = bytearray(tail[8:])
+    cloth_normals.add_cloth_normals(doc, binary)
+    clip_proof.write(path, doc, binary)
 
 
 def check_cornea(doc, material):
@@ -627,7 +622,7 @@ def check_cornea(doc, material):
         raise ValueError("Lost the tear film or lid visibility on the exported eye")
 
 
-def inspect(path, *, expected_clips, profile=None):
+def inspect(path, *, expected_clips, profile=None, panels=()):
     raw = path.read_bytes()
     size = struct.unpack_from("<I", raw, 12)[0]
     doc = json.loads(raw[20 : 20 + size])
@@ -691,6 +686,14 @@ def inspect(path, *, expected_clips, profile=None):
     ao_name = doc["images"][ao]["name"]
     assert max(sizes[ao_name]) <= 1024
     for mesh in doc["meshes"]:
+        if mesh["name"] in {"Lap wrap", "Shoulder wrapper"}:
+            for part in mesh["primitives"]:
+                for target in part.get("targets", []):
+                    if "NORMAL" not in target or (
+                        acc[target["NORMAL"]]["count"]
+                        != acc[target["POSITION"]]["count"]
+                    ):
+                        raise ValueError("Missing or incomplete cloth normal target")
         if mesh["name"] not in {
             "Coils",
             "Whiskers",
@@ -766,7 +769,7 @@ def inspect(path, *, expected_clips, profile=None):
         if mesh["name"] == "Shoulder wrapper" and names:
             import cloth
 
-            assert names == list(cloth.HEM_SHAPES), names
+            assert names == [*cloth.HEM_SHAPES, *panels], names
         elif mesh["name"] != "Lap wrap":
             moving.update(changed)
     assert moving == set(targets.get("Face", [])) | {
@@ -1054,6 +1057,7 @@ def build(
             export_current_frame=sitting,
             export_force_sampling=False,
             export_optimize_animation_size=False,
+            # Only the cloth gets normal targets, after triangulation.
             export_morph_normal=False,
             export_try_sparse_sk=True,
             export_yup=True,
