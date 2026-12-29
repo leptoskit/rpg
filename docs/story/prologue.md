@@ -76,6 +76,12 @@ The tales are in [belief-and-medicine.md](belief-and-medicine.md#three-tales). T
 
 *[Control. The path to the spring starts behind him.]*
 
+**If he drums on the step** while they play
+- `Q1-185` · **Nkoyo** · Don't stop. He is losing count.
+
+**If he kicks seed pods,** twice
+- `Q1-187` · **Etebom** · What did that pod ever do to you?
+
 ### Scene 2: the spring
 
 *[Cool green light. A patch of small open leaves among the ferns.]*
@@ -94,6 +100,9 @@ The tales are in [belief-and-medicine.md](belief-and-medicine.md#three-tales). T
 
 - `Q1-230` · **Boy** · It's only me. · (a whisper)
 
+**If he floats a leaf across the pool,** it gets there, and the goat eats it.
+- `Q1-235` · **Boy** · That was a *boat*.
+
 *[He lifts one plant with the earth still round its roots, and carries it in two cupped hands.]*
 
 - `Q1-240` · **Boy** · Small walk. No running.
@@ -107,6 +116,9 @@ The tales are in [belief-and-medicine.md](belief-and-medicine.md#three-tales). T
 
 **If the leaf shuts**
 - `Q1-320` · **Boy** · All right. All right. I'm standing still. See?
+
+**If he has dragged a foot through her swept clay**
+- `Q1-330` · **Nkoyo** · Somebody has put a foot in my sweeping. · (not looking at his feet)
 
 ### Scene 4: the step again
 
@@ -243,6 +255,15 @@ The tales are in [belief-and-medicine.md](belief-and-medicine.md#three-tales). T
 - `Q2-280` · **Boy** · Eka. There's no goat on the roof.
 - `Q2-281` · **Mum** · I know what is on my roof.
 
+**If he and Uyai pull faces behind her back**
+- `Q2-283` · **Mum** · I can hear your faces. · (painting)
+
+**If he makes a mark of his own on her wall.** She was holding one of his hands at the time. She paints round it, and it stays.
+- `Q2-284` · **Mum** · And I saw what the other hand did.
+
+**If he drags a foot through the swept clay by her door**
+- `Q2-286` · **Mum** · I can read that one. It says, sweep me again. · (looking at the ground by the door)
+
 *[She hands him a leaf parcel, warm.]*
 
 - `Q2-290` · **Mum** · And give him this. He forgets to eat when he's cutting wood.
@@ -254,6 +275,14 @@ The tales are in [belief-and-medicine.md](belief-and-medicine.md#three-tales). T
 - `Q2-350` · **Boy** · That's not even the way!
 - `Q2-360` · **Mum** · Then it will be easy.
 
+### On the way
+
+*[Uyai follows him, three steps behind. Whatever he does, she does too, a moment later and not as well. Nobody ever mentions it. A hen that he chases goes up on Mum's roof. If he knocks on the hollow root, Dad's mallet answers from the Landing, and there is a net over the long thing before he gets there. If he climbs it instead, he sees Dad bent over something pale.]*
+
+**If he climbs the root,** she stands under it with both arms up.
+- `Q2-370` · **Uyai** · Up.
+- `Q2-371` · **Boy** · Next year.
+
 ### Speaking to Dad
 
 *[The Landing. Low sun on brown water. Dad sees the boy and, without hurrying, drops a net over something long.]*
@@ -264,6 +293,16 @@ The tales are in [belief-and-medicine.md](belief-and-medicine.md#three-tales). T
 - `Q2-430` · **Dad** · ...More net.
 - `Q2-440` · **Boy** · You've got wood on your knees.
 - `Q2-450` · **Dad** · So I have. · (looks down, surprised by his own knees)
+
+**If he throws a stone at the water.** The next one skips.
+- `Q2-456` · **Dad** · Lower. Then the water carries it.
+
+**If he splashes through the shallows,** and she has had her turn
+- `Q2-457` · **Dad** · Which of you is wet?
+- `Q2-458` · **Uyai** · Me. · (proudly)
+
+**If he unties Efiong's canoe.** The tide takes it, and Efiong opens his eyes at the end of the verse.
+- `Q2-459` · **Efiong** · It was here. I was *singing* to it!
 
 *[Give him the parcel.]*
 
@@ -362,6 +401,9 @@ The tales are in [belief-and-medicine.md](belief-and-medicine.md#three-tales). T
 - `Q2-950` · **Mum** · ...Yes. That goat. · (a long pause, and great dignity)
 - `Q2-955` · **Uyai** · *Goat.* · (to her brother, kindly)
 - `Q2-960` · **Mum** · GET OFF MY ROOF!
+
+**If there is a hen up there as well**
+- `Q2-965` · **Mum** · And the *hen*!
 
 *[It doesn't. Mum claps. Dad comes home and pulls. It would rather fall than come down. It is staring at the trees.]*
 

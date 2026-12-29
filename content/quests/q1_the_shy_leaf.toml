@@ -71,6 +71,7 @@ id = "lift_a_leaf"
 on = "leaf_patch"
 verb = "take"
 prompt = "Lift one."
+hands = "Both hands go under it, slowly, fingers spread. He lifts the leaf with its root and a lump of wet earth, and closes his hands round that and not round the leaf."
 when = ["quest q1 fetch"]
 
 # The first time he frightens them.
@@ -137,6 +138,57 @@ beats = [
 ]
 
 # ---------------------------------------------------------------- Scene 3: the way back
+
+# ---------------------------------------------------------------- What they noticed
+
+# They are the only two people in the village who would mention it. None of this stops the story.
+
+# He was drumming. She has never enjoyed a game so much.
+[[scene]]
+id = "q1_the_drummer"
+when = ["quest q1 fetch", "did hero drum_on_the_step 1", "near hero nkoyo 12"]
+beats = [
+  { line = "Q1-185", who = "nkoyo", says = "Don't stop. He is losing count." },
+  { order = "etebom", look = "board", doing = "counting his seeds again, from the beginning", why = "Somebody was drumming." },
+]
+
+[[scene]]
+id = "q1_what_did_it_do_to_you"
+when = ["did hero kick_a_pod 2", "near hero etebom 10", "not quest q1 listen"]
+beats = [
+  { line = "Q1-187", who = "etebom", says = "What did that pod ever do to you?" },
+]
+
+# She can see her own front step from here. She can see everybody's.
+[[scene]]
+id = "q1_a_foot_in_my_sweeping"
+when = ["quest q1 carry", "near hero nkoyo 7", "not is nkoyo_clay swept"]
+beats = [
+  { line = "Q1-330", who = "nkoyo", says = "Somebody has put a foot in my sweeping.", how = "not looking at his feet" },
+]
+
+# He made a boat. She is a goat.
+[[scene]]
+id = "q1_the_goat_goes_to_the_boat"
+when = ["done q1_the_goat_did_it", "not near goat leaf_patch 3", "is fallen_leaf ashore", "not quest q1 done"]
+beats = [
+  { order = "goat", route = ["pool_edge"], pace = "trot", doing = "going to see what the water has brought her", why = "Nobody ever brings her anything." },
+]
+
+[[scene]]
+id = "q1_the_goat_eats_the_boat"
+when = ["done q1_the_goat_goes_to_the_boat", "near goat pool_edge 0.5", "is fallen_leaf ashore"]
+beats = [
+  { becomes = "eaten", on = "fallen_leaf" },
+  { see = "goat", sight = "the goat, with half a boat sticking out of her mouth" },
+]
+
+[[scene]]
+id = "q1_that_was_a_boat"
+when = ["is fallen_leaf eaten", "near hero goat 20", "not quest q1 done"]
+beats = [
+  { line = "Q1-235", who = "hero", says = "That was a *boat*." },
+]
 
 # He only says it to a boy who is walking.
 [[scene]]

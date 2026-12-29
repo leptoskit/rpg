@@ -23,8 +23,11 @@
 
 mod action;
 pub mod autoplay;
+mod carry;
+mod change;
 mod condition;
 mod content;
+mod copy;
 mod event;
 mod geometry;
 mod scenario;
@@ -37,7 +40,8 @@ mod view;
 
 pub use action::{Action, Going, Heading, Highlight, Pace};
 pub use condition::Condition;
-pub use content::{Content, Obstacle, Patch, Person, Place, Problem, Problems, Spot, Thing};
+pub use content::{Content, Doing, Obstacle, Patch, Person, Place, Problem, Problems, Spot, Thing};
+pub use copy::Copying;
 pub use event::{Event, Happened};
 pub use geometry::{Shape, Vec3};
 pub use scenario::{History, Recorded, Recording, Scenario, VERSION};

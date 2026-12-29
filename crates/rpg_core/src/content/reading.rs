@@ -8,7 +8,9 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use super::{Obstacle, Patch, Place, Problem, Report, Spot, Step, Thing};
+use crate::change::Change;
 use crate::condition::Condition;
+use crate::copy::Copied;
 use crate::geometry::Shape;
 use crate::scene::{Beat, Choice, Hold, Line, Nudge, Pick, Wait};
 use crate::verb::{REACH, Verb};
@@ -19,6 +21,8 @@ use crate::{Order, Pace, TimeOfDay, Vec3, ticks};
 pub(super) struct PlaceFile {
     name: String,
     size: [f64; 2],
+    #[serde(default)]
+    tide: BTreeMap<TimeOfDay, String>,
     #[serde(default, rename = "landmark")]
     landmarks: Vec<Spot>,
     #[serde(default, rename = "spot")]
@@ -33,6 +37,25 @@ pub(super) struct PlaceFile {
     obstacles: Vec<ObstacleEntry>,
     #[serde(default, rename = "verb")]
     verbs: Vec<VerbEntry>,
+    #[serde(default, rename = "change")]
+    changes: Vec<ChangeEntry>,
+}
+
+/// One id, or a list of them.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Ids {
+    One(String),
+    Several(Vec<String>),
+}
+
+impl Ids {
+    fn into_vec(self) -> Vec<String> {
+        match self {
+            Self::One(id) => vec![id],
+            Self::Several(ids) => ids,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -56,9 +79,11 @@ struct PatchEntry {
 #[serde(deny_unknown_fields)]
 pub(super) struct VerbEntry {
     id: String,
-    on: String,
+    on: Ids,
     verb: String,
     prompt: String,
+    #[serde(default)]
+    hands: String,
     #[serde(default)]
     when: Vec<String>,
     #[serde(default = "arm")]
@@ -69,6 +94,38 @@ pub(super) struct VerbEntry {
     becomes: Option<String>,
     #[serde(default)]
     even_held: bool,
+    #[serde(default)]
+    sends: f64,
+    #[serde(default)]
+    then: Vec<BeatEntry>,
+    copied: Option<CopiedEntry>,
+}
+
+/// How it goes when somebody who follows him does it: see [`Copied`].
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CopiedEntry {
+    #[serde(default)]
+    hands: String,
+    becomes: Option<String>,
+    #[serde(default)]
+    sends: f64,
+    #[serde(default)]
+    then: Vec<BeatEntry>,
+}
+
+/// What time does to something: see [`crate::change`].
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ChangeEntry {
+    on: Ids,
+    from: Ids,
+    after: f64,
+    #[serde(default)]
+    when: Vec<String>,
+    becomes: String,
+    #[serde(default, deserialize_with = "read_some_point")]
+    at: Option<Vec3>,
     #[serde(default)]
     then: Vec<BeatEntry>,
 }
@@ -96,6 +153,8 @@ pub(super) struct QuestFile {
     pub(super) flags: BTreeMap<String, String>,
     #[serde(default, rename = "verb")]
     pub(super) verbs: Vec<VerbEntry>,
+    #[serde(default, rename = "change")]
+    pub(super) changes: Vec<ChangeEntry>,
     #[serde(default, rename = "scene")]
     pub(super) scenes: Vec<SceneEntry>,
 }
@@ -166,6 +225,7 @@ pub(super) struct BeatEntry {
     becomes: Option<String>,
     hear: Option<String>,
     see: Option<String>,
+    startle: Option<String>,
     light: Option<TimeOfDay>,
     holds: Option<HoldEntry>,
 
@@ -179,6 +239,8 @@ pub(super) struct BeatEntry {
     nudge: Option<NudgeEntry>,
     step: Option<String>,
     on: Option<String>,
+    #[serde(deserialize_with = "read_some_point")]
+    at: Option<Vec3>,
     sound: Option<String>,
     sight: Option<String>,
     enters: Option<String>,
@@ -221,6 +283,10 @@ pub(super) fn read_point<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Ve
     }
 }
 
+fn read_some_point<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<Vec3>, D::Error> {
+    read_point(from).map(Some)
+}
+
 /// Reads one file, or notes why it cannot be read.
 pub(super) fn read<T: serde::de::DeserializeOwned>(file: &str, text: &str, problems: &mut Vec<Problem>) -> Option<T> {
     match toml::from_str(text) {
@@ -246,8 +312,19 @@ pub(super) fn read_conditions(at: &str, when: &[String], report: &mut Report<'_>
     conditions
 }
 
-/// The map, and whatever can be done to the things on it.
-pub(super) fn read_place(entry: PlaceFile, report: &mut Report<'_>) -> (Place, Vec<VerbEntry>) {
+/// Conditions about one of the things an entry is for. The writer calls it `it`.
+fn read_conditions_about(it: &str, at: &str, when: &[String], report: &mut Report<'_>) -> Vec<Condition> {
+    let named = |text: &String| {
+        let words: Vec<&str> = text.split(' ').map(|word| if word == "it" { it } else { word }).collect();
+
+        words.join(" ")
+    };
+
+    read_conditions(at, &when.iter().map(named).collect::<Vec<_>>(), report)
+}
+
+/// The map, whatever can be done to the things on it, and what time does to them.
+pub(super) fn read_place(entry: PlaceFile, report: &mut Report<'_>) -> (Place, Vec<VerbEntry>, Vec<ChangeEntry>) {
     let mut spots = BTreeMap::new();
     let mut things = BTreeMap::new();
     let mut patches = BTreeMap::new();
@@ -298,46 +375,107 @@ pub(super) fn read_place(entry: PlaceFile, report: &mut Report<'_>) -> (Place, V
 
     let paths = entry.paths.into_iter().map(|path| (path.id, path.spots)).collect();
 
-    (Place { name: entry.name, size: entry.size, spots, paths, things, patches, obstacles }, entry.verbs)
+    let place =
+        Place { name: entry.name, size: entry.size, tide: entry.tide, spots, paths, things, patches, obstacles };
+
+    (place, entry.verbs, entry.changes)
 }
 
 pub(super) fn read_verbs(entries: Vec<VerbEntry>, report: &mut Report<'_>) -> Vec<Verb> {
     let mut verbs = Vec::new();
 
     for entry in entries {
-        let when = read_conditions(&entry.id, &entry.when, report);
         let mut then = Vec::new();
         read_beats(&entry.id, entry.then, &mut then, report);
+        let copied = entry.copied.map(|copied| read_copied(&entry.id, copied, report));
+
+        if entry.hands.trim().is_empty() {
+            report.add(&entry.id, "`hands` is missing. Say what his hands do, for whoever animates it");
+        }
 
         if entry.verb.is_empty() || entry.verb.contains(char::is_whitespace) {
             report.add(&entry.id, "`verb` is one word");
         }
 
-        if !(0.0..=600.0).contains(&entry.hold) || !(0.0..=600.0).contains(&entry.reach) {
-            report.add(&entry.id, "`hold` and `reach` must be between 0 and 600");
+        if [entry.hold, entry.reach, entry.sends].iter().any(|number| !(0.0..=600.0).contains(number)) {
+            report.add(&entry.id, "`hold`, `reach` and `sends` must be between 0 and 600");
         }
 
         if entry.meanwhile.is_some() && entry.hold == 0.0 {
             report.add(&entry.id, "`meanwhile` is for a verb with a `hold`");
         }
 
-        verbs.push(Verb {
-            id: entry.id,
-            file: report.file.to_owned(),
-            on: entry.on,
-            verb: entry.verb,
-            prompt: entry.prompt,
-            when,
-            reach: entry.reach,
-            ticks: ticks(entry.hold),
-            meanwhile: entry.meanwhile,
-            becomes: entry.becomes,
-            even_held: entry.even_held,
-            then,
-        });
+        // One for each thing it can be done to, so that nothing else has to know
+        // that they were written as one.
+        for (nth, on) in entry.on.into_vec().into_iter().enumerate() {
+            verbs.push(Verb {
+                id: entry.id.clone(),
+                file: report.file.to_owned(),
+                nth,
+                when: read_conditions_about(&on, &entry.id, &entry.when, report),
+                on,
+                verb: entry.verb.clone(),
+                prompt: entry.prompt.clone(),
+                hands: entry.hands.clone(),
+                reach: entry.reach,
+                ticks: ticks(entry.hold),
+                meanwhile: entry.meanwhile.clone(),
+                becomes: entry.becomes.clone(),
+                even_held: entry.even_held,
+                sends: entry.sends,
+                then: then.clone(),
+                copied: copied.clone(),
+            });
+        }
     }
 
     verbs
+}
+
+fn read_copied(at: &str, entry: CopiedEntry, report: &mut Report<'_>) -> Copied {
+    let mut then = Vec::new();
+    read_beats(at, entry.then, &mut then, report);
+
+    if entry.hands.trim().is_empty() {
+        report.add(at, "`copied` needs `hands`. Say how it goes when she does it");
+    }
+
+    if !(0.0..=600.0).contains(&entry.sends) {
+        report.add(at, "`sends` must be between 0 and 600");
+    }
+
+    Copied { hands: entry.hands, becomes: entry.becomes, sends: entry.sends, then }
+}
+
+pub(super) fn read_changes(entries: Vec<ChangeEntry>, report: &mut Report<'_>) -> Vec<Change> {
+    let mut changes = Vec::new();
+
+    for entry in entries {
+        let from = entry.from.into_vec();
+        let things = entry.on.into_vec();
+        let at = things.first().cloned().unwrap_or_default();
+        let mut then = Vec::new();
+        read_beats(&at, entry.then, &mut then, report);
+
+        if !(0.0..=3600.0).contains(&entry.after) {
+            report.add(&at, "`after` must be between 0 and 3600 seconds");
+        }
+
+        for on in things {
+            changes.push(Change {
+                file: report.file.to_owned(),
+                from: from.clone(),
+                ticks: ticks(entry.after),
+                when: read_conditions_about(&on, &on, &entry.when, report),
+                on,
+                becomes: entry.becomes.clone(),
+                at: entry.at,
+                then: then.clone(),
+            });
+        }
+    }
+
+    changes
 }
 
 /// Lays nested beats out in one list. Each option's beats end with a jump to
@@ -479,11 +617,12 @@ impl BeatEntry {
             &self.becomes,
             &self.hear,
             &self.see,
+            &self.startle,
         ];
         let others = [self.light.is_some(), self.holds.is_some()];
 
         if kinds.into_iter().flatten().count() + others.into_iter().filter(|is_it| *is_it).count() != 1 {
-            let kinds = "line, choice, wait, quest, set, give, take, order, becomes, hear, see, light, holds";
+            let kinds = "line, choice, wait, quest, set, give, take, order, becomes, hear, see, startle, light, holds";
 
             return Err(format!("a beat is exactly one of: {kinds}"));
         }
@@ -528,7 +667,7 @@ impl BeatEntry {
         }
 
         if let Some(is) = self.becomes {
-            return Ok(Beat::Becomes { on: need(self.on, "on")?, is });
+            return Ok(Beat::Becomes { on: need(self.on, "on")?, is, at: self.at });
         }
 
         if let Some(from) = self.hear {
@@ -547,9 +686,12 @@ impl BeatEntry {
             return Ok(Beat::Light(time));
         }
 
-        let simple = self.set.map(Beat::Remember).or(self.give.map(Beat::Give)).or(self.take.map(Beat::Take));
+        let hands = self.give.map(Beat::Give).or(self.take.map(Beat::Take));
 
-        simple.ok_or_else(|| "this beat does nothing".to_owned())
+        hands
+            .or(self.set.map(Beat::Remember))
+            .or(self.startle.map(Beat::Startle))
+            .ok_or_else(|| "this beat does nothing".to_owned())
     }
 }
 

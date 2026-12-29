@@ -31,6 +31,7 @@ message_style_kind = "He brings your words with sauce."
 message_style_asked = "He asked his father whether they were quarrelling."
 fish_in_pieces = "He ran with his father's food, and it was a fish when he set out."
 fourth_name_first_try = "He knew the fourth name at once: Nyong."
+hen_on_the_roof = "He chased a hen onto his mother's roof."
 
 # ---------------------------------------------------------------- Everybody takes their places
 
@@ -103,6 +104,34 @@ beats = [
   { quest = "q2", step = "palm" },
 ]
 
+# What the other hand can do while she isn't looking at it. "Two hands", she said about the bowl, and
+# later she has hold of one of them. Her burnt stick is right there all the time.
+[[verb]]
+id = "mark_the_wall"
+on = "low_wall"
+verb = "mark"
+prompt = "Make a mark of your own."
+hands = "His eyes stay on Mum. If he has the bowl, he hugs it with one arm. The other hand finds her burnt stick in the grass, and draws low down on the clay: a round body, four legs, two ears. The stick goes back exactly where it was."
+when = ["is it bare", "quest q1 done", "not is wall_clay wet"]
+reach = 1.6
+even_held = true
+becomes = "marked"
+[verb.copied]
+hands = "She presses her nose to the clay beside it. There is still paint on her nose. She steps back to see, and there are two marks."
+becomes = "marked_twice"
+
+# There is always this. Mum has her back to both of them, and one of them has a painted nose.
+[[verb]]
+id = "pull_a_face"
+on = "uyai"
+verb = "face"
+prompt = "Pull a face."
+hands = "Cheeks out, eyes crossed, chin down. It lasts until Mum's head moves, and then he is looking at the wall. If she has one of his hands, it stays exactly where she put it."
+when = ["near hero mum 5", "near uyai mum 6"]
+reach = 3.5
+even_held = true
+then = [{ see = "uyai", sight = "Uyai, pulling a worse one, with her tongue out" }]
+
 # She presses his palm into the clay and keeps her own hand over it, for as long as it takes to
 # say "Hold it. Hold it. There."
 [[verb]]
@@ -110,11 +139,29 @@ id = "press_the_clay"
 on = "wall_clay"
 verb = "press"
 prompt = "Give her your hand."
+hands = "Mum takes his wrist, turns his hand over to look at it, and lays it flat on the wet clay with her own over it. His fingers spread as she leans. If he pulls away, she puts it back."
 when = ["is wall_clay wet"]
+reach = 1.6
 hold = 3.3
 meanwhile = "pressed"
 becomes = "printed"
 even_held = true
+
+# She hasn't turned round.
+[[scene]]
+id = "q2_i_can_hear_that"
+when = ["did hero pull_a_face 1", "near hero mum 6"]
+beats = [
+  { line = "Q2-283", who = "mum", says = "I can hear your faces.", how = "painting" },
+]
+
+# What does it say? she was asked, a moment ago. Now somebody has written something on the ground.
+[[scene]]
+id = "q2_i_can_read_that"
+when = ["done q2_the_wall", "near hero mum 6", "not is home_clay swept"]
+beats = [
+  { line = "Q2-286", who = "mum", says = "I can read that one. It says, sweep me again.", how = "looking at the ground by the door" },
+]
 
 [[scene]]
 id = "q2_the_palm"
@@ -171,6 +218,22 @@ beats = [
   { line = "Q2-281", who = "mum", says = "I know what is on my roof." },
 ]
 
+# She was wiping one of his hands at the time.
+[[scene]]
+id = "q2_the_other_hand"
+when = ["done q2_the_palm", "near hero mum 6", "did hero mark_the_wall 1"]
+beats = [
+  { line = "Q2-284", who = "mum", says = "And I saw what the other hand did." },
+]
+
+# She doesn't paint over it. She paints round it, and it is on that wall for good.
+[[change]]
+on = "low_wall"
+from = ["marked", "marked_twice"]
+after = 30
+when = ["done q2_the_other_hand", "not near hero it 6"]
+becomes = "kept"
+
 # She holds it out, and doesn't let go of it until he has finished arguing. The rest she calls after
 # him, so he can be on his way.
 [[scene]]
@@ -203,6 +266,33 @@ beats = [{ set = "fish_in_pieces" }]
 
 # ---------------------------------------------------------------- Speaking to Dad
 
+# He can be seen from the top of the root, if Dad hasn't heard anybody coming.
+[[scene]]
+id = "q2_from_up_here"
+when = ["did hero climb_the_root 1", "near hero hollow_root 0.3", "near dad by_the_net 3", "is gift bare"]
+beats = [
+  { see = "dad", sight = "Dad, down at the Landing, bent over something long and pale. He looks round, and moves in front of it" },
+]
+
+# If he knocks, Dad knows exactly who it is. He knocks back, and then there is a net over it.
+[[scene]]
+id = "q2_dad_knocks_back"
+when = ["quest q2 carry", "did hero knock_on_the_root 1", "near hero hollow_root 20", "near dad by_the_net 3", "is gift bare", "not done q2_a_net"]
+beats = [
+  { wait = "q2_before_the_mallet", seconds = 1.4 },
+  { hear = "dad", sound = "a mallet on wood, three times, in answer" },
+  { becomes = "covered", on = "gift" },
+  { order = "dad", look = "path_home", doing = "standing in front of a net, and looking up the path", why = "Somebody has knocked." },
+]
+
+[[scene]]
+id = "q2_up"
+when = ["did uyai climb_the_root 1", "near hero hollow_root 3"]
+beats = [
+  { line = "Q2-370", who = "uyai", says = "Up." },
+  { line = "Q2-371", who = "hero", says = "Next year." },
+]
+
 [[scene]]
 id = "q2_a_net"
 when = ["has hero parcel", "near hero dad 7"]
@@ -224,21 +314,76 @@ id = "look_under_the_net"
 on = "gift"
 verb = "look"
 prompt = "Look closer."
+hands = "He bends down with his hands on his knees, so that nobody can say he touched it, and tips his head until he can see under the edge of the net."
 when = ["is gift covered"]
 reach = 3
 becomes = "noticed"
 even_held = true
+
+# He doesn't say anything, and he never looks down.
+[[scene]]
+id = "q2_his_foot"
+when = ["did hero look_under_the_net 1", "near dad gift 4"]
+beats = [
+  { wait = "q2_before_his_foot", seconds = 1.5 },
+  { see = "gift", sight = "Dad's foot, sliding the edge of the net back to where it was" },
+]
 
 [[verb]]
 id = "give_the_parcel"
 on = "dad"
 verb = "give"
 prompt = "Give him the parcel."
+hands = "Both hands, held out flat with the parcel on them, the way she handed it to him. Dad wipes one hand on his cloth and takes it with that."
 when = ["done q2_a_net", "has hero parcel"]
 reach = 2
 then = [
   { take = "parcel" },
   { quest = "q2", step = "word" },
+]
+
+# ---------------------------------------------------------------- What they noticed at the Landing
+
+# None of this stops the story, and each of them waits for a moment when nobody is speaking.
+
+[[scene]]
+id = "q2_dad_says_lower"
+when = ["done q2_a_net", "not is open_water still", "near hero dad 14", "not quest q2 listen"]
+beats = [
+  { line = "Q2-456", who = "dad", says = "Lower. Then the water carries it." },
+]
+
+[[scene]]
+id = "q2_which_of_you_is_wet"
+when = ["done q2_a_net", "did uyai splash_the_shallows 1", "near hero dad 5", "near uyai dad 9", "not quest q2 listen"]
+beats = [
+  { line = "Q2-457", who = "dad", says = "Which of you is wet?" },
+  { line = "Q2-458", who = "uyai", says = "Me.", how = "proudly" },
+]
+
+# He opens his eyes at the end of the verse, and there is no canoe.
+[[scene]]
+id = "q2_it_was_here"
+when = ["quest q1 done", "near efiong efiong_canoe 1.5", "is efiongs_canoe adrift", "near hero efiong 20"]
+beats = [
+  { line = "Q2-459", who = "efiong", says = "It was here. I was *singing* to it!" },
+  { order = "efiong", route = ["by_the_trap"], pace = "run", look = "efiongs_canoe", doing = "going along the bank after his own canoe", why = "He isn't done owing for it." },
+]
+
+# If nobody is there to hear that, he goes all the same.
+[[scene]]
+id = "q2_after_the_canoe"
+when = ["quest q1 done", "near efiong efiong_canoe 1.5", "is efiongs_canoe at_the_trap", "not done q2_it_was_here"]
+beats = [
+  { order = "efiong", route = ["by_the_trap"], pace = "run", look = "efiongs_canoe", doing = "going along the bank after his own canoe", why = "He isn't done owing for it." },
+]
+
+[[scene]]
+id = "q2_the_canoe_is_caught"
+when = ["near efiong by_the_trap 1", "is efiongs_canoe at_the_trap"]
+beats = [
+  { becomes = "tied_to_the_trap", on = "efiongs_canoe" },
+  { order = "efiong", look = "efiongs_canoe", doing = "singing again, with one hand on the rope", why = "It likes that one." },
 ]
 
 # He opens it before anything else.
@@ -297,6 +442,7 @@ id = "sit_by_dad"
 on = "log"
 verb = "sit"
 prompt = "Sit by him."
+hands = "He turns round, puts both hands behind him on the log, and hops up backwards. His feet don't reach the ground."
 when = ["quest q2 log", "near dad dad_seat 0.3"]
 reach = 1.4
 then = [{ quest = "q2", step = "listen" }]
@@ -422,7 +568,9 @@ beats = [
   { line = "Q2-960", who = "mum", says = "GET OFF MY ROOF!" },
   # It doesn't. It would rather fall than come down.
   { order = "mum", look = "goat", doing = "clapping at a goat", why = "It is her roof." },
-  { wait = "q2_dad_pulls", until = ["near dad under_the_roof 0.6"], seconds = 2 },
+  { wait = "q2_dad_pulls", until = ["near dad under_the_roof 0.6"], seconds = 2, nudge = { when = ["flag hen_on_the_roof"], seconds = 0.2, turns = [
+    [{ line = "Q2-965", who = "mum", says = "And the *hen*!" }],
+  ] } },
   { order = "uyai", look = "south_trees", doing = "pointing at the trees again", why = "She isn't afraid of it. She thinks it is a cat." },
   { line = "Q2-970", who = "uyai", says = "Cat.", how = "pointing at the same place" },
   { line = "Q2-980", who = "hero", says = "We haven't got a cat." },
