@@ -4,8 +4,8 @@ import math
 
 import layout as plan
 import numpy as np
-import timber
 from kit import srgb
+from place import timber
 from place.geometry import Batch, unit
 from place.materials import BARK, WOOD, material
 from place.palm import basket, pole, wrap

@@ -60,9 +60,8 @@ def main():
             package.pack(out)
             package.build(out, "square", audit.inspect)
             return
-        yard.build(out, level)
-        if args.action != "bare":
-            plants.great_tree(out, level)
+        bark = None if args.action == "bare" else plants.great_tree(out, level)
+        yard.build(out, level, bark)
         if args.action not in ("tree", "bare"):
             import belongings
             import hall

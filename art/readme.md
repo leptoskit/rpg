@@ -61,7 +61,7 @@ The engine reads `water.draw` from each copy of `look.json`. [Creek settings](bl
 
 The loose thatch and the near mangrove sprays share [one opaque sheet](blender/place/blades.py). Its left half follows the dry fibres and the right follows the veins. The mesh carries the split tips and leaf silhouettes. The audit checks that packing preserves this binding and both sides of each blade.
 
-The [working timber](blender/landing_real/timber.py) keeps the bark scan on the left of two 2K maps for colour and normals. Each cut face gets a 1,024-pixel square on the right, half a metre across. The seat, stump and loose log share this material.
+The [working timber](blender/place/timber.py) keeps the bark scan on the left of two 2K maps for colour and normals. Each cut face gets a 1,024-pixel square on the right, half a metre across. The seat, stump and loose log share this material. The Square uses the same growth rings and radial splits on the ends of the drum.
 
 For a new place put `art/blender` and `art` on `sys.path`. Import meshes, scan materials, palm courses and ground layers from [place](blender/place). Use `place.surface.GROUND_RESPONSE` with the new mask and bounds. The Landing keeps its own light in `landing_real/frame.py`. Call `sky.bake(out)` only in a disposable scene because it resets Blender.
 

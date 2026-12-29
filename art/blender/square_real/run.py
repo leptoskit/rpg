@@ -13,9 +13,10 @@ sys.path.insert(0, str(HERE.parent))
 import audit
 from place import footprint, sheets, sources, web
 
-# 60 tile normals, dry clay, leaf atlas, six scan maps, sapwood and self occlusion.
+# 60 tile normals, dry clay, leaf atlas, six scan maps, two sapwood maps and self occlusion.
 # Three tree maps, the scanned blade on the verge and the dry palm fibres.
-TEXTURES = 77
+# Colour, bevel normals and roughness for the family posts.
+TEXTURES = 81
 FILE_LIMIT = 128_000_000
 WALK = ("approach", "crossing", "step")
 VIEWS = ("wide", "post", "root", "opening", "earth", *WALK)
