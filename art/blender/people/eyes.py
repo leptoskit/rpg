@@ -4,7 +4,19 @@ import bpy
 import numpy as np
 
 
-def build(sc, side, pts, look):
+def lid_shadow(points, lid):
+    """Soft occlusion in the upper third of the opening, in head space."""
+    from sculpt import smooth
+
+    x, _, z = np.asarray(points).T
+    top = lid[:4]
+    bottom = lid[[0, 5, 4, 3]]
+    upper = np.interp(x, top[:, 0], top[:, 2])
+    lower = np.interp(x, bottom[:, 0], bottom[:, 2])
+    return smooth(0.57, 0.06, (upper - z) / np.maximum(0.001, upper - lower))
+
+
+def build(sc, side, pts, look, lid, fibre=None):
     A = np.c_[2 * pts, np.ones(len(pts))]
     x = np.linalg.lstsq(A, (pts**2).sum(1), rcond=None)[0]
     c = x[:3]
@@ -42,7 +54,9 @@ def build(sc, side, pts, look):
         for i in range(len(th) - 1)
         for j in range(n)
     ]
-    mk(sc, "eyeball_" + side, vs, fs, rr, look.eyeball())
+    globe = mk(sc, "eyeball_" + side, vs, fs, rr, look.eyeball())
+    shadow = globe.data.attributes.new("lid_shadow", "FLOAT", "POINT")
+    shadow.data.foreach_set("value", lid_shadow(vs, lid).astype("f"))
     vs, rr, fs = [], [], []
     rad = np.linspace(0.0012, lim + 0.0006, 40)
     for r in rad:
@@ -60,7 +74,7 @@ def build(sc, side, pts, look):
         for i in range(len(rad) - 1)
         for j in range(n)
     ]
-    mk(sc, "iris_" + side, vs, fs, rr, look.iris())
+    mk(sc, "iris_" + side, vs, fs, rr, look.iris(fibre))
     vs = [
         c + gaze * (zl - 0.0016) + (u * math.cos(a) + w * math.sin(a)) * 0.0045
         for a in np.linspace(0, 2 * math.pi, 48, endpoint=False)
@@ -101,9 +115,11 @@ def lashes(sc, X, look, o):
 
     def lash(ids, m, le, up, ctr):
         ln = X[ids]
-        groups = rng.integers(0, m // 4, m)
+        groups = np.arange(m) // 3
+        roots = np.linspace(0.06, 0.94, int(groups[-1]) + 1)
+        roots += rng.normal(0, 0.012, len(roots))
         t = np.clip(
-            rng.uniform(0.11, 0.89, m // 4)[groups] + rng.normal(0, 0.011, m),
+            roots[groups] + rng.normal(0, 0.011, m),
             0.02,
             0.98,
         ) * (len(ids) - 1)
@@ -119,23 +135,24 @@ def lashes(sc, X, look, o):
         o_ = norm((c - ctr) * [1, 0, 0] * 1.2 + [0, -0.016, 0])
         o_ = norm(
             o_
-            + rng.normal(0, 0.15, (m // 4, 3))[groups]
+            + rng.normal(0, 0.15, (len(roots), 3))[groups]
             + rng.normal(0, 0.06, o_.shape)
         )
         q = np.linspace(0, 1, 9)[None, :, None]
         l = (le * rng.uniform(0.42, 1.12, m))[:, None, None]
-        if up > 0:
-            rim = c[c[:, 0].argsort()] + [0, -0.00034, 0.00016]
-            curves(sc, "Lid margin", rim[None], 0.00032, look.hairmat(), 0.8)
-        if up < 0:
-            order = c[:, 0].argsort()
-            strip = c[order] + [0, -0.00047, 0.00017]
-            curves(sc, "Tear line", strip[None], 0.00029, look.tear(), 0.8)
-        c[:, 2] += 0.00055 * up
+        c[:, 2] += 0.00185 * up
         for root in c:
-            hit = tree.find_nearest(root)[0]
-            if hit:
+            # On a folded lid the nearest point can lie inside the socket.
+            hit = tree.ray_cast(root - [0, 0.03, 0], (0, 1, 0), 0.035)[0]
+            if hit is not None:
                 root[:] = hit
+        order = c[:, 0].argsort()
+        if up > 0:
+            rim = c[order] + [0, -0.00024, -0.00024]
+            curves(sc, "Lid margin", rim[None], 0.00030, look.hairmat(), 0.81)
+        else:
+            strip = c[order] + [0, -0.00021, 0.00039]
+            curves(sc, "Tear line", strip[None], 0.00021, look.tear(), 0.8)
         out.append(
             c[:, None]
             + [0, 0.00012, 0]
@@ -145,17 +162,24 @@ def lashes(sc, X, look, o):
 
     for a in (36, 42):
         ctr = X[a : a + 6].mean(0)
-        lash([a, a + 1, a + 2, a + 3], 108, 0.0057, 0.34, ctr)
-        lash([a + 3, a + 4, a + 5, a], 54, 0.0033, -0.53, ctr)
-    curves(sc, "hair_lashes", np.vstack(out), 0.000046, look.hairmat(), 0.15)
+        lash([a, a + 1, a + 2, a + 3], 132, 0.0060, 0.40, ctr)
+        lash([a + 3, a + 4, a + 5, a], 54, 0.0037, -0.53, ctr)
+    curves(sc, "hair_lashes", np.vstack(out), 0.000054, look.hairmat(), 0.13)
 
 
-def portrait(sc, H, X, f, o):
+def portrait(sc, H, X, f, o, profile=None):
     import materials as look
     from model import mesh
 
-    for side, start in [("L", 21451), ("R", 23021)]:
-        build(sc, side, H[start : start + 770], look)
+    for side, start, lid in [("L", 21451, 42), ("R", 23021, 36)]:
+        build(
+            sc,
+            side,
+            H[start : start + 770],
+            look,
+            X[lid : lid + 6],
+            getattr(profile, "IRIS_FIBRE", None),
+        )
     mesh(
         "Meniscus",
         H[24591:24999],
@@ -164,18 +188,18 @@ def portrait(sc, H, X, f, o):
     )
     import studio
 
-    duct = studio.simple("Lacrimal caruncle", (0.118, 0.053, 0.038), 0.26)
+    duct = studio.simple("Lacrimal caruncle", (0.083, 0.028, 0.019), 0.31)
     for i in (39, 42):
         sign = np.sign(X[i, 0])
         bpy.ops.mesh.primitive_uv_sphere_add(
             segments=24,
             ring_count=12,
             radius=1,
-            location=X[i] + [sign * 0.0019, 0.001, 0.0003],
+            location=X[i] + [sign * 0.0016, 0.0013, 0.00015],
         )
         bead = bpy.context.object
         bead.name = "Caruncle"
-        bead.scale = (0.00165, 0.00095, 0.0011)
+        bead.scale = (0.00148, 0.0008, 0.00085)
         bead.data.shade_smooth()
         bead.data.materials.append(duct)
     lashes(sc, X, look, o)
