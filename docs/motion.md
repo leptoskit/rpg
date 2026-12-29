@@ -29,9 +29,9 @@ A clip stores each bone's turn inside its parent, so it fits any body with the s
 2. **Straighten.** For a loop, one whole stride is averaged out of the path. The curve of the room goes and the sway stays. A clip that is no loop is only turned, so that it leads along +Z.
 3. **Close the loop.** The end of the stride turns gradually into the stride before it, which runs into the first frame. Nothing is stretched to fit. Legs and upper body can have different shares, `settle` and `settle_upper`: a child who still gains speed needs short ones for the legs.
 4. **Carry over.** Limbs follow the captured directions. Back, neck and head follow how far the person leaves their own way of standing. Collarbones drop to the height the person's have while their arms hang: our rest pose holds the arms half up, and would shrug in every frame. That needs a joint at the end of the collarbone. The rigs of Ohio State and our own fit to the markers of Notre Dame have theirs elsewhere, up to 40° off, so for those people `collar` sets them 7.65° below our own rest pose, by hand. Counted from the rest pose, it fits bodies whose shoulder joints sit at different heights.
-5. **Look ahead.** In a loop, hips, chest and head face along the path on average. A child who glanced aside once would otherwise do it for ever, and the engine takes the average of the hips as the way he goes.
+5. **Look ahead.** In a loop, hips, chest and head face along the path on average. A child who glanced aside once would otherwise do it for ever, and the engine takes the average of the hips as the way he goes. `look` sets how far up or down a head looks on average, and `level` takes out a head held aside.
 6. **Rest the hands.** Markers give the hand a direction but hardly any roll. A free hand hangs in line with the forearm with its palm to the thigh, and keeps a third of the captured wrist's movement. The fingers lie together, half closed, the little finger most. This is `free` and `curl` in `clips.toml`, and every clip with idle hands uses it.
-7. **Plant the feet.** Heel and ball are down when the captured ones are slow and low. A planted part is fixed to one spot. A foot that swivels is held at the heel or the ball it swivels on. The captured shoe is longer than our bare foot, so ours rolls up a little further to lift the ankle as high. `stay` holds a heel down for a least time.
+7. **Plant the feet.** Heel and ball are down when the captured ones are slow and low. A planted part is fixed to one spot. A foot that swivels is held at the heel or the ball it swivels on. The captured shoe is longer than our bare foot, so ours rolls up a little further to lift the ankle as high. `stay` holds a heel down for a least time. `closed` stands the feet of someone in a tight wrapper closer together, and turns the knees out to match.
 8. **Reach.** The knees are solved from hip to ankle. Where a leg would not reach, the hips come down a few millimetres.
 9. **Sit on our seat.** The recorded people sit on a chair that is never seen. The hips come down to the seat of this world instead, `seat` in `clips.toml`: 0.30 m for the boy, 0.41 m for a grown-up. The recordings stop when the seat takes the weight, so the last part, where he straightens up, is ours.
 10. **Put the hands on something.** `hold` brings a palm to a thigh or a knee, or the fingers to the ground, and bends the arm to reach. It says when the hand arrives and leaves, and how far the fingers close. Someone whose arms are short for their height also bends down further.
@@ -113,23 +113,25 @@ The five idles all start and end where `stop` ends. Play `idle` most of the time
 
 ## Things in the hand
 
-These are for something as small as a bush mango, 6 × 8 × 5 cm, in the right hand. Both the child and the grown-up have them.
+These are for something as small as a bush mango, 6 × 8 × 5 cm, in the right hand. The boy, Dad and Mum all have them.
 
 **One label for the moment.** `passes` is the instant when the thing changes hands, leaves the ground or is set down. Attach it or let it go there. `extras.load` of each clip also gives the bone and the place in the palm.
 
-**Two people, one clock.** `give` and `take` last 2.65 s and pass at 1.50 s, for everyone, so start both at the same time. Any giver goes with any taker. The boy's `give` and the grown-up's `take` are two people from one recording, and so are the grown-up's `give` and the boy's `take`. The thing passes 0.92 m above the ground, about the height of the boy's chest, and the grown-up bends down for it. They stand face to face. From hips to hips it is:
+**Two people, one clock.** `give` and `take` last 2.65 s and pass at 1.50 s, for everyone, so start both at the same time. Any giver goes with any taker. The boy's `give` and a grown-up's `take` are two people from one recording, and so are a grown-up's `give` and the boy's `take`. The thing passes 0.92 m above the ground, about the height of the boy's chest, and a grown-up bends down for it. Each looks at the thing first, and then at the other's face for a moment. They stand face to face. From hips to hips it is:
 
-| | to a standing grown-up | to a sitting one | to another child |
-| --- | --- | --- | --- |
-| the boy | 0.83 m | 0.89 m | 0.74 m |
+| | the boy | Dad, standing | Dad, sitting | Mum, standing | Mum, sitting |
+| --- | --- | --- | --- | --- | --- |
+| the boy | 0.74 m | 0.83 m | 0.89 m | 0.79 m | 0.84 m |
+
+At these distances no finger goes into the other person's hand, from the time the hands are near until they are apart. Dad and Mum stand 0.94 m apart. Closer than that their thumbs go into each other by 9 mm.
 
 `give_sit` and `take_sit` are for a grown-up who sits, with the left hand on the knee. They start and end in `sit`. All the others start and end in `stop`.
 
-**Carrying is a layer.** `carry_right` and `carry_left` hold one arm bent, with the palm up in front of the belly. `grip_right` and `grip_left` only close the fingers, for a thing in a hanging hand. Each has `extras.layer` and channels for those bones alone. Play a layer over any other clip, at the same phase as that clip, from 0 to 1: then the arm sways with the steps in a walk and hardly moves while he stands. The carrying arm stays at least 9 mm clear of the body over every walk, run, turn and start, over `stop`, and over every idle but `idle_scratch_leg`. Fade it out before he bends, crouches, sits down or gets up: there it would go up to 11 cm into the thighs. Over `sit` it rests in the lap, up to 3 cm deep for the boy's right arm.
+**Carrying is a layer.** `carry_right` and `carry_left` hold one arm bent, with the palm up in front of the belly. `grip_right` and `grip_left` only close the fingers, for a thing in a hanging hand. Each has `extras.layer` and channels for those bones alone. Play a layer over any other clip, at the same phase as that clip, from 0 to 1: then the arm sways with the steps in a walk and hardly moves while he stands. The carrying arm stays at least 9 mm clear of the body over every walk, run, turn and start, over `stop`, and over every idle but `idle_scratch_leg`. Fade it out before he bends, crouches, sits down or gets up: there it would go up to 11 cm into the thighs. Over `sit` it rests in the lap, up to 3 cm deep for the boy's right arm and 1 cm for Mum's left.
 
-**What is made by hand:** the whole carrying arm but for its sway, the legs in `give` and `take`, the glance at the thing, the point where the hands meet, the bend of the grown-up toward the boy, and the left hand on the knee in `pick_up` and `put_down`. The recorded people passed a box the size of a book, not a fruit, and they were quicker: we play them at 0.83 of their speed. In the recordings behind `put_down` the person picks something up. The body does the same, and our hand opens instead of closing.
+**What is made by hand:** the whole carrying arm but for its sway, the legs in `give` and `take`, the glance at the thing and the one at the face, the point where the hands meet, the bend of the grown-up toward the boy, and the left hand on the knee in `pick_up` and `put_down`. The recorded people passed a box the size of a book, not a fruit, and they were quicker: we play them at 0.83 of their speed. In the recordings behind `put_down` the person picks something up. The body does the same, and our hand opens instead of closing.
 
-## The grown-up's clips
+## Dad's clips
 
 `python art/motion/build.py adult` makes them on Dad's fitted skeleton, `dad_fitted_skeleton_L0.glb`. They have the same names as the child's where both have one.
 
@@ -166,6 +168,54 @@ These are for something as small as a bush mango, 6 × 8 × 5 cm, in the right h
 **What still looks wrong**, worst first:
 
 - The face and eyes do not move.
-- `turn_left` starts with his right foot turned out 43° further than `stop` leaves it, and `turn_right` ends with the left one out 33°. A blend swivels that foot on the ground.
 - `idle_look` and `sit_look` look left, right, up and down in turn, because the person was asked to. Play them seldom.
 - From `walk` into `stop` his head turns 12°.
+
+## Mum's clips
+
+`python art/motion/build.py mum` makes them on her model, `mum/eyes2/mum_L0.glb`. Names, labels and clocks are Dad's, so the game can treat them alike. She has every clip that he has.
+
+**Who was recorded.** Female 1 of Ohio State is a woman. For the others the sets do not say. AB09 of Notre Dame is the smallest of ten people, 1.56 m, and P16 of Cornell is 1.64 m. None of the open sets we looked through has someone named as a woman who sits down on a chair, gets up or hands something over.
+
+| Clip | From | A woman? | Length | Goes | Worst / median slide | Size |
+| --- | --- | --- | --- | --- | --- | --- |
+| `walk_wrapped`, loop | Female 1, 0.79 of the stride | yes | 1.08 s | 1.01 m, 0.93 m/s | 0.6 / 0.4 mm | 13.5 kB |
+| `walk`, loop | Female 1 | yes | 1.17 s | 1.28 m, 1.09 m/s | 1.0 / 0.5 mm | 13.9 kB |
+| `set_off` | Female 1 | yes | 2.27 s | 1.24 m | 0.6 / 0.2 mm | 20.0 kB |
+| `stop` | Female 1 | yes | 2.18 s | 0.97 m | 0.7 / 0.3 mm | 19.4 kB |
+| `idle`, loop | Female 1 | yes | 5.60 s | on the spot | 0.1 / 0.1 mm | 36.8 kB |
+| `idle_look`, loop | Female 1 | yes | 7.50 s | on the spot | 0.1 / 0.1 mm | 46.8 kB |
+| `turn_left`, 180° | AB09 | not known | 3.60 s | 0.05 m | 1.0 / 0.2 mm | 28.2 kB |
+| `turn_right`, 180° | AB09 | not known | 2.70 s | 0.06 m | 0.7 / 0.5 mm | 22.9 kB |
+| `turn_left_45`, `turn_right_45` | AB09, the steps by hand | not known | 1.30 s | on the spot | 0.2 mm worst | 14.9 kB each |
+| `turn_left_90`, `turn_right_90` | the same | not known | 1.90 s | on the spot | 0.3 mm worst | 18.5 kB each |
+| `sit_down` | AB09 | not known | 2.00 s | 0.27 m back | 0.1 / 0.1 mm | 32.1 kB |
+| `sit`, loop | the legs of AB09; back, head and arms of Female 1 | upper body | 6.40 s | on the spot | 0.1 / 0.0 mm | 41.1 kB |
+| `sit_look`, loop | the same | upper body | 7.50 s | on the spot | 0.1 / 0.0 mm | 46.9 kB |
+| `get_up` | AB09 | not known | 1.81 s | 0.29 m | 0.2 / 0.2 mm | 30.0 kB |
+| `pick_up` | AB09 | not known | 3.06 s | on the spot | 0.1 mm worst | 45.6 kB |
+| `put_down` | AB09 | not known | 3.06 s | on the spot | 0.1 mm worst | 45.6 kB |
+| `give`, `take` | P16, Cornell | not known | 2.65 s | on the spot | 0.1 mm worst | 31.2 kB each |
+| `give_sit`, `take_sit` | P16, on the legs of `sit` | not known | 2.65 s | on the spot | 0.1 mm worst | 31.3 kB each |
+| `carry_right`, `carry_left`, layers | the arms of `walk`, by hand | yes | as `walk` | – | – | 3.7 kB each |
+| `grip_right`, `grip_left`, layers | by hand | – | as `walk` | – | – | 2.1 kB each |
+
+**How they join.** As Dad's do. `walk_wrapped` is her main walk. It has the steps of `walk` at the same share of the loop, so the two blend. Stand her with her back to the seat, 0.27 m in front of where her hips will be. The seat is 0.41 m high.
+
+**What is made by hand:** all that is by hand in Dad's clips, but for the foot that moves in his `sit`, and
+
+- the shorter stride of `walk_wrapped`. The recorded woman wore a suit with markers and took long steps;
+- her feet in `sit_down`, `sit`, `sit_look` and `get_up`, 7 cm closer together than recorded. Her ankles are 19 cm apart and the middles of her knees 11 cm;
+- how far down she looks in `turn_left` and `turn_right`. The recorded person watched the floor the whole way round;
+- her head at the end of `stop`, which the recorded woman held 14° aside;
+- a deeper bend in `pick_up` and `put_down`, with nearly straight legs as in the recording.
+
+**What still looks wrong**, worst first:
+
+- The face and eyes do not move.
+- In `turn_left` and `turn_right` she steps up to 0.6 m wide, as the recorded person did. That is wide for a closed wrapper. Two turns of 90° suit her better.
+- `idle` and `sit` are very quiet. The livelier stretches of the recording show her reading a wristwatch and looking at her nails, so we left them out.
+- `idle_look` and `sit_look` look left and then right, because the person was asked to. Play them seldom.
+- Her feet stand wider at the ends of the 180° turns than in `stop`, and closer when she sits. A blend moves each foot by 2 to 5 cm.
+- In `pick_up` her fingers stop 12 mm above the ground.
+- From `set_off` into `walk` her left upper arm turns 18°, and from `walk` into `stop` her neck turns 11°. A short blend hides both.

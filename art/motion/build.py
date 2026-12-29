@@ -28,6 +28,7 @@ from retarget import (
     curl,
     cycle,
     glance,
+    level,
     look,
     mirrored,
     rest_hands,
@@ -40,7 +41,7 @@ from retarget import (
 )
 from scipy.ndimage import gaussian_filter1d, maximum_filter1d
 from scipy.spatial.transform import Rotation
-from sitting import leaned, matched, sat, seated
+from sitting import closed, leaned, matched, sat, seated
 from skeleton import SIDES, Body, open_glb, smooth
 from sources import opened
 from things import Fruit
@@ -215,6 +216,9 @@ def build(spec, body, people, seat, pose=None):
             for part in ("Foot", "ToeBase")
         }
         piece = shortened(piece, spec["stride"], spec.get("heels", 1.0), flats)
+    if "closed" in spec:
+        # Cloth round both legs holds them together.
+        piece = closed(piece, spec["closed"]["feet"])
     stored = (last - first) // FINE
     step = piece.step * FINE
 
@@ -237,6 +241,8 @@ def build(spec, body, people, seat, pose=None):
         straighten(body, turns, slice(first, last))
     if "look" in spec:
         look(body, turns, spec["look"], slice(first, last))
+    if "level" in spec:
+        level(body, turns, spec["level"])
     clock = (np.arange(len(piece.at)) - first) * piece.step
     for s in SIDES:
         # Marker suits and wide shoulders hold a performer's arms out.
@@ -264,6 +270,10 @@ def build(spec, body, people, seat, pose=None):
         there = mid[1] - (who.standing.hip - low) * scale
         middle[:, 1] += (seat + flesh - there) * down
     knees = hinges(piece)
+    if "closed" in spec:
+        apart = np.radians(spec["closed"]["knees"])
+        for s in SIDES:
+            knees[s] = knees[s] @ about_y(np.array(apart if s == "l" else -apart)).T
     if "steps" in spec:
         angle, seconds = np.radians(spec["angle"]), stored * step
         way, round_ = heading(body, turns, first, last, piece.step)

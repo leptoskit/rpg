@@ -330,6 +330,16 @@ def look(body, turns, pitch, over, nods=0.5):
         turns[bone] = Rotation.from_rotvec(axis).as_matrix() @ turns[bone]
 
 
+def level(body, turns, much):
+    """Take `much` of the sideways tilt out of head and neck, from 0 to 1."""
+    head = turns["Head"] @ body.rot("Head").T
+    tilt = np.arcsin(np.clip(head[:, 1, 0], -1, 1)) * much
+    ahead = unit(np.cross(head[:, :, 0] * [1, 0, 1], Y))
+    for bone, share in (("neck_01", 0.5), ("Head", 1.0)):
+        back = Rotation.from_rotvec(-ahead * tilt[:, None] * share)
+        turns[bone] = back.as_matrix() @ turns[bone]
+
+
 def arms(source, body):
     """Upper arm, forearm and hand along the captured directions, hinged at the captured elbow."""
     out = {}

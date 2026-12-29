@@ -132,6 +132,36 @@ offset = 293118
 packed = 299657
 sha256 = "8084ba7e67dd1e5c7188ab3ec6b1bc9935818aefb65fff6bf44587a20acf23bc"
 
+[[source.file]]
+path = "accad/Female1/Female1_A04_Look.bvh"
+offset = 1729294
+packed = 162774
+sha256 = "615c8f53eebd89f12b3ca30fcbb0c5c472679383f92a58405f7b1ad1fb7f5bbf"
+
+[[source.file]]
+path = "accad/Female1/Female1_B01_StandToWalk.bvh"
+offset = 2688351
+packed = 49686
+sha256 = "457380654d973564439a1fb356d0d9b3b40b7fef050e9acee7335c5a6fe9ca99"
+
+[[source.file]]
+path = "accad/Female1/Female1_B02_WalkToStandT2.bvh"
+offset = 2782434
+packed = 39735
+sha256 = "39860644791f5731aaf8ab5613a4aae642f6c0a0bafe472bb3786d41be038e10"
+
+[[source.file]]
+path = "accad/Female1/Female1_B03_Walk1.bvh"
+offset = 2822228
+packed = 60742
+sha256 = "10acc687217a734ed2cb06e4f8d8e842a86a0f5f6946c03db7a93f07eba5edd3"
+
+[[source.file]]
+path = "accad/Female1/Female1_D3_ConversationGestures.bvh"
+offset = 592824
+packed = 391584
+sha256 = "e04a5dfb68f58ef0d47bbbe062c7e021965b53d7d84c32fd43e7f0251256df66"
+
 [[source]]
 name = "Whole-body optical marker and ground reaction force data of healthy humans performing non-cyclic activities, AB01"
 page = "https://doi.org/10.7274/28689221.v1"
@@ -207,6 +237,50 @@ path = "notredame/AB04/object_pickup_3.c3d"
 offset = 32004284
 packed = 693003
 sha256 = "22418377276507edb08a6f1f03a5b39f63492a68f64b0349bdddb6a8ce0fe1d3"
+
+[[source]]
+name = "Whole-body optical marker and ground reaction force data of healthy humans performing non-cyclic activities, AB09"
+page = "https://doi.org/10.7274/28689221.v1"
+url = "https://ndownloader.figshare.com/files/57221288"
+md5 = "e9530188d5ab76e2bc39e814f02f492f"
+licence = "CC-BY-4.0"
+author = "Alizadeh Noghani, Green and Bolivar Nieto"
+
+[[source.file]]
+path = "notredame/AB09/static.c3d"
+offset = 80561516
+packed = 2280697
+sha256 = "aa0143a808d0d55d013de3f1e20c2f12f20aafc85e81e1a8646bff57595bb5f8"
+
+[[source.file]]
+path = "notredame/AB09/stand_to_sit_1.c3d"
+offset = 79665774
+packed = 299906
+sha256 = "88e55d977c5570184fca4bb5a7d24bd92fb23018e4361638c49624482ceac0dd"
+
+[[source.file]]
+path = "notredame/AB09/sit_to_stand_1.c3d"
+offset = 67460986
+packed = 281565
+sha256 = "41b47267d5aa65d8eb4af7d9b4e34ed137dc85dcdabaa0fffcad65f4d52919b8"
+
+[[source.file]]
+path = "notredame/AB09/object_pickup_2.c3d"
+offset = 36271523
+packed = 1077894
+sha256 = "4a7dd862de3b28413a8ab6a3758e29a9d9b351813ded58eea8255df33ef39b46"
+
+[[source.file]]
+path = "notredame/AB09/object_pickup_3.c3d"
+offset = 37349466
+packed = 974228
+sha256 = "11007d3e80d4f70ce4d7e4e2a23d4307ded33055b726c7d10e93c7976fc17c70"
+
+[[source.file]]
+path = "notredame/AB09/turn_1.c3d"
+offset = 99263192
+packed = 1573935
+sha256 = "e5dca1f8abf6c8686839bfb0d3da78e70c182eeb90600bbecf2fe382b32fa01e"
 
 [[source]]
 name = "Dataset of Bimanual Human-to-Human Object Handovers"
