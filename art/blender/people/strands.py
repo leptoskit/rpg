@@ -249,23 +249,34 @@ def beard(sc, o, X):
     )
 
 
-def brows(sc, o, X):
+def brows(sc, o, X, density=1.0):
     import materials
 
     rng = np.random.default_rng(18)
     bvh = BVHTree.FromObject(o, bpy.context.evaluated_depsgraph_get())
-    hm = materials.hairmat()
+    hm = materials.hairmat() if density == 1 else materials.hairmat(0.84)
     # brows: short, nearly flat, sweeping out
     out = []
     for idx, s in ((range(17, 22), -1), (range(26, 21, -1), 1)):
         ln = X[list(idx)]
-        m = 825
-        t = np.r_[rng.beta(1.25, 1.1, 760), rng.uniform(0.70, 1, 65)] * 3.999
+        m = round(825 * density)
+        t = (
+            np.r_[
+                rng.beta(1.25, 1.1, round(760 * density)),
+                rng.uniform(0.70, 1, m - round(760 * density)),
+            ]
+            * 3.999
+        )
         i = t.astype(int)
         f = (t - i)[:, None]
         c = ln[i] * (1 - f) + ln[np.minimum(i + 1, 4)] * f
         u = t / 4  # 0 tail, 1 at the nose
-        wd = 0.0046 * np.clip(u * 3.2, 0.22, 1) * np.where(u > 0.85, 0.92, 1)
+        wd = (
+            0.0046
+            * (0.72 + 0.28 * density)
+            * np.clip(u * 3.2, 0.22, 1)
+            * np.where(u > 0.85, 0.92, 1)
+        )
         c = (
             c
             + np.c_[
@@ -282,6 +293,9 @@ def brows(sc, o, X):
                 0.37 * u - 0.17 + rng.normal(0, 0.22, m),
             ]
         )
+        if density < 1:
+            dr[:, 2] += 0.75 * u**5
+            dr = norm(dr)
         sz = np.linspace(0, 1, 9)
         hs = np.zeros((m, 9, 3))
         le = rng.uniform(0.004, 0.0076, m)
@@ -295,7 +309,10 @@ def brows(sc, o, X):
                 h = bvh.ray_cast((w[b, 0], w[b, 1] - 0.04, w[b, 2]), (0, 1, 0))
                 hs[b, a] = h[0] if h[0] else w[b]
                 hs[b, a, 1] -= 0.00010 + 0.00067 * math.sin(q * 2.6)
-        out.append(hs[np.abs(c[:, 0] + 0.037 - (c[:, 2] - X[19, 2]) * 0.38) > 0.0011])
+        keep = np.abs(c[:, 0] + 0.037 - (c[:, 2] - X[19, 2]) * 0.38) > 0.0011
+        if density < 1:
+            keep &= rng.random(m) > 0.53 * u**5 + 0.4 * (1 - u) ** 4
+        out.append(hs[keep])
     curves(sc, "hair_brows", np.vstack(out), 0.000042, hm, 0.25)
 
 

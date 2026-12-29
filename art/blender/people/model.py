@@ -34,10 +34,17 @@ def build(target, clay, fit_only=False):
     f = B.topology()
     identity, expression, cameras = F.fit(target)
     H = (F.V + np.tensordot(identity, F.IDS, 1)) / 1000
-    expression["eyeBlink"] += target.BLINK
+    if not fit_only or not hasattr(target, "portrait"):
+        expression["eyeBlink"] += target.BLINK
+        expression.update(getattr(target, "REST", {}))
     for key, amount in expression.items():
         for side in "LR":
             H += amount * F.delta(f"{key}_{side}") / 1000
+    if hasattr(target, "portrait"):
+        H -= H[F.L[36:48]].mean(0)
+        fitted = None if fit_only else F.warp(target.proportions(H), target, cameras)
+        o, h = target.portrait(H, fitted, f, clay)
+        return o, h, h[F.L], f, np.eye(3), None, None, None, cameras, expression
     bv, bf, joints, indices, weights = B.body(target.BODY)
     if not fit_only:
         H = F.warp(H, target, cameras)

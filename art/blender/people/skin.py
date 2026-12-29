@@ -139,7 +139,7 @@ def masks(me, L, ringz, profile):
         ball([0.348, 0.015, 1.224], 0.075), ball([-0.348, 0.015, 1.224], 0.075)
     )
     dust = ss(0.53, 0.17, p[:, 2]) * 0.66
-    border = ss(0.002, 0.0001, abs(dO)) * lipf
+    border = ss(0.002, 0.0001, abs(dO)) * lipf * getattr(profile, "LIP_TINT", 1.0)
     for nme, a in {
         "ear": ear,
         "elbows": elbows,
@@ -166,6 +166,7 @@ def masks(me, L, ringz, profile):
 
 
 from materials import N
+from skin_detail import laugh_folds
 
 
 def skin(L, profile):
@@ -207,7 +208,7 @@ def skin(L, profile):
     )
     po = g.mul(po, inv(A["lip"]))
     pore = g.mul(
-        inv(g.step(0.02, 0.24, g.vor(wv, 0.00105))),
+        inv(g.step(0.02, 0.24, g.vor(wv, getattr(profile, "PORE_SPACING", 0.00105)))),
         g.step(0.15, 0.6, g.noise(v, 0.004)),
     )
     fine = g.mul(
@@ -331,7 +332,6 @@ def skin(L, profile):
         line = inv(g.step(0.0, 0.0015, g.ma("ABSOLUTE", gap)))
         fold = g.add(fold, g.mul(g.at("palm"), line))
     h = g.add(h, g.mul(fold, -0.15))
-    nrm = g.bump(h, 0.95)
     # ---- colour
     n1, n2, n3 = g.noise(v, 0.035, 3.0), g.noise(v, 0.008, 3.0), g.noise(v, 0.0018, 2.0)
     col = g.mix(g.step(0.3, 0.7, n1), (0.095, 0.047, 0.021), (0.158, 0.086, 0.043))
@@ -363,7 +363,7 @@ def skin(L, profile):
     )
     lipc = g.mix(g.mul(A["lipin"], 0.75), lipc, (0.153, 0.062, 0.047))
     col = g.n("VectorMath", 0, {"operation": "MULTIPLY"}, _0=col, _1=(1.04, 0.85, 0.78))
-    col = g.mix(A["lip"], col, lipc)
+    col = g.mix(g.mul(A["lip"], getattr(profile, "LIP_TINT", 1.0)), col, lipc)
     col = g.mix(g.mul(g.at("wet"), 0.69), col, (0.062, 0.017, 0.010))
     hairy = g.add(g.mul(A["scalp"], 0.80), g.mul(A["beard"], 0.55))
     col = g.mix(hairy, col, (0.030, 0.016, 0.012))
@@ -398,6 +398,9 @@ def skin(L, profile):
         g.mul(A["lip"], -0.08),
         g.mul(g.at("wet"), -0.16),
     )
+    if hasattr(profile, "complexion"):
+        col, h, ro = profile.complexion(g, v, L, col, h, ro)
+    nrm = g.bump(g.add(h, g.mul(laugh_folds(g, v, L), -0.19)), 0.95)
     b = g.n(
         "BsdfPrincipled",
         0,

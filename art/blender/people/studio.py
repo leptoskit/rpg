@@ -82,7 +82,7 @@ def shoot(profile, sc, centre, view, px, out, light="soft"):
     sc.collection.objects.link(co)
     co.location = target + back * dist
     aim(co, target)
-    if view in (
+    if view + "_axes" in sc or view in (
         "front",
         "three",
         "side",
@@ -95,7 +95,7 @@ def shoot(profile, sc, centre, view, px, out, light="soft"):
     ):
         from mathutils import Matrix
 
-        key = view if view in ("three", "side") else "front"
+        key = view if view + "_axes" in sc else "front"
         axes = Matrix(sc[key + "_axes"])
         scale, ex, ey = sc[key + "_camera"]
         right = axes.col[0]
@@ -124,6 +124,7 @@ def shoot(profile, sc, centre, view, px, out, light="soft"):
         (1, 0.97, 0.93),
     )
     sun = None
+    bounce = None
     sc.view_settings.exposure = 0.95
     if light == "soft":
         sc.view_settings.exposure = 1.32
@@ -140,7 +141,7 @@ def shoot(profile, sc, centre, view, px, out, light="soft"):
             sc.collection.objects.link(sun)
             sun.location = target + right - 0.52 * back + Vector((0, 0, 0.16))
             aim(sun, target)
-            soft.data.energy = 12
+            soft.data.energy = getattr(profile, "LANDING_FILL", 12)
             soft.data.color = (0.72, 0.82, 1)
             sc.view_settings.exposure = 0.85
         # The open horizon below the overhead sky is also visible in the cornea.
@@ -154,6 +155,25 @@ def shoot(profile, sc, centre, view, px, out, light="soft"):
         )
         horizon.data.shape = "RECTANGLE"
         horizon.data.size_y = 0.51
+        if view == "shade":
+            # A gap in the thatch at camera left and earth below the chin.
+            # Keep the rest of the hemisphere in the shade.
+            bg = sc.world.node_tree.nodes["Background"].inputs[1]
+            ambient = bg.default_value
+            bg.default_value = 0.116
+            soft.location = target + 1.15 * back - 1.04 * right + Vector((0, 0, 1.38))
+            soft.data.energy = 36
+            soft.data.size = 1.86
+            aim(soft, target)
+            bounce = area(
+                sc,
+                target + 0.7 * back - Vector((0, 0, 0.94)),
+                2.1,
+                1.59,
+                target,
+                (1.0, 0.55, 0.33),
+            )
+            horizon.data.energy = 4.0
     if light != "soft":
         soft.location = (
             target
@@ -184,6 +204,9 @@ def shoot(profile, sc, centre, view, px, out, light="soft"):
     )
     if sun:
         bpy.data.objects.remove(sun, do_unlink=True)
+    if bounce:
+        bpy.data.objects.remove(bounce, do_unlink=True)
+        bg.default_value = ambient
     if light == "soft":
         bpy.data.objects.remove(horizon, do_unlink=True)
     for item in [co, soft]:
@@ -193,10 +216,11 @@ def shoot(profile, sc, centre, view, px, out, light="soft"):
 def sheet(profile, art, stage, views, px, overlay=False):
     # Assemble the ungraded render and the original reference. No retouching.
     d = art / (profile.NAME + "-real")
-    target = art / "targets" / profile.TURNAROUND
+    targets = getattr(profile, "TARGETS", {})
     panels = []
     for view in views:
         x, y, w, h, *_ = profile.VIEWS[view]
+        target = art / "targets" / targets.get(view, profile.TURNAROUND)
         raw = d / f"cycles_{stage}_{view}.png"
         crop = [
             "(",
@@ -278,16 +302,18 @@ def sheet(profile, art, stage, views, px, overlay=False):
     )
 
 
-def portrait_cameras(sc, cameras, R):
+def portrait_cameras(sc, cameras, R, extra=None):
     import face
     import numpy as np
 
     game_to_blender = np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]])
-    for key, camera in zip(("front", "three", "side"), cameras):
+    views = dict(zip(("front", "three", "side"), cameras))
+    views.update(extra or {})
+    for key, camera in views.items():
         sc[key + "_axes"] = (
             game_to_blender @ R @ face.rotation(*camera[:3]).T
         ).tolist()
-        sc[key + "_camera"] = camera[3:].tolist()
+        sc[key + "_camera"] = list(camera[3:])
 
 
 def progression(profile, d):
@@ -342,7 +368,11 @@ def compare(profile, d, label, poses, views, px):
         x, y, w, h, *_ = profile.VIEWS[view]
         panels += [
             "(",
-            str(d.parent / "targets" / profile.TURNAROUND),
+            str(
+                d.parent
+                / "targets"
+                / getattr(profile, "TARGETS", {}).get(view, profile.TURNAROUND)
+            ),
             "-crop",
             f"{w}x{h}+{x}+{y}",
             "+repage",

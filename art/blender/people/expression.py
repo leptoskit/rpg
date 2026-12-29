@@ -145,11 +145,18 @@ def displacement(name, H, R, rest):
     return v
 
 
-def pose(o, H, R, rest, name, weight_scale=1):
-    delta = sum(
-        (weight * displacement(key, H, R, rest) for key, weight in POSES[name].items()),
-        np.zeros_like(H),
-    )
+def pose(o, H, R, rest, name, weight_scale=1, *, profile=None):
+    o["laugh"] = float(weight_scale) if name == "laugh" else 0.0
+    if name == "laugh" and hasattr(profile, "laugh"):
+        delta = profile.laugh(H)
+    else:
+        delta = sum(
+            (
+                weight * displacement(key, H, R, rest)
+                for key, weight in POSES[name].items()
+            ),
+            np.zeros_like(H),
+        )
     delta *= weight_scale
     source = np.empty(len(o.data.vertices), np.int32)
     o.data.attributes["source"].data.foreach_get("value", source)
@@ -168,6 +175,10 @@ def mouth(H, faces, profile, clay=None):
         ("Gums and tongue", 14062, 17039, 14034, 17006),
         ("Teeth", 17039, 21451, 17006, 21496),
     ]:
+        if name == "Teeth" and hasattr(profile, "TEETH"):
+            if not clay:
+                parts[0].data.materials.append(profile.TEETH.tissue())
+            return [*parts, profile.TEETH.mesh(H, faces, clay)]
         o = mesh(
             name, H[start:end], [[i - start for i in f] for f in faces[a:b]], clay, 2
         )

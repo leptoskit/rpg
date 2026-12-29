@@ -37,11 +37,15 @@ def main():
     parser.add_argument("--width", type=int, default=260)
     parser.add_argument("--samples", type=int, default=8)
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
-    profile = importlib.import_module(args.person)
     art = args.art.resolve()
+    os.environ["PEOPLE_SOURCES"] = str(art / "people-study/downloads")
+    profile = importlib.import_module(args.person)
+    if args.stage == "hands" and not hasattr(profile, "BODY"):
+        parser.error(
+            f"{profile.NAME} has a head-only portrait. Use the dressed model for hands."
+        )
     d = art / (profile.NAME + "-real")
     d.mkdir(parents=True, exist_ok=True)
-    os.environ["PEOPLE_SOURCES"] = str(art / "people-study/downloads")
     import notices
     import studio
 
@@ -87,7 +91,7 @@ def render(profile, args, d, views, pose, label):
         profile, clay, stage == "fit"
     )
     eye = L[36:48].mean(0)
-    studio.portrait_cameras(sc, cameras, R)
+    studio.portrait_cameras(sc, cameras, R, getattr(profile, "CAMERAS", {}))
     sc["fixation"] = (eye + np.array(sc["front_axes"])[:, 2] * 1.32).tolist()
     if pose == "smile":
         sc["fixation"] = [0.02, -0.64, 1.22]
@@ -96,7 +100,9 @@ def render(profile, args, d, views, pose, label):
         positions = np.empty(3 * len(o.data.vertices), "f")
         o.data.vertices.foreach_get("co", positions)
         for percent in (25, 50, 75):
-            posed, _ = expression.pose(o, H, R, rest, pose, percent / 100)
+            posed, _ = expression.pose(
+                o, H, R, rest, pose, percent / 100, profile=profile
+            )
             pieces = expression.mouth(posed, f, profile, clay)
             studio.shoot(
                 profile, sc, eye, "mouth", 312, d / f"cycles_step{percent}_mouth.png"
@@ -110,10 +116,13 @@ def render(profile, args, d, views, pose, label):
         import hands
 
         hands.build(sc, o, joints)
-    elif stage not in ("fit", "warp", "eyes"):
-        H, L = expression.pose(o, H, R, rest, pose)
-        expression.mouth(H, f, profile, clay if stage == "laugh_clay" else None)
-    if stage not in ("hands", "fit", "warp", "laugh_clay"):
+    elif stage not in ("fit", "warp") and (stage != "eyes" or pose != "neutral"):
+        H, L = expression.pose(o, H, R, rest, pose, profile=profile)
+        if stage != "eyes":
+            expression.mouth(H, f, profile, clay if stage == "laugh_clay" else None)
+    if stage not in ("hands", "fit", "warp", "laugh_clay") or (
+        stage == "laugh_clay" and getattr(profile, "CLAY_EYES", False)
+    ):
         eyes.portrait(sc, H, L, f, o)
     elif stage != "hands":
         for a, b, start, end in [
@@ -158,11 +167,11 @@ def render(profile, args, d, views, pose, label):
         if stage not in ("hands", "teeth"):
             strands.sweat(sc, o)
         if stage not in ("hands", "skin", "teeth"):
-            strands.brows(sc, o, L)
+            strands.brows(sc, o, L, getattr(profile, "BROW_DENSITY", 1.0))
             if profile.BEARD:
                 strands.beard(sc, o, L)
             if profile.HAIR == "tight_coils":
-                strands.crown(sc, o, L)
+                getattr(profile, "crown", strands.crown)(sc, o, L)
             elif profile.HAIR is not None:
                 raise ValueError(profile.HAIR)
     if stage == "hands":

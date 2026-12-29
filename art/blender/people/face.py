@@ -205,7 +205,7 @@ def warp(head, target, cameras):
 
     m = basis(c)
     # Small diagonal smoothing makes coincident upper and lower lip targets safe.
-    m[:, : len(c)] -= np.eye(len(c)) * 0.8
+    m[:, : len(c)] -= np.eye(len(c)) * getattr(target, "WARP_SMOOTHING", 0.8)
     coef = np.linalg.solve(
         np.block([[m], [np.c_[m[:, -4:].T, np.zeros((4, 4))]]]),
         np.vstack([d[controls], np.zeros((4, 3))]),

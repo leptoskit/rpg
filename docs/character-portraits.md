@@ -73,3 +73,125 @@ Y up and positive Z forward. Keep source indices through the neck bridge.
 The [anthropometry study](https://discovery.dundee.ac.uk/ws/files/76389159/Facial_Anthropometry_Measurements_Using_3D_Stereophotogrammetry_Analysis_Among_Nigerians.pdf)
 informed Dad's size constraints. [Code My Crown](https://www.unilever.com/files/code-my-crown-dove-unilever-guide.pdf)
 informed the groom. No guide assets are included.
+
+## The boy
+
+[His profile](../art/blender/people/boy.py) uses the invented turnaround and
+laugh. The portrait ends at the neck. Keep him dressed in every longer
+shot and export, with the wrapper tied on his left shoulder. Only a smooth
+support belongs under it.
+
+Run the commands above with `--person boy` in the function and omit
+`hands`. The output is in `out/art/boy-real/`. For the laugh use
+`portrait laugh_clay --views straight angle side detail --width 478`, then
+`portrait hair --pose laugh --views straight angle side detail shade landing --width 478 --samples 20`.
+The angle and detail share one perspective camera and use crops from
+`target_04-boy-laughing.png`. Put `target_04-boy-laughing-front.png`
+beside it for the straight view. It is a second invented picture of the
+boy. Use it to constrain proportions, allowing for differences between
+the pictures in the teeth and the creases.
+
+1. Fit the adult identity first. Centre the result between the eyes.
+   Before the residual warp, apply one smooth displacement field to the
+   entire head. Its symmetric control cage sets a large cranium relative
+   to the face, low bridge and brow, shorter jaw, fuller cheeks and
+   narrower throat. Keep the fitted asymmetry and place the spherical
+   eyes at 95% of their fitted diameter. Retain the scan's eyelid margins
+   and move both lip loops as a group. Check the outline and the bow
+   before judging the smile. In a 478 px crop the neutral mean error was
+   3.43 px on 22 front marks and 3.29 px on 16 profile marks. Check
+   cheek and jaw surfaces under side light too. A close fit at the marks
+   can still leave ridges between them.
+2. In [mixed_teeth.py](../art/blender/people/mixed_teeth.py) keep six
+   teeth per quadrant. The new upper centrals have three shallow ridges
+   and a small gap. Their neighbours sit higher in the gum. The milk
+   canines and molars are smaller and rounder. Keep four lower incisors.
+   Shape the crowns and gum margin before moving the jaw. Keep the
+   tongue behind the lower teeth and the cheek lining against the arch.
+3. [Fit the laugh](../art/blender/people/boy_laugh.py) using the ICT
+   channels directly. A projected mark constrains a 3D point to a ray.
+   Solve both cameras in millimetres, giving the front view and the lip
+   edges more weight. Penalise movement away from the scanned blend on
+   every surface vertex. Limit jaw opening and upper lip roll. Fit the
+   height of each upper crown from both cutting edges and keep the gum
+   behind the lip. A separate tongue motion follows the jaw. Release the
+   resting lip roll and lid adjustment as the laugh comes in. The cheek
+   and jaw outline fit stops outside the mouth corners.
+4. The scratch follows his right cheek in rest space. Check individual
+   short coils and softer regrowth along the temples in both lights.
+   [Skin detail](../art/blender/people/skin_detail.py) adds fine relief
+   and roughness from the same broken pattern. The object's `laugh`
+   value brings up fine creases below the lids, across the nose and
+   beside the mouth. Check them at rest and in the full laugh.
+5. Compare `shade` with `angle` from the same camera. The first has a
+   soft key at camera left and warm bounce from the ground. The second
+   uses the daylight studio. Keep one skin material for these views and
+   `landing`. The boy starts with Dad's base colour, multiplied by
+   (1.015, 0.965, 0.98) in linear RGB before the local marks and lips.
+
+## Checks for every face
+
+- **Match each expression that has a target.** Mark the same visible
+  points on target and render at the same crop and resolution. Include
+  both lids and corners of each eye, nose tip and wings, both corners of
+  the mouth, three points on the upper lip border, inner edges, lower
+  lip, teeth and gum, cheek fold, cheek outline, both jaws and chin.
+  Overlay both sets on each picture. Average the straight-line distances
+  and divide by the target's hairline-to-chin height. Aim for under 2%.
+  Record the worst misses too. The corners in the picture set the width
+  of the laugh. A nose-width ratio does not.
+- **Measure lip colour against adjacent skin.** Sample upper lip and
+  skin above it, then lower lip and chin, under the same light. Compare
+  the ratios of display luma and blue to green with the target, within
+  five percentage points. Keep saturation at or below the reference.
+  The boy's laughing target has lower lip luma 103 beside chin 84 and
+  blue to green of 0.91 beside 0.69. The upper lip is darker than the
+  skin above it. Keep a visible bow, thickness and a soft texture change
+  at the border without painting an outline.
+- **Keep enamel in the lip's shadow.** The brightest tooth stays below
+  the skin highlights. In shade the teeth darken with the rest of the
+  face. Check for light leaking in at the corners, even on one tooth.
+  Use the scene lights, with no emission or separate light on the teeth.
+- **Keep form in shade.** At the front camera compare neutral and laugh
+  in daylight and the low Landing sun. Keep the forehead and cheeks
+  visible in soft light and retain red-brown warmth through the shadows.
+
+### Repeating the boy's laugh check
+
+Crop the laughing target to 516 × 619 at (405, 0) and resize it to
+478 × 573. These are the 29 reference marks in that crop, measured from
+the top left. Near and far refer to the camera. Keep the target marks
+fixed and re-mark each new render. Soft borders and the gum between
+teeth are estimates.
+
+| Feature | Target pixels (x, y) |
+| --- | --- |
+| Near eye, outer, upper, inner, lower | (249,325) (294,309) (322,322) (294,323) |
+| Far eye, inner, upper, outer, lower | (381,311) (418,291) (439,297) (413,302) |
+| Nose, near wing, tip, base, nostril | (323,379) (397,369) (373,396) (350,390) |
+| Near and far mouth corners | (293,445) (408,421) |
+| Upper lip from near to far | (329,429) (364,422) (391,413) |
+| Upper inner, lower inner and lower outer lip | (366,434) (366,472) (362,490) |
+| Central and lateral incisor edges | (365,450) (344,447) |
+| Gum at central and lateral incisors | (366,437) (343,438) |
+| Far cheek, far jaw, chin, near jaw, near fold end | (451,373) (420,475) (364,546) (207,488) (283,452) |
+
+Here the hairline is at y = 112 and the chin at 546. In the first
+one-view fit the mean miss was 4.25 px over 434 px (0.98%). A raised
+ring around the mouth was still visible from the front. Always inspect
+the other views before accepting a low number.
+
+The first two-camera fit reached 3.06 px (0.71%) yet left the upper lip
+too thick and the teeth separate in front. After fitting the front lip
+loops and the biting edge, the angled view gave 3.57 px (0.82%). Hold
+the two views side by side. On the 478 px front crop the centre of the
+upper lip spans about 14 px, down from 22 px, and the central incisors
+end near y = 402. The mesh keeps 24 separate teeth, with 2,948 vertices
+before subdivision. The inner corners are 36.47 mm apart at rest and
+51.76 mm apart in the full laugh.
+
+In the 478 px mouth crop, sample corresponding areas as the contour moves.
+The final upper lip and skin above gave median display luma 41.1 and
+71.1 (ratio 0.58, reference 0.55). The lower lip and chin gave 68.6 and
+51.9 (1.32, reference 1.32). Blue to green was 0.735 and 0.896 for the
+upper and lower lip, against 0.711 and 0.899 in the reference.
