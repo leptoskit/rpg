@@ -30,35 +30,58 @@ def cotton(out):
     warp = col + 0.74 * np.sin(row / 37 + col / 45)
     yarn = rng.random((n, 1), dtype="f")
     s = warp / n
-    rgb = np.full((*row.shape, 3), [0.243, 0.251, 0.302], dtype="f")
-    # Close pairs inside a 15 mm band, with pale fibres picked out
-    # intermittently along the length. The warp, not the dye, wanders.
-    for centre, width, light in [
-        (0.017, 0.004, 0.74),
-        (0.046, 0.003, 0.79),
-        (0.071, 0.006, 0.98),
-        (0.089, 0.004, 0.74),
-        (0.115, 0.003, 0.64),
-        (0.138, 0.004, 0.70),
-        (0.32, 0.002, 0.34),
-        (0.71, 0.003, 0.30),
-        (0.976, 0.003, 0.54),
-    ]:
-        spread = width * (1 + 0.15 * np.sin(row / 16 + centre * 92))
-        edge = smooth(spread + 0.002, spread - 0.002, abs(s - centre))
-        broken = 0.44 + 0.56 * (rng.random((n // 4, 1), dtype="f").repeat(4, 0) > 0.29)
-        strength = light * edge * broken
-        rgb += strength[:, :, None] * (np.array([0.635, 0.567, 0.483], dtype="f") - rgb)
-    # Slight streaks survive filtering at arm's length. Each slub is a
-    # short group of adjacent picks, never a change of the tiled UVs.
-    grain = rng.standard_normal((n // 8, n // 8), dtype="f").repeat(8, 0).repeat(8, 1)
-    rgb *= (1 + 0.076 * grain + 0.055 * np.sin(warp * 0.32))[:, :, None]
-    for _ in range(330):
+    rgb = np.full((*row.shape, 3), [0.206, 0.230, 0.295], dtype="f")
+    # A 20 mm band on each 110 mm strip. The picks interrupt even
+    # the bright threads. Between bands a few more run over and under.
+    for k, centre in enumerate(
+        [
+            0.012,
+            0.022,
+            0.039,
+            0.056,
+            0.063,
+            0.078,
+            0.092,
+            0.109,
+            0.122,
+            0.133,
+            0.153,
+            0.173,
+            0.19,
+            0.315,
+            0.541,
+            0.715,
+            0.928,
+        ]
+    ):
+        width = (0.0016, 0.0029, 0.0035, 0.0019, 0.0021)[k % 5]
+        edge = smooth(width + 0.0025, width - 0.0015, abs(s - centre))
+        over = np.sin(pick * 0.51 + 3 * k) > -0.13
+        broken = (
+            0.16 + 0.34 * over + 0.50 * rng.random((n // 8, 1), dtype="f").repeat(8, 0)
+        )
+        light = (0.86 if centre < 0.2 else 0.51) * edge * broken
+        rgb += light[:, :, None] * (np.array([0.677, 0.62, 0.55], dtype="f") - rgb)
+    # Slubs in the cross thread, with a few runs of undyed cotton.
+    shade = (
+        rng.standard_normal((n // 16, n // 16), dtype="f").repeat(16, 0).repeat(16, 1)
+    )
+    rgb *= (
+        1 + 0.134 * shade + 0.087 * np.sin(0.32 * warp) + 0.078 * np.sin(0.51 * pick)
+    )[:, :, None]
+    for _ in range(112):
         i, j = rng.integers(n, size=2)
-        rgb[i : i + rng.integers(3, 23), j : j + rng.integers(1, 5)] += rng.uniform(
-            0.037, 0.21
+        rgb[i : i + rng.integers(1, 5), j : j + rng.integers(8, 76)] += rng.uniform(
+            0.034, 0.19
+        )
+    for _ in range(212):
+        i, j = rng.integers(n, size=2)
+        rgb[i : i + rng.integers(4, 21), j : j + rng.integers(1, 4)] += rng.uniform(
+            0.054, 0.26
         )
     weave.spin(rgb, warp, pick, yarn, rng)
+    # Undyed warp at the edge. The roots sample the adjacent running stitch.
+    rgb[20:38, 22:40] = [0.78, 0.704, 0.58]
     tex = bpy.data.images.new("Indigo strips", n, n, alpha=False)
     tex.pixels.foreach_set(
         np.dstack((np.clip(rgb, 0, 1), np.ones_like(row))).astype("f").ravel()
@@ -806,9 +829,9 @@ def finish(o, hem=None):
 
         points, roots = ends(*hem)
         for bundle, uv in zip(points, roots, strict=True):
-            face = bm.faces.new([bm.verts.new(p) for p in bundle])
+            face = bm.faces.new([bm.verts.new(p) for p in reversed(bundle)])
             for loop in face.loops:
-                loop[maps[0]].uv = uv
+                loop[maps[0]].uv = (31 / 512, 29 / 512)
                 loop[maps[1]].uv = uv * [0.98 / 14, 0.64 / 8] + [0.01, 0.01]
     bm.to_mesh(o.data)
     bm.free()
@@ -853,6 +876,58 @@ def waist(grid, v):
             1,
         )
         grid[i] += weight * (guide - grid[i])
+
+
+def gather_lap(rest, u, v):
+    """Keep the back hanging from the hip line. Fan the outer 28 cm from the left tuck."""
+    angle = np.linspace(-4 * math.pi, math.pi, 1201)
+    s, c = np.sin(angle), np.cos(angle)
+    along = WIDTH * (1 - u[0])
+    piece = 0.28
+    guide = rest.copy()
+    for i, d in enumerate(v[:, 0] * LENGTH - 0.06):
+        hip = smooth(0.0, 0.235, d)
+        shin = smooth(0.23, 0.74, d)
+        # A single convex section across both hips bridges the hollow.
+        x = (0.149 + 0.036 * hip + 0.072 * shin) * s
+        y = (
+            -0.022
+            + 0.038 * hip
+            + 0.024 * shin
+            - (0.107 + 0.041 * hip + 0.019 * shin) * c
+        )
+        dist = np.r_[0, np.cumsum(np.hypot(np.diff(x), np.diff(y)))]
+        open_fold = smooth(0.012, 0.370, d)
+        take = 0.188 * (1 - open_fold)
+        # Keep the outer selvedge inside the last pleat. Ease the
+        # gathered length into the front crossing, then release it.
+        arc = np.interp(0.95 - 0.17 * open_fold, angle, dist)
+        arc += shin * (np.interp(-np.pi + 0.052, angle, dist) + 0.5 * WIDTH - arc)
+        arc = arc - along + take * np.minimum(along / piece, 1)
+        a = np.interp(arc, dist, angle)
+        layer = smooth(0.49, 0.79, u[i])
+        fall = smooth(0.59, 0.15, d)
+        phase = math.tau * (5 * along / piece + 0.41 - 1.2 * smooth(0, 0.32, d))
+        pleats = (
+            smooth(piece + 0.04, piece - 0.05, along) * smooth(0.0, 0.028, d) * fall
+        )
+        roll = 0.012 * pleats * np.cos(phase)
+        r = 0.008 * layer - 0.004 + 0.0025 * np.sin(13 * a + 4 * d) + roll
+        r += shin * 0.012 * smooth(0.28, 0.78, np.cos(a))
+        r += 0.008 * pleats - 0.007 * smooth(0.034, 0, along)
+        # Keep the back turn outside the sacrum and the returning
+        # calf clear as the last foot comes to rest.
+        r += 0.010 * smooth(0.15, 0.06, d) * smooth(0.3, 0.95, -np.cos(a))
+        r += (
+            0.018 * shin * smooth(0.42, 0.86, np.sin(a)) * smooth(0.04, 0.4, -np.cos(a))
+        )
+        z = 1.018 - 0.019 * np.cos(a) + 0.006 * np.sin(2 * a) - d
+        z += smooth(0.01, 0.285, d) * (0.043 + 0.012 * np.sin(a + 2 * d))
+        z += 0.005 * pleats * np.sin(phase)
+        guide[i, :, 0] = np.interp(arc, dist, x) + r * np.sin(a)
+        guide[i, :, 1] = np.interp(arc, dist, y) - r * np.cos(a)
+        guide[i, :, 2] = z
+    return guide
 
 
 def shape_hem(rest, lift, sign):
@@ -916,12 +991,17 @@ def game_cut(lower, pattern, sitting, level, out):
     v = (0.06 + v * (pattern.height - 0.06)) / pattern.height
     flat = np.stack((u * pattern.width, v * pattern.height), 2)
     rest = sample(grid, np.stack((u * (w - 1), v * (h - 1)), 2))
+    binding = None
     if sitting:
         thread_length.constrain(rest, flat)
         cuts = [("Seated", rest)]
     else:
         waist(rest, v)
-        cuts = [("Rest", shape_hem(rest, -0.08, 0)), *walking_cuts(rest)]
+        # Use the open shape to bind the motion. The tuck releases as
+        # the feet separate, without moving the skinned stride samples.
+        binding = shape_hem(rest, -0.08, 0)
+        thread_length.constrain(binding, flat)
+        cuts = [("Rest", gather_lap(rest, u, v)), *walking_cuts(rest)]
         for _, points in cuts:
             thread_length.constrain(points, flat)
         rest = cuts[0][1]
@@ -945,22 +1025,24 @@ def game_cut(lower, pattern, sitting, level, out):
         finish(lower, (rest[-1], np.stack((14 * u[-1], 8 * v[-1]), 1)))
     if len(cuts) > 1:
         # The folded edge and fringe follow the point they grow from.
-        # UVs on the extra loops are copied by finish().
+        # UV1 carries the roots even where the fringe samples undyed yarn.
         source = np.zeros((len(me.vertices), 2))
         source[[loop.vertex_index for loop in me.loops]] = [
-            a.uv[:] for a in me.uv_layers[0].data
+            a.uv[:] for a in me.uv_layers[1].data
         ]
-        col = np.rint(source[:, 0] * width / 14).astype(int)
-        row = np.rint(
-            np.interp(source[:, 1] / 8, v[:, 0], np.arange(height + 1))
-        ).astype(int)
+        source = (source - [0.01, 0.01]) / [0.98, 0.64]
+        col = np.rint(source[:, 0] * width).astype(int)
+        row = np.rint(np.interp(source[:, 1], v[:, 0], np.arange(height + 1))).astype(
+            int
+        )
         base = np.array([v.co for v in me.vertices])
+        binding = base + (binding - rest)[row, col]
         lower.shape_key_add(name="Basis")
         for name, points in cuts[1:]:
             block = lower.shape_key_add(name=name, from_mix=False)
             shaped = base + (points - rest)[row, col]
             block.data.foreach_set("co", shaped.astype("f").ravel())
-    return lower
+    return lower, binding
 
 
 def swing(strides):
@@ -1006,7 +1088,7 @@ def outfit(
     )
     roll = belt(arm, cloth, sitting, level)
     cloth_maps(lower, sash, roll, level)
-    lower = game_cut(lower, pattern, sitting, level, out)
+    lower, binding = game_cut(lower, pattern, sitting, level, out)
     objects = [sash, lower]
     if not level:
         finish(sash)
@@ -1029,8 +1111,8 @@ def outfit(
         sash.vertex_groups.clear()
         rig.attach(sash, arm, (shoulder(v) for v in sash.data.vertices))
 
-        def hem(v):
-            x, y, z = v.co
+        def hem(co):
+            x, y, z = co
             a = smooth(1.01, 0.66, z) * 0.975
             # The free ends cross the midline on a turn. Share the load
             # over the whole front, but keep the rear near the flexing knee.
@@ -1049,7 +1131,7 @@ def outfit(
                 "calf_r": a * (1 - b) * calf,
             }
 
-        rig.attach(lower, arm, (hem(v) for v in lower.data.vertices))
+        rig.attach(lower, arm, (hem(co) for co in binding))
         hem_motion = swing(walk["strides"])
     objects.remove(sash)
     join_parts(lower, [sash, roll])

@@ -484,7 +484,17 @@ def complexion(g, v, L, colour, height, roughness):
     )
     # Throat and collarbones have a drier finish than the central face.
     z = g.n("SeparateXYZ", 2, Vector=v)
+    # Limit the brighter chest mask to the torso. A height-only band
+    # crossed the extended upper arms and made a stripe when lowered.
+    across = g.ma("ABSOLUTE", g.n("SeparateXYZ", 0, Vector=v))
     collar = g.mul(g.step(1.26, 1.34, z), g.step(1.531, 1.507, z))
+    collar = g.mul(collar, g.step(0.225, 0.154, across))
+    arm = g.mul(g.step(0.152, 0.223, across), g.step(0.618, 0.517, across))
+    arm = g.mul(arm, g.step(0.82, 0.995, z))
+    # Dry exposed arms scatter broad highlights. Keep the variation
+    # from the baked veins, scars and the heavily used finger joints.
+    roughness = g.add(roughness, g.mul(arm, g.add(0.518, g.mul(roughness, -0.64))))
+    colour = g.mix(arm, colour, g.stretch(colour, 1.05, 0.948, 0.90))
     roughness = g.add(roughness, g.mul(collar, 0.205), g.mul(g.at("fore"), 0.065))
     # Calibrate the diffuse response under the same sky used by the
     # turnaround. Keep the projected variations and the moving lip masks.
@@ -513,7 +523,7 @@ def complexion(g, v, L, colour, height, roughness):
     )
     for zone, gain in [
         (lid, (0.98, 1.39, 1.42)),
-        (forehead, (1.22, 0.93, 1.18)),
+        (forehead, (1.22, 0.93, 1.32)),
         (bridge, (1.42, 1.46, 1.49)),
         (cheek, (1.51, 1.28, 1.18)),
         (chin, (0.978, 0.83, 0.717)),
