@@ -2,27 +2,37 @@
 
 29 December 2026. Found by making the same house and pot four ways, a ship's gun two ways and a walking character once, then loading all of them in LeptosKit. The commands are in the [modelling-pipeline skill](../../.agents/skills/modelling-pipeline/SKILL.md).
 
-## Recommendation
+## Decision
 
-**Make the models in Blender, from scripts.** It is the only tool here that did every job: rounded earth, real straw, painted surfaces, unwrapping, baking, a rig, a retargeted walk and face shapes. Use **Sculta** as an optional fast start for hard-edged things such as cannons, guns and machines, and finish those in Blender. Sculta [passed its security review](tool-safety.md) with limits: one version, run only in our sandbox. Keep **vork** for trailers and posters.
+**Blender is the tool for all 3D work on this game**: modelling, baking, rigging and offline renders, trailers included. The owner decided this on 29 December 2026.
 
-**Is vork better than Sculta?** They do different jobs. For making models, no: Sculta is better at shapes, and much faster to write and run. For surfaces and pictures, yes: vork paints textures and renders finished frames, and Sculta does neither. Neither replaces Blender, because neither can bake a detailed model on to a simple one or rig a character.
+The reason is the look. The owner compared our renders and prefers Blender's, even though it is slower. It is also the only tool here that did every job: rounded earth, real straw, painted surfaces, unwrapping, baking, a rig, a retargeted walk and face shapes.
 
-One result was a surprise. A small **Rust** program painted the same patches straight into textures and came within a whisker of Blender, about 30 times faster. Only the straw looked worse. When a finished design needs thirty variants, port it to Rust. Do not start there: it has no unwrapping, no rigging and no way to look at your work.
+- **Sculta is not used**, and is being removed from the owner's machines. Our script for the ship's gun is now [`cannon.py`](../../art/blender/cannon.py), in Blender.
+- **vork is not used for this game**, for stills or for video.
+- **A Rust port of a finished design is not planned.** Ask the owner before proposing one.
+
+The rest of this page is the record of what we tested before the decision. Praise for another tool below is a finding, not advice to use it. What we checked before running Sculta and vork is in [tool-safety.md](tool-safety.md).
 
 ## Which tool for which job
 
-| Job | Use | Why |
+| Job | Use | Notes |
 | --- | --- | --- |
-| Village buildings | Blender | Rounded shapes and baked straw. Rust later, for variants |
-| Lisbon's buildings | Blender | Not tested. Sculta should suit the stonework and window bays |
+| Village buildings | Blender | Rounded shapes and baked straw |
+| Lisbon's buildings | Blender | Not tested |
 | Props | Blender | Paint, wear and hollows need textures |
-| Ships' fittings, cannons, guns, machines | Blender, or Sculta then Blender | Same shape from either. Sculta needs about half the code |
-| Terrain | Rust | Not tested. It has to match the engine's heightfield |
+| Ships' fittings, cannons, guns, machines | Blender | One script for the shape, then `dress.py` for the surface |
+| Terrain | Blender | Not tested. It has to match the engine's heightfield |
 | Characters, clips, blend shapes | Blender | The only one that carried a skin, a clip and morphs into the engine |
 | Foliage | Blender | Not tested |
 | Look development | LeptosKit first, Blender EEVEE second | Judge the look in the renderer that ships |
-| Trailers | vork, or Blender Cycles | Not tested. vork is built for it |
+| Trailers and posters | Blender Cycles | Not tested in motion |
+
+## How the others compared
+
+**vork and Sculta do different jobs.** For making models, Sculta was better at shapes, and much faster to write and run. For surfaces and pictures, vork was better: it paints textures and renders finished frames, and Sculta does neither. Neither replaces Blender, because neither can bake a detailed model on to a simple one or rig a character.
+
+**Rust was a surprise.** A small program painted the same patches straight into textures and came within a whisker of Blender, about 30 times faster. Only the straw looked worse. But it has no unwrapping, no rigging and no way to look at your work.
 
 ## How each one looks
 
@@ -135,7 +145,7 @@ After gltfpack, each kept these features and drew the same picture in LeptosKit.
 - **Hard edges: very good.** The gun took 17 lines, against 51 in Blender. The two look the same. Blender also got it right first time, so the gain is comfort and not ability.
 - **A trap:** colours are sRGB. Values copied from Blender come out far too dark.
 
-**Would its author's other tools change the answer?** Not yet. This is from their documentation only; they were not downloaded or run. [Hullyeah](https://github.com/wrong-nebula/hullyeah) describes retopology, UV charts and baking of normal, ORM and colour maps. [BoneDry](https://github.com/wrong-nebula/bonedry) describes rigs, walk cycles, retargeting and face morphs. On paper they fill Sculta's two largest gaps. Nothing in them describes painting a surface: straw, plaster or pattern would still need another tool. All three are weeks old. Look again in six months.
+**Would its author's other tools change the answer?** Not yet. This is from their documentation only; they were not downloaded or run. [Hullyeah](https://github.com/wrong-nebula/hullyeah) describes retopology, UV charts and baking of normal, ORM and colour maps. [BoneDry](https://github.com/wrong-nebula/bonedry) describes rigs, walk cycles, retargeting and face morphs. On paper they fill Sculta's two largest gaps. Nothing in them describes painting a surface: straw, plaster or pattern would still need another tool. All three were weeks old when we looked.
 
 ## What vork can and cannot do
 

@@ -3,11 +3,11 @@
     blender -b --factory-startup --python-exit-code 1 --python dress.py -- \
         IN.glb OUT.glb [--size 1024] [--samples 32]
 
-The input can come from anywhere: Sculta, Rust or another Blender script. Its
-parts are joined, unwrapped and baked onto one set of maps. A material whose
-metallic value is over a half is treated as iron (rust in the hollows, bare
-metal on the edges); anything else is treated as wood with its grain along the
-longest side of the part.
+The input is a GLB of separate parts, such as the one cannon.py writes. They are
+joined, unwrapped and baked onto one set of maps. A material whose metallic
+value is over a half is treated as iron (rust in the hollows, bare metal on the
+edges); anything else is treated as wood, with its grain along the longest side
+of the first part that uses it.
 """
 
 import argparse
