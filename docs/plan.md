@@ -4,7 +4,7 @@
 
 | Part | What it is | Rule |
 | --- | --- | --- |
-| `crates/rpg_core` | The simulation: time, quests, dialogue, inventory, characters and their schedules, later the economy | Deterministic. No clock, no random source, no GPU. Seeds and time are passed in. |
+| `crates/rpg_core` | The simulation: time, quests, dialogue, inventory, characters and their schedules, combat, later machines and the economy | Deterministic. No clock, no random source, no GPU. Seeds and time are passed in. |
 | `crates/rpg_world` | Places as data: terrain, props, spawn points, navigation, lighting moods | Data in files, so tools and agents can edit a level without compiling |
 | `crates/rpg_client` | The game people play, on web and desktop | Draws the simulation and sends it actions. Holds no rules. |
 | `crates/rpg_cli` | `rpg`: load a scenario, step, act, inspect, take a screenshot, replay | Every command has JSON output. Anything the studio can do, the CLI can do. |
@@ -17,12 +17,13 @@ The simulation, the CLI and the studio share one **scenario** format: a place, a
 
 1. **Foundations.** Research, a game frame drawn to a real surface in the browser and in a window, and an asset taken from source to screen.
 2. **The village.** A small, beautiful, complete slice: the village at golden hour, the boy with a third-person camera, the elder, mum and dad with voices, and the herb errand from start to finish. Playable on web and desktop, with keyboard, controller and touch. This is where the look and the frame budget are proven.
-3. **The beach and the ship.** Exploring, stowing away, and the voyage.
-4. **Lisbon.** The first district and the first lessons.
-5. **The return.** Founding a village: resources, trade, standing.
-6. **Living characters.** AI-driven conversation and missions.
+3. **The fight.** A small arena with the grown hero: punch, roll, dodge, spear and bow against two kinds of enemy, with hits that land, blood, and a camera that sells it. Built beside the village rather than after the whole prologue, because combat is the riskiest thing to get right and everything later depends on it.
+4. **The beach and the ship.** Exploring, stowing away, and the voyage.
+5. **Lisbon.** The first district, the first lessons, and firearms.
+6. **The return.** Founding a village: resources, trade, standing, machines, and defending it.
+7. **Living characters.** AI-driven conversation and missions.
 
-Quality before quantity: milestone 3 does not start until milestone 2 looks right to the owner.
+Quality before quantity: milestone 4 does not start until the owner is happy with how the village looks and how the fight feels.
 
 ## Starting targets
 
