@@ -135,4 +135,4 @@ None of these was run. Learned controllers and active ragdolls must wait. [ARDY]
 
 - We read slides, papers and articles, and watched no talk. We found no Rockstar source on GTA VI's movement.
 - The terms of ActorCore, Truebones and Move One. RoboMoCap's paper does not describe performers' consent: ask the authors before shipping.
-- The quality of Kinder-Gator's children's takes, which we did not download. Speed in a browser or on a phone, and movement on slopes, on stairs or in loose clothes.
+- Speed in a browser or on a phone, and movement on slopes, on stairs or in loose clothes.

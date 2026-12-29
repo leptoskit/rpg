@@ -1,0 +1,27 @@
+# Which stretch of which take becomes which clip. Times are seconds into the take.
+# `python art/motion/build.py child` builds one set.
+
+[set.child]
+body = "fit07/boy_L0.glb"
+
+[set.adult]
+body = "dad_L0.glb"
+
+[who.child008]
+# They only stand still with their arms raised, so `stand` gives the height of
+# the hips and `hang`, a whole walk, gives the way they carry back, head and shoulders.
+stand = "kinder/bvh/child/POSE-child008-kick_left-002.bvh"
+still = [0.9, 1.4]
+hang = "kinder/bvh/child/POSE-child008-walk-003_02.bvh"
+hung = [2.0, 11.3]
+arms_in = 8.0 # degrees: the boy's hips are narrower than a suit with markers
+credit = "Kinder-Gator 2.0 by Dong, Aristidou, Shamir, Mahler and Jain, https://zenodo.org/records/4079507, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/, cropped, cleaned and retargeted"
+
+[[clip]]
+set = "child"
+name = "walk"
+who = "child008"
+take = "kinder/bvh/child/POSE-child008-walk-003_02.bvh"
+start = 10.258
+end = 11.067
+loop = true
