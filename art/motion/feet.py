@@ -201,6 +201,11 @@ def plant(source, body, side, scale, flats, down, floor_ankle, stay=0.0):
     ease = lambda on, wide: smooth(gaussian_filter1d(on.astype(float), wide / step))
     ground = level.copy()
     spans = runs(both)
+    # Where only heel or ball ever touches, the foot has a heading of its own.
+    lone = [(a, b) for a, b in runs(heel_on | ball_on) if not both[a : b + 1].any()]
+    for a, b in lone:
+        hold[a : b + 1] = about_y(yaw(mean_turn(foot[a : b + 1])[None]))
+    spans = sorted(spans + lone)
     for (_, b), (c, _) in pairwise(spans):
         t = smooth(np.linspace(0, 1, c - b + 1))
         ground[b : c + 1] = mix(

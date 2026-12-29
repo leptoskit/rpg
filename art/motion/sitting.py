@@ -79,6 +79,16 @@ def matched(piece, frame, pose):
     return out
 
 
+def closed(piece, near):
+    """Both feet of someone who does not step, `near` metres closer to the middle."""
+    left = about_y(yaw(piece.turns("Hips")[0])) @ X
+    at = piece.at.copy()
+    for i, name in enumerate(piece.names):
+        if name.endswith(("Foot", "ToeBase")):
+            at[:, i] -= left * (near if name.startswith("Left") else -near)
+    return Source(piece.names, at, piece.turn, piece.step)
+
+
 def sat(pose, idle, share=0.8):
     """The seated pose with what the upper body of `idle`, a loop, does while it stands."""
     count = len(idle.at)

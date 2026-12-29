@@ -5,6 +5,10 @@
 body = "fit07/boy_L0.glb"
 seat = 0.30 # metres: the top of what they sit on
 
+[set.mum]
+body = "mum/eyes2/mum_L0.glb"
+seat = 0.41 # metres
+
 [set.adult]
 body = "dad_fitted/dad_fitted_skeleton_L0.glb"
 seat = 0.41
@@ -564,9 +568,9 @@ joins = "stop"
 own = "arms at end"
 free = 0.0
 labels = [{ name = "passes", start = 1.5, end = 1.5 }]
-glance = [{ start = 0.6, end = 1.6, into = 0.4, off = 0.5, yaw = 0, pitch = -18 }]
+glance = [{ start = 0.6, end = 1.5, into = 0.4, off = 0.5, yaw = 0, pitch = -18 }, { start = 2.0, end = 2.15, into = 0.4, off = 0.45, yaw = 0, pitch = 16 }]
 fruit = { hand = "r", end = 1.5, thing = { size = [0.06, 0.08, 0.05] } }
-hold = [{ hands = "r", on = "grip", end = 1.5, off = 0.2, curl = 0.42 }, { hands = "r", on = "air", start = 1.25, end = 1.55, into = 0.7, off = 0.6, at = [-0.02, 0.92, 0.37], thick = 0.05 }]
+hold = [{ hands = "r", on = "grip", curl = 0.42 }, { hands = "r", on = "air", start = 1.25, end = 1.55, into = 0.7, off = 0.6, at = [-0.02, 0.92, 0.37], thick = 0.05, curl = 0.06 }]
 
 [[clip]]
 set = "child"
@@ -582,9 +586,9 @@ joins = "stop"
 own = "arms"
 free = 0.0
 labels = [{ name = "passes", start = 1.5, end = 1.5 }]
-glance = [{ start = 0.6, end = 1.6, into = 0.4, off = 0.5, yaw = 0, pitch = -18 }]
+glance = [{ start = 0.6, end = 1.5, into = 0.4, off = 0.5, yaw = 0, pitch = -18 }, { start = 2.0, end = 2.15, into = 0.4, off = 0.45, yaw = 0, pitch = 16 }]
 fruit = { hand = "r", start = 1.5, thing = { size = [0.06, 0.08, 0.05] } }
-hold = [{ hands = "r", on = "grip", start = 1.5, into = 0.25, curl = 0.42 }, { hands = "r", on = "air", start = 1.25, end = 1.55, into = 0.7, off = 0.6, at = [-0.02, 0.92, 0.37], thick = 0.05 }]
+hold = [{ hands = "r", on = "air", start = 1.25, end = 1.55, into = 0.7, off = 0.6, at = [-0.02, 0.92, 0.37], thick = 0.05, curl = 0.1 }, { hands = "r", on = "grip", start = 2.05, into = 0.3, curl = 0.42 }]
 
 [[clip]]
 set = "adult"
@@ -600,9 +604,9 @@ joins = "stop"
 own = "arms at end"
 free = 0.0
 labels = [{ name = "passes", start = 1.5, end = 1.5 }]
-glance = [{ start = 0.6, end = 1.6, into = 0.4, off = 0.5, yaw = 0, pitch = -16 }]
+glance = [{ start = 0.6, end = 1.5, into = 0.4, off = 0.5, yaw = 0, pitch = -16 }, { start = 2.0, end = 2.15, into = 0.4, off = 0.45, yaw = 0, pitch = -16 }]
 fruit = { hand = "r", end = 1.5, thing = { size = [0.06, 0.08, 0.05] } }
-hold = [{ hands = "r", on = "grip", end = 1.5, off = 0.2, curl = 0.42 }, { hands = "r", on = "air", start = 1.25, end = 1.55, into = 0.7, off = 0.6, at = [-0.02, 0.92, 0.46], thick = 0.05, low = [1.3, 1.6], stoop = 16, sink = 0.0 }]
+hold = [{ hands = "r", on = "grip", curl = 0.42 }, { hands = "r", on = "air", start = 1.25, end = 1.55, into = 0.7, off = 0.6, at = [-0.02, 0.92, 0.46], thick = 0.05, curl = 0.25, low = [1.3, 1.6], stoop = 16, sink = 0.0 }]
 
 [[clip]]
 set = "adult"
@@ -618,9 +622,9 @@ joins = "stop"
 own = "arms"
 free = 0.0
 labels = [{ name = "passes", start = 1.5, end = 1.5 }]
-glance = [{ start = 0.6, end = 1.6, into = 0.4, off = 0.5, yaw = 0, pitch = -16 }]
+glance = [{ start = 0.6, end = 1.5, into = 0.4, off = 0.5, yaw = 0, pitch = -16 }, { start = 2.0, end = 2.15, into = 0.4, off = 0.45, yaw = 0, pitch = -16 }]
 fruit = { hand = "r", start = 1.5, thing = { size = [0.06, 0.08, 0.05] } }
-hold = [{ hands = "r", on = "grip", start = 1.5, into = 0.25, curl = 0.42 }, { hands = "r", on = "air", start = 1.25, end = 1.55, into = 0.7, off = 0.6, at = [-0.02, 0.92, 0.46], thick = 0.05, low = [1.3, 1.6], stoop = 16, sink = 0.0 }]
+hold = [{ hands = "r", on = "air", start = 1.25, end = 1.55, into = 0.7, off = 0.6, at = [-0.02, 0.92, 0.46], thick = 0.05, curl = 0.18, low = [1.3, 1.6], stoop = 16, sink = 0.0 }, { hands = "r", on = "grip", start = 1.95, into = 0.25, curl = 0.42 }]
 
 [[clip]]
 set = "adult"
@@ -636,9 +640,9 @@ joins = "sit"
 own = "arms at end"
 free = 0.0
 labels = [{ name = "passes", start = 1.5, end = 1.5 }]
-glance = [{ start = 0.6, end = 1.6, into = 0.4, off = 0.5, yaw = 0, pitch = -10 }]
+glance = [{ start = 0.6, end = 1.5, into = 0.4, off = 0.5, yaw = 0, pitch = -10 }, { start = 2.0, end = 2.15, into = 0.4, off = 0.45, yaw = 0, pitch = 3 }]
 fruit = { hand = "r", end = 1.5, thing = { size = [0.06, 0.08, 0.05] } }
-hold = [{ hands = "r", on = "grip", end = 1.5, off = 0.2, curl = 0.42 }, { hands = "r", on = "air", start = 1.4, end = 1.55, into = 1.35, off = 1.05, at = [-0.02, 0.92, 0.52], thick = 0.05 }, { hands = "l", on = "leg", over = 0.018, along = 0.72, outer = 28, inward = 25, drop = 4, curl = 0.18 }, { hands = "r", on = "leg", end = 0.15, off = 0.6, arch = 0.06, over = 0.018, along = 0.72, outer = 28, inward = 25, drop = 4, curl = 0.18 }, { hands = "r", on = "leg", start = 2.5, into = 0.65, arch = 0.06, over = 0.018, along = 0.72, outer = 28, inward = 25, drop = 4, curl = 0.18 }]
+hold = [{ hands = "r", on = "grip", curl = 0.42 }, { hands = "r", on = "air", start = 1.4, end = 1.55, into = 1.35, off = 1.05, at = [-0.02, 0.92, 0.52], thick = 0.05, curl = 0.25 }, { hands = "l", on = "leg", over = 0.018, along = 0.72, outer = 28, inward = 25, drop = 4, curl = 0.18 }, { hands = "r", on = "leg", end = 0.15, off = 0.6, arch = 0.06, over = 0.018, along = 0.72, outer = 28, inward = 25, drop = 4, curl = 0.18 }, { hands = "r", on = "leg", start = 2.5, into = 0.65, arch = 0.06, over = 0.018, along = 0.72, outer = 28, inward = 25, drop = 4, curl = 0.18 }]
 
 [[clip]]
 set = "adult"
@@ -654,9 +658,9 @@ joins = "sit"
 own = "arms"
 free = 0.0
 labels = [{ name = "passes", start = 1.5, end = 1.5 }]
-glance = [{ start = 0.6, end = 1.6, into = 0.4, off = 0.5, yaw = 0, pitch = -10 }]
+glance = [{ start = 0.6, end = 1.5, into = 0.4, off = 0.5, yaw = 0, pitch = -10 }, { start = 2.0, end = 2.15, into = 0.4, off = 0.45, yaw = 0, pitch = 3 }]
 fruit = { hand = "r", start = 1.5, thing = { size = [0.06, 0.08, 0.05] } }
-hold = [{ hands = "r", on = "grip", start = 1.5, into = 0.25, curl = 0.42 }, { hands = "r", on = "air", start = 1.4, end = 1.55, into = 1.35, off = 1.05, at = [-0.02, 0.92, 0.52], thick = 0.05 }, { hands = "l", on = "leg", over = 0.018, along = 0.72, outer = 28, inward = 25, drop = 4, curl = 0.18 }, { hands = "r", on = "leg", end = 0.15, off = 0.6, arch = 0.06, over = 0.018, along = 0.72, outer = 28, inward = 25, drop = 4, curl = 0.18 }, { hands = "r", on = "leg", start = 2.5, into = 0.65, arch = 0.06, over = 0.018, along = 0.72, outer = 28, inward = 25, drop = 4, curl = 0.18 }]
+hold = [{ hands = "r", on = "air", start = 1.4, end = 1.55, into = 1.35, off = 1.05, at = [-0.02, 0.92, 0.52], thick = 0.05, curl = 0.18 }, { hands = "r", on = "grip", start = 1.95, into = 0.25, curl = 0.42 }, { hands = "l", on = "leg", over = 0.018, along = 0.72, outer = 28, inward = 25, drop = 4, curl = 0.18 }, { hands = "r", on = "leg", end = 0.15, off = 0.6, arch = 0.06, over = 0.018, along = 0.72, outer = 28, inward = 25, drop = 4, curl = 0.18 }, { hands = "r", on = "leg", start = 2.5, into = 0.65, arch = 0.06, over = 0.018, along = 0.72, outer = 28, inward = 25, drop = 4, curl = 0.18 }]
 
 [[clip]]
 set = "child"
@@ -804,6 +808,373 @@ thing = { size = [0.06, 0.08, 0.05] } # only for the films
 
 [[layer]]
 set = "adult"
+name = "grip_left"
+over = "walk"
+hand = "l"
+curl = 0.5
+thing = { size = [0.06, 0.08, 0.05] }
+
+# Mum. Names and clock are the same as for Dad. She wears a long, closed wrapper.
+[who.ab09]
+markers = "notredame/AB09/static.c3d"
+floor = ["static.c3d", "stand_to_sit_1.c3d", "sit_to_stand_1.c3d", "turn_1.c3d"] # where they stood
+stand = "notredame/AB09/static.c3d"
+still = [1.0, 10.0]
+arms_in = 13.0
+collar = -7.65
+credit = "Whole-body optical marker and ground reaction force data of healthy humans performing non-cyclic activities by Alizadeh Noghani, Green and Bolivar Nieto, https://doi.org/10.7274/28689221.v1, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/, cropped, cleaned and retargeted"
+
+[[clip]]
+set = "mum"
+name = "walk"
+who = "accad_female1"
+take = "accad/Female1/Female1_B03_Walk1.bvh"
+start = 3.05
+end = 4.31
+pace = 0.93 # her legs are shorter than those recorded
+loop = true
+slack = 1.5
+
+[[clip]]
+set = "mum"
+name = "walk_wrapped"
+who = "accad_female1"
+take = "accad/Female1/Female1_B03_Walk1.bvh"
+start = 3.05
+end = 4.31
+pace = 0.86
+loop = true
+slack = 1.5
+stride = 0.79 # as long as in `walk`
+heels = 0.75 # as high
+
+[[clip]]
+set = "mum"
+name = "set_off"
+who = "accad_female1"
+take = "accad/Female1/Female1_B01_StandToWalk.bvh"
+start = 0.65
+end = 3.09
+pace = 0.93 # her legs are shorter than those recorded
+ahead = "travel"
+
+[[clip]]
+set = "mum"
+name = "stop"
+who = "accad_female1"
+take = "accad/Female1/Female1_B02_WalkToStandT2.bvh"
+start = 2.56
+end = 4.9
+pace = 0.93 # her legs are shorter than those recorded
+ahead = "mean"
+level = 0.8
+
+[[clip]]
+set = "mum"
+name = "idle"
+who = "accad_female1"
+take = "accad/Female1/Female1_D2_Wait.bvh"
+start = 32.9
+end = 38.5
+loop = true
+rest = "stop"
+breaths = 1 # a grown-up at rest takes one in four or five seconds
+
+[[clip]]
+set = "mum"
+name = "idle_look"
+who = "accad_female1"
+take = "accad/Female1/Female1_A04_Look.bvh"
+start = 0.2
+end = 7.7
+loop = true
+rest = "stop"
+breaths = 2
+
+[[clip]]
+set = "mum"
+name = "turn_left"
+who = "ab09"
+take = "notredame/AB09/turn_1.c3d"
+start = 0.1
+end = 3.7
+leaves = "stop"
+joins = "stop"
+turn = 180
+quick = 0.2
+slack = 2.4
+look = -10
+
+[[clip]]
+set = "mum"
+name = "turn_right"
+who = "ab09"
+take = "notredame/AB09/turn_1.c3d"
+start = 3.85
+end = 6.55
+leaves = "stop"
+joins = "stop"
+turn = -180
+quick = 0.3
+slack = 2.0
+look = -10
+
+[[clip]]
+set = "mum"
+name = "sit_down"
+who = "ab09"
+take = "notredame/AB09/stand_to_sit_1.c3d"
+start = 0.0
+end = 1.2
+leaves = "stop"
+base = "sit_down"
+lean = 0.8
+closed = { feet = 0.035, knees = 6 } # the wrapper
+hold = [{ hands = "lr", on = "leg", start = 1.25, into = 0.55, over = 0.018, elbow = 0.6, along = 0.72, outer = 10, inward = 25, drop = 4, curl = 0.18 }]
+
+[[clip]]
+set = "mum"
+name = "sit"
+who = "ab09"
+take = "accad/Female1/Female1_D3_ConversationGestures.bvh"
+start = 43.2
+end = 49.6
+over = "accad_female1"
+level = 0.75
+loop = true
+settle = 0.2
+breaths = 2
+base = "sit_down"
+clear = 0.006
+closed = { feet = 0.035, knees = 6 } # the wrapper
+hold = [{ hands = "lr", on = "leg", over = 0.018, elbow = 0.6, along = 0.72, outer = 10, inward = 25, drop = 4, curl = 0.18 }]
+
+[[clip]]
+set = "mum"
+name = "sit_look"
+who = "ab09"
+take = "accad/Female1/Female1_A04_Look.bvh"
+start = 0.2
+end = 7.7
+over = "accad_female1"
+loop = true
+settle = 0.2
+breaths = 2
+base = "sit_down"
+clear = 0.006
+closed = { feet = 0.035, knees = 6 } # the wrapper
+hold = [{ hands = "lr", on = "leg", over = 0.018, elbow = 0.6, along = 0.72, outer = 10, inward = 25, drop = 4, curl = 0.18 }]
+
+[[clip]]
+set = "mum"
+name = "get_up"
+who = "ab09"
+take = "notredame/AB09/sit_to_stand_1.c3d"
+start = 0.0
+end = 1.12
+joins = "stop"
+base = "sit_down"
+lean = 0.7
+clear = 0.006
+closed = { feet = 0.035, knees = 6 } # the wrapper
+hold = [{ hands = "lr", on = "leg", end = 0.85, off = 0.45, over = 0.018, elbow = 0.6, along = 0.72, outer = 10, inward = 25, drop = 4, curl = 0.18 }]
+
+[[clip]]
+set = "mum"
+name = "turn_left_45"
+who = "ab09"
+take = "notredame/AB09/turn_1.c3d"
+start = 0.1
+end = 3.7
+pace = 0.3611 # to 1.3 s
+rest = "stop"
+angle = 45
+share = 0.45
+steps = [{ foot = "l", leaves = 0.16, lands = 0.66, to = 1.0 }, { foot = "r", leaves = 0.69, lands = 1.2, to = 1.0 }]
+
+[[clip]]
+set = "mum"
+name = "turn_left_90"
+who = "ab09"
+take = "notredame/AB09/turn_1.c3d"
+start = 0.1
+end = 3.7
+pace = 0.5278 # to 1.9 s
+rest = "stop"
+angle = 90
+share = 0.6
+steps = [{ foot = "l", leaves = 0.19, lands = 0.72, to = 0.7 }, { foot = "r", leaves = 0.76, lands = 1.33, to = 1.0 }, { foot = "l", leaves = 1.37, lands = 1.79, to = 1.0, peel = 14 }]
+
+[[clip]]
+set = "mum"
+name = "turn_right_45"
+who = "ab09"
+take = "notredame/AB09/turn_1.c3d"
+start = 3.85
+end = 6.55
+pace = 0.4815 # to 1.3 s
+rest = "stop"
+angle = -45
+share = 0.45
+steps = [{ foot = "r", leaves = 0.16, lands = 0.66, to = 1.0 }, { foot = "l", leaves = 0.69, lands = 1.2, to = 1.0 }]
+
+[[clip]]
+set = "mum"
+name = "turn_right_90"
+who = "ab09"
+take = "notredame/AB09/turn_1.c3d"
+start = 3.85
+end = 6.55
+pace = 0.7037 # to 1.9 s
+rest = "stop"
+angle = -90
+share = 0.6
+steps = [{ foot = "r", leaves = 0.19, lands = 0.72, to = 0.7 }, { foot = "l", leaves = 0.76, lands = 1.33, to = 1.0 }, { foot = "r", leaves = 1.37, lands = 1.79, to = 1.0, peel = 14 }]
+
+[[clip]]
+set = "mum"
+name = "pick_up"
+who = "ab09"
+take = "notredame/AB09/object_pickup_3.c3d"
+start = 0.35
+end = 3.75
+pace = 0.9
+rest = "stop"
+leaves = "stop"
+joins = "stop"
+own = true
+labels = [{ name = "passes", start = 1.62, end = 1.62 }]
+fruit = { hand = "r", start = 1.62, thing = { size = [0.06, 0.08, 0.05] } }
+hold = [{ hands = "r", on = "floor", start = 1.55, end = 1.69, into = 0.5, off = 0.4, stoop = 30, sink = 0.2, ahead = 0.08, aside = 0.06, curl = [0.22, 0.6], keeps = true }, { hands = "l", on = "leg", start = 1.17, end = 1.92, into = 0.7, off = 0.6, over = 0.012, elbow = 0.8, round = 0.1, along = 0.9, outer = 45, inward = 15, drop = 10, curl = 0.2 }]
+
+[[clip]]
+set = "mum"
+name = "put_down"
+who = "ab09"
+take = "notredame/AB09/object_pickup_2.c3d"
+start = 0.35
+end = 3.75
+pace = 0.9
+rest = "stop"
+leaves = "stop"
+joins = "stop"
+own = true
+labels = [{ name = "passes", start = 1.56, end = 1.56 }]
+fruit = { hand = "r", end = 1.56, thing = { size = [0.06, 0.08, 0.05] } }
+hold = [{ hands = "r", on = "grip", end = 1.56, off = 0.3, curl = 0.42 }, { hands = "r", on = "floor", start = 1.49, end = 1.63, into = 0.5, off = 0.4, stoop = 30, sink = 0.2, ahead = 0.08, aside = 0.06, curl = [0.42, 0.2] }, { hands = "l", on = "leg", start = 1.11, end = 1.86, into = 0.7, off = 0.6, over = 0.012, elbow = 0.8, round = 0.1, along = 0.9, outer = 45, inward = 15, drop = 10, curl = 0.2 }]
+
+[[clip]]
+set = "mum"
+name = "give"
+who = "p16"
+take = "handover/P15_P16/OptiTrack_Global_Frame/P16_P15_single_router.csv"
+start = 0.0
+end = 2.20
+pace = 1.20455 # to 2.65 s
+rest = "stop"
+leaves = "stop"
+joins = "stop"
+own = "arms at end"
+free = 0.0
+labels = [{ name = "passes", start = 1.5, end = 1.5 }]
+glance = [{ start = 0.6, end = 1.5, into = 0.4, off = 0.5, yaw = 0, pitch = -16 }, { start = 2.0, end = 2.15, into = 0.4, off = 0.45, yaw = 0, pitch = -16 }]
+fruit = { hand = "r", end = 1.5, thing = { size = [0.06, 0.08, 0.05] } }
+hold = [{ hands = "r", on = "grip", curl = 0.42 }, { hands = "r", on = "air", start = 1.25, end = 1.55, into = 0.7, off = 0.6, at = [-0.02, 0.92, 0.42], thick = 0.05, curl = 0.25, low = [1.3, 1.6], stoop = 7, sink = 0.0 }]
+
+[[clip]]
+set = "mum"
+name = "take"
+who = "p16"
+take = "handover/P15_P16/OptiTrack_Global_Frame/P15_P16_single_router.csv"
+start = 0.13
+end = 2.33
+pace = 1.20455 # to 2.65 s
+rest = "stop"
+leaves = "stop"
+joins = "stop"
+own = "arms"
+free = 0.0
+labels = [{ name = "passes", start = 1.5, end = 1.5 }]
+glance = [{ start = 0.6, end = 1.5, into = 0.4, off = 0.5, yaw = 0, pitch = -16 }, { start = 2.0, end = 2.15, into = 0.4, off = 0.45, yaw = 0, pitch = -16 }]
+fruit = { hand = "r", start = 1.5, thing = { size = [0.06, 0.08, 0.05] } }
+hold = [{ hands = "r", on = "air", start = 1.25, end = 1.55, into = 0.7, off = 0.6, at = [-0.02, 0.92, 0.42], thick = 0.05, curl = 0.18, low = [1.3, 1.6], stoop = 7, sink = 0.0 }, { hands = "r", on = "grip", start = 1.95, into = 0.25, curl = 0.42 }]
+
+[[clip]]
+set = "mum"
+name = "give_sit"
+who = "p16"
+take = "handover/P15_P16/OptiTrack_Global_Frame/P16_P15_single_router.csv"
+start = 0.0
+end = 2.20
+pace = 1.20455 # to 2.65 s
+rest = "sit"
+leaves = "sit"
+joins = "sit"
+own = "arms at end"
+free = 0.0
+labels = [{ name = "passes", start = 1.5, end = 1.5 }]
+glance = [{ start = 0.6, end = 1.5, into = 0.4, off = 0.5, yaw = 0, pitch = -10 }, { start = 2.0, end = 2.15, into = 0.4, off = 0.45, yaw = 0, pitch = 3 }]
+fruit = { hand = "r", end = 1.5, thing = { size = [0.06, 0.08, 0.05] } }
+hold = [{ hands = "r", on = "grip", curl = 0.42 }, { hands = "r", on = "air", start = 1.4, end = 1.55, into = 1.35, off = 1.05, at = [-0.02, 0.92, 0.47], thick = 0.05, curl = 0.25 }, { hands = "l", on = "leg", over = 0.018, along = 0.72, outer = 10, inward = 25, drop = 4, curl = 0.18 }, { hands = "r", on = "leg", end = 0.15, off = 0.6, arch = 0.06, over = 0.018, along = 0.72, outer = 10, inward = 25, drop = 4, curl = 0.18 }, { hands = "r", on = "leg", start = 2.5, into = 0.65, arch = 0.06, over = 0.018, along = 0.72, outer = 10, inward = 25, drop = 4, curl = 0.18 }]
+
+[[clip]]
+set = "mum"
+name = "take_sit"
+who = "p16"
+take = "handover/P15_P16/OptiTrack_Global_Frame/P15_P16_single_router.csv"
+start = 0.13
+end = 2.33
+pace = 1.20455 # to 2.65 s
+rest = "sit"
+leaves = "sit"
+joins = "sit"
+own = "arms"
+free = 0.0
+labels = [{ name = "passes", start = 1.5, end = 1.5 }]
+glance = [{ start = 0.6, end = 1.5, into = 0.4, off = 0.5, yaw = 0, pitch = -10 }, { start = 2.0, end = 2.15, into = 0.4, off = 0.45, yaw = 0, pitch = 3 }]
+fruit = { hand = "r", start = 1.5, thing = { size = [0.06, 0.08, 0.05] } }
+hold = [{ hands = "r", on = "air", start = 1.4, end = 1.55, into = 1.35, off = 1.05, at = [-0.02, 0.92, 0.47], thick = 0.05, curl = 0.18 }, { hands = "r", on = "grip", start = 1.95, into = 0.25, curl = 0.42 }, { hands = "l", on = "leg", over = 0.018, along = 0.72, outer = 10, inward = 25, drop = 4, curl = 0.18 }, { hands = "r", on = "leg", end = 0.15, off = 0.6, arch = 0.06, over = 0.018, along = 0.72, outer = 10, inward = 25, drop = 4, curl = 0.18 }, { hands = "r", on = "leg", start = 2.5, into = 0.65, arch = 0.06, over = 0.018, along = 0.72, outer = 10, inward = 25, drop = 4, curl = 0.18 }]
+
+[[layer]]
+set = "mum"
+name = "carry_right"
+over = "walk"
+hand = "r"
+at = [-0.15, 0.96, 0.23] # the thing, metres to her left, up and ahead of her hips
+thick = 0.05
+inward = 25
+rise = 12
+tilt = 20
+elbow = 0.3
+swing = 0.25
+curl = 0.42
+thing = { size = [0.06, 0.08, 0.05] } # only for the films
+
+[[layer]]
+set = "mum"
+name = "grip_right"
+over = "walk"
+hand = "r"
+curl = 0.5
+thing = { size = [0.06, 0.08, 0.05] }
+
+[[layer]]
+set = "mum"
+name = "carry_left"
+over = "walk"
+hand = "l"
+at = [0.15, 0.96, 0.23] # the thing, metres to her left, up and ahead of her hips
+thick = 0.05
+inward = 25
+rise = 12
+tilt = 20
+elbow = 0.3
+swing = 0.25
+curl = 0.42
+thing = { size = [0.06, 0.08, 0.05] } # only for the films
+
+[[layer]]
+set = "mum"
 name = "grip_left"
 over = "walk"
 hand = "l"
