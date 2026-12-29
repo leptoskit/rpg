@@ -68,6 +68,11 @@ Keep proofs, assets and derived caches outside Git.
    tooth variation small, about a degree of turn and 0.17 mm of offset.
    Inspect neutral and laugh at identical camera and exposure in both lights.
 
+**Surprise.** Never show white both above and below the iris. Keep the
+jaw opening to about a finger's width at most. Lift the brows and let
+the lips part slightly. For fear, build intensity through the eyebrows,
+breathing and posture while keeping the same limit on the eyes.
+
 The portrait uses metres, Z up and negative Y forward. ICT and MHR use
 Y up and positive Z forward. Keep source indices through the neck bridge.
 The [anthropometry study](https://discovery.dundee.ac.uk/ws/files/76389159/Facial_Anthropometry_Measurements_Using_3D_Stereophotogrammetry_Analysis_Among_Nigerians.pdf)

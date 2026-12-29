@@ -472,7 +472,7 @@ def inspect(path, *, expected_clips=None):
         for item in doc[key]
     )
     if expected_clips is None:
-        expected_clips = ["Carve"] if "seated" in path.name else ["Walk"]
+        expected_clips = ["Carve"] if "seated" in path.name else ["Walk", "Walk take"]
     assert sorted(result["clips"]) == sorted(expected_clips), result["clips"]
     assert not result["twist_tracks"]
     assert not any(name in {"eye_l", "eye_r", "jaw"} for name, _ in poses)
@@ -715,6 +715,10 @@ def build(
             export_def_bones=False,
         )
         serialize_pose(pending, arm, sitting, hem_motion)
+        if not sitting:
+            import travelling
+
+            travelling.add(pending, arm, walk, body, dad.NAME)
         inspect(pending)
         pending.replace(path)
         pending.with_suffix(".json").replace(path.with_suffix(".json"))

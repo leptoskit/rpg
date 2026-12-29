@@ -168,7 +168,8 @@ NAME = "dad"
 AGE = 35
 HAIR = "tight_coils"
 BEARD = True
-BROW_WIDTH = 0.595
+BROW_WIDTH = 0.685
+LID_RELIEF = {"crease_height": 6.85, "lid_depth": 0.57}
 # Broad comparison regions in original crop pixels, including the clear skin
 # on both cheeks, mouth and entire chin. Independent of the rendered groom.
 BEARD_REGIONS = {
@@ -307,6 +308,18 @@ def contour(mm):
     y += 1.25 * centre * np.exp(-(((y + 65) / 5) ** 2))
     under = smooth(-82, -99, y) * smooth(-124, -106, y)
     y += 5.4 * under * smooth(12, -28, z) * smooth(-80, -42, z)
+    # Thin the upper lid between the crease and the margin without
+    # moving the rim, the globe or the outline of the face.
+    from face import L
+
+    for first in (36, 42):
+        rim = mm[L[first : first + 4]]
+        distance = y - np.interp(x, rim[:, 0], rim[:, 1])
+        area = smooth(rim[0, 0] - 2, rim[1, 0], x) * smooth(rim[3, 0] + 2, rim[2, 0], x)
+        area *= smooth(0, 3, distance) * smooth(12, 5, distance)
+        area *= smooth(12, 4, abs(z - np.interp(x, rim[:, 0], rim[:, 2])))
+        y -= 1.54 * area
+        z -= 0.93 * area
     # Bring each pupil down into the aperture. Translate the globe as
     # one piece to preserve its radius and the depth of its iris.
     for start, side in [(21451, 1), (23021, -1)]:

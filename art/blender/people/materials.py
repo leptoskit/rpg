@@ -130,7 +130,7 @@ def eyeball():
     )
     c = g.mix(g.step(6.0, 11.0, r), (0.19, 0.161, 0.142), (0.105, 0.073, 0.056))
     c = g.mix(g.mul(ve, 0.34), c, (0.135, 0.026, 0.018))
-    c = g.mix(g.ma("SUBTRACT", 1.0, g.step(5.1, 5.65, r)), c, (0.045, 0.023, 0.013))
+    c = g.mix(g.ma("SUBTRACT", 1.0, g.step(5.03, 5.97, r)), c, (0.013, 0.006, 0.003))
     c = g.n(
         "VectorMath",
         0,
@@ -172,7 +172,7 @@ def eyeball():
         _1=g.n("BsdfGlass", Roughness=0.0, IOR=1.376),
         _2=g.n("BsdfTransparent"),
     )
-    return g.done(g.n("MixShader", _0=g.step(4.95, 5.35, r), _1=co, _2=w))
+    return g.done(g.n("MixShader", _0=g.step(4.82, 5.18, r), _1=co, _2=w))
 
 
 def iris(fibre=None):
