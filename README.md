@@ -2,7 +2,7 @@
 
 A 3D role-playing and strategy game, built on [LeptosKit](https://github.com/leptoskit/leptoskit) to find out how far the engine can go. It targets the web and desktop first, with Xbox controllers and mobile web supported.
 
-You are an eight-year-old boy in a West African coastal village. You run errands, play with your friends, and one day find a ship anchored off a beach nobody visits. You sneak aboard. Years later, educated in Lisbon, you find a way home, and the real game begins: build a village into a power that meets Europe on its own terms.
+You are an eight-year-old boy in a village on the Nigerian coast. You run errands, play with your friends, and one day find a ship anchored off a beach nobody visits. You sneak aboard. Years later, educated in Lisbon, you find a way home, and the real game begins: build a village into a power that meets Europe on its own terms.
 
 **Status: foundations.** There is nothing to play yet.
 
