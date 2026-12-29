@@ -256,3 +256,37 @@ the texture by `COLOR_0` before the alpha test. Its RGB channels shade each
 layer and its alpha fades the roots along the hairline and cheeks. Inspect
 the reimported GLB under a broad light and against a low sun. Check for
 holes in the crown, solid brows and visible corners on the cards.
+
+## Projecting skin from an invented turnaround
+
+Use the same three neutral crops and fitted cameras as the portrait.
+The offline [face matcher](#dense-checks-across-views) needs its virtual
+environment in `.venv` and its verified `face_landmarker.task` beside
+that directory. Pass the folder containing both as `--matcher`.
+
+```sh
+timeout 720 blender -b -t 4 --factory-startup --python-exit-code 1 \
+  -P art/blender/people/skin_from_target.py -- out/art --person dad \
+  --matcher out/art/boy-real/face_match
+
+timeout 420 blender -b -t 4 --factory-startup --python-exit-code 1 \
+  -P art/blender/person.py -- out/art --person dad --stage skin \
+  --project-skin --views front --label projected --width 414 --samples 12
+```
+
+Re-run the first command after any sculpt, camera or target change.
+It renders a neutral guide and a unit diffuse pass per view. The front and
+three-quarter crops use 478 paired landmarks plus measured marks around
+the ears. The side view uses the profile controls because the detector
+needs more of the face. The maps and source-vertex UVs go to
+`projection/skin.npz` in the character's output directory.
+
+The skin shader takes a local colour ratio from the blurred target divided
+by the blurred diffuse pass, along with a fine residual for bump and
+roughness. It gives more weight to the most direct view. Unseen areas and
+rejected features retain procedural skin. For a game bake, call
+`skin_from_target.bind(o.data, L, out / "projection")` after `skin.masks`.
+Pass the result as the third argument to `skin.skin`. Include the NPZ in
+the bake cache key. Check the same mesh with the key light on the other
+side. Look for a stationary highlight, a second nostril or a projecting
+brow shadow. Keep the guide, matte and detector files out of the game.

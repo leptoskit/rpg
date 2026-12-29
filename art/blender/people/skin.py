@@ -140,7 +140,9 @@ def masks(me, L, ringz, profile):
     )
     dust = ss(0.53, 0.17, p[:, 2]) * 0.66
     border = ss(0.002, 0.0001, abs(dO)) * lipf * getattr(profile, "LIP_TINT", 1.0)
+    lower = np.minimum(seg(p, L[[36, 41, 40, 39]]), seg(p, L[[42, 47, 46, 45]]))
     for nme, a in {
+        "tear_line": 1 - ss(0.00065, 0.0024, lower),
         "ear": ear,
         "elbows": elbows,
         "dust": dust,
@@ -169,7 +171,7 @@ from materials import N
 from skin_detail import laugh_folds
 
 
-def skin(L, profile):
+def skin(L, profile, projection=()):
     mature = float(np.clip((profile.AGE - 14) / 21, 0, 1))
     g = N("skin")
     v = g.at("rest", 1)
@@ -400,6 +402,14 @@ def skin(L, profile):
     )
     if hasattr(profile, "complexion"):
         col, h, ro = profile.complexion(g, v, L, col, h, ro)
+    if projection:
+        import skin_from_target
+
+        col, h, ro = skin_from_target.apply(g, projection, col, h, ro)
+    tear = g.at("tear_line")
+    ro = g.add(ro, g.mul(tear, -0.36))
+    h = g.add(h, g.mul(tear, 0.28))
+    col = g.mix(g.mul(tear, 0.42), col, (0.145, 0.059, 0.036))
     nrm = g.bump(g.add(h, g.mul(laugh_folds(g, v, L), -0.19)), 0.95)
     b = g.n(
         "BsdfPrincipled",

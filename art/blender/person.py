@@ -31,6 +31,7 @@ def main():
     parser.add_argument("art", type=Path)
     parser.add_argument("--person", default="dad", help="Module in art/blender/people")
     parser.add_argument("--label")
+    parser.add_argument("--project-skin", action="store_true")
     parser.add_argument("--pose", default="neutral")
     parser.add_argument("--stage", choices=STAGES, default="warp")
     parser.add_argument("--views", nargs="+")
@@ -158,7 +159,12 @@ def render(profile, args, d, views, pose, label):
     if stage not in ("eyes", "laugh_clay"):
         skin.masks(o.data, neutral, neutral[8, 2] - 0.060, profile)
         if stage != "teeth":
-            o.data.materials[0] = skin.skin(neutral, profile)
+            projection = ()
+            if args.project_skin:
+                import skin_from_target
+
+                projection = skin_from_target.bind(o.data, neutral, d / "projection")
+            o.data.materials[0] = skin.skin(neutral, profile, projection)
         o.data.materials.append(skin.mouth())
         part = np.zeros(len(o.data.polygons), np.int32)
         o.data.attributes["part"].data.foreach_get("value", part)
