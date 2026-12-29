@@ -43,7 +43,7 @@ near <who> <what> <metres>      they are within this distance
 has <who> <item>                they are carrying it
 open <patch or item>            at least one of these shy leaves is open
 still <who> <seconds>           they have not moved for this long
-pace <who> walk|run             they are moving like this
+pace <who> walk|trot|run        they are moving like this
 looking <who> <what>            they are looking at it
 startled <who> <plant> <times>  they have made it shut at least this often
 at <line or choice>             the scene has reached this line or choice
@@ -147,6 +147,7 @@ impl FromStr for Condition {
             ["open", plant] => Test::Open(own(plant)),
             ["still", who, seconds] => Test::Still { who: own(who), seconds: number(seconds)? },
             ["pace", who, "walk"] => Test::Pace { who: own(who), pace: Pace::Walk },
+            ["pace", who, "trot"] => Test::Pace { who: own(who), pace: Pace::Trot },
             ["pace", who, "run"] => Test::Pace { who: own(who), pace: Pace::Run },
             ["looking", who, what] => Test::Looking { who: own(who), what: own(what) },
             ["startled", who, plant, times] => Test::Startled {

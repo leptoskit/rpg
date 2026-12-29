@@ -39,7 +39,7 @@ pub(crate) fn scenario(name: &str, content: &Content) -> Scenario {
 pub(crate) fn act(game: &mut Scenario, content: &Content, action: &str) -> Vec<Event> {
     let action: Action = action.parse().expect(action);
 
-    game.step(content, Some(&action))
+    game.act(content, &action)
 }
 
 pub(crate) fn wait(game: &mut Scenario, content: &Content, seconds: f64) {

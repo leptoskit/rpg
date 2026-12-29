@@ -1,10 +1,12 @@
 # Everyone who can stand in a scenario.
 #
 # walk, run   metres per second. Anything moving at 2 m/s or more frightens a shy leaf.
+# trot        in between, for animals. The goat's three speeds are her animations' own,
+#             from docs/animals.md, so that her hooves stay where she puts them.
 # habit       what they are doing when nobody has asked them for anything
 # wants       why. The words come from docs/story/cast.md
 # glyph       the letter that stands for them on `rpg map`
-# grazes      wanders and chews when it has no orders
+# grazes      wanders and chews when it has no orders, about as far as the spot is wide
 
 [hero]
 name = "the boy"
@@ -49,10 +51,9 @@ wants = "To finish one wall, exactly as she sees it, before the rains take it."
 [goat]
 name = "the goat"
 glyph = "g"
-walk = 0.7
-# Faster than her run cycle in docs/animals.md, 2.04 m/s. At that speed the boy
-# can lift a leaf before she gets there, and nobody is surprised by a goat.
-run = 4.0
+walk = 0.542
+trot = 1.142
+run = 2.04
 grazes = true
 habit = "chewing something it shouldn't"
 wants = "It is a goat."

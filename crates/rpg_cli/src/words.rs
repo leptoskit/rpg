@@ -133,6 +133,7 @@ fn moving(content: &Content, person: &PersonView) -> String {
     let how = match person.pace {
         None => return format!("standing still for {:.1} s", person.still_seconds),
         Some(Pace::Walk) => "walking",
+        Some(Pace::Trot) => "trotting",
         Some(Pace::Run) => "running",
     };
     let heading = person.heading.as_ref().map(ToString::to_string).unwrap_or_default();

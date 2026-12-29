@@ -28,6 +28,8 @@ pub(crate) const COMPASS: [(&str, f64, f64); 8] = [
 pub enum Pace {
     /// Quiet enough for a shy leaf.
     Walk,
+    /// In between, for an animal that has somewhere to be. People don't.
+    Trot,
     /// Not.
     Run,
 }
@@ -36,6 +38,7 @@ impl fmt::Display for Pace {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Walk => "walk",
+            Self::Trot => "trot",
             Self::Run => "run",
         })
     }
@@ -146,7 +149,8 @@ pub enum Action {
     Look(Heading),
     /// Press the button for the prompt on the screen.
     Use,
-    /// Skip the rest of the line being spoken.
+    /// Hurry past the line being spoken. While a scene keeps him where he is,
+    /// time still passes for everybody else: see [`crate::State::is_hurrying`].
     Next,
 }
 

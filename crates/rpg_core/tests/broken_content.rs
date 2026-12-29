@@ -55,9 +55,9 @@ fn a_mistake_names_the_file_the_id_and_the_problem() {
         ),
         (
             QUEST,
-            r#"route = ["through_the_leaves", "far_bank"]"#,
-            r#"route = ["through_the_leaves", "the_moon"]"#,
-            r#"quests/q1_the_shy_leaf.toml: q1_goat_comes_through: there is no spot or landmark called "the_moon""#,
+            r#"route = ["through_the_leaves"]"#,
+            r#"route = ["through_the_moon"]"#,
+            r#"quests/q1_the_shy_leaf.toml: q1_goat_comes_through: there is no spot or landmark called "through_the_moon""#,
         ),
         (
             QUEST,
@@ -84,7 +84,8 @@ fn a_mistake_names_the_file_the_id_and_the_problem() {
             r#"places/village.toml: shed_to_spring: there is no spot called "shed_cornr""#,
         ),
         (VILLAGE, r#"id = "square""#, r#"id = "shed""#, "places/village.toml: shed: two places have this id"),
-        ("cast.toml", "walk = 0.7", "walk = 0", "cast.toml: goat: walk must be more than 0"),
+        ("cast.toml", "walk = 0.542", "walk = 0", "cast.toml: goat: walk must be more than 0"),
+        ("cast.toml", "trot = 1.142\n", "", r#"quests/q1_the_shy_leaf.toml: q1_the_step: "goat" has no `trot`"#),
     ];
 
     for (file, right, wrong, expected) in cases {

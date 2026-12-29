@@ -195,7 +195,12 @@ impl State {
 
         while let Some(beat) = scene.beats.get(next) {
             if let Some(id) = beat.id() {
-                self.scene = Some(Playing { scene: scene.id.clone(), at: id.to_owned(), ticks_left: beat.ticks() });
+                self.scene = Some(Playing {
+                    scene: scene.id.clone(),
+                    at: id.to_owned(),
+                    ticks_left: beat.ticks(),
+                    hurry: false,
+                });
                 events.extend(announce(beat));
                 return;
             }

@@ -145,11 +145,11 @@ fn advance(library: &Library, file: &Path, action: Option<Action>, span: &Span, 
         _ if span.until.is_empty() => 1,
         _ => ticks(out.limit),
     };
-    let mut passed = 0;
+    let began = scenario.state.tick;
+    let passed = |scenario: &Scenario| scenario.state.tick - began;
 
     if let Some(action) = &action {
-        let events = scenario.step(content, Some(action));
-        passed = 1;
+        let events = scenario.act(content, action);
 
         if let Some(Event::Refused { action, why }) = events.first() {
             return Ok(Answer {
@@ -160,9 +160,8 @@ fn advance(library: &Library, file: &Path, action: Option<Action>, span: &Span, 
         }
     }
 
-    while passed < limit && (span.until.is_empty() || !is_there(&scenario)) {
+    while passed(&scenario) < u64::from(limit) && (span.until.is_empty() || !is_there(&scenario)) {
         scenario.step(content, None);
-        passed += 1;
     }
 
     let reached = (!span.until.is_empty()).then(|| is_there(&scenario));
@@ -174,14 +173,14 @@ fn advance(library: &Library, file: &Path, action: Option<Action>, span: &Span, 
     text.push(words::moment(content, &scenario.state));
 
     if reached == Some(false) {
-        text.push(format!("Gave up after {:.1} s. --limit waits longer.", seconds(u64::from(passed))));
+        text.push(format!("Gave up after {:.1} s. --limit waits longer.", seconds(passed(&scenario))));
     }
 
     Ok(Answer {
         yes: reached != Some(false),
         json: json!({
             "file": target,
-            "ticks_passed": passed,
+            "ticks_passed": passed(&scenario),
             "reached": reached,
             "events": new,
             "view": scenario.state.view(content),

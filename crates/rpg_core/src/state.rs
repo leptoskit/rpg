@@ -172,6 +172,9 @@ pub struct Playing {
     /// How long this line has left. Left out, it starts from the beginning.
     #[serde(default)]
     pub ticks_left: u32,
+    /// Whether the player has asked to get past this line.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hurry: bool,
 }
 
 impl State {
@@ -188,6 +191,16 @@ impl State {
     /// The player's character, to change.
     pub(crate) fn hero_mut(&mut self) -> &mut Character {
         self.cast.get_mut(HERO).expect("a checked state has a hero")
+    }
+
+    /// Whether the player wants this line to be over. Whoever runs the game then
+    /// runs it faster than life until this is false.
+    ///
+    /// Time is hurried and not skipped, so that a goat sent off in the first
+    /// scene has always got as far as the story needs by the end of it.
+    #[must_use]
+    pub fn is_hurrying(&self) -> bool {
+        self.scene.as_ref().is_some_and(|playing| playing.hurry)
     }
 
     /// Sixteen letters that are the same for the same state, on every machine.

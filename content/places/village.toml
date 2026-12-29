@@ -110,7 +110,8 @@ at = [93.2, 122.8]
 [[spot]]
 id = "goat_corner"
 name = "the scraps by the Shed"
-at = [88, 120.5]
+at = [90, 129]
+radius = 1
 
 [[spot]]
 id = "shed_corner"
@@ -138,19 +139,24 @@ name = "the end of the spring path"
 at = [143, 152]
 
 [[spot]]
+# Where the goat waits. The leaves must be inside a short stroll of here, and outside
+# her reach: she has to get to them before the boy can lift one.
 id = "fern_bank"
-name = "the fern bank"
-at = [150, 147]
+name = "the ferns beside the shy leaves"
+at = [148.2, 152.6]
+radius = 0.12
 
 [[spot]]
 id = "through_the_leaves"
 name = "the middle of the shy leaves"
-at = [148.4, 154.2]
+at = [148.6, 154.2]
+radius = 0.1
 
 [[spot]]
 id = "far_bank"
 name = "the far bank of the Spring"
 at = [144, 163]
+radius = 2
 
 [[spot]]
 id = "south_of_shed"

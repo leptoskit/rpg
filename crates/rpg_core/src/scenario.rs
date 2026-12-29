@@ -120,6 +120,17 @@ impl Scenario {
         events
     }
 
+    /// Does something. If it was to hurry past a line, runs on to the end of it.
+    pub fn act(&mut self, content: &Content, action: &Action) -> Vec<Event> {
+        let mut events = self.step(content, Some(action));
+
+        while self.state.is_hurrying() {
+            events.extend(self.step(content, None));
+        }
+
+        events
+    }
+
     /// What to replay to get here again.
     #[must_use]
     pub fn recording(&self) -> Recording {

@@ -38,7 +38,7 @@ The tales are in [belief-and-medicine.md](belief-and-medicine.md#three-tales). T
 **Voices:** Boy, Etebom Asuquo, Mma Nkoyo, one line from Efiong.
 **Journal:** *Etebom has a bad knee. Or two. He needs a leaf from the spring.*
 
-**How it plays.** Shy leaves fold shut, like hands, when anything comes near them fast. Run within four metres and the whole patch closes. Stand still and it opens again after six seconds. Walk, and it stays open. A goat wanders through once and shuts everything, so nobody gets it perfect first time.
+**How it plays.** Shy leaves fold shut, like hands, when anything comes near them fast, or touches them. Run within four metres and the whole patch closes. Stand still and it opens again after six seconds. Walk, and it stays open. A goat wanders through once and shuts everything, so nobody gets it perfect first time.
 
 ### Scene 1: the step of the Meeting Shed
 

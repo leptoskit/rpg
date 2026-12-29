@@ -2,13 +2,10 @@
 
 use crate::geometry::settle;
 use crate::scene::Beat;
-use crate::shy::{self, Mover};
+use crate::shy::{self, Body, Roots};
 use crate::{
     Action, Carried, Content, Event, Going, HERO, Heading, Leaf, Pace, Plants, State, TICKS_PER_SECOND, Vec3, ticks,
 };
-
-/// How far an animal wanders from the spot it grazes at, in centimetres.
-const GRAZE_CENTIMETRES: u32 = 200;
 
 /// How close to stop beside a person, a thing or a leaf, in metres.
 const BESIDE: f64 = 0.9;
@@ -67,7 +64,7 @@ impl State {
                 self.hero_mut().look = Some(heading.clone());
             }
             Action::Use => self.use_prompt(content, events)?,
-            Action::Next => self.skip_line(content)?,
+            Action::Next => self.hurry(content)?,
         }
 
         Ok(())
@@ -119,10 +116,13 @@ impl State {
         Ok(())
     }
 
-    fn skip_line(&mut self, content: &Content) -> Result<(), String> {
+    fn hurry(&mut self, content: &Content) -> Result<(), String> {
+        let is_held = self.is_held(content);
         let is_a_line = self.now_playing(content).is_some_and(|(scene, at)| matches!(scene.beats[at], Beat::Line(_)));
 
         match &mut self.scene {
+            Some(playing) if is_a_line && is_held => playing.hurry = true,
+            // He is walking about, and hurrying would carry him past things.
             Some(playing) if is_a_line => playing.ticks_left = 1,
             _ => return Err("nobody is speaking".to_owned()),
         }
@@ -157,19 +157,15 @@ impl State {
     /// Chews for a while, then picks somewhere near to chew next.
     fn graze(&self, content: &Content, who: &str) -> Option<Going> {
         let person = self.cast.get(who)?;
-        let around = content.place(self).spots.get(person.grazes_at.as_ref()?)?.at;
+        let spot = content.place(self).spots.get(person.grazes_at.as_ref()?)?;
         let has_chewed = person.still_ticks >= ticks(2.0) && person.still_ticks.is_multiple_of(TICKS_PER_SECOND);
 
         if !has_chewed || self.roll(who, 3) != 0 {
             return None;
         }
 
-        let offset = |axis: &str| {
-            let centimetres = self.roll(&format!("{who} {axis}"), GRAZE_CENTIMETRES * 2 + 1);
-
-            (f64::from(centimetres) - f64::from(GRAZE_CENTIMETRES)) / 100.0
-        };
-        let to = Vec3::new(around.x + offset("east"), around.y + offset("north"), around.z);
+        let offset = |axis: &str| spot.radius * (f64::from(self.roll(&format!("{who} {axis}"), 201)) / 100.0 - 1.0);
+        let to = Vec3::new(spot.at.x + offset("east"), spot.at.y + offset("north"), spot.at.z);
 
         Some(Going { heading: Heading::Point(to), pace: Pace::Walk })
     }
@@ -260,28 +256,29 @@ impl State {
 
     fn feel_footsteps(&mut self, content: &Content, events: &mut Vec<Event>) {
         let place = content.place(self);
-        let movers: Vec<Mover> = self
+        let bodies: Vec<Body> = self
             .cast
             .iter()
             .filter_map(|(who, person)| {
-                let speed = content.cast.get(who)?.speed(person.going.as_ref()?.pace);
+                let entry = content.cast.get(who)?;
+                let speed = person.going.as_ref().map_or(0.0, |going| entry.speed(going.pace));
 
-                Some(Mover { who: who.clone(), at: person.at, speed })
+                Some(Body { who: who.clone(), at: person.at, speed })
             })
             .collect();
 
         for (id, plants) in &mut self.plants {
             if let Some(patch) = place.patches.get(id) {
-                shy::react(id, plants, &patch.leaves, &movers, events);
+                shy::react(id, plants, Roots::Ground(&patch.leaves), &bodies, events);
             }
         }
 
         for person in self.cast.values_mut() {
-            let hands = [person.at];
+            let hands = Roots::Hands(person.at);
 
             for carried in &mut person.carrying {
                 if let Some(plant) = &mut carried.plant {
-                    shy::react(&carried.item, plant, &hands, &movers, events);
+                    shy::react(&carried.item, plant, hands, &bodies, events);
                 }
             }
         }

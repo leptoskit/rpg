@@ -98,6 +98,9 @@ pub struct Person {
     pub glyph: char,
     /// Metres a second.
     pub walk: f64,
+    /// Metres a second, for an animal that trots.
+    #[serde(default)]
+    pub trot: Option<f64>,
     /// Metres a second.
     pub run: f64,
     /// What they do when they have no orders.
@@ -115,6 +118,7 @@ impl Person {
     pub fn speed(&self, pace: Pace) -> f64 {
         match pace {
             Pace::Walk => self.walk,
+            Pace::Trot => self.trot.unwrap_or(self.walk),
             Pace::Run => self.run,
         }
     }
@@ -149,7 +153,8 @@ pub struct Spot {
     /// Where.
     #[serde(deserialize_with = "reading::read_point")]
     pub at: Vec3,
-    /// How close counts as being there, in metres.
+    /// How close counts as being there, in metres. An animal that grazes here
+    /// wanders about this far.
     #[serde(default = "half_a_metre")]
     pub radius: f64,
     /// Its number on the map in the story, if it is a landmark.
@@ -300,8 +305,11 @@ impl Content {
         for (id, person) in &self.cast {
             unique("cast.toml", id, problems);
 
-            if !(person.walk > 0.0 && person.run >= person.walk) {
-                let problem = "walk must be more than 0, and run must not be slower than walk".to_owned();
+            let trot = person.trot.unwrap_or(person.walk);
+
+            if !(person.walk > 0.0 && trot >= person.walk && person.run >= trot) {
+                let problem =
+                    "walk must be more than 0, and trot and run must each be no slower than the last".to_owned();
                 problems.push(Problem { file: "cast.toml".to_owned(), at: Some(id.clone()), problem });
             }
         }
@@ -373,6 +381,10 @@ impl Content {
 
                     if who == HERO {
                         report.add(&scene.id, "only the player tells the hero what to do");
+                    }
+
+                    if order.pace == Pace::Trot && self.cast.get(who).is_some_and(|person| person.trot.is_none()) {
+                        report.add(&scene.id, format!("\"{who}\" has no `trot` in cast.toml"));
                     }
 
                     for spot in &order.route {
