@@ -10,11 +10,12 @@ import numpy as np
 import OpenImageIO as oiio
 
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE), str(HERE.parent)]
+sys.path[:0] = [str(HERE), str(HERE.parent), str(HERE.parents[1])]
 import layout
 import materials
 from bank import PRINTS, Bank, press, tile_name
 from kit import smoothstep
+from texture_mips import from_srgb, to_srgb
 
 LAYERS = ["dry_clay", "damp_clay", "wet_silt"]
 ORIGIN = [-18, 5]
@@ -43,6 +44,8 @@ def repeat(out):
     def source(key, kind):
         image = oiio.ImageBuf(str(materials.path(out, key, kind)))
         v = image.get_pixels(oiio.FLOAT)[:, :, :3]
+        if kind == "diff":
+            v = from_srgb(v)
         return v.reshape(2048, 2, 2048, 2, -1).mean(axis=(1, 3))
 
     for kind, suffix in [("diff", "colour"), ("nor_gl", "normal"), ("arm", "surface")]:
@@ -50,11 +53,14 @@ def repeat(out):
         mud = source(materials.MUD, kind)
         if kind == "diff":
             # Return the damp scan to a dry reference before engine wetting.
-            mud *= np.array([1.26, 1.22, 1.18])
+            mud *= np.array([1.26, 1.22, 1.18]) ** 2.2
             clay = np.dstack([clay, source(materials.CLAY, "disp")[:, :, 0]])
             mud = np.dstack([mud, source(materials.MUD, "disp")[:, :, 0]])
         for i, weight in enumerate([0, 0.42, 1]):
             data = clay * (1 - weight) + mud * weight
+            if kind == "diff":
+                rgb = data[..., :3]
+                rgb[:] = to_srgb(rgb)
             if kind == "nor_gl":
                 normal = data * 2 - 1
                 normal /= np.linalg.norm(normal, axis=2, keepdims=True).clip(1e-6)

@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -58,46 +59,31 @@ def check(file, entry):
         raise ValueError(f"Bad scan {file.name}")
 
 
-def pack(out):
-    # The shader decodes sRGB itself. Store even colour blocks as UNORM.
-    meta = json.loads((out / "ground.json").read_text())
-    names = ["landing_mask", *[f"{key}_{kind}" for key in meta["layers"] for kind in ("colour", "normal", "surface")]]
-    for name in names:
-        normal = name.endswith("_normal")
-        with tempfile.TemporaryDirectory(dir=out) as tmp:
-            basis = Path(tmp) / "in.ktx2"
-            dest = out / (name + ".ktx2")
-            subprocess.run(
-                [
-                    "ktx",
-                    "create",
-                    "--format",
-                    "R8G8B8A8_UNORM",
-                    "--assign-tf",
-                    "linear",
-                    "--assign-primaries",
-                    "bt709",
-                    "--generate-mipmap",
-                    "--mipmap-filter",
-                    "lanczos4",
-                    "--encode",
-                    "uastc",
-                    "--threads",
-                    "4",
-                    "--uastc-quality",
-                    "1",
-                    *(["--normal-mode"] if normal else []),
-                    out / (name + ".png"),
-                    basis,
-                ],
-                check=True,
-                timeout=180,
-            )
-            subprocess.run(
-                ["ktx", "transcode", "--target", "bc5" if normal else "bc7", basis, dest], check=True, timeout=90
-            )
-            subprocess.run(["ktx", "validate", dest], check=True, timeout=30)
-            print(dest.name, dest.stat().st_size, flush=True)
+def lock(out, shared):
+    """Seal only the deliverables, after the final labels and reports are written."""
+    files = [
+        out / name
+        for name in (
+            "look.json",
+            "ground.json",
+            "cycles_sky.exr",
+            "cycles_wide.png",
+            "cycles_waterline.png",
+            "cycles_wide_plain.png",
+            "cycles_waterline_plain.png",
+        )
+    ]
+    for pattern in ("landing_lod?.glb", "landing_lod?.json", "*.ktx2", "terrain/*_normal.png"):
+        files.extend(sorted(out.glob(pattern)))
+    if shared:
+        for pattern in ("*.glb", "*.json", "*.ktx2", "cycles_sky.exr"):
+            files.extend(sorted((out / "shared").glob(pattern)))
+    with (out / "locked.sha256").open("w") as manifest:
+        for file in files:
+            with file.open("rb") as f:
+                digest = hashlib.file_digest(f, "sha256").hexdigest()
+            manifest.write(f"{digest}  {file.relative_to(out).as_posix()}\n")
+    print("Locked", len(files), "files")
 
 
 def main():
@@ -110,16 +96,22 @@ def main():
     parser.add_argument("--width", type=int, default=1664)
     parser.add_argument("--samples", type=int, default=24)
     parser.add_argument("--scans-only", action="store_true")
+    parser.add_argument("--shared", action="store_true", help="Also write external KTX2 textures and meshopt GLBs")
+    parser.add_argument("--dad", type=Path, help="Use the seated Dad GLB in Cycles only")
     parser.add_argument(
         "--reuse-terrain", action="store_true", help="Reuse a completed bake for camera or prop iterations"
     )
     args = parser.parse_args()
+    if args.shared and sys.version_info < (3, 14):
+        parser.error("--shared requires Python 3.14 for compression.zstd")
+    if args.shared and not shutil.which("gltfpack"):
+        parser.error("--shared requires gltfpack 1.3 on PATH")
     out = args.out.resolve()
     scans(out)
     if args.scans_only:
         print("All scan lengths and SHA-256 digests verified.")
         return
-    if not args.reuse_terrain and not shutil.which("ktx"):
+    if (args.shared or not args.reuse_terrain) and not shutil.which("ktx"):
         parser.error("Install ktx-tools and put ktx on PATH.")
 
     def blender(script, *options):
@@ -146,7 +138,6 @@ def main():
     blender("sky.py")
     if not args.reuse_terrain:
         blender("terrain.py")
-        pack(out)
     else:
         meta = json.loads((out / "ground.json").read_text())
         for key in [
@@ -166,9 +157,19 @@ def main():
         "--samples",
         str(args.samples),
         *(["--gpu"] if args.gpu else []),
+        *(["--dad", str(args.dad.resolve())] if args.dad else []),
     )
     sheets.final(out)
     handover.write(out)
+    if args.shared or not args.reuse_terrain:
+        blender(
+            "shared.py", *(["--reuse-terrain"] if args.reuse_terrain else []), *(["--shared"] if args.shared else [])
+        )
+    if args.shared:
+        import footprint
+
+        footprint.measure(out / "shared")
+    lock(out, args.shared)
 
 
 if __name__ == "__main__":

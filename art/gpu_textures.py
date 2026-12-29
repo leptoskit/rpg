@@ -7,17 +7,20 @@ kind that gltfpack and glTF-Transform write. BC7 suits desktop GPUs and ASTC
 phones, so a web build needs one file of each. Needs `ktx` from KTX-Software.
 Run it before gltfpack, which moves the buffers it compresses.
 
-Colour is stored as UNORM on purpose. LeptosKit's shader turns sRGB into linear
-itself, so an sRGB block format would be converted twice and come out too dark.
+Colour is tagged sRGB. Alpha, ARM and normals stay linear. Use --check to
+verify the filters and the resulting KTX2 formats.
 """
 
 import argparse
+import importlib.util
 import json
 import os
+import shutil
 import struct
 import subprocess
+import sys
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 JSON_CHUNK, BINARY_CHUNK = 0x4E4F534A, 0x004E4942
 
@@ -39,43 +42,73 @@ def write(path, document, binary):
         file.write(struct.pack("<II", len(binary), BINARY_CHUNK) + binary)
 
 
-def encode(png, target, quality):
-    with tempfile.TemporaryDirectory() as folder:
-        source, basis, blocks = (os.path.join(folder, name) for name in ("in.png", "basis.ktx2", "out.ktx2"))
-        with open(source, "wb") as file:
-            file.write(png)
-        subprocess.run(
-            ["ktx", "create", "--format", "R8G8B8A8_UNORM", "--assign-tf", "linear", "--assign-primaries", "bt709"]
-            + ["--generate-mipmap", "--mipmap-filter", "lanczos4"]
-            + ["--encode", "uastc", "--uastc-quality", str(quality), source, basis],
-            check=True,
-        )
-        subprocess.run(["ktx", "transcode", "--target", target, basis, blocks], check=True)
-        with open(blocks, "rb") as file:
-            return file.read()
+def image_roles(document):
+    """Match image indices to the filtering required by each material slot."""
+    roles = {}
+    textures = document.get("textures", [])
+    for material in document.get("materials", []):
+        pbr = material.get("pbrMetallicRoughness", {})
+        cutoff = None
+        if material.get("alphaMode") == "MASK":
+            factor = pbr.get("baseColorFactor", [1] * 4)[3]
+            cutoff = material.get("alphaCutoff", 0.5) / min(factor, 0.999) if factor else 2
+        elif material.get("alphaMode") == "BLEND":
+            cutoff = 0  # Premultiply to avoid dark fringes, without preserving coverage.
+        for slot, role, threshold in (
+            (pbr.get("baseColorTexture"), "colour", cutoff),
+            (material.get("emissiveTexture"), "colour", None),
+            (material.get("normalTexture"), "normal", None),
+            (material.get("occlusionTexture"), "data", None),
+            (pbr.get("metallicRoughnessTexture"), "data", None),
+        ):
+            if slot is None:
+                continue
+            index = textures[slot["index"]]["source"]
+            if roles.setdefault(index, (role, threshold)) != (role, threshold):
+                raise ValueError(f"Image {index} needs separate textures for different filters or cutoffs")
+    return roles
 
 
 def main():
-    parser = argparse.ArgumentParser()
+    # Reuse the same image libraries as the model builder on a bare Python.
+    args = sys.argv[sys.argv.index("--") + 1 :] if "bpy" in sys.modules else sys.argv[1:]
+    if importlib.util.find_spec("OpenImageIO") is None or importlib.util.find_spec("numpy") is None:
+        if "bpy" in sys.modules:
+            raise RuntimeError("Blender must include OpenImageIO and NumPy to filter textures")
+        blender = shutil.which("blender") or "/Applications/Blender.app/Contents/MacOS/Blender"
+        subprocess.run(
+            [blender, "-b", "--factory-startup", "-t", "4", "--python-exit-code", "1", "-P", __file__, "--", *args],
+            check=True,
+            timeout=1800,
+        )
+        return
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import texture_mips
+
+    if args == ["--check"]:
+        texture_mips.check()
+        return
+    parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source")
     parser.add_argument("output")
     parser.add_argument("--target", choices=("bc7", "astc"), default="bc7")
     parser.add_argument("--quality", type=int, default=1, help="UASTC effort, 0 to 4")
-    options = parser.parse_args()
+    options = parser.parse_args(args)
 
     document, binary = read(options.source)
     views, images = document["bufferViews"], document.get("images", [])
     chunks = [binary[v.get("byteOffset", 0) :][: v["byteLength"]] if not v.get("buffer") else None for v in views]
-
-    def convert(index):
-        view = images[index]["bufferView"]
-        return view, encode(chunks[view], options.target, options.quality)
-
-    with ThreadPoolExecutor(3) as pool:
-        for view, blocks in pool.map(convert, range(len(images))):
-            chunks[view] = blocks
-    for image in images:
-        image["mimeType"] = "image/ktx2"
+    roles = image_roles(document)
+    with tempfile.TemporaryDirectory() as tmp:
+        for index, image in enumerate(images):
+            view = image["bufferView"]
+            role, cutoff = roles.get(index, ("data", None))
+            source = Path(tmp) / ("in.jpg" if image["mimeType"] == "image/jpeg" else "in.png")
+            source.write_bytes(chunks[view])
+            dest = source.with_suffix(".ktx2")
+            texture_mips.encode(source, dest, role, options.target, options.quality, cutoff)
+            chunks[view] = dest.read_bytes()
+            image["mimeType"] = "image/ktx2"
     for texture in document.get("textures", []):
         texture["extensions"] = {"KHR_texture_basisu": {"source": texture.pop("source")}}
     for material in document.get("materials", []):

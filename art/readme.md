@@ -10,6 +10,14 @@ Models are written as code, in Blender's Python. These scripts write to `out/`, 
 timeout 3600 python3 art/blender/landing_real/run.py out/art/landing-real --gpu
 ```
 
+To build the smaller delivery alongside the self-contained models, use Python 3.14 for its zstd measurements. Put `gltfpack` 1.3 on PATH. The build calls it directly and works offline once the scans are present. To check the fit of a seated Dad, give the optional `--dad` argument his local GLB. Without it, both figures are grey. Neither character is baked into the place.
+
+```sh
+timeout 3600 python3 art/blender/landing_real/run.py out/art/landing-real --gpu --shared --dad out/art/dad-real/dad_seated_L0.glb
+python3 art/gpu_textures.py --check
+(cd out/art/landing-real && sha256sum --check --quiet locked.sha256)
+```
+
 The command verifies the [16 source files](../assets/landing-scans.json), bakes the terrain and HDR sky, writes four GLBs and audits them before rendering the wide, waterline, net, leaf and neutral views. Point it at a folder beside `targets/` containing `target_01-landing.png` and `target_02-waterline.png` for the two comparison sheets. Without those local references it still builds and labels the Cycles images. Use `--reuse-terrain` for a camera or prop change after the first bake. Rebuild the maps whenever the shore, the footprints, the paths or their sources change.
 
 Use `look.json` for the bench cameras, sky, exposure, sun and omissions. It names the current GLB. `ground.json` locates the 80 tiles. Their embedded tangent normals use the second UV set. Keep the ten KTX2 files next to the model for the [ground shader](../docs/engine-steps.md#the-grounds-masks-and-layers). Scans are 4K for the ground and 2K for wood. The three dry reference layers are 2K per two metres. A single 2K mask covers 40 m. The shader applies wetness.
@@ -19,6 +27,16 @@ python3 art/blender/landing_real/audit.py out/art/landing-real/landing_lod*.glb
 ```
 
 Each audit reads the exported geometry. The counts include repeated meshes and objects behind the camera. The 60 m split uses root positions for trees. The distant mud shelf belongs to the far count. Start at level 0 for M2 Max and level 1 for M4. Actual draw calls and frame times depend on the renderer.
+
+The plain Cycles images keep every pixel for colour comparisons. The labelled copies identify the renderer on the sheets. The checksum list is written after both copies, the camera file and any shared assets.
+
+### Shared delivery
+
+Use `shared/look.json` with a loader that resolves sibling files. The four meshopt GLBs reuse one set of BC textures. The six tiles close to a foot or hand get 1024² normals and the other 74 get 256². The three wood sets stay at 2048² because the stool, poles and canoe all come close to the player. Leaves, nets and thatch use opaque geometry. The look bench can read both this set and the self-contained models in the parent folder.
+
+`shared/sizes.json` counts each level with its textures, sky, ground and camera descriptions. Select the level in the loader when measuring a level other than the default. Each resource is compressed independently with zstd and decoded to check it. The GPU estimate counts BC mip blocks, 48-byte vertices and 32-bit indices. It excludes render targets, lighting resources, instance data, allocator overhead and characters.
+
+The texture converter uses NumPy and OpenImageIO from Blender when the current Python lacks them. Colour mips average linear light and carry an sRGB label. Height stays independent of RGB. Cutouts weight colour by alpha and fit coverage to the material cutoff as closely as the texel count allows. Normal vectors are renormalised at each level. Surface and mask channels stay linear.
 
 ## Earlier studies
 
