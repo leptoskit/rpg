@@ -10,7 +10,7 @@ import OpenImageIO as oiio
 import plan
 from mathutils import Vector
 from place import camera, sheets
-from place.surface import CUTOUTS, LEAVES
+from place.surface import CUTOUTS
 
 
 def check_leaves(scene, name):
@@ -40,7 +40,9 @@ def render(out: Path, gpu, level=0):
     s.world = bpy.data.worlds.new("White sky")
     s.world.use_nodes = True
     s.world.node_tree.nodes["Background"].inputs[0].default_value = (1, 1, 1, 1)
-    for name in LEAVES:
+    # Require every leaf material used here, including the Shed roof.
+    # The shared list also covers leaves unique to the Landing.
+    for name in ("backlit leaves", "tree profiles", "broad leaves", "dried palm"):
         check_leaves(s, name)
     for m in bpy.data.materials:
         if m.users and m.use_nodes:
