@@ -29,6 +29,7 @@ A picture's name starts with `target_`, `cycles_` or `engine_`, for what made it
 | --- | --- |
 | `shadows` | The sun's shadows |
 | `post` | The HDR picture and its tone curve. The engine then draws a simpler water too |
+| `over-time` | The smoothing of edges, hair and nets over many frames. Four samples in a pixel take its place, or none in a scene with water |
 | `water` | The water, and what it draws the scene again for |
 | `sky` | The sky behind the scene. It lights the scene all the same. Water paints over it, so time this without water |
 | `outdoors` | The sky, with its light, its reflections and its haze |
@@ -127,9 +128,13 @@ The Landing's seat nodes stand on the ground and face along +Z, as people are ex
 - `optics` changes single fields of the engine's `Optics::TIDAL_CREEK`, by the same names.
 - The picture shows the water `seconds` after it starts. A contact marks it before then: `speed` is upwards, so a foot going in is less than 0. List several along a path for a wake. Inside a hull, or on dry ground, it leaves nothing.
 
-The water reflects the sky file, which must be an equirectangular `.exr` in linear light and in the sun's units, with −Z in the middle. It also paints that picture behind the scene, over the engine's own sky, and takes no haze. With water the engine draws everything without MSAA, so edges are rougher. The sheet says both.
+The water reflects the sky file, which must be an equirectangular `.exr` in linear light and in the sun's units, with −Z in the middle. It also paints that picture behind the scene, over the engine's own sky, and takes no haze.
 
 `open` shows no water, because the engine's window has no call for it. The bench does not hide a water mesh that a model brings: export the scene without one.
+
+## Smooth edges
+
+Every picture is smoothed over time, as in the game: `shot` and `sheet` draw the finished picture, which takes 64 frames. It shows hair, nets and leaves as they look when nothing moves. While they move, thin ones fade a little, so judge those in a film of the game.
 
 ## What the engine cannot draw
 

@@ -2,7 +2,7 @@
 //! asks it for one tick at a time, and the rest of the game only reads it.
 
 use rpg_core::autoplay::Player;
-use rpg_core::{Action, Content, Event, Going, HERO, Heading, Highlight, Pace, Scenario, View};
+use rpg_core::{Action, Content, Event, Going, HERO, Heading, Highlight, Pace, Recording, Scenario, View};
 
 use crate::camera::Camera;
 use crate::hands::{Does, Hands};
@@ -21,6 +21,8 @@ pub(crate) enum Who {
     Hands,
     /// The automatic player.
     Player(Player),
+    /// Whoever it was, once more.
+    Recording(Recording),
 }
 
 pub(crate) struct Rules {
@@ -41,10 +43,13 @@ impl Rules {
         Self { content, scenario, view, who, picked: 0, refused: None }
     }
 
-    /// Whether the automatic player has nothing left to do. The rules then stop,
-    /// where `rpg autoplay` does.
+    /// Whether whoever plays has nothing left to do, unless that is somebody at the window. The rules then stop.
     pub(crate) fn is_over(&self) -> bool {
-        matches!(self.who, Who::Player(_)) && Player::is_finished(&self.scenario.state)
+        match &self.who {
+            Who::Hands => false,
+            Who::Player(_) => Player::is_finished(&self.scenario.state),
+            Who::Recording(recording) => self.scenario.state.tick >= recording.until_tick,
+        }
     }
 
     /// Moves on by one tick.
@@ -55,6 +60,10 @@ impl Rules {
 
         let action = match &self.who {
             Who::Player(player) => player.decide(&self.scenario.state, &self.content),
+            Who::Recording(recording) => {
+                let now = self.scenario.state.tick;
+                recording.actions.iter().find(|recorded| recorded.tick == now).map(|recorded| recorded.action.clone())
+            }
             Who::Hands => self.by_hand(hands, camera, map),
         };
         let events = self.scenario.step(&self.content, action.as_ref());

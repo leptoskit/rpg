@@ -95,7 +95,7 @@ The five idles all start and end where `stop` ends. Play `idle` most of the time
 
 **Hands.** Labels `hand_l` and `hand_r` say when a hand bears on something, `hand_r` also while it closes round something small. The rest is under [Things in the hand](#things-in-the-hand).
 
-**Speeds.** At 1.4 m/s the engine plays the walk 5% faster. The boy's run is set to 3.3 m/s and the captured child ran 2.6 m/s in a room of a few metres, so at full speed the run plays 25% faster, at 244 steps a minute. A game speed of 2.8 to 3.0 m/s would look calmer.
+**Speeds.** At 1.4 m/s the engine plays the walk 5% faster. The boy's run is set to 3.0 m/s and the captured child ran 2.6 m/s in a room of a few metres, so at full speed the run plays 14% faster, at 222 steps a minute. A game speed of 2.8 to 3.0 m/s would look calmer.
 
 **In the engine**, a small program put `child.glb` on the boy's own model, through `Motions::with`, and let `Character` move him. A file of clips without a mesh works as it is. The walk went 1.33 m/s and the run 2.63 m/s, both straight ahead. The engine's own measure of slide was at most 2.7 mm. In the turns it gives up to 8 mm, because it counts a foot that swivels as one that stands.
 

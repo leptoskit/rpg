@@ -329,6 +329,22 @@ He hides in the net that is hung up to dry. From the knees down he isn't hidden.
 He slides down the canoe that has been sewn shut.
 - `Q2-444` · **Dad** · That is how it split.
 
+He sits down on the stool in front of the shelter, with his hands on his knees.
+- `Q2-435` · **Dad** · That one is for guests.
+- `Q2-436` · **Boy** · I'm visiting.
+
+**If he eats what the tree dropped.** Three bush mangoes lie where the path ends. One is ripe, one landed on its nose, and one is green.
+- `Q2-451` · **Dad** · Keep the stone. The stone is the good part.
+- `Q2-452` · **Boy** · Who says?
+- `Q2-453` · **Dad** · Your mother's soup.
+
+He bites the green one.
+- `Q2-454` · **Dad** · That one was for next week.
+
+He gives one to Uyai.
+- `Q2-465` · **Uyai** · It's got hair. · (with her mouth full)
+- `Q2-466` · **Boy** · So have you.
+
 *[Give him the parcel.]*
 
 **If he ran with it,** Dad opens it first.

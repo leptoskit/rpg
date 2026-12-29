@@ -41,6 +41,8 @@ pub(crate) enum Part {
     Shadows,
     /// The HDR picture and its tone curve. The engine then draws a simpler water, too.
     Post,
+    /// The smoothing of edges, hair and nets over many frames. Four samples in a pixel take its place, or none with water.
+    OverTime,
     /// The water, and what it draws the scene again for.
     Water,
     /// The sky behind the scene. It lights the scene all the same.
@@ -54,6 +56,7 @@ impl Part {
         match self {
             Self::Shadows => Switches { shadows: false, ..Switches::ALL },
             Self::Post => Switches { post: false, ..Switches::ALL },
+            Self::OverTime => Switches { over_time: false, ..Switches::ALL },
             Self::Water => Switches { water: false, ..Switches::ALL },
             Self::Sky => Switches { sky: false, ..Switches::ALL },
             Self::Outdoors => Switches { outdoors: false, ..Switches::ALL },
@@ -197,6 +200,8 @@ impl Bench {
         while turn < settings.len() || turn % settings.len() != 0 || Instant::now() < until {
             let setting = turn % settings.len();
             stage::switch(&mut self.renderer, look, settings[setting])?;
+            // A picture that stands still is finished at some point, and then costs nothing.
+            self.renderer.cut();
 
             for index in 0..TURN + SETTLE {
                 self.frame(&target, &view, settings[setting].water, kind(setting), index < SETTLE)?;
@@ -684,6 +689,7 @@ mod tests {
             (&indoors, Switches::ALL),
             (&indoors, Part::Shadows.off()),
             (&indoors, Part::Post.off()),
+            (&indoors, Part::OverTime.off()),
             (&outdoors, Switches::ALL),
             (&outdoors, Part::Sky.off()),
             (&outdoors, Part::Outdoors.off()),

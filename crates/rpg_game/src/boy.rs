@@ -1,0 +1,472 @@
+//! The boy's body: what it does on the way to where the rules already have him.
+//!
+//! The rules are quicker than a body. They have him on the stool, or with a
+//! stone in his hand, in one tick. So he is drawn getting there: he steps up to
+//! it, turns round, sits down. As soon as the player wants him somewhere else he
+//! goes, and catches up as he walks.
+
+use leptoskit_game::glam::{Quat, Vec3};
+use leptoskit_game::{Character, Cue, Entity, Hand, Reach, Transform3d, World};
+use rpg_core::HERO;
+
+use crate::camera::{turn_between, yaw_of};
+use crate::ground::Ground;
+use crate::map::Map;
+use crate::people::{STANDS, TURNS, put, rise, stand};
+use crate::rules::Rules;
+use crate::things::Things;
+
+/// Faster than this, in metres a second, he runs.
+const RUNS: f32 = 2.2;
+
+/// How fast he steps up to something, and how much faster than the rules he goes while he is behind them, in metres a
+/// second.
+const STEPS: f32 = 1.3;
+const CATCHES_UP: f32 = 0.7;
+
+/// How long he takes to step up to something at most, in seconds.
+const STEP_UP: f32 = 1.6;
+
+/// How far behind the rules he can be, in metres. Further, and somebody has put him there.
+const BEHIND: f32 = 2.5;
+
+/// Where he stands before he sits, in front of where his hips will be, and how high the seat in the clip is, in metres.
+/// Both are in `docs/motion.md`.
+const IN_FRONT: f32 = 0.18;
+const CLIP_SEAT: f32 = 0.30;
+
+/// When his hand closes round what he picks up, and when it sets out for it, in seconds of the clip. Then where the clip
+/// alone would have it: to his left (it is his right hand), up and
+/// ahead of his feet, in metres.
+const CLOSES: f32 = 1.45;
+const REACHES: f32 = 0.9;
+pub(crate) const HAND_THEN: Vec3 = Vec3::new(-0.243, 0.041, 0.26);
+
+/// How high his hips are, and how much room he needs around them, in metres.
+const HIPS: f32 = 0.55;
+const ELBOW_ROOM: f32 = 0.24;
+
+/// He gets up faster than the clip, and without its first part, because he is wanted elsewhere.
+const GETS_UP: (f32, f32) = (1.9, 0.2);
+
+/// What he does while he waits, beside `idle`, and how long he waits for it, in seconds.
+pub(crate) const RESTS: [&str; 4] = ["idle_shift", "idle_look", "idle_scratch_arm", "idle_scratch_leg"];
+const WAITS: (f32, f32) = (8.0, 20.0);
+
+/// How far he has to turn before he takes a step for it, and at most with one of the clips, in radians. For less, his head
+/// and his eyes will do.
+const STEPS_ROUND: f32 = 0.5;
+const ONE_TURN: f32 = 1.75;
+
+/// How long one movement takes to become another, in seconds.
+const BLEND: f32 = 0.3;
+
+/// A place to sit, in the model.
+#[derive(Clone, Copy, Debug)]
+struct Seat {
+    /// Where his hips will be, on the ground.
+    at: Vec3,
+    /// How far it is above the ground.
+    high: f32,
+    yaw: f32,
+}
+
+#[derive(Clone, Debug)]
+enum Then {
+    Sits(Seat),
+    PicksUp(String),
+}
+
+#[derive(Clone, Debug)]
+enum Act {
+    /// He is where the rules have him, or on his way there.
+    Free,
+    StepsUp {
+        to: Vec3,
+        yaw: f32,
+        then: Then,
+        left: f32,
+    },
+    SitsDown(Seat),
+    Sits(Seat),
+    GetsUp(Seat),
+    PicksUp {
+        what: String,
+        for_seconds: f32,
+    },
+}
+
+pub(crate) struct Boy {
+    pub(crate) entity: Entity,
+    pub(crate) at: Vec3,
+    yaw: f32,
+    act: Act,
+    /// The clip that turns him where he stands, and the way he will face.
+    turn: Option<(&'static str, f32)>,
+    /// What the rules have in his hand, and what is drawn in it.
+    has: Option<String>,
+    pub(crate) holds: Option<String>,
+    /// The way he faces on the log.
+    log: f32,
+    rest: Rest,
+}
+
+impl Boy {
+    /// `log` is the way he faces when he sits on the log.
+    pub(crate) fn new(entity: Entity, log: f32) -> Self {
+        let rest = Rest { left: WAITS.0, last: 0, dice: 0x9E37_79B9 };
+        Self { entity, at: Vec3::NAN, yaw: f32::NAN, act: Act::Free, turn: None, has: None, holds: None, log, rest }
+    }
+
+    /// Whether his hands and eyes have something to do of their own.
+    pub(crate) const fn is_busy(&self) -> bool {
+        !matches!(self.act, Act::Free | Act::Sits(_))
+    }
+
+    /// The way his body faces, or is about to, where that is not the way the rules have him face: he sits with his back
+    /// to the seat.
+    pub(crate) fn faces(&self) -> Option<Vec3> {
+        match self.act {
+            Act::Free | Act::GetsUp(_) => None,
+            Act::StepsUp { yaw, .. } => Some(ahead(yaw)),
+            Act::SitsDown(seat) | Act::Sits(seat) => Some(ahead(seat.yaw)),
+            Act::PicksUp { .. } => Some(ahead(self.yaw)),
+        }
+    }
+
+    /// What on the ground he is bending down for, or about to.
+    pub(crate) fn bends_for(&self) -> Option<&str> {
+        match &self.act {
+            Act::StepsUp { then: Then::PicksUp(what), .. } | Act::PicksUp { what, .. } => Some(what),
+            _ => None,
+        }
+    }
+
+    /// One step. He goes where the rules have him.
+    pub(crate) fn follow(
+        &mut self,
+        world: &mut World,
+        (rules, things): (&Rules, &Things),
+        (map, ground): (&Map, &Ground),
+        seconds: f32,
+    ) {
+        let state = &rules.scenario.state;
+        let Some(hero) = state.cast.get(HERO) else { return };
+        let ruled = stand(map, ground, hero.at, self.at.y, seconds);
+        let facing = yaw_of(map.direction(hero.facing));
+        let before = self.at;
+        let is_going = hero.going.is_some();
+        let seat = hero.sits_on.as_ref().filter(|_| hero.at.z <= 0.0);
+        let seat = seat.and_then(|id| Some((id, rules.content.place(state).things.get(id)?.at)));
+        let seat = seat.map(|(id, at)| {
+            let at = map.point(at);
+            let from = (before - at).with_y(0.0);
+            // He turns his back on it, unless there is one way to sit there.
+            let yaw = if id == "log" || !from.is_finite() { self.log } else { yaw_of(from) };
+            Seat { at: at.with_y(0.0), high: at.y, yaw }
+        });
+
+        // The first step, or he was put somewhere else.
+        if !(ruled - before).with_y(0.0).is_finite() || (ruled - before).with_y(0.0).length() > BEHIND {
+            (self.at, self.yaw, self.act) = (ruled, facing, seat.map_or(Act::Free, Act::Sits));
+            self.turn = None;
+            self.has = state.in_hand(HERO).map(str::to_owned);
+            self.holds.clone_from(&self.has);
+        }
+
+        self.take_hold(state.in_hand(HERO), things, ground, is_going);
+        self.change(world, seat, is_going, seconds);
+        self.go((world, ground), ruled, facing, is_going, seconds);
+        self.rise(world, ground, ruled, seconds);
+
+        let mut place = Transform3d::from_translation(self.at);
+        // A model faces the other way from a camera.
+        place.rotation = turned(self.yaw);
+        put(world, self.entity, place);
+        self.play(world, (self.at - before).with_y(0.0).length() / seconds, seconds);
+        self.grasp(world, things);
+    }
+
+    /// Has his right hand reach for things, hold them and let go of them.
+    fn grasp(&self, world: &mut World, things: &Things) {
+        let Some(character) = world.get_component_mut::<Character>(self.entity) else { return };
+        let reaches_for = match &self.act {
+            Act::PicksUp { what, for_seconds } if *for_seconds >= REACHES => Some(what),
+            _ => None,
+        };
+        let held = character.held(Hand::Right);
+
+        if let Some((thing, touch)) = self.holds.as_deref().and_then(|what| things.touch(what)) {
+            if held != Some(thing) {
+                character.hold(Hand::Right, touch);
+            }
+        } else if let Some((_, touch)) = reaches_for.and_then(|what| things.touch(what)) {
+            character.reach_for(Hand::Right, touch.over(CLOSES - REACHES));
+        } else if held.is_some() || character.hand(Hand::Right) != Reach::Free {
+            character.let_go(Hand::Right);
+        }
+    }
+
+    /// Notices what the rules have put in his hand, or taken out of it.
+    fn take_hold(&mut self, has: Option<&str>, things: &Things, ground: &Ground, is_going: bool) {
+        if self.has.as_deref() == has {
+            return;
+        }
+
+        self.has = has.map(str::to_owned);
+        let at = has.and_then(|what| things.lies(what));
+
+        // There is no clip for it on the go, or for what nobody has made a model of.
+        self.holds = match (&self.has, at) {
+            (Some(what), Some(at)) if !is_going && matches!(self.act, Act::Free) => {
+                let (to, yaw) = self.beside(at, ground);
+                self.act = Act::StepsUp { to, yaw, then: Then::PicksUp(what.clone()), left: STEP_UP };
+                None
+            }
+            (has, _) => has.clone(),
+        };
+    }
+
+    /// Where to stand, and which way to face, so that his hand comes down on what lies at `at`. As he faces it now, or
+    /// turned as little as it takes to have room.
+    fn beside(&self, at: Vec3, ground: &Ground) -> (Vec3, f32) {
+        const TURNS: [f32; 13] = [0.0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9, 1.2, -1.2, 1.6, -1.6, 2.0, -2.0];
+        let faces = yaw_of((at - self.at).with_y(0.0).normalize_or(ahead(self.yaw)));
+        let place = |turn: f32| {
+            let yaw = faces + turn;
+            ((at - turned(yaw) * HAND_THEN.with_y(0.0)).with_y(self.at.y), yaw)
+        };
+        let has_room = |(to, _): &(Vec3, f32)| {
+            let to = *to + Vec3::Y * HIPS;
+            (0..8_u8)
+                .map(|part| ahead(f32::from(part) * std::f32::consts::FRAC_PI_4) * ELBOW_ROOM)
+                .all(|side| ground.blocked(to + side, to).is_none())
+        };
+        // If there is none he bends down where he is, and reaches.
+        let hand = yaw_of(turned(0.0) * HAND_THEN.with_y(0.0).normalize());
+        TURNS.into_iter().map(place).find(has_room).unwrap_or((self.at, faces - hand))
+    }
+
+    /// The way to go to be at `to`, past whatever stands in between.
+    fn way_to(&self, to: Vec3, ground: &Ground) -> Vec3 {
+        const SIDES: [f32; 7] = [0.0, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5];
+        let left = (to - self.at).with_y(0.0);
+        let from = self.at + Vec3::Y * HIPS;
+        let is_open = |way: &Vec3| {
+            let aside = way.cross(Vec3::Y) * ELBOW_ROOM * 0.8;
+            let far = *way * left.length().min(ELBOW_ROOM * 2.0);
+            [Vec3::ZERO, aside, -aside].into_iter().all(|side| ground.blocked(from + side, from + side + far).is_none())
+        };
+        let ways = SIDES.map(|side| Quat::from_rotation_y(side) * left.normalize_or_zero());
+        ways.into_iter().find(is_open).unwrap_or(ways[0])
+    }
+
+    /// Goes on to the next thing his body does, when it is time for that.
+    fn change(&mut self, world: &World, seat: Option<Seat>, is_going: bool, seconds: f32) {
+        let character = world.get_component::<Character>(self.entity);
+        let is_done =
+            |name: &str| character.is_none_or(|character| character.motion() == Some(name) && character.is_finished());
+
+        self.act = match std::mem::replace(&mut self.act, Act::Free) {
+            Act::Free => match seat {
+                Some(seat) => {
+                    let to = seat.at + ahead(seat.yaw) * IN_FRONT;
+                    Act::StepsUp { to, yaw: seat.yaw, then: Then::Sits(seat), left: STEP_UP }
+                }
+                None => Act::Free,
+            },
+            Act::StepsUp { to, yaw, then, left } => {
+                let is_there = (to - self.at).with_y(0.0).length() < 0.01 && turn_between(self.yaw, yaw).abs() < 0.1;
+                let is_wanted = matches!(then, Then::Sits(_)) == seat.is_some() && !is_going;
+
+                match then {
+                    then if !is_wanted => self.leave(then),
+                    then if !is_there && left > 0.0 => Act::StepsUp { to, yaw, then, left: left - seconds },
+                    Then::Sits(seat) => Act::SitsDown(seat),
+                    Then::PicksUp(what) => Act::PicksUp { what, for_seconds: 0.0 },
+                }
+            }
+            Act::SitsDown(on) | Act::Sits(on) if seat.is_none() => Act::GetsUp(on),
+            Act::SitsDown(on) if is_done("sit_down") => Act::Sits(on),
+            Act::GetsUp(_) if is_done("get_up") => Act::Free,
+            Act::PicksUp { what, .. } if is_going || is_done("pick_up") => self.leave(Then::PicksUp(what)),
+            Act::PicksUp { what, for_seconds } => {
+                let for_seconds = for_seconds + seconds;
+
+                if for_seconds >= CLOSES {
+                    self.holds.clone_from(&self.has);
+                }
+
+                Act::PicksUp { what, for_seconds }
+            }
+            act => act,
+        };
+    }
+
+    /// He is wanted elsewhere. What he was going to pick up is in his hand.
+    fn leave(&mut self, then: Then) -> Act {
+        if matches!(then, Then::PicksUp(_)) {
+            self.holds.clone_from(&self.has);
+        }
+
+        Act::Free
+    }
+
+    /// Turns him where he stands, a step at a time, as the feet in the clip go.
+    fn turn_round(&mut self, world: &World, facing: f32, seconds: f32) {
+        let Some(character) = world.get_component::<Character>(self.entity) else {
+            self.yaw = facing;
+            return;
+        };
+
+        if let Some((clip, to)) = self.turn
+            && character.motion() == Some(clip)
+        {
+            // This step's part of what is left of the clip is the same part of what is left for him.
+            let all = character.stride(10.0).turn;
+            let part = if all.abs() < 1e-4 { 1.0 } else { character.stride(seconds).turn / all };
+            self.yaw += turn_between(self.yaw, to) * part.clamp(0.0, 1.0);
+
+            if character.is_finished() {
+                self.turn = None;
+            }
+        }
+
+        let left = turn_between(self.yaw, facing);
+
+        if self.turn.is_none() && left.abs() > STEPS_ROUND {
+            let is_far = left.abs() > 1.2;
+            let clip = match (left > 0.0, is_far) {
+                (true, false) => "turn_left_45",
+                (true, true) => "turn_left_90",
+                (false, false) => "turn_right_45",
+                (false, true) => "turn_right_90",
+            };
+            self.turn = Some((clip, self.yaw + left.clamp(-ONE_TURN, ONE_TURN)));
+        }
+    }
+
+    /// Moves and turns him over the ground.
+    fn go(&mut self, (world, ground): (&World, &Ground), ruled: Vec3, facing: f32, is_going: bool, seconds: f32) {
+        let height = self.at.y;
+
+        if matches!(self.act, Act::Free) && !is_going {
+            self.turn_round(world, facing, seconds);
+            return;
+        }
+
+        self.turn = None;
+        let stride = || {
+            let character = world.get_component::<Character>(self.entity);
+            character.map_or(Vec3::ZERO, |character| turned(self.yaw) * character.stride(seconds).travel)
+        };
+
+        let (at, yaw) = match &self.act {
+            Act::Free => {
+                let behind = (self.at - ruled).with_y(0.0);
+                (ruled + behind.move_towards(Vec3::ZERO, CATCHES_UP * seconds), facing)
+            }
+            Act::StepsUp { to, yaw, .. } => {
+                let left = (*to - self.at).with_y(0.0).length();
+                let step = self.way_to(*to, ground) * (STEPS * seconds).min(left);
+                (self.at + step, *yaw)
+            }
+            Act::SitsDown(seat) | Act::GetsUp(seat) => (self.at + stride(), seat.yaw),
+            Act::Sits(seat) => (seat.at, seat.yaw),
+            Act::PicksUp { .. } => (self.at, self.yaw),
+        };
+        self.at = at.with_y(height);
+        self.yaw += turn_between(self.yaw, yaw) * (1.0 - (-TURNS * seconds).exp());
+    }
+
+    /// Puts him on the ground, or as high as the seat is higher than the one in the clip.
+    fn rise(&mut self, world: &World, ground: &Ground, ruled: Vec3, seconds: f32) {
+        let part = world.get_component::<Character>(self.entity).map_or(0.0, Character::phase);
+        let ease = |part: f32| part * part * (3.0 - 2.0 * part);
+        let over = match self.act {
+            Act::SitsDown(seat) => (seat.high - CLIP_SEAT) * ease(((part - 0.3) / 0.5).clamp(0.0, 1.0)),
+            Act::Sits(seat) => seat.high - CLIP_SEAT,
+            Act::GetsUp(seat) => (seat.high - CLIP_SEAT) * ease(((0.7 - part) / 0.5).clamp(0.0, 1.0)),
+            _ => {
+                self.at.y = rise(ground.floor(self.at).unwrap_or(ruled.y), self.at.y, seconds);
+                return;
+            }
+        };
+        self.at.y = ground.floor(self.at).unwrap_or(ruled.y) + over;
+    }
+
+    /// Plays what goes with all that.
+    fn play(&mut self, world: &mut World, speed: f32, seconds: f32) {
+        let Some(character) = world.get_component_mut::<Character>(self.entity) else { return };
+        let is_still = speed <= STANDS;
+
+        let cue = match self.act {
+            Act::Free | Act::StepsUp { .. } if !is_still => {
+                let gait = if speed > RUNS { "run" } else { "walk" };
+                // The other foot does not come down first because he goes faster.
+                let part = if matches!(character.motion(), Some("walk" | "run")) { character.phase() } else { 0.0 };
+                Cue::new(gait).from(part).over(BLEND)
+            }
+            Act::Free => match self.turn {
+                Some((clip, _)) => Cue::new(clip).over(BLEND),
+                None => Cue::new(self.rest.choose(character, seconds)).over(BLEND),
+            },
+            Act::StepsUp { .. } => Cue::new("idle").over(BLEND),
+            Act::SitsDown(_) => Cue::new("sit_down").over(BLEND),
+            Act::Sits(_) => Cue::new("sit").over(BLEND),
+            Act::GetsUp(_) => Cue::new("get_up").speed(GETS_UP.0).from(GETS_UP.1).over(0.15),
+            Act::PicksUp { .. } => Cue::new("pick_up").over(BLEND),
+        };
+
+        if !matches!(self.act, Act::Free) || !is_still {
+            self.rest.left = WAITS.0;
+        }
+
+        character.play(cue);
+    }
+}
+
+/// What he does while nobody asks anything of him.
+struct Rest {
+    /// How long until the next one, in seconds.
+    left: f32,
+    last: usize,
+    dice: u32,
+}
+
+impl Rest {
+    fn choose(&mut self, character: &Character, seconds: f32) -> &'static str {
+        let is_at_it = character.motion() == Some(RESTS[self.last]);
+
+        if is_at_it && !character.is_finished() {
+            return RESTS[self.last];
+        }
+
+        self.left -= seconds;
+
+        if self.left > 0.0 {
+            return "idle";
+        }
+
+        // Never the same one twice in a row.
+        self.last = (self.last + 1 + self.roll(RESTS.len() - 1)) % RESTS.len();
+        self.left = WAITS.0 + (WAITS.1 - WAITS.0) * self.roll(100) as f32 / 100.0;
+        RESTS[self.last]
+    }
+
+    fn roll(&mut self, sides: usize) -> usize {
+        self.dice ^= self.dice << 13;
+        self.dice ^= self.dice >> 17;
+        self.dice ^= self.dice << 5;
+        self.dice as usize % sides
+    }
+}
+
+/// A model turned to face the way a camera with this yaw looks.
+fn turned(yaw: f32) -> Quat {
+    Quat::from_rotation_y(yaw + std::f32::consts::PI)
+}
+
+fn ahead(yaw: f32) -> Vec3 {
+    turned(yaw) * Vec3::Z
+}

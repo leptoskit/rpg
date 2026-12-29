@@ -3,14 +3,15 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use leptoskit_game::glam::Mat4;
+use leptoskit_game::glam::{Mat4, Vec2};
 use leptoskit_game::leptoskit_3d::Asset;
-use leptoskit_game::{Camera3d, Transform3d, World};
+use leptoskit_game::leptoskit_3d::water::Water;
+use leptoskit_game::{Camera3d, Entity, Transform3d, World};
 
 use crate::files::Files;
 use crate::look::Look;
 use crate::stage::{self, Placed, Switches};
-use crate::{cli, nodes};
+use crate::{cli, nodes, water};
 
 /// A scene's model, light, sky and exposure, read from its `look.json`.
 #[derive(Debug)]
@@ -29,25 +30,30 @@ impl Place {
     ///
     /// What is wrong with `look.json` or a file it names.
     pub fn read(scene: &str, art: Option<&Path>) -> Result<Self, String> {
-        let mut look = cli::read(scene, art)?;
-
-        // A game's world has no water yet. Without this, the list of what is missing would leave it out.
-        if let Some(water) = &mut look.file.water {
-            water.draw = None;
-        }
-
+        let look = cli::read(scene, art)?;
         let (models, _) = stage::load(&look)?;
         let file = std::fs::read(look.model()).map_err(|error| error.to_string())?;
         Ok(Self { look, models, file })
     }
 
-    /// Puts it in a world, with its light and sky, and no camera.
+    /// Puts it in a world, with its light and sky, and no camera or water. Gives
+    /// the place itself, whose parts can then be moved.
     ///
     /// # Errors
     ///
     /// What `look.json` asks for that the engine doesn't have.
-    pub fn fill(&self, world: &mut World) -> Result<(), String> {
-        stage::fill(world, &self.look, &self.models, Switches::ALL)
+    pub fn fill(&self, world: &mut World) -> Result<Entity, String> {
+        stage::fill(world, &self.look, &self.models, Switches::ALL).map(|entities| entities[0])
+    }
+
+    /// Its water, if it has any. `bed` is how high the ground is at a point, right
+    /// and back, where there is ground.
+    ///
+    /// # Errors
+    ///
+    /// What `look.json` asks for that the engine doesn't have.
+    pub fn water(&self, bed: impl Fn(Vec2) -> Option<f32>) -> Result<Option<Water>, String> {
+        self.look.surface().map(|surface| water::as_asked(Water::default(), surface, bed)).transpose()
     }
 
     /// The place itself, without the figures in it.

@@ -393,6 +393,39 @@ beats = [
   { line = "Q2-444", who = "dad", says = "That is how it split." },
 ]
 
+[[scene]]
+id = "q2_the_guests_stool"
+when = ["done q2_a_net", "did hero sit_on_the_stool 1", "near hero dad 8", "near dad landing 16", "not quest q2 listen"]
+beats = [
+  { line = "Q2-435", who = "dad", says = "That one is for guests." },
+  { line = "Q2-436", who = "hero", says = "I'm visiting." },
+]
+
+# What the tree dropped. Dad watches where the stones go, because Mum will ask.
+[[scene]]
+id = "q2_keep_the_stone"
+when = ["done q2_a_net", "did hero eat_a_mango 1", "near hero dad 10", "near dad landing 16", "not quest q2 listen"]
+beats = [
+  { line = "Q2-451", who = "dad", says = "Keep the stone. The stone is the good part." },
+  { line = "Q2-452", who = "hero", says = "Who says?" },
+  { line = "Q2-453", who = "dad", says = "Your mother's soup." },
+]
+
+[[scene]]
+id = "q2_next_week"
+when = ["done q2_a_net", "did hero bite_the_green_mango 1", "near hero dad 10", "near dad landing 16", "not quest q2 listen"]
+beats = [
+  { line = "Q2-454", who = "dad", says = "That one was for next week." },
+]
+
+[[scene]]
+id = "q2_it_has_hair"
+when = ["did hero give_uyai_a_mango 1", "near hero uyai 6", "not quest q2 listen"]
+beats = [
+  { line = "Q2-465", who = "uyai", says = "It's got hair.", how = "with her mouth full" },
+  { line = "Q2-466", who = "hero", says = "So have you." },
+]
+
 # There is nothing like a boat for teaching somebody to wait.
 [[scene]]
 id = "q2_it_takes_three_men"
@@ -492,6 +525,15 @@ beats = [
 id = "q2_sit"
 when = ["quest q2 log", "near dad dad_seat 0.3", "near hero log 3"]
 beats = [{ line = "Q2-550", who = "dad", says = "Sit. What can you hear?" }]
+
+# For whoever looks out over the creek before he sits down.
+[[scene]]
+id = "q2_it_got_one"
+when = ["quest q2 log", "is kingfisher perched", "looking hero kingfisher"]
+beats = [
+  { see = "kingfisher", sight = "straight down off the trap, and back up with something that shines" },
+  { ripple = "kingfisher", radius = 0.12, speed = -3, after = 0.3 },
+]
 
 [[verb]]
 id = "sit_by_dad"

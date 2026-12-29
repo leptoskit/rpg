@@ -44,7 +44,7 @@ fn every_option_can_be_picked_and_every_line_is_heard() {
     let both_ways: BTreeSet<_> =
         options.iter().flat_map(|id| [(false, (*id).to_owned()), (true, (*id).to_owned())]).collect();
 
-    assert_eq!(written.len(), 59 + 132);
+    assert_eq!(written.len(), 59 + 140);
     assert_eq!(heard, written);
     assert_eq!(picked, both_ways);
 }
@@ -91,13 +91,14 @@ fn saving_and_reloading_in_the_middle_gives_the_same_ending() {
 
 #[test]
 fn every_scenario_that_ships_can_be_finished() {
-    const SCENARIOS: [&str; 8] = [
+    const SCENARIOS: [&str; 9] = [
         "quest1-start",
         "quest1-spring",
         "quest1-carrying",
         "quest2-wall",
         "quest2-palm",
         "quest2-parcel",
+        "quest2-creek",
         "quest2-listen",
         "quest2-roof",
     ];

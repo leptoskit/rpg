@@ -3,6 +3,7 @@
 //! The rules are in `rpg_core`, the picture is the engine's, and what is here
 //! ties one to the other.
 
+mod boy;
 mod camera;
 mod files;
 mod film;
@@ -13,6 +14,7 @@ mod map;
 mod people;
 mod play;
 mod rules;
+mod things;
 mod time;
 mod words;
 
@@ -20,6 +22,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
+use leptoskit_game::leptoskit_3d::AntiAliasing;
 use rpg_core::autoplay::{Player, Style};
 use rpg_look::{Place, Size};
 
@@ -43,6 +46,12 @@ enum Command {
         /// Let the automatic player play, and watch.
         #[arg(long, value_enum)]
         player: Option<Kind>,
+        /// Play a recording instead: what `rpg record` prints.
+        #[arg(long, value_name = "FILE", conflicts_with = "player")]
+        replay: Option<PathBuf>,
+        /// How far the mouse turns the camera. 2 is twice as far. The keys - and = change it too.
+        #[arg(long, default_value_t = 1.0)]
+        turns: f32,
         /// The window's size, in points.
         #[arg(long, default_value = "1280x720")]
         size: Size,
@@ -53,18 +62,24 @@ enum Command {
         #[arg(long)]
         panel: bool,
     },
-    /// Film the automatic player, without a window.
+    /// Film the automatic player or a recording, without a window.
     Film {
         #[command(flatten)]
         start: Start,
         #[arg(long, value_enum, default_value = "curious")]
         player: Kind,
+        /// Film a recording instead: what `rpg record` prints.
+        #[arg(long, value_name = "FILE", conflicts_with = "player")]
+        replay: Option<PathBuf>,
         /// The film's size, in pixels.
         #[arg(long, default_value = "1280x720")]
         size: Size,
         /// How long it is, unless the player finishes first.
         #[arg(long, default_value_t = 60.0)]
         seconds: f32,
+        /// How far in it starts, in seconds. What comes before is played and not drawn.
+        #[arg(long, default_value_t = 0.0)]
+        from: f32,
         /// Film the panel too.
         #[arg(long)]
         panel: bool,
@@ -80,7 +95,7 @@ struct Start {
     #[arg(long, default_value = "quest2-parcel")]
     scenario: String,
     /// The scene to draw: its name, or the folder its look.json is in.
-    #[arg(long, default_value = "landing-real/terms-03/shared")]
+    #[arg(long, default_value = "landing-real/terms-06/shared")]
     scene: String,
     /// Where scenes and people are. By default, the nearest `out/art` here or above.
     #[arg(long, value_name = "FOLDER")]
@@ -88,6 +103,21 @@ struct Start {
     /// The content folder. By default, the nearest one here or above.
     #[arg(long, value_name = "FOLDER")]
     content: Option<PathBuf>,
+    /// How edges are smoothed.
+    #[arg(long, value_enum, default_value = "over-time")]
+    edges: Edges,
+    /// How far one sees through the haze, in metres. By default, as far as the scene says.
+    #[arg(long, value_name = "METRES")]
+    visibility: Option<f32>,
+}
+
+/// How edges are smoothed, and nets, hair and leaves.
+#[derive(Clone, Copy, ValueEnum)]
+enum Edges {
+    /// Over several frames. They don't flicker.
+    OverTime,
+    /// Within one frame.
+    Samples,
 }
 
 /// How the automatic player goes about it.
@@ -124,16 +154,18 @@ fn main() -> ExitCode {
 
 fn run(command: Command) -> Result<(), String> {
     match command {
-        Command::Play { start, player, size, seconds, panel } => {
+        Command::Play { start, player, replay, turns, size, seconds, panel } => {
             let who = player.map_or(Who::Hands, |kind| Who::Player(kind.player()));
-            play::open(start.app(who, panel)?, size, seconds)
+            let who = replay.map_or(Ok(who), |file| files::recording(&file).map(Who::Recording))?;
+            play::open(start.app(who, panel)?, size, seconds, turns)
         }
-        Command::Film { start, player, size, seconds, panel, out } => {
+        Command::Film { start, player, replay, size, seconds, from, panel, out } => {
             rpg_look::must_be_named(&out, "engine_")?;
             let library = Library::open(start.content.clone())?;
             let scenario = library.scenario(&start.scenario)?;
-            let app = start.app(Who::Player(player.player()), panel)?;
-            film::film(app, (&library.content, scenario, &player.player()), size, seconds, &out)
+            let player = Who::Player(player.player());
+            let who = replay.map_or(Ok(player), |file| files::recording(&file).map(Who::Recording))?;
+            film::film(start.app(who, panel)?, (&library.content, scenario), size, (from, seconds), &out)
         }
     }
 }
@@ -144,6 +176,10 @@ impl Start {
         let scenario = library.scenario(&self.scenario)?;
         let art = self.art.clone().map_or_else(rpg_look::nearest_art, Ok)?;
         let place = Place::read(&self.scene, Some(&art))?;
-        play::app(Rules::new(library.content, scenario, who), &place, &art, panel)
+        let edges = match self.edges {
+            Edges::OverTime => AntiAliasing::OverTime,
+            Edges::Samples => AntiAliasing::Samples,
+        };
+        play::app(Rules::new(library.content, scenario, who), &place, &art, panel, (edges, self.visibility))
     }
 }

@@ -1,7 +1,8 @@
 //! Draws the scene with the engine's water, as `look.json` asks for it.
 //!
-//! The game's wrapper around the renderer has no call for water, so this uses
-//! the renderer itself. A test in `time.rs` holds the two to the same picture.
+//! A picture of the bench needs the water to have run for a while, with things
+//! that touch it, so this uses the renderer itself and not the game's wrapper.
+//! A test in `time.rs` holds the two to the same picture.
 
 use image::{ImageFormat, Rgba32FImage};
 use leptoskit_game::glam::{Vec2, Vec3};
@@ -55,14 +56,16 @@ pub(crate) fn still(
     let target = RenderTarget::new(&view, texture.format(), size.width, size.height);
 
     loop {
-        let more = creek.advance()?;
+        if !creek.advance()? {
+            // The last frame is drawn as often as smooth edges take.
+            return renderer
+                .render_to_rgba_with_water(size.width, size.height, &mut creek.water)
+                .map_err(|error| error.to_string());
+        }
+
         creek.render(&mut renderer, &target)?;
         // No display holds the frames back, and they would pile up.
         gpu.device().poll(wgpu::PollType::wait_indefinitely()).map_err(|error| error.to_string())?;
-
-        if !more {
-            return renderer.read_back(&texture).map_err(|error| error.to_string());
-        }
     }
 }
 
@@ -82,29 +85,14 @@ impl Creek {
         let (level, surface) = look.surface().ok_or("look.json: water: there is no `draw`")?;
         // Puts the models in their places, so that a ray can find the bed.
         renderer.advance(0.0);
-        let bed = Bed { world: renderer.world(), name: &surface.bed, deep: level - DEEP };
+        let bed = Bed { world: renderer.world(), name: &surface.bed };
 
         if !bed.is_there(surface) {
             return Err(format!("look.json: water.draw.bed: no part `{}…` in the water's square", surface.bed));
         }
 
-        let mut water = Water::new(&upload(gpu, sky, stage::exposed(look)))
-            .motion(surface.current.into(), surface.wind.into(), surface.swell)
-            .optics(optics(&surface.optics))
-            .interactions(surface.centre.into(), surface.span, |at| bed.height(at));
-        let posts: Vec<_> = surface.posts.iter().map(|post| (Vec2::from(post.at), post.radius)).collect();
-        water.set_posts(&posts).map_err(|error| format!("look.json: water.draw.posts: {error}"))?;
-        let hulls = surface.hulls.iter().map(|outline| {
-            let outline: Vec<_> = outline.iter().copied().map(Vec2::from).collect();
-            Hull::new(&outline)
-        });
-        hulls
-            .collect::<Result<Vec<_>, _>>()
-            .and_then(|hulls| water.set_hulls(&hulls))
-            .map_err(|error| format!("look.json: water.draw.hulls: {error}"))?;
-        water.set_level(level);
-        // The engine's tide mark starts at a height of 0, and would wet a bank below that.
-        water.advance(DRY);
+        let water = Water::new(&upload(gpu, sky, stage::exposed(look)));
+        let water = as_asked(water, (level, surface), |at| bed.hit(at))?;
 
         let mut contacts: Vec<_> = surface
             .contacts
@@ -156,6 +144,33 @@ impl Creek {
     }
 }
 
+/// `water` with what `look.json` says of it: its level, how it moves, what it does to light, and what stands in it.
+/// `bed` is how high the ground under it is, where there is any.
+pub(crate) fn as_asked(
+    water: Water,
+    (level, surface): (f32, &Surface),
+    bed: impl Fn(Vec2) -> Option<f32>,
+) -> Result<Water, String> {
+    let mut water = water
+        .motion(surface.current.into(), surface.wind.into(), surface.swell)
+        .optics(optics(&surface.optics))
+        .interactions(surface.centre.into(), surface.span, |at| bed(at).unwrap_or(level - DEEP));
+    let posts: Vec<_> = surface.posts.iter().map(|post| (Vec2::from(post.at), post.radius)).collect();
+    water.set_posts(&posts).map_err(|error| format!("look.json: water.draw.posts: {error}"))?;
+    let hulls = surface.hulls.iter().map(|outline| {
+        let outline: Vec<_> = outline.iter().copied().map(Vec2::from).collect();
+        Hull::new(&outline)
+    });
+    hulls
+        .collect::<Result<Vec<_>, _>>()
+        .and_then(|hulls| water.set_hulls(&hulls))
+        .map_err(|error| format!("look.json: water.draw.hulls: {error}"))?;
+    water.set_level(level);
+    // The engine's tide mark starts at a height of 0, and would wet a bank below that.
+    water.advance(DRY);
+    Ok(water)
+}
+
 #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "`look.json` is held to a minute")]
 fn steps(seconds: f32) -> u32 {
     (seconds / STEP).round() as u32
@@ -181,7 +196,6 @@ fn optics(tint: &Tint) -> Optics {
 struct Bed<'a> {
     world: &'a World,
     name: &'a str,
-    deep: f32,
 }
 
 impl Bed<'_> {
@@ -190,10 +204,6 @@ impl Bed<'_> {
         const FAR: f32 = 1_000.0;
         let hits = self.world.raycast([at.x, -FAR, at.y], [0.0, 1.0, 0.0], 2.0 * FAR);
         hits.iter().filter(|hit| hit.part.starts_with(self.name)).map(|hit| hit.point[1]).reduce(f32::max)
-    }
-
-    fn height(&self, at: Vec2) -> f32 {
-        self.hit(at).unwrap_or(self.deep)
     }
 
     /// Tried at a few places, so that a wrong name is not taken for the open sea.

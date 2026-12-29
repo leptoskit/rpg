@@ -82,6 +82,55 @@ fn everything_round_dads_stump_is_noticed_and_copied() {
     }
 }
 
+/// There is one seat for visitors, and he is on it until he sets off.
+#[test]
+fn he_sits_on_the_stool_until_he_sets_off() {
+    let content = content();
+    let mut game = beside(&content, 43.6, 94.3);
+    touch(&mut game, &content, "sit", "stool");
+    let hero = game.state.hero();
+    assert_eq!(hero.sits_on.as_deref(), Some("stool"));
+    assert!(hero.at.distance(Vec3::new(43.05, 93.64, 0.0)) < 0.01, "{:?}", hero.at);
+    wait_until(&mut game, &content, "did uyai sit_on_the_stool 1");
+    wait(&mut game, &content, 10.0);
+    assert_eq!(lines(&game), ["Q2-435", "Q2-436"]);
+    assert_eq!(game.state.hero().sits_on.as_deref(), Some("stool"));
+
+    act(&mut game, &content, "walk to by_the_net");
+    assert_eq!(game.state.hero().sits_on, None);
+    assert!(finish(&mut game, &content, &player(Style::Careful, &[])));
+}
+
+/// He looks out over the creek from the far end of the beach. Then he walks to
+/// the log, with the water beside him most of the way.
+#[test]
+fn he_faces_the_creek_and_walks_along_it() {
+    const BESIDE: f64 = 3.0;
+    let content = content();
+    let careful = player(Style::Careful, &[]);
+    let mut game = scenario("quest2-creek", &content);
+    play_until(&mut game, &content, &careful, "looking hero kingfisher");
+    let (start, facing) = (game.state.hero().at, game.state.hero().facing);
+    let ahead = |far: f64| Vec3::new(start.x + facing.x * far, start.y + facing.y * far, 0.0);
+    assert!((2..10).all(|far| is_at_the_water(&content, ahead(f64::from(far)))), "he looks at land: {facing:?}");
+
+    let (mut beside_it, mut ticks) = (0, 0);
+
+    while game.state.hero().sits_on.is_none() {
+        assert!(ticks < 60 * 60, "he never sat down: {:?}", game.state.hero().at);
+        common::play(&mut game, &content, &careful);
+        let at = game.state.hero().at;
+        let near = [(1.0, 0.0), (0.7, 0.7), (0.0, 1.0), (-0.7, 0.7), (-1.0, 0.0)].into_iter().any(|(east, north)| {
+            is_at_the_water(&content, Vec3::new(at.x + east * BESIDE, at.y + north * BESIDE, 0.0))
+        });
+        ticks += 1;
+        beside_it += u32::from(near);
+    }
+
+    assert!(game.state.hero().at.distance(start) > 8.0);
+    assert!(beside_it * 10 > ticks * 6, "{beside_it} of {ticks} ticks");
+}
+
 /// Mum sees everything that comes home on somebody.
 #[test]
 fn there_is_wood_in_her_hair() {

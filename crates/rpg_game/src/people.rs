@@ -11,47 +11,83 @@ use leptoskit_game::{
 use rpg_core::HERO;
 use rpg_look::{Place, read_model};
 
+use crate::boy::{self, Boy};
 use crate::camera::{turn_between, yaw_of};
-use crate::ground::Ground;
+use crate::ground::{FEET, Ground};
 use crate::map::Map;
 use crate::rules::Rules;
+use crate::things::Things;
 
 pub(crate) const DAD: &str = "dad";
 
-/// A model of somebody on their feet, and the clips in it.
-struct Walks {
+/// A model of somebody on their feet, and how they move.
+pub(crate) struct Walks {
     who: &'static str,
     /// In the art folder. The next export is a new name here.
     file: &'static str,
-    stand: Clip,
-    walk: Clip,
-    /// The file `walk` is in, if it is not the model's own.
-    walk_from: Option<&'static str>,
+    /// The file the moves are in, if it is not the model's own.
+    from: Option<&'static str>,
+    moves: &'static [Move],
 }
 
-/// A clip, and which seconds of it. All of it without them.
-#[derive(Clone, Copy)]
-struct Clip(&'static str, Option<(f32, f32)>);
+/// A motion: its name here, and the clip it is.
+struct Move {
+    name: &'static str,
+    clip: &'static str,
+    /// Which seconds of the clip. All of it without them.
+    part: Option<(f32, f32)>,
+    /// Whether it plays once, by the clock.
+    is_once: bool,
+}
 
-/// The movements that everyone of a size shares: clips without a model, beside the art folder.
-const CHILD: &str = "../motion/child.glb";
+impl Move {
+    /// A clip under its own name, over and over.
+    const fn loops(name: &'static str) -> Self {
+        Self { name, clip: name, part: None, is_once: false }
+    }
 
-const WALKERS: [Walks; 2] = [
+    const fn once(name: &'static str) -> Self {
+        Self { is_once: true, ..Self::loops(name) }
+    }
+}
+
+/// The boy's movements: clips without a model, beside the art folder. `docs/motion.md` says how they join. `set_off`
+/// and `stop` are left out: the rules set off and stop in one tick, and a body that takes a second over it would slide.
+const CHILD: &str = "../motion/ready/child_4_turns.glb";
+
+pub(crate) const WALKERS: [Walks; 2] = [
     Walks {
         who: HERO,
-        file: "boy-real/fit07/boy_L0.glb",
-        stand: Clip("Stand", None),
-        walk: Clip("walk", None),
-        walk_from: Some(CHILD),
+        file: "../game/boy-grain07/boy_L0.glb",
+        from: Some(CHILD),
+        moves: &[
+            Move::loops("walk"),
+            Move::loops("run"),
+            Move::loops("idle"),
+            Move::once(boy::RESTS[0]),
+            Move::once(boy::RESTS[1]),
+            Move::once(boy::RESTS[2]),
+            Move::once(boy::RESTS[3]),
+            Move::once("turn_left_45"),
+            Move::once("turn_left_90"),
+            Move::once("turn_right_45"),
+            Move::once("turn_right_90"),
+            Move::once("sit_down"),
+            Move::loops("sit"),
+            Move::once("get_up"),
+            Move::once("pick_up"),
+        ],
     },
     // His one clip is a whole take: he walks, stops and turns. He stands with his feet together as it starts, and later
     // goes two steps straight ahead.
     Walks {
         who: DAD,
         file: "dad-real/dad_L0.glb",
-        stand: Clip("Walk", Some((0.0, 0.3))),
-        walk: Clip("Walk", Some((5.1667, 6.3667))),
-        walk_from: None,
+        from: None,
+        moves: &[
+            Move { name: "walk", clip: "Walk", part: Some((5.1667, 6.3667)), is_once: false },
+            Move { name: "idle", clip: "Walk", part: Some((0.0, 0.3)), is_once: false },
+        ],
     },
 ];
 
@@ -68,14 +104,17 @@ const ON_SEAT: f64 = 0.3;
 const STANDS_TALL: f32 = 1.85;
 const SEATED: f32 = 1.4;
 
+/// The node that says which way he faces on the log.
+const LOG_NODE: &str = "seat_boy";
+
 /// Slower than this, in metres a second, he is standing.
-const STANDS: f32 = 0.15;
+pub(crate) const STANDS: f32 = 0.15;
 
 /// How quickly a person turns to face another way, and how quickly their feet take a bump in the ground.
-const TURNS: f32 = 9.0;
+pub(crate) const TURNS: f32 = 9.0;
 const RISES: f32 = 30.0;
 
-/// Somebody on their feet.
+/// Somebody on their feet, who does nothing else.
 struct Walker {
     who: &'static str,
     entity: Entity,
@@ -84,6 +123,7 @@ struct Walker {
 }
 
 pub(crate) struct People {
+    pub(crate) boy: Option<Boy>,
     walkers: Vec<Walker>,
     /// Dad, carving.
     seated: Option<Entity>,
@@ -95,7 +135,7 @@ impl People {
     /// Nobody to draw.
     #[cfg(test)]
     pub(crate) fn none() -> Self {
-        Self { walkers: Vec::new(), seated: None, is_seated: false }
+        Self { boy: None, walkers: Vec::new(), seated: None, is_seated: false }
     }
 
     /// Reads the models from the art folder, and stands everyone where they are.
@@ -103,17 +143,30 @@ impl People {
         app: &mut GameApp,
         art: &Path,
         place: &Place,
-        rules: &Rules,
+        (rules, things): (&Rules, &Things),
         map: &Map,
-        ground: &mut Ground,
+        ground: &Ground,
     ) -> Result<Self, String> {
         let mut walkers = Vec::new();
+        let mut boy = None;
+        let log = place.node(LOG_NODE)?.transform_vector3(Vec3::Z);
 
         for walks in &WALKERS {
             let (model, body, motions) = walks.read(art)?;
-            let character = Character::new(&body, &motions).playing("stand");
+            let mut character = Character::new(&body, &motions).playing("idle").stand_on(FEET);
+
+            if walks.who == HERO {
+                // His clips breathe and shift by themselves.
+                character.set_idle_motion(0.0);
+            }
+
             let entity = app.world_mut().spawn((Transform3d::IDENTITY, Mesh3d::new(model), character));
-            walkers.push(Walker { who: walks.who, entity, at: Vec3::NAN, yaw: f32::NAN });
+
+            if walks.who == HERO {
+                boy = Some(Boy::new(entity, yaw_of(log)));
+            } else {
+                walkers.push(Walker { who: walks.who, entity, at: Vec3::NAN, yaw: f32::NAN });
+            }
         }
 
         let world = app.world_mut();
@@ -128,20 +181,30 @@ impl People {
         seat.rotation = turn;
         let seated = world.spawn((seat, Mesh3d::new(seated), carver));
 
-        let mut people = Self { walkers, seated: Some(seated), is_seated: false };
-        people.follow(world, rules, map, ground, 1.0);
+        let mut people = Self { boy, walkers, seated: Some(seated), is_seated: false };
+        people.follow(world, (rules, things), map, ground, 1.0);
         Ok(people)
     }
 
     /// Moves everyone to where the rules have them now.
-    pub(crate) fn follow(&mut self, world: &mut World, rules: &Rules, map: &Map, ground: &mut Ground, seconds: f32) {
+    pub(crate) fn follow(
+        &mut self,
+        world: &mut World,
+        (rules, things): (&Rules, &Things),
+        map: &Map,
+        ground: &Ground,
+        seconds: f32,
+    ) {
         self.is_seated = self.seated.is_some() && sits(rules);
+
+        if let Some(boy) = &mut self.boy {
+            boy.follow(world, (rules, things), (map, ground), seconds);
+        }
 
         for walker in &mut self.walkers {
             let Some(person) = rules.scenario.state.cast.get(walker.who) else { continue };
             let before = walker.at;
             walker.at = stand(map, ground, person.at, before.y, seconds);
-            ground.lay(world, walker.at);
             let yaw = yaw_of(map.direction(person.facing));
             let turned = walker.yaw + turn_between(walker.yaw, yaw) * (1.0 - (-TURNS * seconds).exp());
             walker.yaw = if turned.is_finite() { turned } else { yaw };
@@ -154,12 +217,10 @@ impl People {
             let speed = (walker.at - before).with_y(0.0).length() / seconds;
 
             if let Some(character) = world.get_component_mut::<Character>(walker.entity) {
-                character.play(Cue::new(if speed > STANDS { "walk" } else { "stand" }).over(0.25));
+                character.play(Cue::new(if speed > STANDS { "walk" } else { "idle" }).over(0.25));
             }
 
-            if walker.who == DAD {
-                show(world, walker.entity, !self.is_seated);
-            }
+            show(world, walker.entity, !self.is_seated);
         }
 
         if let Some(seated) = self.seated {
@@ -169,7 +230,7 @@ impl People {
 
     /// Where everyone but the boy is, for the camera to keep out of.
     pub(crate) fn others(&self) -> impl Iterator<Item = Vec3> {
-        self.walkers.iter().filter(|walker| walker.who != HERO).map(|walker| walker.at)
+        self.walkers.iter().map(|walker| walker.at)
     }
 
     /// The top of somebody's head.
@@ -181,22 +242,27 @@ impl People {
 
     /// How far each foot that stands has slid, left then right, in metres, for everyone on their feet.
     pub(crate) fn slides(&self, world: &World) -> Vec<(&'static str, [f32; 2])> {
-        let slide = |walker: &Walker| {
-            let feet = world.get_component::<Character>(walker.entity)?.feet()?;
-            Some((walker.who, feet.map(|foot| foot.slide)))
+        let boy = self.boy.iter().map(|boy| (HERO, boy.entity));
+        let slide = |(who, entity): (&'static str, Entity)| {
+            let feet = world.get_component::<Character>(entity)?.feet()?;
+            Some((who, feet.map(|foot| foot.slide)))
         };
-        self.walkers.iter().filter_map(slide).collect()
+        boy.chain(self.walkers.iter().map(|walker| (walker.who, walker.entity))).filter_map(slide).collect()
     }
 
     /// Whoever is drawn as `who` now.
     pub(crate) fn drawn(&self, who: &str) -> Option<Entity> {
-        let on_feet = || self.walkers.iter().find(|walker| walker.who == who).map(|walker| walker.entity);
+        let boy = self.boy.as_ref().filter(|_| who == HERO).map(|boy| boy.entity);
+        let walker = || self.walkers.iter().find(|walker| walker.who == who).map(|walker| walker.entity);
+        let on_feet = || boy.or_else(walker);
         self.seated.filter(|_| who == DAD && self.is_seated).or_else(on_feet)
     }
 
     /// Has somebody look at something, or wherever they like. Dad's hands stay with the paddle he carves.
     pub(crate) fn look(&self, world: &mut World, who: &str, gaze: Option<Gaze>) {
         let holds_on = who == DAD && self.is_seated;
+        // He watches what his hands do. The clip has that in it.
+        let gaze = gaze.filter(|_| who != HERO || self.boy.as_ref().is_none_or(|boy| !boy.is_busy()));
         let Some(entity) = self.drawn(who) else { return };
 
         if let Some(character) = world.get_component_mut::<Character>(entity) {
@@ -215,51 +281,55 @@ impl People {
 
     /// Hides the boy when the camera is where his head is.
     pub(crate) fn show_boy(&self, world: &mut World, is_shown: bool) {
-        if let Some(boy) = self.walkers.iter().find(|walker| walker.who == HERO) {
+        if let Some(boy) = &self.boy {
             show(world, boy.entity, is_shown);
         }
     }
 }
 
 /// A person's file, read: the model, its bones, and how it moves.
-type Read = (Arc<Asset>, Arc<Body>, Arc<Motions>);
+pub(crate) type Read = (Arc<Asset>, Arc<Body>, Arc<Motions>);
 
 impl Walks {
-    fn read(&self, art: &Path) -> Result<Read, String> {
-        let walk = self.walk_from.is_none().then_some(self.walk.0);
-        let (model, body) = labelled(&art.join(self.file), walk)?;
-        let from = self.walk_from.map(|file| labelled(&art.join(file), Some(self.walk.0))).transpose()?;
-        let walker = from.as_ref().map_or(&body, |(_, body)| body);
+    pub(crate) fn read(&self, art: &Path) -> Result<Read, String> {
+        let steps: Vec<&str> =
+            self.moves.iter().filter(|one| matches!(one.name, "walk" | "run")).map(|one| one.clip).collect();
+        let (model, body) = labelled(&art.join(self.file), if self.from.is_none() { &steps } else { &[] })?;
+        let from = self.from.map(|file| labelled(&art.join(file), &steps)).transpose()?;
+        let mover = from.as_ref().map_or(&body, |(_, body)| body);
         let mut motions = Motions::new();
 
-        for (name, Clip(clip, part), body) in [("stand", self.stand, &body), ("walk", self.walk, walker)] {
-            let motion = Motion::new(name).clip(clip);
-            let motion = if let Some((from, to)) = part { motion.between(from, to) } else { motion };
-            motions = motions.with(body, &motion).map_err(|error| format!("{}: {name}: {error}", self.file))?;
+        for Move { name, clip, part, is_once } in self.moves {
+            let motion = Motion::new(*name).clip(*clip);
+            let motion = if let Some((from, to)) = part { motion.between(*from, *to) } else { motion };
+            let motion = if *is_once { motion.once().timed() } else { motion };
+            motions = motions.with(mover, &motion).map_err(|error| format!("{}: {name}: {error}", self.file))?;
         }
 
         Ok((model, body, Arc::new(motions)))
     }
 }
 
-/// A model and its bones. When the feet are on the ground in `walk` is worked out here if the file doesn't say.
-fn labelled(path: &Path, walk: Option<&str>) -> Result<(Arc<Asset>, Arc<Body>), String> {
+/// A model and its bones. When the feet are on the ground in `steps` is worked out here if the file doesn't say.
+fn labelled(path: &Path, steps: &[&str]) -> Result<(Arc<Asset>, Arc<Body>), String> {
     let failed = |error: &dyn std::fmt::Display| format!("{}: {error}", path.display());
-    let file = std::fs::read(path).map_err(|error| failed(&error))?;
     let read = |file: &[u8]| {
         let model = Arc::new(Asset::from_slice(file).map_err(|error| failed(&error))?);
         let body = Arc::new(Body::new(&model).map_err(|error| failed(&error))?);
         Ok::<_, String>((model, body))
     };
-    let (model, body) = read(&file)?;
+    let mut file = std::fs::read(path).map_err(|error| failed(&error))?;
+    let (mut model, mut body) = read(&file)?;
 
-    match walk.filter(|walk| model.clip_labels(walk).is_empty()) {
-        Some(walk) => {
-            let contacts = body.find_contacts(walk).map_err(|error| failed(&error))?;
-            read(&Asset::label_clip(&file, walk, &contacts).map_err(|error| failed(&error))?)
+    for clip in steps {
+        if model.clip_labels(clip).is_empty() {
+            let contacts = body.find_contacts(clip).map_err(|error| failed(&error))?;
+            file = Asset::label_clip(&file, clip, &contacts).map_err(|error| failed(&error))?;
+            (model, body) = read(&file)?;
         }
-        None => Ok((model, body)),
     }
+
+    Ok((model, body))
 }
 
 /// Whether Dad is on his seat, and not on his way from it.
@@ -292,7 +362,12 @@ pub(crate) fn stand(map: &Map, ground: &Ground, at: rpg_core::Vec3, height: f32,
     let at = map.point(at);
     let height = if height.is_finite() { height } else { ground.floor(at).unwrap_or(0.0) + at.y };
     let floor = ground.floor(at).map_or(height, |floor| floor + at.y);
-    at.with_y(floor + (height - floor) * (-RISES * seconds).exp())
+    at.with_y(rise(floor, height, seconds))
+}
+
+/// How high somebody's feet are who had them at `height`, on ground at `floor`.
+pub(crate) fn rise(floor: f32, height: f32, seconds: f32) -> f32 {
+    floor + (height - floor) * (-RISES * seconds).exp()
 }
 
 #[cfg(test)]
@@ -325,5 +400,24 @@ mod tests {
             assert!((0.6..1.6).contains(&(gone.z / long)), "{} m/s", gone.z / long);
             assert!(turned.abs() < 0.1, "{turned}");
         }
+    }
+
+    /// He stands where his hand comes down on the thing, so where that is has to be right.
+    #[test]
+    #[ignore = "it needs the models in out/art"]
+    fn his_hand_comes_down_where_the_thing_is() {
+        let art = std::env::var_os("RPG_ART").map_or_else(rpg_look::nearest_art, |folder| Ok(folder.into()));
+        let (model, body, motions) = WALKERS[0].read(&art.expect("there is an art folder")).expect("he can move");
+        let mut app = GameApp::new();
+        app.add_plugin(leptoskit_game::CharacterPlugin);
+        let character = Character::new(&body, &motions).playing("pick_up");
+        let boy = app.world_mut().spawn((Transform3d::IDENTITY, Mesh3d::new(model), character));
+        (0..87).for_each(|_| app.step_fixed());
+        let character = app.world().get_component::<Character>(boy).expect("he is there");
+        // The middle of a closed hand is between the finger and the thumb.
+        let [finger, thumb] = ["middle_02_r", "thumb_02_r"].map(|name| character.bone(name).expect("he has it"));
+        let middle = (finger.translation + thumb.translation) / 2.0;
+        println!("at 1.45 s his hand is at {middle}");
+        assert!(middle.distance(boy::HAND_THEN) < 0.02, "{middle}");
     }
 }

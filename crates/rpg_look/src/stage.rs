@@ -9,12 +9,12 @@ use std::sync::Arc;
 
 use leptoskit_game::glam::{Quat, Vec3};
 use leptoskit_game::leptoskit_3d::{
-    self, Asset, AssetId, Backdrop, Gpu, Light, NodeId, Op, Play, PostProcessConfig, Renderer, SceneLimits,
-    ShadowConfig, Sky, ToneMapper,
+    self, AntiAliasing, Asset, AssetId, Backdrop, Gpu, Light, NodeId, Op, Play, PostProcessConfig, Renderer,
+    SceneLimits, ShadowConfig, Sky, ToneMapper,
 };
 use leptoskit_game::{
-    Animation3d, Camera3d, DirectionalLight3d, GlobalTransform, Mesh3d, PointLight3d, Render3dSettings, Transform3d,
-    World,
+    Animation3d, Camera3d, DirectionalLight3d, Entity, GlobalTransform, Mesh3d, PointLight3d, Render3dSettings,
+    Transform3d, World,
 };
 
 use crate::files::Files;
@@ -41,6 +41,8 @@ pub(crate) struct Switches {
     /// The HDR picture and its tone curve. Without it the engine tone maps in
     /// the material shader, with another curve.
     pub(crate) post: bool,
+    /// Edges, hair and nets smoothed over many frames. Without it, four samples in each pixel, and none with water.
+    pub(crate) over_time: bool,
     /// The water, where the scene has any to draw.
     pub(crate) water: bool,
     /// The sky behind the scene, where it has one to draw. It lights the scene all the same.
@@ -50,7 +52,8 @@ pub(crate) struct Switches {
 }
 
 impl Switches {
-    pub(crate) const ALL: Self = Self { shadows: true, post: true, water: true, sky: true, outdoors: true };
+    pub(crate) const ALL: Self =
+        Self { shadows: true, post: true, over_time: true, water: true, sky: true, outdoors: true };
 }
 
 /// A model, and where it stands.
@@ -108,20 +111,27 @@ pub(crate) fn world(look: &Look, models: &[Placed], camera: &Camera, switches: S
     Ok(world)
 }
 
-/// Puts the scene in a world that is there already, without a camera.
-pub(crate) fn fill(world: &mut World, look: &Look, models: &[Placed], switches: Switches) -> Result<(), String> {
+/// Puts the scene in a world that is there already, without a camera. Gives the place itself, then its figures.
+pub(crate) fn fill(
+    world: &mut World,
+    look: &Look,
+    models: &[Placed],
+    switches: Switches,
+) -> Result<Vec<Entity>, String> {
     world.insert(settings(look, switches)?);
     let _ = world.spawn((sun(look),));
+    let mut entities = Vec::new();
 
     for model in models {
         let entity = world.spawn((model.place, Mesh3d::new(Arc::clone(&model.asset))));
+        entities.push(entity);
 
         if let Some(pose) = &model.pose {
             world.insert_component(entity, Animation3d(pose.clone()));
         }
     }
 
-    Ok(())
+    Ok(entities)
 }
 
 /// The scene in the renderer under the game's, asked for directly: the game's
@@ -177,7 +187,9 @@ pub(crate) fn switch(renderer: &mut Renderer, look: &Look, switches: Switches) -
 }
 
 pub(crate) fn settings(look: &Look, switches: Switches) -> Result<Render3dSettings, String> {
-    let post_process = PostProcessConfig { hdr: true, tonemap: curve(look)?, ..PostProcessConfig::default() };
+    let anti_aliasing = if switches.over_time { AntiAliasing::OverTime } else { AntiAliasing::Samples };
+    let post_process =
+        PostProcessConfig { hdr: true, tonemap: curve(look)?, anti_aliasing, ..PostProcessConfig::default() };
     let sky = sky(look).filter(|_| switches.outdoors);
     Ok(Render3dSettings {
         backdrop: if sky.is_some() && switches.sky { Backdrop::Sky } else { Backdrop::Color(NO_SKY) },
@@ -273,8 +285,7 @@ pub(crate) fn conversions(look: &Look) -> Vec<String> {
 
     if let Some((level, surface)) = look.surface() {
         lines.push(format!(
-            "Water: at {level} m, {} s after it started, with {} contacts. With water, the engine draws the whole scene \
-             without MSAA, so every edge is rougher than in a picture without it.",
+            "Water: at {level} m, {} s after it started, with {} contacts.",
             surface.seconds,
             surface.contacts.len(),
         ));
@@ -330,12 +341,7 @@ pub(crate) fn not_drawn(look: &Look) -> Vec<String> {
     let file = &look.file;
     let picture = file.sky.file.display();
     let mut missing = match (file.sky.draw.is_some(), look.surface().is_some()) {
-        (true, true) => vec![format!(
-            "The sky in the water and behind the scene is not the engine's own yet. The engine's water paints {picture} \
-             in both, over the engine's sky, and takes no haze. The light, the haze and the reflections on everything \
-             else are the engine's own."
-        )],
-        (true, false) => Vec::new(),
+        (true, _) => Vec::new(),
         (false, true) => vec![
             format!(
                 "Sky: only the water draws {picture}, in itself and behind the scene. Shade and reflections on the rest \

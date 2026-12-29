@@ -193,6 +193,23 @@ impl Shape {
         }
     }
 
+    /// Points this far off its corners, straight out from its middle. A circle
+    /// has none.
+    pub(crate) fn off_its_corners(&self, room: f64) -> Vec<Vec3> {
+        let (corners, min, max) = match self {
+            Self::Box { min, max } => (vec![*min, [min[0], max[1]], *max, [max[0], min[1]]], min, max),
+            Self::Outline { corners, min, max } => (corners.clone(), min, max),
+            Self::Circle { .. } => return Vec::new(),
+        };
+        let middle = Vec3::new(f64::midpoint(min[0], max[0]), f64::midpoint(min[1], max[1]), 0.0);
+
+        corners
+            .into_iter()
+            .map(|[x, y]| Vec3::new(x, y, 0.0))
+            .map(|corner| middle.direction_to(corner).map_or(corner, |out| corner.along(out, room)))
+            .collect()
+    }
+
     /// Moves a body to the nearest place where it no longer overlaps. Because
     /// it only ever moves straight out, a body pushed into a wall slides along it.
     fn push_out(&self, at: Vec3) -> Vec3 {

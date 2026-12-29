@@ -362,6 +362,10 @@ spots = ["south_of_shed", "road_to_etebom", "etebom_step"]
 # `wet` and a `mark` left on it. A list with nothing in it is the model as it rests, and so is the first
 # state unless it is here too. The fields are explained in crates/rpg_core/src/show.rs.
 #
+# `prop` is a small model of its own, by its file in out/art/props and the part of that to draw. `high` is how high
+# it is as it lies there, `grip` how wide his fingers close round it, half of `high` without it, and `above` how
+# far his palm stays off it. All are in metres.
+#
 # What can be done to a thing is in the [[verb]] entries: at the end of this file if it is always so,
 # and in a quest's file if it belongs to the quest.
 
@@ -747,24 +751,66 @@ id = "path_stone"
 name = "a flat stone by the path"
 at = [126.6, 148.4]
 loose = true
+prop = { model = "beach_stone", node = "beach_stone", high = 0.026, grip = 0.02, above = -0.007 }
 
 [[thing]]
 id = "beach_stone"
 name = "a flat stone"
 at = [38.24, 93.83]
 loose = true
+prop = { model = "beach_stone", node = "beach_stone", high = 0.026, grip = 0.02, above = -0.007 }
 
 [[thing]]
 id = "better_stone"
 name = "an even flatter stone"
 at = [37.56, 93.89]
 loose = true
+prop = { model = "beach_stone", node = "beach_stone", high = 0.026, grip = 0.02, above = -0.007 }
 
 [[thing]]
 id = "round_stone"
 name = "a round stone"
 at = [29.27, 85.11]
 loose = true
+prop = { model = "beach_stone", node = "beach_stone", high = 0.026, grip = 0.02, above = -0.007 }
+
+# Bush mangoes, as long as his palm is wide. A tree leans over the end of the path, and they lie where they
+# fell. Each is what its name says, and `eaten` is a mango no longer: it is the stone, with hair on it.
+
+[[thing]]
+id = "bush_mango_ripe"
+name = "a ripe bush mango"
+at = [39.86, 94.53]
+state = "whole"
+loose = true
+prop = { model = "bush_mango", node = "bush_mango_ripe", high = 0.052 }
+shows.eaten = [{ hidden = true }, { mark = { what = "mango_stone", size = 0.05 } }]
+
+[[thing]]
+id = "bush_mango_bruised"
+name = "a bush mango that landed on its nose"
+at = [39.75, 93.7]
+state = "whole"
+loose = true
+prop = { model = "bush_mango", node = "bush_mango_bruised", high = 0.052 }
+shows.eaten = [{ hidden = true }, { mark = { what = "mango_stone", size = 0.05 } }]
+
+[[thing]]
+id = "bush_mango_green"
+name = "a green bush mango"
+at = [38.94, 94.5]
+state = "whole"
+loose = true
+prop = { model = "bush_mango", node = "bush_mango_green", high = 0.052 }
+shows.bitten = [{ mark = { what = "small_teeth", size = 0.03 } }]
+shows.eaten = [{ hidden = true }]
+
+[[thing]]
+# For whoever comes by. It has three legs, and he can sit on it with both feet on the ground.
+id = "stool"
+name = "the stool by Dad's shelter"
+at = [43.05, 93.64, 0.32]
+node = "stool"
 
 # --- Shy leaves. The rules for how they fold are in crates/rpg_core/src/shy.rs. ---
 
@@ -1219,6 +1265,60 @@ after = 2.5
 when = ["near dad dad_seat 0.3"]
 becomes = "perched"
 
+# --- Bush mangoes. What he does with one is offered while it is in his hand.
+
+[[verb]]
+id = "pick_up_a_mango"
+on = ["bush_mango_ripe", "bush_mango_bruised", "bush_mango_green"]
+verb = "carry"
+prompt = "Pick it up."
+hands = "He bends from the hips with his feet where they are, closes his right hand round it, and smells it on the way up."
+when = ["not is it eaten", "not has hero shy_leaf", "not has hero paint_bowl"]
+
+[[verb]]
+id = "eat_a_mango"
+on = ["bush_mango_ripe", "bush_mango_bruised"]
+verb = "eat"
+prompt = "Eat it."
+hands = "One big bite with his eyes shut, then small quick ones all the way round, with his elbow up to keep the juice off his wrapper. He pulls a hair of it out of his teeth, and drops the stone between his feet."
+when = ["has hero it"]
+becomes = "eaten"
+then = [{ take = "it" }]
+[verb.copied]
+hands = "She finds one with a worm in it, says something to the worm, and eats the other side."
+
+[[verb]]
+id = "bite_the_green_mango"
+on = "bush_mango_green"
+verb = "eat"
+prompt = "Bite it anyway."
+hands = "One bite. His shoulders go up, one eye shuts, and he looks at the mango as if it had been the one to bite. He doesn't put it down."
+when = ["has hero it", "not is it bitten"]
+becomes = "bitten"
+[verb.copied]
+hands = "She pulls the same face, with nothing in her mouth."
+
+[[verb]]
+id = "give_uyai_a_mango"
+on = ["bush_mango_ripe", "bush_mango_bruised"]
+verb = "give"
+prompt = "Give it to Uyai."
+hands = "He holds it out without looking at her, as if it had nothing to do with him. She takes it with both hands."
+when = ["has hero it", "near hero uyai 1.6"]
+becomes = "eaten"
+then = [{ take = "it" }]
+
+# She isn't particular. The stone goes the same way.
+[[verb]]
+id = "give_the_goat_a_mango"
+on = ["bush_mango_ripe", "bush_mango_bruised", "bush_mango_green"]
+verb = "give"
+prompt = "Give it to the goat."
+hands = "Flat on his palm, with the fingers bent well back. It is gone before he has finished holding it out, and he counts them."
+when = ["has hero it", "near hero goat 1.6"]
+becomes = "eaten"
+then = [{ take = "it" }, { hear = "goat", sound = "a stone, being cracked" }]
+
 # --- The shallows. Water up to the ankles, and somebody will have to dry them both.
 
 [[verb]]
@@ -1373,6 +1473,15 @@ hold = 0.6
 becomes = "rolled"
 [verb.copied]
 hands = "She squats over the damp place with her hands on her knees, and waves to all of them."
+
+[[verb]]
+id = "sit_on_the_stool"
+on = "stool"
+verb = "sit"
+prompt = "Sit down."
+hands = "He turns his back on it, looks over his shoulder to see that it is still there, and lets himself down with his hands on his knees, the way the old men do."
+[verb.copied]
+hands = "She sits down on the ground beside it, puts her hands on her knees, and sighs."
 
 [[verb]]
 id = "roll_the_log_back"
