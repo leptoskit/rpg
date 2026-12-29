@@ -35,6 +35,9 @@ pub(crate) struct LookFile {
     pub(crate) view_transform: String,
     pub(crate) look: String,
     pub(crate) water: Option<Water>,
+    /// What a reader must know to judge the pictures. Printed as written.
+    #[serde(default)]
+    pub(crate) notes: Vec<String>,
     /// What the Cycles picture has and the model does not.
     #[serde(default)]
     pub(crate) not_in_export: Vec<String>,

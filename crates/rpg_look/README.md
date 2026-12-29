@@ -133,7 +133,7 @@ The water reflects the sky file, which must be an equirectangular `.exr` in line
 
 ## What the engine cannot draw
 
-The bench never fakes it. It prints a list, and puts the list under the sheet. [`stage.rs`](src/stage.rs) is the only file that decides what to ask the engine for. When the engine learns something, ask for it there and delete its line from `not_drawn`.
+The bench never fakes it. It prints a list, and puts the list under the sheet. Anything else a reader must know to judge the pictures goes in `notes`, a list in `look.json` that is printed as written, above the list. [`stage.rs`](src/stage.rs) is the only file that decides what to ask the engine for. When the engine learns something, ask for it there and delete its line from `not_drawn`.
 
 ## Tests
 
