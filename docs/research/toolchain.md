@@ -8,7 +8,7 @@
 
 The reason is the look. The owner compared our renders and prefers Blender's, even though it is slower. It is also the only tool here that did every job: rounded earth, real straw, painted surfaces, unwrapping, baking, a rig, a retargeted walk and face shapes.
 
-- **Sculta is not used**, and is being removed from the owner's machines. Our script for the ship's gun is now [`cannon.py`](../../art/blender/cannon.py), in Blender.
+- **Sculta is not used on this game.** Our script for the ship's gun is now [`cannon.py`](../../art/blender/cannon.py), in Blender.
 - **vork is not used for this game**, for stills or for video.
 - **A Rust port of a finished design is not planned.** Ask the owner before proposing one.
 

@@ -9,7 +9,7 @@ What we found when we checked whether two outside 3D programs are safe to use. R
 | Tool | What it does | Version reviewed | Now |
 | --- | --- | --- | --- |
 | [Sculta](https://github.com/wrong-nebula/sculta) | Models parts from a script. A command and an MCP server. | 0.6.0 | **Not used.** What we checked is kept below as a record |
-| [vork](https://github.com/voyager-so/vork) | Renders stills and video from a scene file on the GPU | 0.9.7 | **Not used on this game.** Its sandbox stays here for the owner's other work |
+| [vork](https://github.com/voyager-so/vork) | Renders stills and video from a scene file on the GPU | 0.9.7 | **Not used on this game.** Its sandbox stays here for other work |
 
 We found no sign of harmful behaviour in either.
 
@@ -119,7 +119,7 @@ Both licences changed in December 2026. If we ever want to ship either tool's co
 
 Review Sculta again only if the owner decides to use it.
 
-Review vork again, for the owner's other work, when:
+Review vork again, for other work, when:
 
 - we want any other version. vork 0.9.8 came out on the day of this review and is not covered;
 - the project publishes a security advisory, or changes its owner, licence or way of releasing;
