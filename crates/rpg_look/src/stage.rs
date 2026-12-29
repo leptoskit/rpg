@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use leptoskit_game::glam::Vec3;
 use leptoskit_game::leptoskit_3d::{Asset, Backdrop, PostProcessConfig, ShadowConfig, ToneMapper};
-use leptoskit_game::{Camera3d, DirectionalLight3d, Mesh3d, Render3dSettings, Transform3d, World};
+use leptoskit_game::{Camera3d, DirectionalLight3d, Mesh3d, PointLight3d, Render3dSettings, Transform3d, World};
 
 use crate::look::{Camera, Look};
 
@@ -17,6 +17,9 @@ use crate::look::{Camera, Look};
 /// the engine's units, with `ambient` at 1. Integrated from `radiance` in
 /// `leptoskit_3d/src/environment.rs`.
 const STUDIO_ON_LEVEL_GROUND: f32 = 2.575;
+
+/// What one of Blender's units of sun strength is worth, by `docs/engine-steps.md`.
+const LUX: f32 = 2170.0;
 
 /// Middle grey, linear. It stands where the sky should be, and is meant to look
 /// like nothing at all.
@@ -47,11 +50,23 @@ pub(crate) fn load(look: &Look) -> Result<Arc<Asset>, String> {
 /// The scene as the game would hold it, with one camera.
 pub(crate) fn world(look: &Look, asset: Arc<Asset>, camera: &Camera, switches: Switches) -> Result<World, String> {
     let mut world = World::new();
+    fill(&mut world, look, asset, camera, switches)?;
+    Ok(world)
+}
+
+/// Puts the scene in a world that is there already.
+pub(crate) fn fill(
+    world: &mut World,
+    look: &Look,
+    asset: Arc<Asset>,
+    camera: &Camera,
+    switches: Switches,
+) -> Result<(), String> {
     world.insert(settings(look, switches)?);
     let _ = world.spawn((sun(look),));
     let _ = world.spawn((Transform3d::IDENTITY, Mesh3d::new(asset)));
     let _ = world.spawn(eye(camera));
-    Ok(world)
+    Ok(())
 }
 
 pub(crate) fn settings(look: &Look, switches: Switches) -> Result<Render3dSettings, String> {
@@ -99,10 +114,16 @@ pub(crate) fn eye(camera: &Camera) -> (Transform3d, Camera3d) {
     )
 }
 
+/// A lamp too dim to see, to keep the engine's lamp pass running.
+pub(crate) const fn dim_lamp() -> PointLight3d {
+    PointLight3d { color: [1.0; 3], intensity: 1e-3, range: 1.0 }
+}
+
 /// How the numbers in `look.json` became the engine's.
 pub(crate) fn conversions(look: &Look) -> Vec<String> {
     let (file, sun) = (&look.file, sun(look));
     let height = (-sun.direction[1]).asin();
+    let lux = Vec3::from(sun.color) * sun.intensity * LUX;
     vec![
         format!(
             "Sun: power_cycles {} W/m² is engine intensity {}, one to one. Both are light on a surface facing the \
@@ -118,6 +139,15 @@ pub(crate) fn conversions(look: &Look) -> Vec<String> {
             height.sin() * 100.0,
         ),
         format!("Exposure: {:+} EV is a factor of {:.3}.", file.exposure_ev, file.exposure_ev.exp2()),
+        format!(
+            "In lux, for the engine's coming sky: sun_illuminance [{:.0}, {:.0}, {:.0}], sun_radius {:.4}, ev100 {:.2}. \
+             One of Blender's units is {LUX} lux. This picture does not use them.",
+            lux.x,
+            lux.y,
+            lux.z,
+            file.sun.angle_degrees.to_radians() / 2.0,
+            (LUX / 1.2).log2() - file.exposure_ev,
+        ),
         format!(
             "Curve: the engine's own {}. Blender's is a separate fit, and adds the look “{}”, which the engine \
              does not have.",
@@ -180,14 +210,14 @@ pub(crate) fn name(path: &Path) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use leptoskit_game::GameRenderer3d;
     use leptoskit_game::leptoskit_3d::ProceduralMaterial;
 
     use super::*;
 
     /// The Landing's light, with a card in place of its model.
-    const LIGHT: &str = r#"{
+    pub(crate) const LIGHT: &str = r#"{
         "model": "", "cameras": { "card": {
             "eye": [0, 0, 0], "target": [0, 0, -1], "fov_degrees": 20, "target_image": "target_", "cycles_image": "cycles_"
         } },

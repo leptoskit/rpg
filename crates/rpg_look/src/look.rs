@@ -3,9 +3,9 @@
 //! A scene is a folder with that file in it. Another scene, or another camera,
 //! is another file or another entry, and no code.
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use indexmap::IndexMap;
 use leptoskit_game::glam::Vec3;
 use serde::Deserialize;
 
@@ -23,7 +23,7 @@ pub(crate) struct Look {
 #[derive(Debug, Deserialize)]
 pub(crate) struct LookFile {
     pub(crate) model: PathBuf,
-    pub(crate) cameras: BTreeMap<String, Camera>,
+    pub(crate) cameras: IndexMap<String, Camera>,
     pub(crate) sun: Sun,
     pub(crate) sky: Sky,
     /// Stops over the scene as lit.
@@ -37,7 +37,7 @@ pub(crate) struct LookFile {
     pub(crate) not_in_export: Vec<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub(crate) struct Camera {
     pub(crate) eye: [f32; 3],
     pub(crate) target: [f32; 3],

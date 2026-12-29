@@ -3,8 +3,10 @@
 
 mod label;
 mod look;
+mod open;
 mod shot;
 mod stage;
+mod time;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -60,6 +62,34 @@ enum Command {
         #[arg(long)]
         out: Option<PathBuf>,
     },
+    /// Time the frame and its passes on the GPU.
+    Time {
+        #[command(flatten)]
+        scene: Scene,
+        /// A camera in look.json.
+        #[arg(long, default_value = "wide")]
+        camera: String,
+        /// A size to time, and you can give several. 1707x960 and 1280x720 are always timed too.
+        #[arg(long, default_value = "2560x1440")]
+        size: Vec<Size>,
+        /// Also time it with this turned off, in turns, to see what it costs.
+        #[arg(long, value_enum)]
+        without: Option<time::Part>,
+        /// How long to measure for, in all.
+        #[arg(long, default_value_t = 36)]
+        seconds: u64,
+    },
+    /// Fly around the scene in a window.
+    Open {
+        #[command(flatten)]
+        scene: Scene,
+        /// The camera in look.json to start at.
+        #[arg(long, default_value = "wide")]
+        camera: String,
+        /// The window's size, in points.
+        #[arg(long, default_value = "1280x720")]
+        size: Size,
+    },
 }
 
 #[derive(Args)]
@@ -103,6 +133,12 @@ struct Size {
     height: u32,
 }
 
+impl std::fmt::Display for Size {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{}×{}", self.width, self.height)
+    }
+}
+
 impl FromStr for Size {
     type Err = String;
 
@@ -132,5 +168,9 @@ fn run(command: Command) -> Result<(), String> {
             let out = out.unwrap_or_else(|| look.folder.clone());
             shot::sheet(&look, camera.as_deref(), round.as_deref(), size, &before, &out)
         }
+        Command::Time { scene, camera, size, without, seconds } => {
+            time::time(&scene.read()?, &camera, &size, without, seconds)
+        }
+        Command::Open { scene, camera, size } => open::open(scene.read()?, &camera, size),
     }
 }

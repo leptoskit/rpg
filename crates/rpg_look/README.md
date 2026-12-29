@@ -9,6 +9,8 @@ alias rpg-look="$PWD/target/release/rpg-look"
 
 rpg-look shot landing --camera wide --size 1920x1080 --out out/engine_wide.png
 rpg-look sheet landing --round 03 --before out/art/landing-real/engine_02_wide.png
+rpg-look time landing --size 2560x1440 --without shadows
+rpg-look open landing
 ```
 
 `shot` writes the same bytes every time. Add `--plain` to leave the label off when you compare pixels.
@@ -16,6 +18,19 @@ rpg-look sheet landing --round 03 --before out/art/landing-real/engine_02_wide.p
 `sheet` writes `engine_03_wide.png` and `engine_03_wide_sheet.png` for each camera, into the scene's folder or `--out`. An older picture is taken to be from the `wide` camera unless you say `--before waterline=engine_02_waterline.png`. Under the pictures are the export that was drawn, how the light was converted, and what is missing.
 
 A picture's name starts with `target_`, `cycles_` or `engine_`, for what made it. Other names are refused.
+
+`open` flies around the scene in a window. The keys are on the screen. `V` prints where you are as a camera you can paste into `look.json`.
+
+## Time
+
+`time` draws off screen for 36 seconds and gives the GPU's time for the frame and for each pass, in the export as it is now. It always times 1707×960 and 1280×720 as well as the sizes you ask for. `--without shadows` or `--without post` takes turns with and without that, and gives the difference.
+
+Other programs share the GPU, and it changes speed to save power. So a fixed piece of work, the ruler, runs after every frame. The tool finds the speed the GPU ran at most, and drops each frame whose ruler was more than 5% off it on either side. Then it says whether to trust the result.
+
+- Two runs compare only if their rulers agree. To compare two engines, run each a few times, in turns.
+- A pass counts from its first vertex to its last pixel, waits included. For what a thing really costs, use `--without`.
+- One dim lamp stands in the scene, because the engine skips its lamp pass when there is none.
+- The engine reports the camera's triangles, and not the shadow passes'.
 
 ## Use your own engine
 
@@ -48,4 +63,4 @@ The bench never fakes it. It prints a list, and puts the list under the sheet. [
 mbx test --release
 ```
 
-One test draws white cards and checks that the sun and the sky give them the light `look.json` asks for. It is skipped where there is no GPU. The others need none. `--release` saves building the engine twice.
+Two tests need a GPU, and are skipped without one. The first draws white cards and checks that the sun and the sky give them the light `look.json` asks for. The second checks that `time` draws the same picture as `shot`. `--release` saves building the engine twice.
