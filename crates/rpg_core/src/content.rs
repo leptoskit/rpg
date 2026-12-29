@@ -9,14 +9,16 @@ mod reading;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-use self::reading::{QuestFile, read, read_beats, read_conditions, read_place, read_verbs};
+use self::reading::{QuestFile, read, read_beats, read_changes, read_conditions, read_place, read_verbs};
 use crate::action::COMPASS;
+use crate::change::Change;
+use crate::condition::Test;
 use crate::geometry::Shape;
 use crate::scene::{Beat, Hold, Line, Scene};
 use crate::verb::Verb;
-use crate::{HERO, Pace, State, Vec3};
+use crate::{HERO, Pace, State, TICKS_PER_SECOND, TimeOfDay, Vec3};
 
 /// Something wrong with a content or scenario file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -88,6 +90,8 @@ pub struct Content {
     pub(crate) scenes: Vec<Scene>,
     /// Everything that can be done to anything, in the order it is offered.
     pub(crate) verbs: Vec<Verb>,
+    /// Everything that time does to anything.
+    pub(crate) changes: Vec<Change>,
 }
 
 /// One member of the cast.
@@ -136,6 +140,8 @@ pub struct Place {
     pub name: String,
     /// Metres east to west, and south to north.
     pub size: [f64; 2],
+    /// What the tide does in each light. The light is the story's clock.
+    pub tide: BTreeMap<TimeOfDay, String>,
     /// Named points, landmarks included.
     pub spots: BTreeMap<String, Spot>,
     /// Lines of spots.
@@ -207,6 +213,25 @@ pub struct Patch {
     pub leaves: Vec<Vec3>,
 }
 
+/// One thing that can be done, for whoever has to animate it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Doing<'a> {
+    /// The verb's id.
+    pub id: &'a str,
+    /// The word that an [`crate::Event`] calls it by.
+    pub verb: &'a str,
+    /// Everything it can be done to.
+    pub on: Vec<&'a str>,
+    /// The words by the button.
+    pub prompt: &'a str,
+    /// What his hands do, or his feet.
+    pub hands: &'a str,
+    /// How long the button has to stay down.
+    pub hold_seconds: f64,
+    /// How it goes when somebody copies him.
+    pub copied: Option<&'a str>,
+}
+
 /// Something solid.
 #[derive(Clone, Debug)]
 pub struct Obstacle {
@@ -256,8 +281,9 @@ impl Content {
                 Some("places") => {
                     if let Some(entry) = read(file, text, &mut problems) {
                         let mut report = Report { file, problems: &mut problems };
-                        let (place, verbs) = read_place(entry, &mut report);
+                        let (place, verbs, changes) = read_place(entry, &mut report);
                         content.verbs.extend(read_verbs(verbs, &mut report));
+                        content.changes.extend(read_changes(changes, &mut report));
                         content.places.insert(name.to_owned(), place);
                     }
                 }
@@ -285,7 +311,7 @@ impl Content {
     }
 
     fn add_quest(&mut self, entry: QuestFile, report: &mut Report<'_>) {
-        let QuestFile { quest, flags, verbs, scenes } = entry;
+        let QuestFile { quest, flags, verbs, changes, scenes } = entry;
 
         if self.quests.contains_key(&quest.id) {
             report.add(&quest.id, "another file already has a quest with this id");
@@ -306,6 +332,7 @@ impl Content {
         }
 
         self.verbs.extend(read_verbs(verbs, report));
+        self.changes.extend(read_changes(changes, report));
         self.quests.insert(quest.id, Quest { title: quest.title, steps: quest.steps });
         self.flags.extend(flags);
     }
@@ -373,8 +400,15 @@ impl Content {
         }
 
         for verb in &self.verbs {
-            unique(&verb.file, &verb.id, problems);
+            if verb.nth == 0 {
+                unique(&verb.file, &verb.id, problems);
+            }
+
             self.check_verb(verb, &mut Report { file: &verb.file, problems });
+        }
+
+        for change in &self.changes {
+            self.check_change(change, &mut Report { file: &change.file, problems });
         }
 
         if !self.cast.contains_key(HERO) {
@@ -406,14 +440,83 @@ impl Content {
             }
         }
 
-        if verb.then.iter().any(|beat| beat.id().is_some() || matches!(beat, Beat::Holds(_))) {
-            report.add(
-                &verb.id,
-                "`then` is for beats that happen at once. Let a scene wait for them, and do the talking",
-            );
+        let copied = verb.copied.as_ref();
+        let sends = verb.sends + copied.map_or(0.0, |copied| copied.sends);
+
+        if (sends > 0.0 || verb.verb == "carry") && !self.is_loose(&verb.on) {
+            report.add(&verb.id, format!("\"{}\" has to be `loose` before it can be moved", verb.on));
         }
 
-        self.check_beats(&verb.id, &verb.then, report);
+        // She is four. Nothing she does can move the story on.
+        if copied.is_some_and(|copied| copied.then.iter().any(|beat| matches!(beat, Beat::Quest { .. }))) {
+            report.add(&verb.id, "only the boy can move a quest on, so it can't be under `copied`");
+        }
+
+        self.check_at_once(&verb.id, &verb.then, report);
+        self.check_at_once(&verb.id, copied.map_or(&[], |copied| &copied.then), report);
+    }
+
+    fn check_change(&self, change: &Change, report: &mut Report<'_>) {
+        for how in &change.from {
+            report.check(&change.on, self.check_how(&change.on, how));
+        }
+
+        for condition in &change.when {
+            report.check(&change.on, condition.check(self));
+        }
+
+        self.check_at_once(&change.on, &change.then, report);
+    }
+
+    /// Checks the beats of a `then`, which have no time to take.
+    fn check_at_once(&self, at: &str, then: &[Beat], report: &mut Report<'_>) {
+        if then.iter().any(|beat| beat.id().is_some() || matches!(beat, Beat::Holds(_))) {
+            report.add(at, "`then` is for beats that happen at once. Let a scene wait for them, and do the talking");
+        }
+
+        self.check_beats(at, then, report);
+    }
+
+    /// The verbs that nobody and nothing will ever know about. That is no
+    /// mistake, but it is a pity.
+    #[must_use]
+    pub fn unnoticed(&self) -> Vec<&str> {
+        let mut ids: Vec<&str> =
+            self.verbs.iter().filter(|verb| !self.is_noticed(verb)).map(|verb| verb.id.as_str()).collect();
+        ids.dedup();
+
+        ids
+    }
+
+    /// Whether he will ever hear of it again. It moves the story on, or puts
+    /// something in his hands, or else a scene, another verb or time asks about
+    /// it.
+    fn is_noticed(&self, verb: &Verb) -> bool {
+        let copied = verb.copied.as_ref().and_then(|copied| copied.becomes.as_deref());
+        let leaves = [verb.becomes.as_deref(), verb.meanwhile.as_deref(), copied];
+        let is_left_like = |how: &str| leaves.contains(&Some(how));
+        let matters =
+            |beat: &Beat| matches!(beat, Beat::Quest { .. } | Beat::Give(_) | Beat::Take(_) | Beat::Startle(_));
+
+        let waits = self.scenes.iter().flat_map(|scene| &scene.beats).filter_map(|beat| match beat {
+            Beat::Wait(wait) => Some(wait.until.iter().chain(wait.nudge.iter().flat_map(|nudge| &nudge.when))),
+            _ => None,
+        });
+        let mut asked = (self.scenes.iter().map(|scene| &scene.when))
+            .chain(self.verbs.iter().filter(|other| other.id != verb.id).map(|verb| &verb.when))
+            .chain(self.changes.iter().map(|change| &change.when))
+            .flatten()
+            .chain(waits.flatten());
+
+        verb.then.iter().any(matters)
+            || ["take", "carry"].contains(&verb.verb.as_str())
+            || self.changes.iter().any(|change| change.on == verb.on && change.from.iter().any(|how| is_left_like(how)))
+            || asked.any(|condition| match condition.question() {
+                (Test::Did { verb: id, .. }, _) => *id == verb.id,
+                // "Is it still as it was?" is a way of asking, too.
+                (Test::Is { what, how }, is_not) => *what == verb.on && (is_left_like(how) || is_not),
+                _ => false,
+            })
     }
 
     /// Checks everything a list of beats mentions. `at` is the scene or the verb
@@ -436,6 +539,7 @@ impl Content {
                 Beat::Remember(flag) => report.check(at, self.check_flag(flag)),
                 Beat::Give(item) | Beat::Take(item) => report.check(at, self.check_item(item)),
                 Beat::Becomes { on, .. } => report.check(at, self.check_findable(on)),
+                Beat::Startle(plant) => report.check(at, self.check_plant(plant)),
                 Beat::Hear { from: place, .. } | Beat::See { at: place, .. } => {
                     report.check(at, self.check_findable(place));
                 }
@@ -479,17 +583,28 @@ impl Content {
 
         let at_first = self.places.values().filter_map(|place| place.things.get(id)?.state.as_deref());
         let beats = self.scenes.iter().flat_map(|scene| &scene.beats);
+        let copied = self.verbs.iter().filter_map(|verb| verb.copied.as_ref());
         let beats = beats.chain(self.verbs.iter().flat_map(|verb| &verb.then));
+        let beats = beats.chain(copied.flat_map(|copied| &copied.then));
+        let beats = beats.chain(self.changes.iter().flat_map(|change| &change.then));
         let by_a_beat = beats.filter_map(|beat| match beat {
-            Beat::Becomes { on, is } if on == id => Some(is.as_str()),
+            Beat::Becomes { on, is, .. } if on == id => Some(is.as_str()),
             _ => None,
         });
         let on_it = self.verbs.iter().filter(|verb| verb.on == id);
-        let by_a_verb = on_it.flat_map(|verb| [&verb.meanwhile, &verb.becomes]).filter_map(Option::as_deref);
+        let by_a_verb = on_it.flat_map(|verb| {
+            [&verb.meanwhile, &verb.becomes].into_iter().chain(verb.copied.as_ref().map(|copied| &copied.becomes))
+        });
+        let by_time = self.changes.iter().filter(|change| change.on == id).map(|change| change.becomes.as_str());
 
-        exists(at_first.chain(by_a_beat).chain(by_a_verb).any(|known| known == how), || {
-            format!("\"{id}\" is never \"{how}\"")
-        })
+        exists(
+            at_first
+                .chain(by_a_beat)
+                .chain(by_a_verb.filter_map(Option::as_deref))
+                .chain(by_time)
+                .any(|known| known == how),
+            || format!("\"{id}\" is never \"{how}\""),
+        )
     }
 
     pub(crate) fn check_person(&self, id: &str) -> Result<(), String> {
@@ -498,6 +613,25 @@ impl Content {
 
     pub(crate) fn check_item(&self, id: &str) -> Result<(), String> {
         exists(self.items.contains_key(id), || format!("nothing in items.toml is called \"{id}\""))
+    }
+
+    /// Something that can be in somebody's hands.
+    pub(crate) fn check_holdable(&self, id: &str) -> Result<(), String> {
+        if self.is_loose(id) { Ok(()) } else { self.check_item(id) }
+    }
+
+    fn is_loose(&self, id: &str) -> bool {
+        self.places.values().any(|place| place.things.get(id).is_some_and(|thing| thing.loose))
+    }
+
+    pub(crate) fn check_verb_id(&self, id: &str) -> Result<(), String> {
+        exists(self.verb(id, None).is_some(), || format!("there is no verb called \"{id}\""))
+    }
+
+    pub(crate) fn check_tide(&self, tide: &str) -> Result<(), String> {
+        exists(self.places.values().any(|place| place.tide.values().any(|known| known == tide)), || {
+            format!("the tide is never \"{tide}\"")
+        })
     }
 
     pub(crate) fn check_flag(&self, id: &str) -> Result<(), String> {
@@ -553,8 +687,27 @@ impl Content {
         self.scenes.iter().find(|scene| scene.id == id)
     }
 
-    pub(crate) fn verb(&self, id: &str) -> Option<&Verb> {
-        self.verbs.iter().find(|verb| verb.id == id)
+    /// Everything that can be done, once each, for whoever animates it.
+    #[must_use]
+    pub fn doings(&self) -> Vec<Doing<'_>> {
+        let one_each = self.verbs.iter().filter(|verb| verb.nth == 0);
+
+        one_each
+            .map(|verb| Doing {
+                id: &verb.id,
+                verb: &verb.verb,
+                on: self.verbs.iter().filter(|other| other.id == verb.id).map(|verb| verb.on.as_str()).collect(),
+                prompt: &verb.prompt,
+                hands: &verb.hands,
+                hold_seconds: f64::from(verb.ticks) / f64::from(TICKS_PER_SECOND),
+                copied: verb.copied.as_ref().map(|copied| copied.hands.as_str()),
+            })
+            .collect()
+    }
+
+    /// The verb with this id, done to this. Without the thing, any of them.
+    pub(crate) fn verb(&self, id: &str, on: Option<&str>) -> Option<&Verb> {
+        self.verbs.iter().find(|verb| verb.id == id && on.is_none_or(|on| on == verb.on))
     }
 
     /// The map a state is on.

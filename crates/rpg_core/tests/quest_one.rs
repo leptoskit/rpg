@@ -98,7 +98,7 @@ fn sprint_to_the_spring(content: &Content, seed: u64) -> Scenario {
     game
 }
 
-/// Presses the button on every tick until he has a leaf. Whatever he did on the
+/// Reaches for a leaf on every tick until he has one. Whatever he did on the
 /// way, the goat must have been through first.
 fn grab_the_first_leaf(game: &mut Scenario, content: &Content, how: &str) {
     for _ in 0..rpg_core::ticks(60.0) {
@@ -106,7 +106,7 @@ fn grab_the_first_leaf(game: &mut Scenario, content: &Content, how: &str) {
             break;
         }
 
-        act(game, content, "use");
+        act(game, content, "use take");
     }
 
     assert!(is(game, content, "has hero shy_leaf"), "{how}: he never got one");

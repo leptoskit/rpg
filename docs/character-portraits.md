@@ -221,6 +221,33 @@ with the projected change of each pixel per unit of each sculpt or
 camera control. Penalise large changes, particularly depth. Render and
 measure again after fitting. Keep the separate eye and bite checks.
 
+### Checking a full profile
+
+Use the warm neutral guides created by the [projection step](#projecting-skin-from-an-invented-turnaround).
+The profile mode runs without a detector. In a copy of
+[Dad's trace](../art/blender/people/dad_fit.toml), set the crop dimensions,
+the direction he faces and the forehead-to-chin height in pixels at this
+scale. Trace each visible arc of the target as a sequence of increasing
+image rows and x positions, measured from the top left. Keep gaps where a
+moustache or beard obscures the skin. Freeze the trace before fitting.
+
+```sh
+people=art/blender/people
+guide=out/art/dad-real/projection
+python "$people/face_match.py" profile "$people/dad_fit.toml" "$guide/cycles_side_guide.png"
+python "$people/face_match.py" turnaround "$people/dad_fit.toml" "$guide"
+```
+
+The first command compares each arc against the outer edge of the
+registration material on its neutral background. It reports both the
+render and reference coordinates at the largest miss. The second also
+reads the first 478 pairs in each dense warp and the visible face and neck
+edges from the front and three-quarter crops. A hidden right boundary
+uses `-1` for the entire span. Both modes measure nearest points in both
+directions. Do not use a finished portrait for this check. Hair changes the
+silhouette. Inspect raking clay separately for sunken cheeks, a flat chin
+or a pointed lip, even when the measurements pass.
+
 ### Repeating the boy's laugh check
 
 Crop the laughing target to 516 × 619 at (405, 0) and resize it to

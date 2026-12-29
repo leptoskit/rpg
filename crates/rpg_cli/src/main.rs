@@ -46,7 +46,8 @@ struct Cli {
 enum Command {
     /// List the scenarios that come with the game.
     List,
-    /// Check the content, and every scenario or the ones you name.
+    /// Check the content, and every scenario or the ones you name. With no
+    /// names, also play the story, and look for a stretch with nothing to do.
     Check {
         /// Scenario names, or files.
         scenarios: Vec<String>,
@@ -138,6 +139,8 @@ enum Command {
         /// The game, or a scenario's name.
         file: String,
     },
+    /// List everything that can be done, and what the hands do, for animators.
+    Verbs,
     /// Let the automatic player finish the story so far.
     Autoplay {
         /// The scenario or saved game to finish.
@@ -150,8 +153,12 @@ enum Command {
         /// Run everywhere, let go of the button too soon, and notice nothing.
         #[arg(long)]
         hasty: bool,
-        /// Pick every option there is, both ways, and name any line nobody ever says.
-        #[arg(long, conflicts_with_all = ["pick", "hasty", "out"])]
+        /// Touch everything on the way, once.
+        #[arg(long, conflicts_with = "hasty")]
+        curious: bool,
+        /// Pick every option there is, in every style. Name any line that nobody
+        /// ever says, and anything that nobody ever does.
+        #[arg(long, conflicts_with_all = ["pick", "hasty", "curious", "out"])]
         all: bool,
         /// Keep the result as a saved game.
         #[arg(long, value_name = "FILE")]

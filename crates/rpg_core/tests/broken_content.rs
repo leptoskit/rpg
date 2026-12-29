@@ -127,6 +127,48 @@ fn a_mistake_names_the_file_the_id_and_the_problem() {
             r#"there is no person, place or thing called "mark_with_eyes""#,
         ),
         (
+            SECOND,
+            r#""not is open_water still""#,
+            r#""did hero kick_a_pot 2""#,
+            r#"quests/q2_the_goat_on_the_roof.toml: q2_dad_says_lower: there is no verb called "kick_a_pot""#,
+        ),
+        (
+            VILLAGE,
+            r#"when = ["tide falling"]"#,
+            r#"when = ["tide leaving"]"#,
+            r#"places/village.toml: efiongs_canoe: the tide is never "leaving""#,
+        ),
+        (
+            VILLAGE,
+            r#"from = ["scuffed", "scuffed_twice"]"#,
+            r#"from = ["scruffy"]"#,
+            r#"places/village.toml: nkoyo_clay: "nkoyo_clay" is never "scruffy""#,
+        ),
+        (
+            VILLAGE,
+            r#"on = ["shed_pod", "bend_pod", "home_pod"]"#,
+            r#"on = ["shed_pod", "hollow_root"]"#,
+            r#"places/village.toml: kick_a_pod: "hollow_root" has to be `loose` before it can be moved"#,
+        ),
+        (
+            VILLAGE,
+            r#"hands = "She throws nothing at all, very hard, and then waves to the bird.""#,
+            r#"then = [{ quest = "q2", step = "done" }]"#,
+            "places/village.toml: throw_at_the_kingfisher: `copied` needs `hands`. Say how it goes when she does it",
+        ),
+        (
+            VILLAGE,
+            r#"hands = "She throws nothing at all, very hard, and then waves to the bird.""#,
+            "hands = \"She waves.\"\nthen = [{ quest = \"q2\", step = \"done\" }]",
+            "places/village.toml: throw_at_the_kingfisher: only the boy can move a quest on, so it can't be under `copied`",
+        ),
+        (
+            VILLAGE,
+            r#"then = [{ set = "hen_on_the_roof" }]"#,
+            r#"then = [{ line = "Q9-010", who = "mum", says = "Again?" }]"#,
+            "places/village.toml: brown_hen: `then` is for beats that happen at once",
+        ),
+        (
             VILLAGE,
             "box = [94, 120, 106, 128]",
             "box = [106, 120, 94, 128]",

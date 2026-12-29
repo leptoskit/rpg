@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Changed, Going, HERO, Heading, Pace, Pressing, Vec3};
+use crate::{Changed, Copying, Going, HERO, Heading, Pace, Pressing, Vec3};
 
 /// The whole world at one tick.
 ///
@@ -46,10 +46,13 @@ pub struct State {
     /// What the button is being held down on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pressing: Option<Pressing>,
+    /// Who is about to do what he just did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copying: Option<Copying>,
 }
 
 /// The six kinds of light in the story's day.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[expect(missing_docs, reason = "the names are the table in docs/story/world.md")]
 pub enum TimeOfDay {
@@ -89,9 +92,12 @@ pub struct Character {
     /// The spot an animal wanders around when it has no order.
     #[serde(default)]
     pub grazes_at: Option<String>,
-    /// What they are sitting on, until they next set off.
+    /// What they are sitting or standing on, until they next set off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sits_on: Option<String>,
+    /// How often they have done each verb, by its id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub did: BTreeMap<String, u32>,
 }
 
 fn south() -> Vec3 {
@@ -214,6 +220,7 @@ impl Character {
             order: None,
             grazes_at: None,
             sits_on: None,
+            did: BTreeMap::new(),
         }
     }
 

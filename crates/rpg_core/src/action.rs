@@ -165,6 +165,8 @@ pub enum Action {
     Hold(Option<String>),
     /// Let it up again.
     Release,
+    /// Put down what he picked up.
+    Put,
     /// Light up another line of a list. `use` then picks it.
     Choose(Highlight),
     /// Not the player: the engine says where something it was rolling or
@@ -194,7 +196,7 @@ pub enum Highlight {
 
 impl Action {
     /// What can be typed, for help and for error messages.
-    pub const HELP: &str = "walk <where> | run <where> | stop | look <where> | use [verb] | hold [verb] | release | \
+    pub const HELP: &str = "walk <where> | run <where> | stop | look <where> | use [verb] | hold [verb] | release | put down | \
         choose up|down|<number> | next | rest <thing> <x,y>";
 }
 
@@ -217,6 +219,7 @@ impl FromStr for Action {
             ("hold", []) => Ok(Self::Hold(None)),
             ("hold", [verb]) => Ok(Self::Hold(Some((*verb).to_owned()))),
             ("release", []) => Ok(Self::Release),
+            ("put", ["down"] | []) => Ok(Self::Put),
             ("choose", ["up"]) => Ok(Self::Choose(Highlight::Up)),
             ("choose", ["down"]) => Ok(Self::Choose(Highlight::Down)),
             ("choose", [number]) => {
@@ -242,6 +245,7 @@ impl fmt::Display for Action {
             Self::Hold(None) => f.write_str("hold"),
             Self::Hold(Some(verb)) => write!(f, "hold {verb}"),
             Self::Release => f.write_str("release"),
+            Self::Put => f.write_str("put down"),
             Self::Choose(Highlight::Up) => f.write_str("choose up"),
             Self::Choose(Highlight::Down) => f.write_str("choose down"),
             Self::Choose(Highlight::Number(number)) => write!(f, "choose {number}"),
