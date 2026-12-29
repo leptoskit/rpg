@@ -249,23 +249,34 @@ def beard(sc, o, X):
     )
 
 
-def brows(sc, o, X):
+def brows(sc, o, X, density=1.0):
     import materials
 
     rng = np.random.default_rng(18)
     bvh = BVHTree.FromObject(o, bpy.context.evaluated_depsgraph_get())
-    hm = materials.hairmat()
+    hm = materials.hairmat() if density == 1 else materials.hairmat(0.68)
     # brows: short, nearly flat, sweeping out
     out = []
     for idx, s in ((range(17, 22), -1), (range(26, 21, -1), 1)):
         ln = X[list(idx)]
-        m = 825
-        t = np.r_[rng.beta(1.25, 1.1, 760), rng.uniform(0.70, 1, 65)] * 3.999
+        m = round(825 * density)
+        t = (
+            np.r_[
+                rng.beta(1.25, 1.1, round(760 * density)),
+                rng.uniform(0.70, 1, m - round(760 * density)),
+            ]
+            * 3.999
+        )
         i = t.astype(int)
         f = (t - i)[:, None]
         c = ln[i] * (1 - f) + ln[np.minimum(i + 1, 4)] * f
         u = t / 4  # 0 tail, 1 at the nose
-        wd = 0.0046 * np.clip(u * 3.2, 0.22, 1) * np.where(u > 0.85, 0.92, 1)
+        wd = (
+            0.0046
+            * (0.72 + 0.28 * density)
+            * np.clip(u * 3.2, 0.22, 1)
+            * np.where(u > 0.85, 0.92, 1)
+        )
         c = (
             c
             + np.c_[
