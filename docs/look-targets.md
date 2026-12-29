@@ -2,15 +2,15 @@
 
 **The art lead accepted 01–09, including both expressions in 04 and both turnarounds. The owner has yet to confirm them.** These are generated pictures of fictional people. Nobody is modelled on a real person.
 
-Open `targets-sheet.png` and `versus-sheet.png` beside `target_*.png` in the local `out/art/targets/` pack. The comparison uses earlier studies from different cameras. For the [two gates](art-direction.md#draw-the-target-then-match-it), lock camera and exposure. Compare 01 with Cycles, then Cycles with the engine.
+Open `targets-sheet.png` and `versus-sheet.png` beside `target_*.png` in the local `out/art/targets/` pack. The comparison uses earlier studies from different cameras. For the [two gates](art-direction.md#draw-the-target-then-match-it), lock camera and exposure. Compare 01 with Cycles, then Cycles with the engine. Every picture from Blender and from the engine goes through [one curve](engine-steps.md#one-curve-for-every-picture).
 
 ## Camera and light
 
-**All settings are guesses**, including surface and density values. Use 16:9 and full-frame equivalent lenses. Ratios compare sky and direct sun illuminance outdoors. Measure shadow depth in stops on matching matte patches before tone mapping, including cover and bounce.
+**All settings are guesses**, including surface and density values. Use 16:9 and full-frame equivalent lenses. Ratios compare sky and direct sun illuminance outdoors. The Landing's sun is measured from the picture: its disc stands about 80 of 540 pixels above the far waterline, which lies 1–2° below the true horizon. A place's own `look.json` replaces its row here once it is modelled. Measure shadow depth in stops on matching matte patches before tone mapping, including cover and bounce.
 
 | Target | Height / lens | Sun height and colour | Sky to sun | Shadow |
 | --- | --- | --- | --- | --- |
-| 01 Landing | 1.45 m / 28 mm | 8°, warm 3,800 K | 1:5 | 2–3 |
+| 01 Landing | 1.45 m / 28 mm | 5°, warm 3,800 K | 1:5 | 2–3 |
 | 02 Waterline | 1.20 m / 35 mm, down 55° | Same as 01 | 1:5 | 3 under hull |
 | 03 Square | 1.55 m / 28 mm | 58°, hard 5,500 K | 1:5 | 2–3 |
 | 04 Boy and laugh | 1.15 m / 50 mm | 60°, 5,500 K behind eave | 1:5 | 1 across face |
@@ -40,4 +40,4 @@ Use perceptual roughness from 0 to 1. Start at 512 texels per metre on buildings
 
 These 8-bit sRGB references cannot prove HDR. In 05, 06, 08 and 09, 2.1–3.8% of pixels fall below L* 5. Keep the [daylight limit](art-direction.md#rules-to-check-against-a-screenshot) of 2% when matching them.
 
-At [2560×1440 and 60 fps on M2 Max](plan.md#targets), allow 16.7 ms per frame and aim for 12 ms on the GPU. This is a budget, unmeasured here. Our engine is unlikely to sustain full dynamic path tracing, strand shadows on every head and simulated water around every hull together. Start with baked bounce, nearby contact shadows, masked foliage, hair cards, a reflected creek plane and local ripple normals. Keep lighting in linear floating point. On an HDR display verify that water glints rise above diffuse white while weave and shaded faces stay legible. Time the walk from path to shelter.
+At [2560×1440 and 60 fps on M2 Max](plan.md#targets), allow 16.7 ms per frame and aim for 14 ms on the GPU. This is a budget, unmeasured here. Our engine is unlikely to sustain full dynamic path tracing, strand shadows on every head and simulated water around every hull together. Start with baked bounce, nearby contact shadows, masked foliage, hair cards, a reflected creek plane and local ripple normals. Keep lighting in linear floating point. On an HDR display verify that water glints rise above diffuse white while weave and shaded faces stay legible. Time the walk from path to shelter.
