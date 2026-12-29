@@ -236,7 +236,7 @@ broad sky light to check the brows.
 The standing wrap starts as a flat 154 × 91 cm cut of 200 g/m² cotton.
 The 1 cm grid overlaps on the left front and settles around the body
 for 2.5 seconds at 60 Hz. The upper 6 cm hold the simulated tie. Cut at
-the fold and cover the edge with a separate 206.5 × 3.8 cm roll. Its
+the fold and cover the edge with a separate 189.5 × 3.8 cm roll. Its
 two turns cross on the left. Reuse the settled grid at every level. The cache depends on the pattern, collider and solver. The pelvis,
 thighs and calves carry the resulting folds. At lower levels, a tangent normal map
 records the difference between the settled lap and a smoothed version

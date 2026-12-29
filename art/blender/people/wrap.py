@@ -14,51 +14,54 @@ WIDTH = 1.54
 LENGTH = 0.91
 SASH_WIDTH = 0.465
 SASH_LENGTH = 1.21
-BELT_LENGTH = 2.065
+BELT_LENGTH = 1.895
 BELT_WIDTH = 0.038
 
 
 def cotton(out):
+    """Broken runs of pale yarn at the selvedge of a handwoven indigo strip."""
+    import weave
+
     n = 512
     rng = np.random.default_rng(1612)
-    y, x = np.mgrid[:n, :n]
-    s = x / n + 0.0017 * np.sin(y / 65) + rng.normal(0, 0.00065, x.shape)
-    # Two salvaged strips meet at a slightly raised, pale running stitch.
-    # The few pale picks are broken, irregular yarns in a 115 mm strip.
-    # No solid bands. The colour comes from the dyed warp.
-    stripe = np.zeros_like(s)
-    for centre, width, strength in [
-        (0.038, 0.0102, 0.94),
-        (0.076, 0.0068, 0.76),
-        (0.318, 0.0031, 0.54),
-        (0.644, 0.0022, 0.41),
-        (0.961, 0.0032, 0.46),
+    row, col = np.mgrid[:n, :n].astype("f")
+    pick = row + 1.35 * np.sin(col / 94) + 0.62 * np.sin(col / 35 + row / 79)
+    pick += 0.48 * rng.standard_normal(row.shape, dtype="f")
+    warp = col + 0.74 * np.sin(row / 37 + col / 45)
+    yarn = rng.random((n, 1), dtype="f")
+    s = warp / n
+    rgb = np.full((*row.shape, 3), [0.243, 0.251, 0.302], dtype="f")
+    # Close pairs inside a 15 mm band, with pale fibres picked out
+    # intermittently along the length. The warp, not the dye, wanders.
+    for centre, width, light in [
+        (0.017, 0.004, 0.74),
+        (0.046, 0.003, 0.79),
+        (0.071, 0.006, 0.98),
+        (0.089, 0.004, 0.74),
+        (0.115, 0.003, 0.64),
+        (0.138, 0.004, 0.70),
+        (0.32, 0.002, 0.34),
+        (0.71, 0.003, 0.30),
+        (0.976, 0.003, 0.54),
     ]:
-        shift = 0.0018 * np.sin(y / 22 + centre * 17)
-        broken = 0.64 + 0.36 * (np.sin(y * 0.47 + centre * 100) > -0.27)
-        stripe += strength * broken * np.exp(-(((s - centre + shift) / width) ** 4))
-    for centre in [0.115, 0.435, 0.907]:
-        pick = (y + 1.25 * np.sin(x / 34 + centre * 8)) / n
-        stripe += 0.36 * np.exp(-(((pick - centre) / 0.003) ** 4)) * (x % 17 < 11)
-    # Short lengths of thicker, unevenly spun yarn catch the light.
-    for _ in range(52):
+        spread = width * (1 + 0.15 * np.sin(row / 16 + centre * 92))
+        edge = smooth(spread + 0.002, spread - 0.002, abs(s - centre))
+        broken = 0.44 + 0.56 * (rng.random((n // 4, 1), dtype="f").repeat(4, 0) > 0.29)
+        strength = light * edge * broken
+        rgb += strength[:, :, None] * (np.array([0.635, 0.567, 0.483], dtype="f") - rgb)
+    # Slight streaks survive filtering at arm's length. Each slub is a
+    # short group of adjacent picks, never a change of the tiled UVs.
+    grain = rng.standard_normal((n // 8, n // 8), dtype="f").repeat(8, 0).repeat(8, 1)
+    rgb *= (1 + 0.076 * grain + 0.055 * np.sin(warp * 0.32))[:, :, None]
+    for _ in range(330):
         i, j = rng.integers(n, size=2)
-        stripe[i : i + rng.integers(4, 16), j : j + 2] += rng.uniform(0.22, 0.64)
-    grain = (
-        1
-        + 0.18 * rng.normal(size=s.shape)
-        + 0.13 * np.sin(x * 1.76)
-        + 0.15 * np.cos(y * 1.58)
-        + 0.1 * rng.normal(size=(1, n))
-        + 0.05 * rng.normal(size=(n, 1))
-    )
-    rgb = (
-        np.array([0.24, 0.277, 0.342]) + stripe[:, :, None] * [0.348, 0.312, 0.237]
-    ) * grain[:, :, None]
-    rgb[(abs(s - 0.982) < 0.0025) & (y % 19 < 10)] = [0.405, 0.398, 0.373]
+        rgb[i : i + rng.integers(3, 23), j : j + rng.integers(1, 5)] += rng.uniform(
+            0.037, 0.21
+        )
+    weave.spin(rgb, warp, pick, yarn, rng)
     tex = bpy.data.images.new("Indigo strips", n, n, alpha=False)
     tex.pixels.foreach_set(
-        np.dstack((np.maximum(rgb, 0), np.ones_like(x))).astype("f").ravel()
+        np.dstack((np.clip(rgb, 0, 1), np.ones_like(row))).astype("f").ravel()
     )
     tex.filepath_raw = str(out / "indigo.png")
     tex.file_format = "PNG"
@@ -88,55 +91,81 @@ def panel(name, points, uv, m):
 
 
 def drape(body, m):
-    """Carry the long threads from the right hip across the left shoulder and back."""
+    """Lay the flat strip on the bias, from the wearer's right hip to his left clavicle."""
+    import thread_length
+
     tree = BVHTree.FromObject(body, bpy.context.evaluated_depsgraph_get())
     v, u = np.mgrid[-1:1:53j, 0:1:49j]
-    t = abs(v)
+    t = np.abs(v)
     side = np.sign(v)
-    # The warp fans from a palm-wide gather. The inner edge crosses
-    # the sternum first. The last strip comes down the flank.
-    phase = 2 * np.pi * (4.16 * u + 0.044 * np.sin(4 * u + 5 * t) + 0.04 * v)
-    folds = (0.020 - 0.011 * smooth(0.21, 0.94, t)) * np.cos(phase)
-    folds += 0.0027 * np.sin(1.95 * phase + 1.38 * t)
-    across = smooth(0.01, 0.77, t)
-    shoulder = 0.074 + 0.118 * u
-    x = shoulder - (0.243 - 0.199 * u) * across
-    z = 1.485 - 0.047 * u - (0.49 - 0.049 * u) * t**1.26
-    z -= 0.061 * (1 - u) * np.sin(np.pi * t)
-    z += (0.015 + folds) * smooth(0.21, 0.035, t)
-    y = np.zeros_like(x)
+    theta = math.radians(37.5)
+    c, s = math.cos(theta), math.sin(theta)
+    # Rotate both fabric directions together. Each half starts on the
+    # tangent plane at the breastbone, then turns around the ribs.
+    across = (u - 0.5) * SASH_WIDTH
+    rise = (1 - t) * SASH_LENGTH / 2
+    pleated = 0.70 * across
+    diagonal = c * pleated + s * rise
+    height = c * rise - s * pleated
+    gather = smooth(0.38, 0.10, t)
+    tucked = smooth(0.67, 1.0, t)
+    z = 1.007 + height
+    z += s * pleated * (gather + tucked)
+    z -= 0.044 * u * gather
+    z += 0.009 * tucked
+    # Five soft box pleats store the spare width on the shoulder.
+    phase = math.tau * (5 * u + 0.055 * np.sin(6 * u + 3 * t) + 0.023 * v)
+    furrow = np.cos(phase)
+    fold = (0.009 + 0.004 * np.sin(np.pi * t)) * furrow + 0.002 * np.cos(
+        2 * phase + 0.72
+    )
+    shoulder = 0.072 + 0.12 * u + 0.018 * np.sin(phase)
+    q = diagonal - 0.104
+    x = (1 - gather) * q + gather * shoulder
+    x = np.minimum(x, 0.15 + 0.042 * gather)
+    x = np.maximum(x, -0.151)
+    z += gather * (0.012 + 0.009 * furrow)
+    # Tuck the short edges under the two turns. Keep the long threads
+    # on their diagonal until they turn out of sight around the ribs.
+    fan = smooth(0.05, 0.41, t)
+    a = q / 0.144
+    a = np.clip(a, -1.95, 1.77)
+    a += (1.79 - a) * smooth(0.78, 1.0, u) * fan
+    a += smooth(0.13, 0, u) * smooth(0.53, 0.87, t) * (-1.83 - a)
+    z = np.maximum(z, 0.994 - 0.011 * np.cos(a))
+    y = 0.012 * np.ones_like(x)
     for i, j in np.ndindex(x.shape):
         k = side[i, j]
         if not k:
-            y[i, j] = 0.012
             continue
-        hit = tree.ray_cast((x[i, j], k * 0.32, z[i, j]), (0, -k, 0), 0.47)[0]
-        y[i, j] = k * max(0.08, k * hit.y if hit else 0)
+        point = x[i, j], k * 0.32, z[i, j]
+        hit = tree.ray_cast(point, (0, -k, 0), 0.46)[0]
+        rim = max(0.068, k * hit.y if hit else 0)
+        relief = fold[i, j]
+        turn = smooth(1.34, 1.19, z[i, j])
+        y[i, j] += smooth(0, 0.164, t[i, j]) * (k * (rim + 0.022 + relief) - 0.012)
+        if turn:
+            direction = np.sin(a[i, j]), k * np.cos(a[i, j]), 0
+            origin = (0, -0.009, min(1.235, z[i, j]))
+            hit = tree.ray_cast(origin, direction, 0.28)[0]
+            if hit is None:
+                raise ValueError(f"Missed ribs at {origin}")
+            gap = (
+                0.007
+                + (0.016 + relief) * smooth(1.014, 1.137, z[i, j])
+                + 0.003 * (k < 0)
+            )
+            x[i, j] += turn * (hit.x + direction[0] * gap - x[i, j])
+            y[i, j] += turn * (hit.y + direction[1] * gap - y[i, j])
+    grid = np.stack((x, y, z), 2)
+    # Carry the outer courses round the armhole instead of leaving
+    # surplus length in the few centimetres above the clavicle.
     for _ in range(4):
-        y[:, 1:-1] = 0.5 * y[:, 1:-1] + 0.25 * (y[:, 2:] + y[:, :-2])
-    y = (y + side * (0.025 + folds)) * smooth(0, 0.155, t) + 0.012 * smooth(0.155, 0, t)
-    # Bias at the ribs. The folds keep crossing the belly until they
-    # turn underneath the belt. The two panels overlap on both sides.
-    # Below the armpit, radial rays meet the rib cage before the upper arm.
-    wrap = smooth(1.30, 1.155, z)
-    gain = smooth(0.955, 1.38, z)
-    azimuth = -2.15 + 3.85 * u + gain * (1.14 * (1 - u) + 0.79 * np.sin(np.pi * u))
-    for i, j in zip(*np.nonzero(wrap)):
-        a = azimuth[i, j]
-        dx, dy = np.sin(a), side[i, j] * np.cos(a)
-        hit = tree.ray_cast((0, 0.01, min(1.235, z[i, j])), (dx, dy, 0), 0.26)[0]
-        if hit is None:
-            raise ValueError(f"Open ribs at {z[i, j]:.3f} m")
-        gap = (
-            0.009
-            + (0.016 + folds[i, j]) * smooth(1.0, 1.13, z[i, j])
-            + 0.004 * (side[i, j] < 0)
-        )
-        x[i, j] += wrap[i, j] * (hit.x + dx * gap - x[i, j])
-        y[i, j] += wrap[i, j] * (hit.y + dy * gap - y[i, j])
-    return panel(
-        "Shoulder cloth", np.stack((x, y, z), 2), np.stack((4 * u, 6 * v), 2), m
-    )
+        grid[1:-1] += 0.18 * (grid[:-2] + grid[2:] - 2 * grid[1:-1])
+    grid = sample_lines(grid.swapaxes(0, 1), 53).swapaxes(0, 1).copy()
+    flat = np.stack((across, SASH_LENGTH * v / 2), 2)
+    thread_length.constrain(grid, flat)
+    return panel("Shoulder cloth", grid, np.stack((4 * u, 6 * v), 2), m)
 
 
 def standing(sc, collision, material, out):
@@ -632,7 +661,7 @@ def settle(
     sash.vertex_groups.clear()
     tuck = sash.vertex_groups.new(name="Tucked ends")
     for row in range(53):
-        locked = row in (0, 1, 29, 30, 51, 52)
+        locked = row in (0, 1, 25, 26, 27, 51, 52)
         tuck.add(
             list(range(49 * row, 49 * (row + 1))), 1.0 if locked else 0.58, "REPLACE"
         )
@@ -687,6 +716,7 @@ def clearance(o, body, level):
     height, width = [(64, 40), (36, 21), (24, 13), (14, 8)][level]
     grid = np.array([v.co[:] for v in o.data.vertices]).reshape(53, 49, 3)
     grid[:, 1:-1] = 0.65 * grid[:, 1:-1] + 0.175 * (grid[:, 2:] + grid[:, :-2])
+    # Preserve the pleat spacing when budgeting each crossing.
     grid = sample_lines(grid, width + 1)
     grid = sample_lines(grid.swapaxes(0, 1), height + 1).swapaxes(0, 1).copy()
     v, u = np.mgrid[-0.5 : 0.5 : complex(height + 1), 0 : 1 : complex(width + 1)]
@@ -722,13 +752,18 @@ def belt(arm, material, sitting, level):
     rows, cols = [(6, 138), (4, 80), (3, 52), (2, 36)][level]
     v, u = np.mgrid[0 : 1 : complex(rows + 1), 0 : 1 : complex(cols + 1)]
     a = 0.05 + 2.17 * math.tau * u
-    crest = 0.010 * np.sin(np.pi * v)
-    step = 0.022 * (u * 2.17 - 1.1)
-    r = crest + 0.004 * np.sin(4 * a + 7 * u) + 0.005 * u
-    x = (0.158 + r) * np.sin(a)
-    y = -0.021 - (0.123 + r) * np.cos(a)
-    z = 1.018 + (v - 0.5) * 0.031 + step - 0.017 * np.cos(a)
-    z += 0.006 * np.sin(2 * a + 2 * u) - 0.024 * smooth(0.9, 1, u)
+    crest = 0.007 * np.sin(np.pi * v + 0.16 * np.sin(3 * a))
+    step = 0.022 * (u * 2.17 - 1.1) + 0.004 * np.sin(2 * a + 4 * u)
+    r = (
+        crest
+        + 0.0025 * np.sin(4 * a + 7 * u)
+        + 0.003 * u
+        + 0.002 * np.sin(8 * a + 3 * v)
+    )
+    x = (0.150 + r) * np.sin(a)
+    y = -0.022 - (0.111 + r) * np.cos(a)
+    z = 1.015 + (v - 0.5) * 0.033 + step - 0.017 * np.cos(a)
+    z += 0.006 * np.sin(2 * a + 2 * u) - 0.029 * smooth(0.81, 1, u)
     grid = sample_lines(np.stack((x, y, z), 2), cols + 1)
     flat = np.stack((u * BELT_LENGTH, v * BELT_WIDTH), 2)
     thread_length.constrain(grid, flat)
@@ -741,16 +776,14 @@ def belt(arm, material, sitting, level):
     return obj
 
 
-def finish(o, fringe):
+def finish(o, hem=None):
     """Return the cut edge under the cloth and break the hem with loose yarn."""
     import bmesh
-    from mathutils import Vector
 
     bm = bmesh.new()
     bm.from_mesh(o.data)
     bm.normal_update()
     maps = list(bm.loops.layers.uv.values())
-    rng = np.random.default_rng(608)
     rim = {}
     roll = {}
     for edge in [e for e in bm.edges if e.is_boundary]:
@@ -768,24 +801,15 @@ def finish(o, fringe):
             for corner, source in zip(face.loops, [other, loop, loop, other]):
                 for uv in maps:
                     corner[uv].uv = source[uv].uv
-        if fringe and a.co.z < 0.44:
-            for _ in range(int(rng.integers(1, 5))):
-                u = rng.uniform(0.03, 0.96)
-                root = a.co.lerp(b.co, u)
-                tip = root + Vector(
-                    (
-                        rng.normal(0, 0.0017),
-                        rng.normal(0, 0.0016),
-                        -rng.uniform(0.002, 0.011),
-                    )
-                )
-                width = (b.co - a.co).normalized() * 0.00046
-                strand = bm.faces.new(
-                    [bm.verts.new(point) for point in (root - width, root + width, tip)]
-                )
-                for corner in strand.loops:
-                    for uv in maps:
-                        corner[uv].uv = loop[uv].uv.lerp(other[uv].uv, u)
+    if hem is not None:
+        from weave import ends
+
+        points, roots = ends(*hem)
+        for bundle, uv in zip(points, roots, strict=True):
+            face = bm.faces.new([bm.verts.new(p) for p in bundle])
+            for loop in face.loops:
+                loop[maps[0]].uv = uv
+                loop[maps[1]].uv = uv * [0.98 / 14, 0.64 / 8] + [0.01, 0.01]
     bm.to_mesh(o.data)
     bm.free()
 
@@ -918,7 +942,7 @@ def game_cut(lower, pattern, sitting, level, out):
     me.uv_layers.active_index = 0
     me.uv_layers[0].active_render = True
     if not level:
-        finish(lower, True)
+        finish(lower, (rest[-1], np.stack((14 * u[-1], 8 * v[-1]), 1)))
     if len(cuts) > 1:
         # The folded edge and fringe follow the point they grow from.
         # UVs on the extra loops are copied by finish().
@@ -985,7 +1009,7 @@ def outfit(
     lower = game_cut(lower, pattern, sitting, level, out)
     objects = [sash, lower]
     if not level:
-        finish(sash, False)
+        finish(sash)
     if sitting:
         board = paddle(out)
         if level:
