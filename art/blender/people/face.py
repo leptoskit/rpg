@@ -263,10 +263,10 @@ def fit_profile(target, config):
             directions = basis[:, idx]
             if i == 2:
                 bound, t = _profile_edges(edges, project(head, cam), trace[:, 1], sign)
-                a, b = bound.T
-                pts = np.vstack((pts, _between(head, a, b, t)))
+                left, right = bound.T
+                pts = np.vstack((pts, _between(head, left, right, t)))
                 directions = np.concatenate(
-                    (directions, _between(basis, a, b, t)), axis=1
+                    (directions, _between(basis, left, right, t)), axis=1
                 )
                 goal = np.vstack((goal, trace))
                 wt = np.r_[wt, np.full(len(trace), options["outline"])]
