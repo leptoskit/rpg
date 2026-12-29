@@ -274,10 +274,13 @@ class Bank:
         wall = shoal * smoothstep(0.0004, 0.0034, -depth)
         iron = (1 - mud) * (1 - 0.95 * shoal)
         tint = (1 - iron[:, None] * [0.0, 0.085, 0.31]) * (1 - 0.31 * wall[:, None])
-        worked = smoothstep(0.65, 1.22, xy[:, 0]) * smoothstep(7, 5, xy[:, 1]) * smoothstep(2.5, 3.5, xy[:, 1])
+        # Hauling the canoes up turns dark organic silt into the laterite.
+        # This seam remains when the track dries out.
+        x, y = xy.T
+        worked = smoothstep(0.39, 1.19, x + 0.14 * (y - 4)) * smoothstep(8.6, 6.2, y) * smoothstep(1.8, 3.3, y)
         worked *= 1 - mud
         pockets = smoothstep(0.27, -0.52, noise(np.column_stack([xy, z]), 7.6, 171))
-        tint *= 1 - (worked * pockets)[:, None] * [0.47, 0.54, 0.62]
+        tint *= 1 - worked[:, None] * ([0.62, 0.49, 0.31] + pockets[:, None] * [0.25, 0.37, 0.54])
         damp = materials.CRUMB if self.mud_key == materials.SILT else None
         mat = materials.material(
             "laterite and mud", out, materials.CLAY, lift_bounce=True, mud_key=self.mud_key, damp_key=damp
@@ -380,7 +383,7 @@ class Bank:
             b = unit(a + 1.57) * r * rng.uniform(0.38, 0.91)
             center = np.array([x, y, z[k]])
             tint = np.array([0.168, 0.086, 0.044])
-            tint *= rng.uniform(0.61, 1.39)
+            tint *= rng.uniform(0.61, 1.39) * (1 - wet[k] * 0.49)
             ring = np.linspace(0, 2 * np.pi, 7, endpoint=False)
             base = np.cos(ring)[:, None] * d + np.sin(ring)[:, None] * b
             # A broken plateau slopes into the clay on three sides. Carry

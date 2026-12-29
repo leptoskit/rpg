@@ -49,6 +49,8 @@ The [ground material](../docs/engine-steps.md#the-grounds-masks-and-layers) uses
 
 Keep vertex tint independent of red wetness. At the second mooring, a small toe can fall between two mask samples. The bake samples each texel in the two prints on a five by five grid before draining the connected creek. The Cycles pools and mask use the same 7.5 mm drop from the unpressed surface.
 
+Loose clods have no ground mask, so their vertex tint includes the damp colour of the broken soil.
+
 The normal map strength comes from the Cycles material. Each export checks it against `normalTexture.scale` before and after packing. Both audits list it by material under `normal_scales`.
 
 The plain glTF material carries the dry value in `KHR_materials_specular.specularFactor`. Thatch, green leaves, fallen leaves and wrack export the share left after their translucent lobe. The creek and pool shaders are Cycles references only.
