@@ -50,11 +50,12 @@ def reduce(o, count):
                 protected.update(poly.vertices)
         group.add(sorted(protected), 1.0, "REPLACE")
         mod.vertex_group = group.name
+        mod.invert_vertex_group = True
         mod.vertex_group_factor = 10
     mod.use_collapse_triangulate = True
     bpy.ops.object.modifier_apply(modifier=mod.name)
     if o.name == "Skin":
-        o.vertex_groups.remove(group)
+        o.vertex_groups.remove(o.vertex_groups["Atlas borders"])
 
 
 def index(points):
@@ -533,6 +534,7 @@ def build(
         rig.sit(arm)
     wrap.settle(sc, arm, o, skirt, sash, len(H), joints, indices, weights, sitting)
     if level:
+        wrap.fold_map(skirt, sitting)
         reduce(sash, [0, 1400 if sitting else 1700, 635, 204][level])
         reduce(skirt, [0, 1750, 690, 232][level])
     else:
