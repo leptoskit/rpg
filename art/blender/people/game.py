@@ -292,6 +292,24 @@ def iris_texture(white=SCLERA_WHITE):
     return image
 
 
+def cornea_depth(radius, theta, rim_angle, rise, recess=0.0):
+    """Fit a steeper clear dome without widening the coloured disk or moving the pivot."""
+    base = radius * np.cos(theta)
+    rim = radius * np.sin(rim_angle)
+    r = radius * np.sin(theta)
+    # The fitted globe is broad. Use the curvature of a 29-degree
+    # aperture only across the iris, fading into the existing sclera.
+    lens = rim / np.sin(np.deg2rad(29))
+    sag = radius - lens + np.sqrt(np.maximum(0, lens * lens - r * r))
+    dome = rise * np.maximum(0, 1 - (r / rim) ** 2) ** 2
+    depth = base + smooth(1.66 * rim_angle, rim_angle, theta) * (sag + dome - base)
+    # A single opaque surface stands in for the iris seen through a clear
+    # dome. Recess the coloured rim to keep that depth in profile when
+    # the apex has to sit lower to clear a moving lid.
+    border = np.minimum(1, (r / rim) ** 2) * smooth(1.77 * rim, rim, r)
+    return depth - recess * border * (theta < np.pi / 2)
+
+
 def eyes(H, level, profile):
     image = iris_texture(getattr(profile, "SCLERA_WHITE", SCLERA_WHITE))
     disc = studio.simple("Iris beneath cornea", (1, 1, 1), TEAR_ROUGHNESS)
@@ -336,7 +354,16 @@ def eyes(H, level, profile):
         gaze = norm(np.array([[gx, gy, c[2] + lift]]) - c)[0]
         right = norm(np.cross(gaze, [0, 0, -1]))
         up = np.cross(gaze, right)
-        depth = radius * np.cos(th) + 0.00082 * np.exp(-((th / 0.41) ** 2))
+        if hasattr(profile, "CORNEA_RISE"):
+            depth = cornea_depth(
+                radius,
+                th,
+                u[rim],
+                profile.CORNEA_RISE[level],
+                getattr(profile, "LIMBUS_RECESS", 0.0),
+            )
+        else:
+            depth = radius * np.cos(th) + 0.00082 * np.exp(-((th / 0.41) ** 2))
         verts = (
             c
             + depth[:, :, None] * gaze
@@ -364,6 +391,8 @@ def eyes(H, level, profile):
         if hasattr(profile, "sclera_stain"):
             stain = profile.sclera_stain(x, c[0], corners)
         lid = getattr(profile, "SCLERA_SHADOW", 1.0)
+        if not lid:
+            shadow = np.zeros_like(shadow)
         falloff = 1 - 0.72 * lid * shadow[:, None]
         color = 1 + (profile.SCLERA * falloff * stain - 1) * sclera[:, None]
         rgba = np.column_stack((color, np.ones(th.size)))
