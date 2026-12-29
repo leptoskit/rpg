@@ -215,6 +215,7 @@ def bridge(co, leg, left, shin, *, scale=1.0):
 
 
 HEM_SHAPES = ("Passing left", "Passing right", "Reaching left", "Reaching right")
+SEAT_SHAPE = "Resting lap"
 
 
 def foot_weights(left, right, *, scale=1.0):
@@ -253,3 +254,122 @@ def foot_weights(left, right, *, scale=1.0):
     if total:
         weights *= clearance / total
     return weights.tolist()
+
+
+def resting_weights(left, right, *, scale=1.0):
+    """Fade from the walking drape as the wearer lowers onto the block."""
+    from sculpt import smooth
+
+    # Both ankles approach the pelvis on sitting. Even a high step
+    # leaves the average well below the start of the seated transition.
+    height = (left[2] + right[2]) / (2 * scale)
+    lap = float(smooth(-0.67, -0.505, height))
+    walk = foot_weights(left, right, scale=scale)
+    return [w if w >= 0.01 else 0.0 for w in [*(v * (1 - lap) for v in walk), lap]]
+
+
+def settle_pose(person, pose, hands, *, points, flat, ease=None):
+    """Finish one placed panel against the hands in a fixed pose.
+
+    Supply a skinned mesh and a mapping from joint names to skin matrices
+    (rest to posed, in mesh space). Hands are the names of wrist joints.
+    The grid already follows the supporting surface, in metres, Z up.
+    Its flat cut gives both yarn lengths. Optional ease(x, y) is the
+    vertical slack to leave in a fold below the hand, also in metres.
+    Return the posed grid without changing the mesh, rig or input grid.
+    """
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+    from thread_length import constrain, strain
+
+    grid = np.array(points, dtype=float, copy=True)
+    if (
+        grid.ndim != 3
+        or grid.shape[-1] != 3
+        or grid.shape[:2] != flat.shape[:2]
+        or min(grid.shape[:2]) < 2
+    ):
+        raise ValueError("Expected a rectangular posed grid and matching flat cut")
+    if not np.isfinite(grid).all() or not np.isfinite(flat).all():
+        raise ValueError("Non-finite cloth coordinates")
+    # Close both layers and restore their lengths before introducing fingers.
+    constrain(grid, flat)
+    if not hands:
+        return grid
+    arm = person.find_armature()
+    if arm is None:
+        raise ValueError("The hand collider must have an armature")
+    joints = {
+        b.name
+        for h in hands
+        for b in [arm.data.bones[h], *arm.data.bones[h].children_recursive]
+    }
+    groups = {g.index: g.name for g in person.vertex_groups if g.name in pose}
+    selected = {
+        v.index
+        for v in person.data.vertices
+        if sum(g.weight for g in v.groups if groups.get(g.group) in joints) > 0.35
+    }
+    if not selected:
+        raise ValueError("The cloth collider has no weighted hands")
+    person.data.calc_loop_triangles()
+    faces = [
+        tuple(t.vertices)
+        for t in person.data.loop_triangles
+        if any(i in selected for i in t.vertices)
+    ]
+    ids, triangles = np.unique(faces, return_inverse=True)
+    palm = []
+    for idx in ids:
+        v = person.data.vertices[int(idx)]
+        weights = [(g.weight, groups[g.group]) for g in v.groups if g.group in groups]
+        if abs(sum(w for w, _ in weights) - 1) > 1e-4:
+            raise ValueError("Missing pose matrix for part of a hand")
+        palm.append(sum((w * (pose[name] @ v.co) for w, name in weights), Vector()))
+    tree = BVHTree.FromPolygons(palm, triangles.reshape(-1, 3), all_triangles=True)
+    low, high = np.min(palm, 0), np.max(palm, 0)
+    pitch = min(
+        np.median(np.linalg.norm(np.diff(flat, axis=i), axis=2)) for i in (0, 1)
+    )
+    radius = min(0.008, 0.42 * pitch)
+    # Sample the footprint, not just a vertex where two fingers may part.
+    offsets = [(x * radius, y * radius) for x in (-1, 0, 1) for y in (-1, 0, 1)]
+    up = Vector((0, 0, 1))
+    for iteration in range(80):
+        prev = grid.copy()
+        active = np.argwhere(
+            (
+                (grid >= low - [radius, radius, 0.05])
+                & (grid <= high + [radius, radius, 0.05])
+            ).all(2)
+        )
+        for row, col in active:
+            x, y, z = grid[row, col]
+            limit = z
+            for dx, dy in offsets:
+                hit, _, _, _ = tree.ray_cast(
+                    Vector((x + dx, y + dy, low[2] - 0.01)), up, high[2] - low[2] + 0.02
+                )
+                if hit is not None:
+                    limit = min(limit, hit.z - 0.0035 - (ease(x, y) if ease else 0))
+            grid[row, col, 2] += 0.85 * (limit - z)
+        constrain(grid, flat)
+        peak = np.linalg.norm(grid - prev, axis=2).max()
+        if peak < 0.00008:
+            break
+    else:
+        raise ValueError(
+            f"Moving lap after {iteration + 1} projections ({peak * 1000:.3f} mm)"
+        )
+    print(
+        "Settled grid",
+        grid.shape,
+        "passes",
+        iteration + 1,
+        "max step mm",
+        round(peak * 1000, 3),
+        "max strain",
+        round(max(abs(s).max() for s in strain(grid, flat)), 4),
+        flush=True,
+    )
+    return grid

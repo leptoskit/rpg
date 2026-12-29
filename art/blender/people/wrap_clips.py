@@ -86,7 +86,12 @@ def build(
     meshes = [o for o in sc.objects if o.type == "MESH"]
     wrap = next(o for o in meshes if o.data.name == mesh_name)
     names = [k.name for k in wrap.data.shape_keys.key_blocks[1:]]
-    if names != list(cloth.HEM_SHAPES):
+    if (
+        names == [*cloth.HEM_SHAPES, cloth.SEAT_SHAPE]
+        and foot_weights is cloth.foot_weights
+    ):
+        foot_weights = cloth.resting_weights
+    elif names != list(cloth.HEM_SHAPES):
         raise ValueError(f"Unexpected cloth controls {names}")
     # Only bones are needed to sample the ankles.
     for obj in meshes:
