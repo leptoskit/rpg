@@ -453,13 +453,17 @@ def wet_patch(p, prints):
     rough = 0.34 + 0.07 * noise2(x, y, 14, 14, 604, px=99) + 0.35 * thin
     if prints:
         for at, length, angle, mirror in (((2.965, 0.815), 0.158, 0.14, 1), ((3.165, 0.775), 0.094, -0.20, -1)):
-            d = hand(x, y, at, length, angle, mirror)
-            deep = smoothstep(0.004, -0.006, d)
-            rim = np.exp(-(((d - 0.006) / 0.005) ** 2))
-            height = height * (1 - deep) + (0.0050 - 0.0070) * deep + 0.0022 * rim
-            color = blend(color, WET_CLAY * 0.66, 0.80 * deep)
-            color = blend(color, WET_CLAY * 1.55, 0.40 * rim)
-            rough = rough - 0.06 * deep
+            d = hand(x, y, at, length, angle, mirror) + 0.0016 * noise2(x, y, 90, 90, 640, px=99)
+            # Fingertips and the heel of the hand go in; the hollow of the palm barely touches.
+            hollow = np.exp(-(((x - at[0]) ** 2 + (y - at[1] - 0.02 * length) ** 2) / (0.13 * length) ** 2))
+            deep = smoothstep(0.005, -0.008, d) * (1 - 0.45 * hollow)
+            # Clay squeezed out, mostly below and to one side, as the hand slid off.
+            squeezed = np.clip(0.45 - 2.6 * (y - at[1]) / length + 0.4 * noise2(x, y, 45, 45, 641, px=99), 0.05, 1)
+            rim = np.exp(-(((d - 0.006) / 0.006) ** 2)) * squeezed
+            height = height * (1 - deep) - 0.0030 * deep + 0.0014 * rim
+            color = blend(color, WET_CLAY * 0.36, 0.92 * deep)
+            color = blend(color, WET_CLAY * 1.25, 0.30 * rim)
+            rough = rough + 0.10 * deep
     # A damp halo where water has crept into the dry wall.
     out = np.hypot((x - PATCH[0]) / 0.33, (y - PATCH[1]) / 0.24)
     halo = (1 - smoothstep(0.75, 1.35, out + 0.2 * fbm2(x, y, 4, 4, 608, 2, px=99))) * (1 - mask)

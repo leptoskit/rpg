@@ -327,12 +327,18 @@ def parts():
         "post_c": v.post(0, 3),
         "floor_2m": v.platform(2.0, 0),
         "floor_corner": v.platform_corner(0),
-        "roof_street_2m": v.thatch(2.0, 0, STREET_ROOF, STREET_EAVE, 5, 4),
+        "roof_street_2m": v.thatch(2.0, 0, STREET_ROOF, STREET_EAVE, 5, 3),
         "roof_street_corner": v.thatch_corner(0),
         "roof_court_2m": v.thatch(2.0, 0, COURT_ROOF, COURT_EAVE, 4, 3),
         "ridge_2m": v.ridge(2.0, 0),
         "ridge_knot": v.ridge_end(0),
         "eave_plate_2m": v.plate(2.0, 0, STREET_EAVE),
+        "jar": v.jar(0),
+        "bowl": v.bowl(0, "cloth", 1.0),
+        "broom": v.broom(0),
+        "firewood": v.firewood(0),
+        "hearth": v.hearth(0),
+        "floor_mat": v.floor_mat(0),
     }
 
 
@@ -358,11 +364,12 @@ LAYOUT = [
         "floor_corner",
     ],
     ["ridge_2m", "ridge_knot", "eave_plate_2m", "bench_2m", "threshold", "step"],
+    ["jar", "bowl", "broom", "firewood", "hearth", "floor_mat"],
 ]
 
 
 def kit_layout(house):
-    """Sets the parts out in three rows, back to front, each standing on the ground."""
+    """Sets the parts out in rows, back to front, each standing on the ground."""
     ready = parts()
     lift = {"ridge_2m": -5.45, "ridge_knot": -5.35, "eave_plate_2m": -1.95}
     for row, names in enumerate(LAYOUT):
@@ -373,10 +380,10 @@ def kit_layout(house):
         total = sum(b - a for a, b, _ in widths) + 0.8 * (len(names) - 1)
         x = -total / 2
         for name, (a, b, front) in zip(names, widths):
-            drop = lift.get(name, 0 if name in ("door_leaf", "step") or "floor" in name else -v.FLOOR)
+            drop = lift.get(name, 0 if row == 3 or name in ("door_leaf", "step") or "floor" in name else -v.FLOOR)
             if name.startswith("roof"):
                 drop = -1.5
-            house.place(ready[name], (x - a, (6.2, -0.8, -5.6)[row] - front, drop), name=name, bent=False)
+            house.place(ready[name], (x - a, (6.2, -0.8, -5.0, -8.2)[row] - front, drop), name=name, bent=False)
             x += b - a + 0.8
     return house
 

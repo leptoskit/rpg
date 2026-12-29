@@ -93,7 +93,8 @@ def main():
     if "engine" not in options.skip and options.render_model:
         blocks, packed = os.path.join(out, "home_lod0.bc7.glb"), os.path.join(out, "home_lod0.pack.glb")
         run([sys.executable, os.path.join(HERE, "gpu_textures.py"), os.path.join(out, "home_lod0.glb"), blocks])
-        run(["npx", "--yes", "gltfpack@1.3.0", "-i", blocks, "-o", packed, "-c", "-kn", "-km"])
+        # -vtf: the strips repeat along a whole house, too far for 12-bit texture coordinates.
+        run(["npx", "--yes", "gltfpack@1.3.0", "-i", blocks, "-o", packed, "-c", "-kn", "-km", "-vtf"])
         for name, view in ENGINE.items():
             run(
                 [

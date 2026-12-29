@@ -43,6 +43,23 @@ blend art/blender/dress.py -- out/cannon/shape.glb out/cannon/cannon.glb  # add 
 
 `dress.py` works on any hard-edged GLB. It unwraps the model and bakes worn iron or oiled wood on to it, chosen by each material's metallic value. Keep the parts separate, and give wood whose grain runs another way its own material. Bevel a part before you cut small shapes out of it, because a very short edge shrinks the whole bevel.
 
+### A house for the village
+
+Do not model or texture one. `art/blender/village.py` is a kit of parts on a half-metre grid, and every part takes its surface from two shared sheets. A new house is one function of about 30 lines in `art/blender/home.py`: copy `hut`, then add its name to `--only` and to the builders in `main`.
+
+```bash
+python3 art/village_home.py out/art/home --draft                    # everything, once, for the textures
+blend art/blender/home.py -- out/art/home --only hut --levels 0     # then your house, in seconds
+blend art/blender/scene.py -- out/art/home out/look --shots hut_gold
+```
+
+- **Place parts, then let `House` join them.** `house.place(part, origin, turn)` puts down walls, corners, doors, roof lengths, posts and benches. `house.build()` bends the whole house by the same slow noise, so the joints stay closed and no two walls match. A new `seed` gives a new house.
+- **Vertex colour carries what belongs to one house**: occlusion, the ground's colour on the lowest 20 cm, soot (`house.smoke`) and trodden earth (`house.paths`). The sheets carry only what every house shares.
+- **A new surface is a strip**, not a new texture. Strips tile every 4 m along U. Paint one in `surfaces.py` and bake it alone with `--only NAME`.
+- **Undersides need help in the engine.** Almost no light comes from below, so a roof's underside and a cut end turn black. `village.py` leans their normals towards the horizon.
+- **Judge from 1.2 m, the boy's eye height.** Then look at the `black_` and `lod` pictures.
+- **Furnish it with `belongings()`**, a separate mesh, so the house keeps its budget and the things can move.
+
 ## 2. Look
 
 ```bash
@@ -93,3 +110,6 @@ It prints draws, instances, triangles and clips. Check them against the budget. 
 | Black cut ends or dark seams on instanced parts | The baked and placed copies have different normals. Split the mesh at the hard edge |
 | A part is missing or see-through | Its winding is inside out. Set `flip` on the patch |
 | Nearly black metal | Its base colour is too dark. Metal has no diffuse colour, so start iron at 0.2 linear |
+| Cut-out edges become solid cards | Either the PNG lost its alpha (`bpy.data.images.new` needs `alpha=True`) or gltfpack made the material opaque, because it cannot see alpha inside KTX2. `gpu_textures.py` prevents the second |
+| Walls turn olive or change colour through a doorway, in EEVEE | Its screen-space ray tracing. Turn it off. The engine has nothing like it |
+| Textures slide or strips bleed after gltfpack, which warned of an error in the texture coordinates | They repeat too far for 12 bits. Add `-vtf`. For a file with no textures inside, add `-kv` too, or it drops the coordinates |
