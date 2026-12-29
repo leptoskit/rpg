@@ -4,7 +4,11 @@ This is the owner's vision, written down so every contributor works from the sam
 
 ## The story
 
-**Prologue: the village.** The hero is about eight when we meet him, in a village on the West African coast. He plays with his friends and runs small errands: collect a herb for the village elder, go and speak to your mum, go and speak to your dad. These missions teach the controls and make the player love the place.
+**Prologue: the village.** The hero is about eight when we meet him, in a village on the Nigerian coast. He plays with his friends and runs small errands: collect a herb for the village elder, go and speak to your mum, go and speak to your dad. These missions teach the controls and make the player love the place.
+
+**The danger.** The village is not safe. Early on he meets a wild animal he cannot fight, and has to run. When he comes back as a grown man he meets that danger again, and the player feels how far he has come. His strength then comes from joining both his educations, the village's and Lisbon's, and not from Europe alone.
+
+**The unseen world.** Traditional medicine, healers and diviners, the old religions, and the stories the elders tell are a pillar of the game. We use the real names for these roles. "Witch doctor" was the outsiders' word.
 
 **The ship.** Exploring, he stumbles on a beach where the first European ship to reach this shore has anchored. The voyage is exploratory. He is fascinated, sneaks aboard, and the ship leaves with him. The crew argue over what to do with him and he is punished, but one of them takes him under their wing.
 
@@ -36,7 +40,7 @@ This is the owner's vision, written down so every contributor works from the sam
 1. **The hero's name.** Undecided. Call him "the boy" in documents and `hero` in code.
 2. **The game's name.** "RPG" for now.
 3. **The period.** The brief says Lisbon in the 1600s and also the first ship to reach this part of Africa. Portuguese ships reached the West African coast in the mid to late 1400s. Until the owner decides, the village sits on a *fictional* stretch of coast that no European ship has charted, and Lisbon is in the 1600s.
-4. **The culture the village draws on.** Specific beats generic. Research proposes options; the owner picks.
+4. **Which people of the Nigerian coast the village draws on.** The region is decided. Research recommends a people; the owner picks.
 
 ## Decided
 
@@ -44,6 +48,9 @@ This is the owner's vision, written down so every contributor works from the sam
 | --- | --- |
 | Adults only, 18+, violent, with visible blood | 29 December 2026 |
 | Open world, with melee, bows, spears, then guns and cannons | 29 December 2026 |
+| The village is on the Nigerian coast | 29 December 2026 |
+| The prologue has a danger he must run from, answered when he returns | 29 December 2026 |
+| Traditional medicine, religion and elders' stories are a pillar | 29 December 2026 |
 | The first-choice voices in [voices.md](research/voices.md) are the starting cast, and may change | 29 December 2026 |
 
 ## How we treat the subject
