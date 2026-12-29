@@ -1,6 +1,6 @@
 # Openly licensed assets
 
-What we can use, what we must make, and how the options compare. Checked on 29 December 2026. Every recommended asset is in [assets/catalog.toml](../../assets/catalog.toml) with its author, licence, link and credit line. To add one, follow the [asset-sourcing skill](../../.agents/skills/asset-sourcing/SKILL.md).
+What we can use, what we must make, and how the options compare. Checked on 29 December 2026. Every recommended asset is in [assets/catalog.toml](../../assets/catalog.toml) with its author, licence, link and credit line. To add one, follow the [asset-sourcing skill](../../.agents/skills/asset-sourcing/SKILL.md). CC0 and CC BY are allowed for anything, and MIT, Apache-2.0 and BSD for models, rigs and data. This survey looked only for CC0 and CC BY, so a new search may find more.
 
 ## Recommendation
 
@@ -12,7 +12,7 @@ What we can use, what we must make, and how the options compare. Checked on 29 D
 | Bark, leaves, wood, rope, wicker | Poly Haven palm bark, ambientCG rope, net and wicker | Scanned, CC0. **Leaves, forest bark, thatch and weathered timber still have to be found.** |
 | Trees and plants | Photographs of the real species, with scanned bark and leaf sheets | No scanned oil palm, raffia, mangrove or silk-cotton tree light enough to use was found |
 | Houses | Built in Blender on the kit's layout, from scanned earth and plaster | Nothing open has the right shape |
-| Faces and bodies | ICT-FaceKit heads joined to Meta MHR bodies, with our own skin, eyes, hair and cloth | Real scanned shape, 57 face shapes and separate teeth. **They are MIT and Apache-2.0, so the owner must widen the CC0 and CC BY rule first.** See [realistic people](people.md). |
+| Faces and bodies | ICT-FaceKit heads joined to Meta MHR bodies, with our own skin, eyes, hair and cloth | Real scanned shape, 57 face shapes and separate teeth. MIT and Apache-2.0, so [their notices ship with the game](../../.agents/skills/asset-sourcing/SKILL.md#7-credit-it). See [realistic people](people.md). |
 | Movement | Quaternius Universal Animation Library 1 and 2, plus Mesh2Motion | CC0, one skeleton, and they cover walking, talking, sitting, carrying, farming and later combat. Good for blocking a scene. Check weight and timing on a real body before shipping one. |
 | Light | Poly Haven pure skies | Real skies to check our own sky and light against |
 | Sound | Kenney audio, single Freesound clips | CC0, small, easy to replace |
@@ -74,14 +74,14 @@ Nothing usable was found under an open licence for these.
 | --- | --- | --- |
 | Quaternius Universal Base Characters | CC0 | Placeholder only: not realistic. Free zip: one man (14,318 triangles), one woman (15,060), dark and light skin. 65 joints. |
 | Quaternius Modular Outfits - Fantasy | CC0 | Later, for sailors and townspeople after changes. European. |
-| ICT-FaceKit Light | MIT | **Base for heads.** Scanned adults. Outside our CC0 and CC BY rule until the owner agrees. |
-| Meta MHR | Apache-2.0 | **Base for bodies.** Scanned adults, with twist bones. Same condition. |
+| ICT-FaceKit Light | MIT | **Base for heads.** Scanned adults. Keep its notice. |
+| Meta MHR | Apache-2.0 | **Base for bodies.** Scanned adults, with twist bones. Keep its notice. |
 | MakeHuman and MPFB | CC0 output | **Body proportions only**, for children and elders. We rendered its "African" head, and it is a caricature. Its 2K skins have light baked in. |
 | Canino3d boy, man and girl | CC BY | Not recommended. Modern clothes, 57,000 to 105,000 triangles, and the boy looks close to a well-known film hero. |
 | Blender Studio human base meshes | CC0, read on [Blender's page](https://www.blender.org/download/demo-files/) | Sculpting reference. Clean shapes with no skin or rig. |
 | KayKit and Kenney characters | CC0 | Too toy-like for close conversation. |
 | Quaternius Fantasy Races | Quaternius licence | **Rejected.** It bans passing the files on. |
-| Microsoft Rocketbox | MIT | Outside our CC0 and CC BY rule. Good for distant crowds at most. Includes four children. |
+| Microsoft Rocketbox | MIT | Allowed, but good for distant crowds at most. Keep its notice. Includes four children. |
 
 Hair: cornrows and short locs from Sketchfab, and beaded cornrows and afro puffs by Elvaerwyn from MakeHuman. The MakeHuman pack says "CC-BY" with no version, on the page and in the files, so ask before shipping it. The Open Source Afro Hair Library blocked automated reading, so its licence is unchecked. A person should look: it is the most relevant collection there is.
 

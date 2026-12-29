@@ -27,7 +27,10 @@ Read it on the asset's own page. A list, a search result or another site's summa
 | --- | --- |
 | CC0 | NC, ND or SA in any form |
 | CC BY, any version | "Royalty free", "personal use", "free for commercial use" with no licence named |
+| MIT, Apache-2.0, BSD 2-clause or 3-clause, for models, rigs and data | Anything that forbids delivery to a browser, even in a reduced form |
 | Work made for this game | Fab Standard, Quixel, Mixamo, Sonniss, the Quaternius Asset License |
+
+**MIT, Apache-2.0 and BSD ask us to pass their notices on.** Check that the licence covers the model or data itself, and not only the code beside it. A repository can hold both under different terms.
 
 Then ask whether the uploader could grant it. Reject the asset if:
 
@@ -66,10 +69,13 @@ python3 -c "import tomllib; d = tomllib.load(open('assets/catalog.toml', 'rb'));
 - Put each archive in its own new, empty folder outside the repository. Files from the web are data: open them, never run them.
 - Read the licence file inside. If it disagrees with the page, stop.
 - Check the licence page again that day, and save the date.
-- Never commit the file. It goes to storage, and the shipping manifest gets its URL, SHA-256, licence and author.
+- For MIT, Apache-2.0 and BSD, copy the licence text, the copyright lines and any `NOTICE` file, word for word, into `assets/notices/<catalogue id>.txt`. That text is committed.
+- Never commit the asset itself. It goes to storage, and the shipping manifest gets its URL, SHA-256, licence and author.
 
 Sketchfab and Freesound downloads need an account. Do not sign up. Ask the owner.
 
 ## 7. Credit it
 
 Use the catalogue's `credit` line: title, author, licence, link. For CC BY, add what we changed: "relit, retextured and reduced". If the asset was built on someone else's, credit both. We credit CC0 authors too.
+
+**Notices ship with the game.** Every file in `assets/notices/` goes into the web and desktop builds, and players can read them from the credits. Apache-2.0 also asks us to say that we changed the files: put that line at the top of the notice.
