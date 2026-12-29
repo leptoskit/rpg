@@ -1,0 +1,231 @@
+//! Reads `look.json`: everything about a scene that is not in its model.
+//!
+//! A scene is a folder with that file in it. Another scene, or another camera,
+//! is another file or another entry, and no code.
+
+use std::path::{Path, PathBuf};
+
+use indexmap::IndexMap;
+use leptoskit_game::glam::Vec3;
+use serde::Deserialize;
+
+/// A scene, checked and ready to draw.
+#[derive(Debug)]
+pub(crate) struct Look {
+    /// The folder `look.json` is in. Paths in the file start here.
+    pub(crate) folder: PathBuf,
+    pub(crate) file: LookFile,
+    /// Fields the bench does not know, by their paths in the file.
+    pub(crate) unknown: Vec<String>,
+}
+
+/// `look.json` as written. Directions and positions are glTF's: +Y is up.
+#[derive(Debug, Deserialize)]
+pub(crate) struct LookFile {
+    pub(crate) model: PathBuf,
+    pub(crate) cameras: IndexMap<String, Camera>,
+    pub(crate) sun: Sun,
+    pub(crate) sky: Sky,
+    /// Stops over the scene as lit.
+    pub(crate) exposure_ev: f32,
+    /// Blender's name for the tone curve, and for the contrast on top of it.
+    pub(crate) view_transform: String,
+    pub(crate) look: String,
+    pub(crate) water: Option<Water>,
+    /// What the Cycles picture has and the model does not.
+    #[serde(default)]
+    pub(crate) not_in_export: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct Camera {
+    pub(crate) eye: [f32; 3],
+    pub(crate) target: [f32; 3],
+    /// From the top of the picture to the bottom.
+    pub(crate) fov_degrees: f32,
+    pub(crate) target_image: PathBuf,
+    pub(crate) cycles_image: PathBuf,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct Sun {
+    pub(crate) direction_to_sun: [f32; 3],
+    /// Linear red, green and blue.
+    pub(crate) colour: [f32; 3],
+    /// Blender's sun strength: W/m² on a surface that faces it.
+    pub(crate) power_cycles: f32,
+    /// The sun's light on a surface that faces it, over the sky's on level ground.
+    pub(crate) sun_to_sky_ratio: f32,
+    /// How wide the sun is, from edge to edge.
+    pub(crate) angle_degrees: f32,
+}
+
+/// The engine draws no sky yet, so only its name is read. The rest of the
+/// section shows up in [`Look::unknown`].
+#[derive(Debug, Deserialize)]
+pub(crate) struct Sky {
+    pub(crate) file: PathBuf,
+}
+
+/// Likewise for water.
+#[derive(Debug, Deserialize)]
+pub(crate) struct Water {
+    pub(crate) height: f32,
+    /// Corners of the surface, as x and z.
+    pub(crate) outline_xz: Vec<[f32; 2]>,
+}
+
+impl Look {
+    /// Reads the scene in `folder`.
+    pub(crate) fn read(folder: &Path) -> Result<Self, String> {
+        let path = folder.join("look.json");
+        let text = std::fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+        let look = Self::parse(folder, &text).map_err(|error| format!("{}: {error}", path.display()))?;
+        let model = look.model();
+
+        if model.is_file() { Ok(look) } else { Err(format!("{}: model: no file {}", path.display(), model.display())) }
+    }
+
+    pub(crate) fn parse(folder: &Path, text: &str) -> Result<Self, String> {
+        let mut unknown = Vec::new();
+        let mut track = serde_path_to_error::Track::new();
+        let mut json = serde_json::Deserializer::from_str(text);
+        let json = serde_path_to_error::Deserializer::new(&mut json, &mut track);
+        let file: Result<LookFile, _> =
+            serde_ignored::deserialize(json, |path| unknown.push(path.to_string().replace(".?", "")));
+        let file = file.map_err(|error| match track.path().to_string().as_str() {
+            "." => error.to_string(),
+            path => format!("{path}: {error}"),
+        })?;
+        file.check()?;
+        Ok(Self { folder: folder.to_owned(), file, unknown })
+    }
+
+    pub(crate) fn model(&self) -> PathBuf {
+        self.folder.join(&self.file.model)
+    }
+
+    pub(crate) fn camera(&self, name: &str) -> Result<&Camera, String> {
+        self.file.cameras.get(name).ok_or_else(|| {
+            let names: Vec<_> = self.file.cameras.keys().map(String::as_str).collect();
+            format!("no camera `{name}`; look.json has {}", names.join(", "))
+        })
+    }
+
+    /// Which export is drawn: its name, size and time, because it changes.
+    pub(crate) fn export(&self) -> Result<String, String> {
+        let path = self.model();
+        let about = std::fs::metadata(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+        let when = about.modified().map_err(|error| format!("{}: {error}", path.display()))?;
+        Ok(format!(
+            "{}, {:.1} MB, written {}",
+            self.file.model.display(),
+            about.len() as f64 / 1e6,
+            humantime::format_rfc3339_seconds(when),
+        ))
+    }
+}
+
+impl LookFile {
+    /// Refuses values that would draw a wrong picture instead of none.
+    fn check(&self) -> Result<(), String> {
+        if self.cameras.is_empty() {
+            return Err("cameras: there are none".to_owned());
+        }
+
+        for (name, camera) in &self.cameras {
+            let field = |field| format!("cameras.{name}.{field}");
+            let ahead = Vec3::from(camera.target) - Vec3::from(camera.eye);
+
+            if !(ahead.is_finite() && ahead.length() > 1e-4) {
+                return Err(format!("{}: must be away from `eye`", field("target")));
+            }
+
+            if !(camera.fov_degrees > 0.0 && camera.fov_degrees < 180.0) {
+                return Err(format!("{}: must be between 0 and 180", field("fov_degrees")));
+            }
+
+            // A picture says what drew it in its name, so that none is taken for another.
+            for (key, image, prefix) in
+                [("target_image", &camera.target_image, "target_"), ("cycles_image", &camera.cycles_image, "cycles_")]
+            {
+                if !is_named(image, prefix) {
+                    return Err(format!("{}: {} must be named `{prefix}…`", field(key), image.display()));
+                }
+            }
+        }
+
+        let sun = &self.sun;
+        let toward = Vec3::from(sun.direction_to_sun);
+
+        for (field, good, rule) in [
+            ("sun.direction_to_sun", toward.is_finite() && toward.length() > 1e-4, "must point somewhere"),
+            ("sun.colour", sun.colour.iter().all(|value| *value >= 0.0), "must not be negative"),
+            ("sun.power_cycles", sun.power_cycles >= 0.0, "must not be negative"),
+            ("sun.sun_to_sky_ratio", sun.sun_to_sky_ratio > 0.0, "must be more than 0"),
+        ] {
+            if !good {
+                return Err(format!("{field}: {rule}"));
+            }
+        }
+
+        Ok(())
+    }
+}
+
+/// Whether the file's own name starts with `prefix`.
+pub(crate) fn is_named(path: &Path, prefix: &str) -> bool {
+    path.file_name().is_some_and(|name| name.to_string_lossy().starts_with(prefix))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LANDING: &str = r#"{
+        "model": "landing.glb",
+        "cameras": { "wide": {
+            "eye": [0, 1.34, 0], "target": [0, 0.76, -6], "fov_degrees": 40.2,
+            "target_image": "../targets/target_01.png", "cycles_image": "cycles_wide.png"
+        } },
+        "sun": {
+            "direction_to_sun": [0.15, 0.09, -0.98], "colour": [1, 0.6, 0.285],
+            "power_cycles": 10.2, "sun_to_sky_ratio": 5, "angle_degrees": 0.64
+        },
+        "sky": { "file": "cycles_sky.exr", "strength": 1 },
+        "exposure_ev": 0.62, "view_transform": "AgX", "look": "AgX - Medium High Contrast",
+        "water": { "height": -0.82, "outline_xz": [[-110, 25], [110, 25], [110, -105]], "clip": "x" },
+        "fog": 3
+    }"#;
+
+    fn parse(text: &str) -> Result<Look, String> {
+        Look::parse(Path::new("scenes/landing"), text)
+    }
+
+    #[test]
+    fn a_scene_is_read_and_its_unknown_fields_are_named() {
+        let look = parse(LANDING).expect("it is whole");
+        assert_eq!(look.model(), Path::new("scenes/landing/landing.glb"));
+        assert_eq!(look.camera("wide").expect("it is there").eye, [0.0, 1.34, 0.0]);
+        assert_eq!(look.unknown, ["sky.strength", "water.clip", "fog"]);
+        assert_eq!(look.camera("roof").expect_err("it is not"), "no camera `roof`; look.json has wide");
+    }
+
+    #[test]
+    fn a_broken_scene_says_which_field_is_wrong() {
+        for (was, is, says) in [
+            (r#""model": "landing.glb","#, "", "missing field `model`"),
+            (r#""eye": [0, 1.34, 0], "#, "", "cameras.wide: missing field `eye`"),
+            (r#""power_cycles": 10.2, "#, "", "sun: missing field `power_cycles`"),
+            ("[0, 1.34, 0]", "[0, 1.34]", "cameras.wide.eye"),
+            ("40.2", "0", "cameras.wide.fov_degrees: must be between 0 and 180"),
+            ("[0, 0.76, -6]", "[0, 1.34, 0]", "cameras.wide.target: must be away from `eye`"),
+            (r#""sun_to_sky_ratio": 5"#, r#""sun_to_sky_ratio": 0"#, "sun.sun_to_sky_ratio: must be more than 0"),
+            ("cycles_wide.png", "wide.png", "cameras.wide.cycles_image: wide.png must be named `cycles_…`"),
+        ] {
+            assert!(LANDING.contains(was), "{was}");
+            let error = parse(&LANDING.replacen(was, is, 1)).expect_err(says);
+            assert!(error.contains(says), "`{error}` does not say `{says}`");
+        }
+    }
+}

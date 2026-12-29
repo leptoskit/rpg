@@ -1,0 +1,183 @@
+//! Draws one frame, or a sheet of them beside what they have to match.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use image::imageops::{self, FilterType};
+use image::{ImageFormat, RgbaImage};
+use leptoskit_game::GameRenderer3d;
+use leptoskit_game::leptoskit_3d::Asset;
+
+use crate::Size;
+use crate::label::{Pen, plate};
+use crate::look::{Camera, Look, is_named};
+use crate::stage::{self, Switches};
+
+/// How wide each picture is on a sheet. Cycles draws at this size.
+const PANEL: u32 = 960;
+const MARGIN: u32 = 16;
+
+/// Draws `camera` once with the renderer the game uses.
+fn draw(look: &Look, asset: &Arc<Asset>, camera: &Camera, size: Size) -> Result<RgbaImage, String> {
+    let mut world = stage::world(look, Arc::clone(asset), camera, Switches::ALL)?;
+    let pixels = GameRenderer3d::new()
+        .and_then(|mut renderer| renderer.render_frame(&mut world, None, size.width, size.height))
+        .map_err(|error| error.to_string())?;
+    RgbaImage::from_raw(size.width, size.height, pixels).ok_or_else(|| "the renderer returned half a picture".into())
+}
+
+/// `rpg-look shot`.
+pub(crate) fn shot(look: &Look, name: &str, size: Size, out: &Path, plain: bool) -> Result<(), String> {
+    must_be_named(out, "engine_")?;
+    let camera = look.camera(name)?;
+    let mut image = draw(look, &stage::load(look)?, camera, size)?;
+
+    if !plain {
+        stamp(&mut image, name)?;
+    }
+
+    save(&image, out)?;
+    stage::report(look)
+}
+
+/// `rpg-look sheet`: one for each camera, or for the one named.
+pub(crate) fn sheet(
+    look: &Look,
+    only: Option<&str>,
+    round: Option<&str>,
+    size: Size,
+    before: &[Before],
+    out: &Path,
+) -> Result<(), String> {
+    if let Some(name) = only {
+        look.camera(name)?;
+    }
+
+    for old in before {
+        look.camera(&old.camera)?;
+        must_be_named(&old.image, "engine_")?;
+    }
+
+    let asset = stage::load(look)?;
+    let round = round.map_or_else(String::new, |round| format!("{round}_"));
+
+    for (name, camera) in look.file.cameras.iter().filter(|(name, _)| only.is_none_or(|only| only == *name)) {
+        let new = out.join(format!("engine_{round}{name}.png"));
+        let picture = draw(look, &asset, camera, size)?;
+        let mut panels = vec![
+            Panel::open("TARGET, generated", &look.folder.join(&camera.target_image))?,
+            Panel::open("CYCLES, offline in Blender", &look.folder.join(&camera.cycles_image))?,
+        ];
+
+        for old in before.iter().filter(|old| old.camera == *name) {
+            panels.push(Panel::open("ENGINE, before", &old.image)?);
+        }
+
+        panels.push(Panel::new("ENGINE, the game", &new, picture.clone()));
+        let mut stamped = picture;
+        stamp(&mut stamped, name)?;
+        save(&stamped, &new)?;
+        save(&compose(look, name, &panels)?, &out.join(format!("engine_{round}{name}_sheet.png")))?;
+    }
+
+    stage::report(look)
+}
+
+/// An older engine picture, and the camera it was taken with.
+#[derive(Debug, Clone)]
+pub(crate) struct Before {
+    camera: String,
+    image: PathBuf,
+}
+
+impl std::str::FromStr for Before {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, String> {
+        let (camera, image) = text.split_once('=').unwrap_or(("wide", text));
+        Ok(Self { camera: camera.to_owned(), image: image.into() })
+    }
+}
+
+/// A picture on a sheet, with what drew it.
+struct Panel {
+    caption: String,
+    image: RgbaImage,
+}
+
+impl Panel {
+    fn new(made_by: &str, path: &Path, image: RgbaImage) -> Self {
+        let caption = format!("{made_by}   ·   {}   ·   {}×{}", stage::name(path), image.width(), image.height());
+        Self { caption, image }
+    }
+
+    fn open(made_by: &str, path: &Path) -> Result<Self, String> {
+        let image = image::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
+        Ok(Self::new(made_by, path, image.into_rgba8()))
+    }
+
+    /// The picture at the width of a panel, keeping its shape.
+    fn fitted(&self) -> RgbaImage {
+        let height = (self.image.height() * PANEL).div_ceil(self.image.width().max(1)).max(1);
+
+        if (PANEL, height) == self.image.dimensions() {
+            self.image.clone()
+        } else {
+            imageops::resize(&self.image, PANEL, height, FilterType::Triangle)
+        }
+    }
+}
+
+/// Lays the panels out in twos, over the list of what is missing.
+fn compose(look: &Look, camera: &str, panels: &[Panel]) -> Result<RgbaImage, String> {
+    let (title, text) = (Pen::new(22.0)?, Pen::new(17.0)?);
+    let fitted: Vec<_> = panels.iter().map(Panel::fitted).collect();
+    let tallest = fitted.iter().map(RgbaImage::height).max().unwrap_or(0);
+    let columns = if panels.len() == 3 { 3 } else { 2 };
+    let cell = (PANEL + MARGIN, title.line() + tallest + MARGIN);
+    let width = cell.0 * columns + MARGIN;
+
+    let mut notes = vec![format!("Camera `{camera}`. Export: {}.", look.export()?)];
+    notes.extend(stage::conversions(look));
+    notes.push("NOT DRAWN by the engine picture:".to_owned());
+    notes.extend(stage::not_drawn(look).into_iter().map(|line| format!("–  {line}")));
+    let lines: Vec<_> = notes.iter().flat_map(|note| text.wrap(note, width - MARGIN * 2)).collect();
+
+    let rows = u32::try_from(panels.len()).map_err(|error| error.to_string())?.div_ceil(columns);
+    let under = cell.1 * rows + MARGIN;
+    let depth = u32::try_from(lines.len()).map_err(|error| error.to_string())? * text.line();
+    let mut sheet = plate(width, under + depth + MARGIN);
+
+    for (index, (panel, picture)) in (0..).zip(panels.iter().zip(&fitted)) {
+        let (x, y) = (MARGIN + cell.0 * (index % columns), MARGIN / 2 + cell.1 * (index / columns));
+        title.write(&mut sheet, x, y, &panel.caption);
+        imageops::replace(&mut sheet, picture, x.into(), (y + title.line()).into());
+    }
+
+    for (index, line) in (0..).zip(&lines) {
+        text.write(&mut sheet, MARGIN, under + text.line() * index, line);
+    }
+
+    Ok(sheet)
+}
+
+/// Marks a picture as the engine's.
+fn stamp(image: &mut RgbaImage, camera: &str) -> Result<(), String> {
+    let size = (image.height() as f32 / 45.0).max(12.0);
+    Pen::new(size)?.stamp(image, &format!("ENGINE   ·   {camera}"));
+    Ok(())
+}
+
+fn must_be_named(path: &Path, prefix: &str) -> Result<(), String> {
+    if is_named(path, prefix) {
+        Ok(())
+    } else {
+        Err(format!("{}: an engine picture must be named `{prefix}…`", path.display()))
+    }
+}
+
+fn save(image: &RgbaImage, path: &Path) -> Result<(), String> {
+    image.save_with_format(path, ImageFormat::Png).map_err(|error| format!("{}: {error}", path.display()))?;
+    println!("Wrote {}", path.display());
+    Ok(())
+}
