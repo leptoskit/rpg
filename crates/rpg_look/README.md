@@ -7,10 +7,10 @@ cd crates/rpg_look
 mbx build --release
 alias rpg-look="$PWD/target/release/rpg-look"
 
-rpg-look shot landing-real/terms-03/shared --camera wide --size 1920x1080 --out out/engine_wide.png
-rpg-look sheet landing-real/terms-03/shared --round 03 --before out/engine_02_wide.png
-rpg-look time landing-real/terms-03/shared --size 2560x1440 --without shadows
-rpg-look open landing-real/terms-03/shared
+rpg-look shot landing-real/terms-07/shared --camera wide --size 1920x1080 --out out/engine_wide.png
+rpg-look sheet landing-real/terms-07/shared --round 03 --before out/engine_02_wide.png
+rpg-look time landing-real/terms-07/shared --size 2560x1440 --without shadows
+rpg-look open landing-real/terms-07/shared
 ```
 
 `shot` writes the same bytes every time. Add `--plain` to leave the label off when you compare pixels.
@@ -30,6 +30,7 @@ A picture's name starts with `target_`, `cycles_` or `engine_`, for what made it
 | `shadows` | The sun's shadows |
 | `post` | The HDR picture and its tone curve. The engine then draws a simpler water too |
 | `over-time` | The smoothing of edges, hair and nets over many frames. Four samples in a pixel take its place, or none in a scene with water |
+| `local-exposure` | [Local exposure](#local-exposure) |
 | `water` | The water, and what it draws the scene again for |
 | `sky` | The sky behind the scene. It lights the scene all the same. Water paints over it, so time this without water |
 | `outdoors` | The sky, with its light, its reflections and its haze |
@@ -61,7 +62,7 @@ For a before and after, build both and keep a copy of the first `rpg-look`.
 
 ## Scenes
 
-A scene is a folder with a `look.json`. `landing` means `landing-real` in the nearest `out/art`, here or above. A path with a `/` starts there too: `landing-real/terms-03/shared` is the newest Landing. Name another place with `--art <folder>`, or give the scene's own folder instead of its name. `out/` is not committed, so in a worktree point `--art` at the checkout that has it.
+A scene is a folder with a `look.json`. `landing` means `landing-real` in the nearest `out/art`, here or above. A path with a `/` starts there too: `landing-real/terms-07/shared` is the newest Landing. Name another place with `--art <folder>`, or give the scene's own folder instead of its name. `out/` is not committed, so in a worktree point `--art` at the checkout that has it.
 
 A new scene or camera is a new file or entry, and no code. `look.json` holds the model, the cameras, the sun, the [sky](#sky), the exposure, the tone curve and the [water](#water). Paths start at its folder, directions are glTF's, and `fov_degrees` is from top to bottom. A missing or impossible value is named, and nothing is drawn.
 
@@ -134,7 +135,13 @@ The water reflects the sky file, which must be an equirectangular `.exr` in line
 
 ## Smooth edges
 
-Every picture is smoothed over time, as in the game: `shot` and `sheet` draw the finished picture, which takes 64 frames. It shows hair, nets and leaves as they look when nothing moves. While they move, thin ones fade a little, so judge those in a film of the game.
+Every picture is smoothed over time, as in the game: `shot` and `sheet` draw the finished picture, which takes 64 frames. It shows hair, nets and leaves as they look when nothing moves. While they move they are a little softer, so judge that in a film of the game.
+
+## Local exposure
+
+Under a sky, shade is lifted and bright parts are held back, each by how bright its surroundings are. The engine and [`local_exposure.py`](../../art/blender/place/local_exposure.py) use the same formula, so a Cycles picture that went through it has the same light. The label on each picture says whether it has it.
+
+For a Cycles picture without it, turn it off here too: `--local-exposure off` for one run, or `"local_exposure": false` in `look.json` for good. In the studio it is off unless you ask for it.
 
 ## What the engine cannot draw
 

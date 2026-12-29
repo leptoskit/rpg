@@ -12,29 +12,48 @@ use leptoskit_game::glam::Vec3;
 use leptoskit_game::leptoskit_3d::Asset;
 use leptoskit_game::{MeshCollider, Transform3d, TriangleMesh, World, physics_raycast};
 
-/// What every part of the ground is called, at the start of its name.
-const GROUND: &str = "landing_ground";
+/// What the parts of the ground are called, at the start of their names: the Landing's own, and what goes on around it.
+const GROUND: [&str; 2] = ["landing_ground", "clay beyond"];
 
 /// Parts that a camera brushes through, or that are too small to stop it, by the start of their names.
-const SOFT: [&str; 18] = [
-    "crumbs",
+const SOFT: [&str; 34] = [
+    // On the ground.
+    "crumb",
     "wrack",
     "twigs",
-    "palm verge",
-    "eave fringe",
+    "tide litter",
+    "path litter",
     "adze curls",
     "fallen leaves",
+    // Leaves.
+    "palm verge",
+    "eave fringe",
     "gable spray",
+    "rear spray",
+    "mango sprays",
     "mangrove",
+    "spit ",
+    "creek seedlings",
+    "tidal fringe",
     "oil palm",
+    "path palm_leaves",
+    "path palm_fruit",
+    "path ferns",
+    "fern banks",
+    "tussocks",
+    "verge thickets",
+    "forest behind",
+    "bushes",
+    "bush mango canopy",
+    "bush_mango",
+    "crowns",
     "low ",
     "overhanging",
+    // What hangs from something.
     "painter_",
-    "rack_a_nets",
-    "rack_b_nets",
     "spear",
-    "canoe_dad_net",
     "trap",
+    "verge_basket",
 ];
 
 /// Which of them are nets, by what is in their names. A camera can look through one, but not from close by.
@@ -78,7 +97,7 @@ impl Ground {
         let solid = |is_in: &dyn Fn(&str) -> bool| {
             TriangleMesh::new(model.pieces().filter(|piece| is_in(piece.node()))).map_err(|error| error.to_string())
         };
-        let floor = Arc::new(solid(&is_ground).map_err(|error| format!("{GROUND}: {error}"))?);
+        let floor = Arc::new(solid(&is_ground).map_err(|error| format!("the ground: {error}"))?);
         let mut world = World::new();
         let _ = world.spawn((Transform3d::IDENTITY, MeshCollider::new(Arc::clone(&floor)).on_layers(FEET)));
 
@@ -162,7 +181,7 @@ pub(crate) fn top(model: &Asset, part: &str, at: Vec3) -> Option<f32> {
 }
 
 fn is_ground(part: &str) -> bool {
-    part.starts_with(GROUND)
+    GROUND.iter().any(|ground| part.starts_with(ground))
 }
 
 fn is_net(part: &str) -> bool {
@@ -170,7 +189,7 @@ fn is_net(part: &str) -> bool {
 }
 
 fn is_hard(part: &str) -> bool {
-    !is_ground(part) && !SOFT.iter().any(|soft| part.starts_with(soft))
+    !is_ground(part) && !is_net(part) && !SOFT.iter().any(|soft| part.starts_with(soft))
 }
 
 #[expect(clippy::cast_possible_truncation, reason = "the place is a few hundred metres wide")]
@@ -196,7 +215,7 @@ mod tests {
     #[ignore = "it needs the models in out/art"]
     fn a_net_is_there_though_a_ray_goes_through_it() {
         let art = std::env::var_os("RPG_ART").map_or_else(rpg_look::nearest_art, |folder| Ok(folder.into()));
-        let place = art.expect("there is an art folder").join("landing-real/terms-06/shared/landing_lod0.glb");
+        let place = art.expect("there is an art folder").join("landing-real/terms-07/shared/landing_lod0.glb");
         let model = rpg_look::read_model(&place).expect("it is a model");
         let ground = Ground::new(&model).expect("it has ground");
         // Across the nets on the second rack, and beside them.

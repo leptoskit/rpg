@@ -34,6 +34,9 @@ pub(crate) struct LookFile {
     /// Blender's name for the tone curve, and for the contrast on top of it.
     pub(crate) view_transform: String,
     pub(crate) look: String,
+    /// Whether shade is lifted and bright parts are held back, each by its surroundings, as in the Cycles pictures of our
+    /// places. Without a word on it, that is so under a sky, and not in the studio.
+    pub(crate) local_exposure: Option<bool>,
     pub(crate) water: Option<Water>,
     /// What a reader must know to judge the pictures. Printed as written.
     #[serde(default)]

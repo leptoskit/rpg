@@ -93,12 +93,27 @@ struct Scene {
     /// Where scenes are. By default, the nearest `out/art` here or above.
     #[arg(long, value_name = "FOLDER")]
     art: Option<PathBuf>,
+    /// Turn local exposure on or off, whatever look.json says.
+    #[arg(long, value_enum, value_name = "ON|OFF")]
+    local_exposure: Option<Local>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+enum Local {
+    On,
+    Off,
 }
 
 impl Scene {
     /// `landing` is `landing-real/look.json` in the art folder, and a path with a `/` starts there.
     fn read(&self) -> Result<Look, String> {
-        read(&self.scene, self.art.as_deref())
+        let mut look = read(&self.scene, self.art.as_deref())?;
+
+        if let Some(local) = self.local_exposure {
+            look.file.local_exposure = Some(local == Local::On);
+        }
+
+        Ok(look)
     }
 }
 

@@ -243,6 +243,7 @@ fn press(world: &mut World, key: KeyCode, look: &Look, cameras: &[(String, Camer
     match key {
         KeyCode::KeyC => choice.switches.shadows = !choice.switches.shadows,
         KeyCode::KeyP => choice.switches.post = !choice.switches.post,
+        KeyCode::KeyL => choice.switches.local_exposure = !choice.switches.local_exposure,
         KeyCode::KeyH => choice.help = !choice.help,
         KeyCode::Escape => return world.insert(CloseWindow),
         KeyCode::KeyV => {
@@ -268,7 +269,7 @@ fn help(cameras: &[(String, Camera)]) -> Vec<String> {
     ];
     let jumps: Vec<_> = (1..=JUMPS.len()).zip(cameras).map(|(key, (name, _))| format!("{key}  {name}")).collect();
     lines.push(jumps.join("      "));
-    lines.push("C  shadows      P  post-processing".to_owned());
+    lines.push("C  shadows      P  post-processing      L  local exposure".to_owned());
     lines.push("V  print this view      H  hide this      Esc  quit".to_owned());
     lines
 }
@@ -289,7 +290,12 @@ fn hud(world: &World, help: &[String]) -> Element {
     let mut lines = vec![
         format!("ENGINE  {place}   {:.1} m/s", flight.speed),
         format!("GPU {gpu} ms   {}k triangles   {}x{}", stats.triangles / 1000, stats.picture.0, stats.picture.1),
-        format!("Shadows {}   Post-processing {}", on(choice.switches.shadows), on(choice.switches.post)),
+        format!(
+            "Shadows {}   Post-processing {}   Local exposure {}",
+            on(choice.switches.shadows),
+            on(choice.switches.post),
+            on(choice.switches.local_exposure)
+        ),
         String::new(),
     ];
     lines.extend_from_slice(help);
