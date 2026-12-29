@@ -7,6 +7,7 @@ use image::{ImageFormat, RgbaImage};
 use leptoskit_game::GameRenderer3d;
 
 use crate::Size;
+use crate::files::Files;
 use crate::label::{Pen, plate};
 use crate::look::{Camera, Look, is_named};
 use crate::stage::{self, Placed, Switches};
@@ -28,14 +29,15 @@ fn draw(look: &Look, models: &[Placed], camera: &Camera, size: Size) -> Result<R
 pub(crate) fn shot(look: &Look, name: &str, size: Size, out: &Path, plain: bool) -> Result<(), String> {
     must_be_named(out, "engine_")?;
     let camera = look.camera(name)?;
-    let mut image = draw(look, &stage::load(look)?, camera, size)?;
+    let (models, files) = stage::load(look)?;
+    let mut image = draw(look, &models, camera, size)?;
 
     if !plain {
         stamp(&mut image, name)?;
     }
 
     save(&image, out)?;
-    stage::report(look)
+    stage::report(look, &files)
 }
 
 /// `rpg-look sheet`: one for each camera, or for the one named.
@@ -56,7 +58,7 @@ pub(crate) fn sheet(
         must_be_named(&old.image, "engine_")?;
     }
 
-    let models = stage::load(look)?;
+    let (models, files) = stage::load(look)?;
     let round = round.map_or_else(String::new, |round| format!("{round}_"));
 
     for (name, camera) in look.file.cameras.iter().filter(|(name, _)| only.is_none_or(|only| only == *name)) {
@@ -80,10 +82,10 @@ pub(crate) fn sheet(
         let mut stamped = picture;
         stamp(&mut stamped, name)?;
         save(&stamped, &new)?;
-        save(&compose(look, name, &panels)?, &out.join(format!("engine_{round}{name}_sheet.png")))?;
+        save(&compose(look, &files, name, &panels)?, &out.join(format!("engine_{round}{name}_sheet.png")))?;
     }
 
-    stage::report(look)
+    stage::report(look, &files)
 }
 
 /// An older engine picture, and the camera it was taken with.
@@ -132,7 +134,7 @@ impl Panel {
 }
 
 /// Lays the panels out in twos, over the list of what is missing.
-fn compose(look: &Look, camera: &str, panels: &[Panel]) -> Result<RgbaImage, String> {
+fn compose(look: &Look, files: &Files, camera: &str, panels: &[Panel]) -> Result<RgbaImage, String> {
     let (title, text) = (Pen::new(22.0)?, Pen::new(17.0)?);
     let fitted: Vec<_> = panels.iter().map(Panel::fitted).collect();
     let tallest = fitted.iter().map(RgbaImage::height).max().unwrap_or(0);
@@ -140,7 +142,7 @@ fn compose(look: &Look, camera: &str, panels: &[Panel]) -> Result<RgbaImage, Str
     let cell = (PANEL + MARGIN, title.line() + tallest + MARGIN);
     let width = cell.0 * columns + MARGIN;
 
-    let mut notes = vec![format!("Camera `{camera}`. Export: {}.", look.export()?)];
+    let mut notes = vec![format!("Camera `{camera}`. Export: {}. Loaded: {files}.", look.export()?)];
     notes.extend(stage::conversions(look));
     notes.push("NOT DRAWN by the engine picture:".to_owned());
     notes.extend(stage::not_drawn(look).into_iter().map(|line| format!("–  {line}")));

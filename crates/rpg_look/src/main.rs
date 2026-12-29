@@ -1,6 +1,7 @@
 //! `rpg-look`: draws a scene with the game's own renderer, and puts it beside
 //! the picture it has to match.
 
+mod files;
 mod label;
 mod look;
 mod nodes;

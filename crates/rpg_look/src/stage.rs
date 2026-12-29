@@ -13,6 +13,7 @@ use leptoskit_game::{
     Animation3d, Camera3d, DirectionalLight3d, Mesh3d, PointLight3d, Render3dSettings, Transform3d, World,
 };
 
+use crate::files::Files;
 use crate::look::{Camera, Hold, Look};
 use crate::nodes;
 
@@ -68,30 +69,25 @@ fn pose(asset: &Asset, hold: &Hold) -> Result<Play, String> {
     Ok(Play::new(clip).once().speed(0.0).phase(phase))
 }
 
-/// Reads the scene's model, and its figures.
-pub(crate) fn load(look: &Look) -> Result<Vec<Placed>, String> {
-    let read = |path: &Path| {
-        let failed = |error: &dyn std::fmt::Display| format!("{}: {error}", path.display());
-        let bytes = std::fs::read(path).map_err(|error| failed(&error))?;
-        let asset = Asset::from_slice(&bytes).map_err(|error| failed(&error))?;
-        Ok::<_, String>((bytes, Arc::new(asset)))
-    };
-    let (scene, asset) = read(&look.model())?;
-    let mut models = vec![Placed { asset, place: Transform3d::IDENTITY, pose: None }];
+/// Reads the scene's model, its figures, and the files beside them.
+pub(crate) fn load(look: &Look) -> Result<(Vec<Placed>, Files), String> {
+    let mut files = Files::default();
+    let (scene, asset) = files.model(&look.model())?;
+    let mut models = vec![Placed { asset: Arc::new(asset), place: Transform3d::IDENTITY, pose: None }];
 
     for figure in &look.file.figures {
         let path = look.folder.join(&figure.model);
-        let (_, asset) = read(&path)?;
+        let (_, asset) = files.model(&path)?;
         let pose = figure.hold.as_ref().map(|hold| pose(&asset, hold)).transpose();
         let pose = pose.map_err(|error| format!("{}: {error}", path.display()))?;
         let (_, turn, at) = nodes::place(&scene, &figure.at)?.to_scale_rotation_translation();
         let mut place = Transform3d::IDENTITY;
         place.translation = at + Vec3::from(figure.offset);
         place.rotation = turn * Quat::from_rotation_y(figure.turn_degrees.to_radians());
-        models.push(Placed { asset, place, pose });
+        models.push(Placed { asset: Arc::new(asset), place, pose });
     }
 
-    Ok(models)
+    Ok((models, files))
 }
 
 /// The scene as the game would hold it, with one camera.
@@ -252,8 +248,9 @@ pub(crate) fn not_drawn(look: &Look) -> Vec<String> {
 }
 
 /// Prints what was drawn, how, and what was not.
-pub(crate) fn report(look: &Look) -> Result<(), String> {
+pub(crate) fn report(look: &Look, files: &Files) -> Result<(), String> {
     println!("Export: {}", look.export()?);
+    println!("Loaded: {files}");
 
     for line in conversions(look) {
         println!("{line}");
