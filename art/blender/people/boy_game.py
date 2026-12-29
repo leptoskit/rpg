@@ -28,9 +28,9 @@ def drape(o):
                 "clavicle_l": tie,
             }
         else:
-            side = smooth(-0.103, 0.103, x)
-            leg = smooth(0.66, 0.445, z)
-            shin = smooth(0.46, 0.28, z)
+            side = smooth(-0.062, 0.062, x)
+            leg = smooth(0.645, 0.516, z)
+            shin = smooth(0.443, 0.283, z)
             yield {
                 "pelvis": 1 - leg,
                 "thigh_l": leg * (1 - shin) * side,
@@ -42,7 +42,7 @@ def drape(o):
 
 def stand(sc, out, o, joints, indices, weights, nails, clothes):
     """Aim both arms down for the turnaround without changing the walk's bind pose."""
-    arm, _ = rig.create(sc, out, joints, boy)
+    arm, _ = rig.create(sc, out, joints, boy, retarget=False)
     rig.attach(
         o,
         arm,
@@ -58,12 +58,31 @@ def stand(sc, out, o, joints, indices, weights, nails, clothes):
     return arm
 
 
+def standing_clip(sc, arm):
+    """Export the stand alone. The child's shared track is already in joint space."""
+    sc.render.fps = 30
+    sc.frame_start, sc.frame_end = 0, 30
+    resting_pose(arm)
+    clip = bpy.data.actions.new("Stand")
+    arm.animation_data.action = clip
+    for frame in (0, 30):
+        arm.pose.bones["pelvis"].keyframe_insert("location", frame=frame)
+        for b in arm.pose.bones:
+            if (
+                b.name not in {"root", "jaw", "eye_l", "eye_r"}
+                and "_twist_" not in b.name
+            ):
+                b.keyframe_insert("rotation_quaternion", frame=frame)
+    sc.frame_set(0)
+    return clip
+
+
 def resting_pose(arm):
     for side, sign in (("l", 1), ("r", -1)):
         for src, end, target in [
-            ("upperarm", "lowerarm", (0.157 * sign, 0.011, 0.817)),
-            ("lowerarm", "hand", (0.186 * sign, -0.020, 0.61)),
-            ("hand", "middle_01", (0.183 * sign, -0.023, 0.55)),
+            ("upperarm", "lowerarm", (0.165 * sign, 0.011, 0.817)),
+            ("lowerarm", "hand", (0.192 * sign, -0.020, 0.61)),
+            ("hand", "middle_01", (0.190 * sign, -0.023, 0.55)),
         ]:
             bone = arm.pose.bones[src + "_" + side]
             marker = arm.pose.bones[end + "_" + side]

@@ -20,7 +20,7 @@ def local(b):
     )
 
 
-def create(sc, out, joints, profile):
+def create(sc, out, joints, profile, *, retarget=True):
     import hashlib
     import shutil
     import tomllib
@@ -124,6 +124,11 @@ def create(sc, out, joints, profile):
     bpy.ops.object.mode_set(mode="OBJECT")
     for b in rig.pose.bones:
         b.matrix_basis = Matrix.Identity(4)
+    if not retarget:
+        # A character with a shared clip needs only the skeleton from this study.
+        bpy.data.actions.remove(action)
+        bpy.context.view_layer.update()
+        return rig, None
     # Store absolute local rotations in each character's own rest frame.
     bag = action.layers[0].strips[0].channelbag(action.slots[0])
     curves = {(c.data_path, c.array_index): c for c in bag.fcurves}
