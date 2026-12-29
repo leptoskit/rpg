@@ -1,7 +1,7 @@
 #!/bin/bash
-# Run a reviewed 3D tool with no network and one folder of files. macOS only.
+# Run vork with no network and one folder of files. macOS only.
 #
-#   tools/sandbox/run <sculta|sculta-mcp|vork> <folder> [arguments…]
+#   tools/sandbox/run vork <folder> [arguments…]
 #
 # The tool starts inside <folder>, so give paths relative to it. It gets none of
 # your environment variables. TOOL_BIN names the program when it is not on PATH.
@@ -14,7 +14,7 @@ die() {
 }
 
 [ "$(uname -s)" = Darwin ] || die "this needs macOS"
-[ $# -ge 2 ] || die "usage: run <sculta|sculta-mcp|vork> <folder> [arguments…]"
+[ $# -ge 2 ] || die "usage: run vork <folder> [arguments…]"
 
 here=$(cd "$(dirname "$0")" && pwd -P)
 name=$1
@@ -33,11 +33,6 @@ bin=$(/bin/realpath "$found")
 
 ffmpeg=
 case "$name" in
-  sculta) profile=sculta.sb ;;
-  sculta-mcp)
-    profile=sculta.sb
-    set -- --root "$work" "$@"
-    ;;
   vork)
     profile=vork.sb
     # The Nix package puts a shell wrapper in front of the real program.

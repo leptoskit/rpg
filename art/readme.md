@@ -1,15 +1,15 @@
 # Art scripts
 
-Models are written as code. These scripts write to `out/`, and no model or texture is committed.
+Models are written as code, in Blender's Python. These scripts write to `out/`, and no model or texture is committed.
 
 | Script | Makes |
 | --- | --- |
 | `blender/house.py` | A round earthen house with bundled thatch, two levels of detail, one 2048 texture set |
 | `blender/pot.py` | A coiled clay pot with a painted band, one 1024 texture set |
-| `blender/dress.py` | Worn iron and oiled wood, baked on to a plain hard-edged model from any tool |
+| `blender/cannon.py` | The plain shape of a ship's gun, as input for `dress.py` |
+| `blender/dress.py` | Worn iron and oiled wood, baked on to a plain hard-edged model |
 | `blender/look.py` | A picture of a GLB, framed like LeptosKit's `render_model` example |
 | `blender/kit.py`, `blender/shapes.py` | Shared code: noise, patches, baking, export |
-| `sculta/cannon.sculta` | A ship's gun, as input for `dress.py` |
 | `gpu_textures.py` | BC7 or ASTC textures that LeptosKit accepts |
 
 ```bash
