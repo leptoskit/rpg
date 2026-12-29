@@ -1,0 +1,20 @@
+; Sculta (CLI and MCP server): one folder, no network, no other programs.
+; BIN is the program. WORK is the only folder it may read or write.
+(version 1)
+(deny default)
+
+(allow process-exec (literal (param "BIN")))
+(allow sysctl-read)
+
+; Metadata lets the program resolve paths. It can learn that a path exists,
+; but cannot list a folder or read a file outside WORK.
+(allow file-read-metadata)
+(allow file-read*
+  (literal "/")
+  (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom")
+  (subpath "/System") (subpath "/usr/lib") (subpath "/private/var/db/dyld")
+  (literal (param "BIN"))
+  (subpath (param "WORK")))
+(allow file-write* (literal "/dev/null") (subpath (param "WORK")))
+
+(deny network*)
