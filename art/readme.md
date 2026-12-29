@@ -106,7 +106,7 @@ The [builder](blender/square_real/build.py) also accepts one stage at a time. Ru
 
 Run `render --views approach crossing step` to walk from the tree to the game at the boy’s eye height, 1.15 m above the ground. Add `--level 1` to check the web mesh. The builder puts those pictures in `lod1/`. The full build pairs both levels in `cycles_approach_levels.png`, `cycles_crossing_levels.png` and `cycles_step_levels.png`.
 
-The final check compares the pivots of all 85 movable nodes across four levels. It also compares the forest and great tree leaf positions, triangles, cutouts and wind data at levels 0 and 1. Run `run.py "$out" --finish` to repeat those checks, rebuild the web set and write new checksums.
+The final check compares the pivots of all 86 movable nodes across four levels. It also compares the forest and great tree leaf positions, triangles, cutouts and wind data at levels 0 and 1. Run `run.py "$out" --finish` to repeat those checks, rebuild the web set and write new checksums.
 
 Run `render --no-bounce` to keep a second wide frame with zero bounces. The engine comparison draws the packed desktop and web models through [the look bench](../crates/rpg_look/README.md). Read `engine_wide_sheet.png`, `engine_post_sheet.png` and `engine_root_sheet.png` at full size. Only the wide camera has target art. The other two sheets keep it for context.
 
