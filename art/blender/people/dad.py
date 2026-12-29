@@ -165,6 +165,9 @@ PROFILE = {
 }
 
 NAME = "dad"
+# The lap opens when seated. Deep standing folds and the inner hair
+# shells should only partially block indirect light on the exposed surface.
+OCCLUSION_STRENGTH = {"Handwoven cotton": 0.24, "Curls and fibres": 0.46}
 STEP_SCALE = 0.77
 TOE_LIFT = 0.17
 # Bind-space half-width and lower/upper limits inside the garment for every clip.

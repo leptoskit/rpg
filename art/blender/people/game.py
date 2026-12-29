@@ -542,11 +542,15 @@ def mouth_shadows(head, parts, *, pack=False, laugh=expression.POSES["laugh"]):
         mesh.materials.append(skin)
 
 
-def serialize_pose(path, arm, sitting, hem_motion, motion_path=None):
+def serialize_pose(path, arm, sitting, hem_motion, motion_path=None, *, profile=None):
     """Keep the inverse binds. The GLTF exporter resets unanimated bones to their rest transforms."""
     raw = path.read_bytes()
     size = struct.unpack_from("<I", raw, 12)[0]
     doc = json.loads(raw[20 : 20 + size])
+    strengths = getattr(profile, "OCCLUSION_STRENGTH", {})
+    for material in doc["materials"]:
+        if material.get("name") in strengths:
+            material["occlusionTexture"]["strength"] = strengths[material["name"]]
     if sitting:
         rig.sit(arm)
         for node in doc["nodes"]:
@@ -1076,7 +1080,7 @@ def build(
             export_yup=True,
             export_def_bones=False,
         )
-        serialize_pose(pending, arm, sitting, hem_motion, motion_path)
+        serialize_pose(pending, arm, sitting, hem_motion, motion_path, profile=profile)
         if "Walk take" in clips:
             import travelling
 

@@ -25,6 +25,14 @@ weave on UV0 and its two non-overlapping panels on UV1. After settling,
 bake the folds with 60 mm rays into one 1024-square occlusion map. The
 close material uses a tangent weave that filters away with distance.
 
+Only bake contact shade that holds in every pose. Lighten any fold that
+is dark only while standing. Check the lap in the engine with Dad seated
+and his hands at rest. At full strength the standing bake left black
+patches on his thighs after the folds opened. Dad uses glTF
+`occlusionTexture.strength` of 0.24 for cotton and 0.46 for the hair
+and beard. The five cloth shapes carry normal deltas so light follows
+the fabric as it moves.
+
 The mouth lining, gums, tongue and teeth use 48 short rays per vertex
 with the mouth closed. The eye uses the fraction of the opening beneath
 the upper lid. Store these values and the root shadow of the hair as

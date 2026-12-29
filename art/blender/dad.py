@@ -69,6 +69,7 @@ def main():
         beard=dad.BEARD,
         growth=growth,
         brow_width=dad.BROW_WIDTH,
+        curl_clearance=0.003 / dad.HEAD_SCALE,
         batch=True,
     )
     import game

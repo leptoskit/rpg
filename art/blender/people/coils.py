@@ -5,6 +5,7 @@ from functools import cache
 import bpy
 import numpy as np
 import occlusion
+from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 from model import mesh
 from sculpt import smooth
@@ -287,8 +288,7 @@ def atlas(folder, rng, pigment=None, tufts=None, *, resolve=False):
             rgb[:768] *= (0.64 + 1.58 * fibre**1.6)[:, :, None]
             # Light catches the outside turn of a free curl, leaving the
             # short stem against the skin dark. Do not lift brow ribbons.
-            rgb[768:832] *= 0.89 + 0.37 * alpha[768:832, :, None]
-            rgb[832:896] *= 0.73 + 0.20 * alpha[832:896, :, None]
+            rgb[768:896] *= 0.89 + 0.37 * alpha[768:896, :, None]
             # Warm charcoal even in the skylight. Limit the albedo at the
             # exposed turns so the mip chain cannot turn into white rings.
             rgb[:896] = np.minimum(rgb[:896], 0.31) * [1.04, 0.97, 0.84]
@@ -478,6 +478,7 @@ def build(
     batch=False,
     tufts=None,
     pigment=None,
+    curl_clearance=None,
 ):
     """Return one game mesh in rest space. The input carries scalp and beard masks."""
     rng = np.random.default_rng(231)
@@ -539,6 +540,7 @@ def build(
         slots.extend(np.broadcast_to(material, len(f)))
         count += len(p)
 
+    coat = None
     for chin, mask in enumerate([crown, facial] if beard else [crown]):
         budget = (
             (1680, 980)
@@ -647,9 +649,22 @@ def build(
             )
         if tufts and level < 3:
             tufts.cards(append, layer, n, f, w, distance, level)
+        if not chin and level < 2 and curl_clearance is not None:
+            coat = BVHTree.FromPolygons(layer.tolist(), f.tolist(), all_triangles=True)
     if level < 2 and not tufts:
 
         def fibres(root, tip, axis, width, index, normals):
+            if coat is not None and not chin:
+                # Test the outer turn against the actual last shell after
+                # sampling, so trimming the crown cannot reseed the beard.
+                keep = []
+                for point, normal in zip(tip, normals, strict=True):
+                    near, _, _, gap = coat.find_nearest(point)
+                    keep.append(gap <= curl_clearance or (point - near) @ normal <= 0)
+                print("Removed loose curls", len(keep) - sum(keep), flush=True)
+                root, tip, axis, width, index, normals = (
+                    a[keep] for a in (root, tip, axis, width, index, normals)
+                )
             d = tip - root
             corners = np.array([[-0.5, -0.15], [0.5, -0.15], [0.5, 1.15], [-0.5, 1.15]])
             points = (
