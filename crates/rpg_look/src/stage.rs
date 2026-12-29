@@ -306,11 +306,8 @@ pub(crate) fn not_drawn(look: &Look) -> Vec<String> {
     }
 
     if look.surface().is_some() {
-        missing.push(
-            "On the water: the sun's shadows, and the outline. The surface goes on to the horizon wherever the ground is \
-             lower."
-                .to_owned(),
-        );
+        missing
+            .push("The water's outline. The surface goes on to the horizon wherever the ground is lower.".to_owned());
     } else if let Some(water) = &file.water {
         missing.push(format!(
             "Water: at {} m, inside {} corners. The bed shows dry.",
