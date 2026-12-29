@@ -48,10 +48,14 @@ def shore(y):
     return old + (spit - old) * smoothstep(2.7, 0.95, abs(y - 24))
 
 
+def swells(x, y):
+    p = np.column_stack([x.ravel(), y.ravel(), np.zeros(x.size)])
+    return (noise(p, 0.85, 181) * 0.024 + noise(p, 3.1, 78) * 0.009).reshape(x.shape)
+
+
 def ground(x, y):
     x, y = np.broadcast_arrays(np.asarray(x, float), np.asarray(y, float))
-    p = np.column_stack([x.ravel(), y.ravel(), np.zeros(x.size)])
-    lumps = (noise(p, 0.85, 181) * 0.024 + noise(p, 3.1, 78) * 0.009).reshape(x.shape)
+    lumps = swells(x, y)
     lumps *= 1 - 0.73 * smoothstep(2.2, 0.9, abs(y - 24))
     d = shore(y) - x
     beach = (

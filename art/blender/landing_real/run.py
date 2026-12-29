@@ -50,12 +50,18 @@ def main():
     parser.add_argument("--samples", type=int, default=24)
     parser.add_argument("--shadow-pair", action="store_true", help="Compare the path shadows at levels 0 and 2")
     parser.add_argument("--scans-only", action="store_true")
+    study = parser.add_mutually_exclusive_group()
+    study.add_argument("--mud-study", action="store_true", help="Compare three CC0 scans at the waterline and stop")
+    study.add_argument(
+        "--relief-study", action="store_true", help="Compare raised and filtered clods at the same scale"
+    )
     parser.add_argument("--shared", action="store_true", help="Also write external KTX2 textures and meshopt GLBs")
     parser.add_argument("--web", action="store_true", help="Build both shared folders, including the web texture set")
     parser.add_argument("--bench", type=Path, help="With --web, compare both sets using the release rpg-look binary")
     parser.add_argument(
         "--dad", type=Path, help="Copy the seated Dad GLB with a local paddle pivot and use it in Cycles"
     )
+    parser.add_argument("--boy", type=Path, help="Show the boy at the passing step of Walk in Cycles")
     parser.add_argument(
         "--reuse-terrain", action="store_true", help="Reuse a completed bake for camera or prop iterations"
     )
@@ -68,11 +74,18 @@ def main():
     if args.shared and not shutil.which("gltfpack"):
         parser.error("--shared requires gltfpack 1.3 on PATH")
     out = args.out.resolve()
-    scans(out)
+    bank = (handover.BANK_SCAN, handover.BANK_RELIEF)
+    if args.mud_study:
+        bank += ("mud_forest",)
+    scans(out, bank=bank)
     if args.scans_only:
         print("All scan lengths and SHA-256 digests verified.")
         return
-    if (args.shared or not args.reuse_terrain) and not shutil.which("ktx"):
+    if (
+        not (args.mud_study or args.relief_study)
+        and (args.shared or not args.reuse_terrain)
+        and not shutil.which("ktx")
+    ):
         parser.error("Install ktx-tools and put ktx on PATH.")
 
     def blender(script, *options):
@@ -96,9 +109,17 @@ def main():
             env={**os.environ, "OPENBLAS_NUM_THREADS": "4", "VECLIB_MAXIMUM_THREADS": "4", "OMP_NUM_THREADS": "4"},
         )
 
+    if args.mud_study or args.relief_study:
+        blender("mud_study.py", *(["--gpu"] if args.gpu else []), *(["--relief"] if args.relief_study else []))
+        return
     if args.reuse_terrain:
         meta = json.loads((out / "ground.json").read_text())
-        expected = {"normal_scale": handover.GROUND_NORMAL_SCALE, **GROUND_RESPONSE}
+        expected = {
+            "bank_scan": handover.BANK_SCAN,
+            "bank_relief": handover.BANK_RELIEF,
+            "normal_scale": handover.GROUND_NORMAL_SCALE,
+            **GROUND_RESPONSE,
+        }
         if any(meta.get(k) != v for k, v in expected.items()):
             raise ValueError("Ground material changed. Run without --reuse-terrain to rebake the mask and layers.")
         for key in [
@@ -118,6 +139,7 @@ def main():
         str(args.samples),
         *(["--gpu"] if args.gpu else []),
         *(["--dad", str(args.dad.resolve())] if args.dad else []),
+        *(["--boy", str(args.boy.resolve())] if args.boy else []),
     ]
     for level in (3, 2, 1):
         if level == 2 and args.shadow_pair:

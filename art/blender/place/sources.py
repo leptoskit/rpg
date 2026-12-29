@@ -9,8 +9,11 @@ from pathlib import Path
 MANIFEST = Path(__file__).resolve().parents[3] / "assets/landing-scans.json"
 
 
-def scans(out):
-    library = json.loads(MANIFEST.read_text())["scans"]
+def scans(out, *, bank=()):
+    manifest = json.loads(MANIFEST.read_text())
+    library = manifest["scans"]
+    for key in bank:
+        library[key] = manifest["bank"][key]
     root = out / "scans"
     root.mkdir(parents=True, exist_ok=True)
     for record in library.values():

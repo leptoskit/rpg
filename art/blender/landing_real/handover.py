@@ -23,6 +23,8 @@ SUN_COLOUR = (1.0, 0.652, 0.262)
 SUN_POWER = 11.55
 SKY_POWER = 1.94
 GROUND_NORMAL_SCALE = 0.39
+BANK_SCAN = "brown_mud"
+BANK_RELIEF = "brown_mud_03"
 
 
 def write(out):

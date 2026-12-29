@@ -15,19 +15,25 @@ DRY_TARGET = 0.75
 
 CLAY = "red_dirt_mud_01"
 MUD = "brown_mud_02"
+SILT = "silt"
+CRUMB = "crumb"
 BARK = "tree_bark_03"
 WOOD = "rough_wood"
 HULL = "adze"
 
 
 def scan_path(out, key, kind):
-    stem = f"{key}_{kind}_{'4k' if key in (CLAY, MUD) else '2k'}"
+    stem = f"{key}_{kind}_{'2k' if key in (WOOD, BARK) else '4k'}"
     return out / "scans" / stem / (stem + ".jpg")
 
 
 def path(out, key, kind):
-    if key == HULL:
-        return out / f"adze_{kind}.png"
+    if key == CRUMB:
+        return out / ("crumb_arm.jpg" if kind == "arm" else f"crumb_{kind}.png")
+    if key == SILT and kind == "arm":
+        return scan_path(out, MUD, kind)
+    if key in (HULL, SILT):
+        return out / f"{key}_{kind}.png"
     if key == CLAY and kind in ("diff", "disp", "nor_gl"):
         return out / f"compacted_{kind}.png"
     return scan_path(out, key, kind)
@@ -113,7 +119,7 @@ def channels(tree, color):
     return split.outputs
 
 
-def material(name, out=None, key=None, rough=0.7, *, lift_bounce=False, smooth_bark=False):
+def material(name, out=None, key=None, rough=0.7, *, lift_bounce=False, smooth_bark=False, mud_key=MUD, damp_key=None):
     mat = scene.flat(name, (1, 1, 1), rough)
     tree = mat.node_tree
     n, l = tree.nodes, tree.links
@@ -124,10 +130,22 @@ def material(name, out=None, key=None, rough=0.7, *, lift_bounce=False, smooth_b
         albedo, normal, arm = scan(tree, out, key, smooth_bark)
         if key == CLAY:
             wet, mud, wear = channels(tree, attribute(tree, "wet"))[:3]
-            other = scan(tree, out, MUD)
+            other = scan(tree, out, mud_key)
             other[0] = mix(tree, other[0], (1.22, 1.18, 1.13, 1), 1, "MULTIPLY")
-            blend = mix(tree, wear, (0.29, 0.29, 0.29, 1), 1, "MULTIPLY")
-            mud = mix(tree, mud, blend, 1, "ADD")
+            if damp_key:
+                # Match the shader's dry-to-damp interval in the red channel.
+                transition = n.new("ShaderNodeMapRange")
+                transition.interpolation_type = "SMOOTHSTEP"
+                transition.inputs["From Min"].default_value = 40 / 255
+                transition.inputs["From Max"].default_value = 128 / 255
+                l.new(wet, transition.inputs["Value"])
+                damp = scan(tree, out, damp_key)
+                albedo, normal, arm = [
+                    mix(tree, a, b, transition.outputs[0]) for a, b in zip((albedo, normal, arm), damp)
+                ]
+            else:
+                blend = mix(tree, wear, (0.29, 0.29, 0.29, 1), 1, "MULTIPLY")
+                mud = mix(tree, mud, blend, 1, "ADD")
             albedo, normal, arm = [mix(tree, a, b, mud) for a, b in zip((albedo, normal, arm), other)]
         base = mix(tree, albedo, tint, 1, "MULTIPLY")
         mapping = n.new("ShaderNodeNormalMap")

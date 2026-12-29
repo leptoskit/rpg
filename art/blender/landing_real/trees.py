@@ -10,33 +10,41 @@ from place.geometry import Batch, link, unit
 from place.materials import BARK, material
 
 UP = np.array([0.0, 0.0, 1.0])
+FORK = np.array([-0.04, 0, 1.73])
 
 
 def spray(batch, base, angle, size, lod, rng, *, count=None):
     # A leathery leaf holds a shallow V along the midrib. Model both flanks.
     count = count or [8, 7, 6, 5][lod]
     for i in range(count):
-        a = angle + 2.4 * i + rng.uniform(-0.31, 0.31)
+        # Opposite pairs crowd around the terminal bud. The last pair
+        # turns upright, leaving gaps between neighbouring sprays.
+        pair = i // 2
+        a = angle + 1.48 * pair + (i % 2) * math.pi + rng.uniform(-0.26, 0.26)
         axis = unit(a)
         length = rng.uniform(0.11, 0.185) * size
-        start = base
-        tilt = rng.uniform(-0.48, 0.27) + i / count * 0.69
+        start = base + UP * (0.0019 * pair)
+        tilt = rng.uniform(-0.38, 0.19) + (i / count) ** 2 * 0.87
         if size < 0.75:
             length = rng.uniform(0.081, 0.119) / math.hypot(1, tilt)
         end = start + (axis + UP * tilt) * length
         across = unit(a + math.pi / 2) + UP * rng.uniform(-0.51, 0.51)
-        tint = srgb(rng.choice(["526b27", "74903a", "415622", "758939", "9dab4d"])) * rng.uniform(0.99, 1.85)
+        tint = srgb(rng.choice(["435b21", "657d2e", "33441f", "576f25", "88983f"])) * rng.uniform(0.81, 1.55)
         rows = []
         for t in ([0, 0.22, 0.56, 0.81, 1], [0, 0.32, 0.7, 1], [0, 0.57, 1], [0, 0.57, 1])[lod]:
             p = start * (1 - t) + end * t + UP * (t * (1 - t) * 0.56 * length)
-            width = (0.008 + 0.251 * math.sin(t * math.pi) ** 0.76) * length
-            rim = UP * width * 0.37
+            width = (0.006 + (0.213 + 0.045 * t) * math.sin(t * math.pi) ** 0.61) * length
+            rim = UP * width * 0.27
             rows.append(
                 [p - across * width + rim, p, p + across * width + rim]
                 if lod < 2
                 else [p - across * width, p + across * width]
             )
-        batch.grid(rows, tint)
+        # Face the upper lamina toward the sky and catch a narrow highlight
+        # along its raised midrib. The distant pairs keep the same tips.
+        blade = np.asarray(rows)[:, ::-1]
+        tones = np.array([0.79, 1.24, 0.92])[:, None] * tint if lod < 2 else tint
+        batch.grid(blade, tones)
 
 
 def tree(seed, lod, close=False, *, distant=False):
@@ -71,7 +79,7 @@ def tree(seed, lod, close=False, *, distant=False):
                     bark * 0.86,
                     4,
                 )
-    stem = np.array([[0, 0, 1.08], [-0.04, 0, 1.73], [0.15, 0.12, 2.4], [0.13, 0.04, 3.6], [0, 0.15, 4.53]])
+    stem = np.array([[0, 0, 1.08], FORK, [0.15, 0.12, 2.4], [0.13, 0.04, 3.6], [0, 0.15, 4.53]])
     b.tube(stem, [0.12, 0.235, 0.21, 0.147, 0.06], bark, 5 if distant else 9, rough=0.06)
     # Fewer roots and leaves must not move the scaffold of the crown.
     branches = np.random.default_rng(seed + 181)
@@ -125,7 +133,7 @@ def palm(seed, lod):
 def forest(out, level):
     rng = np.random.default_rng(270)
     bark = material("tidal bark", out, BARK)
-    green = material("wax leaf", rough=0.44)
+    green = material("wax leaf", rough=0.29)
     stems, crowns = {}, {}
 
     def plant(x, y, scale, lod, oil=False):
@@ -147,6 +155,7 @@ def forest(out, level):
             o.location = (x, y, WATER + rise + (0.34 if oil else -0.08 * (key[2] + 1)))
             o.rotation_euler.z = rot
             o.scale = size
+        return np.array(o.location) + np.array(o.rotation_euler.to_matrix()) @ (FORK * size)
 
     near_sprays(bark, green, level)
     for i in range(10):
@@ -185,8 +194,9 @@ def forest(out, level):
         plant(x, 136 + rng.uniform(-4, 5), scale, 3)
     # A narrow island behind the second berth. Keep the low sun clear
     # between the outermost prop roots when seen from the path.
-    for x, y, scale in [(-3.8, 32.9, 1.03), (-2.31, 31.71, 0.86), (9.48, 27.11, 0.77)]:
-        plant(x, y, scale, 2)
+    plant(-3.8, 32.9, 1.03, 2)
+    plant(-2.31, 31.71, 0.86, 2)
+    mooring_limb(plant(9.48, 27.11, 0.77, 2), bark, green, level)
     reflections(bark, green, level)
     bank = Batch()
     xs = np.linspace(-102, 102, 214)
@@ -239,7 +249,7 @@ def overhang(out, level):
                 end = tip + unit(a) * rng.uniform(0.17, 0.33) + UP * rng.uniform(-0.14, 0.21)
                 rosette(wood, leaves, tip, end, rng, level)
     wood.make("overhanging branch", material("branch bark", out, BARK))
-    leaves.make("overhanging leaves", material("backlit leaves", rough=0.42))
+    leaves.make("overhanging leaves", material("backlit leaves", rough=0.295))
 
 
 def rosette(twigs, leaves, base, tip, rng, level):
@@ -249,15 +259,15 @@ def rosette(twigs, leaves, base, tip, rng, level):
     a0 = math.atan2(*(tip - base)[1::-1])
     for j in range(6):
         a = a0 + (1 if j % 2 else -1) * (1.3 - 0.17 * j) + rng.normal(0, 0.19)
-        t = 0.27 + j * 0.14
+        t = 0.66 + 0.139 * (j // 2) + 0.012 * (j % 2)
         p = (1 - t) * base + t * tip + UP * (0.008 * (1 - abs(2 * t - 1)))
         long = unit(a) + UP * rng.uniform(-0.31, 0.6)
         cross = unit(a + math.pi / 2) + UP * rng.uniform(-0.52, 0.46)
-        length = rng.uniform(0.081, 0.119) / np.linalg.norm(long)
-        colour = srgb(rng.choice(["59702c", "5e732c", "778535", "465b20", "93a438"]))
+        length = rng.uniform(0.089, 0.137) / np.linalg.norm(long)
+        colour = srgb(rng.choice(["465921", "4d6425", "687a2d", "384e19", "879436"]))
         rows = []
         tint = []
-        width = rng.uniform(0.146, 0.223)
+        width = rng.uniform(0.187, 0.242)
         bend = rng.uniform(0.42, 1.18)
         for u in np.linspace(0, 1, 8):
             c = p + long * length * u + UP * (bend * u * (1 - u) * length)
@@ -271,21 +281,21 @@ def rosette(twigs, leaves, base, tip, rng, level):
                     c - cross * 0.001,
                     c + cross * 0.001,
                     right,
-                    right - UP * 0.00056,
-                    c - UP * 0.00075,
-                    left - UP * 0.00056,
+                    right - UP * 0.00091,
+                    c - UP * 0.0012,
+                    left - UP * 0.00091,
                     left,
                 ]
             )
             light = 1 + 0.33 * u + rng.uniform(-0.09, 0.09)
-            tint.append(np.array([1.15, 1.48, 1.61, 0.92, 1.06, 0.78, 0.87, 1.15])[:, None] * colour * light)
+            tint.append(np.array([0.89, 1.41, 1.55, 0.78, 1.23, 1.14, 1.17, 0.89])[:, None] * colour * light)
         if level:
             # Retain the blade tips and branch shadows. Drop the turned rim.
             ids = [0, 2, 5, 7] if level == 1 else [0, 4, 7]
             cols = [0, 1, 3] if level == 1 else [0, 3]
             rows = np.asarray(rows)[ids][:, cols]
             tint = np.asarray(tint)[ids][:, cols]
-        leaves.grid(rows, tint)
+        leaves.grid(np.asarray(rows)[:, ::-1], np.asarray(tint)[:, ::-1])
 
 
 def near_sprays(bark, green, level):
@@ -315,6 +325,62 @@ def near_sprays(bark, green, level):
                 spray(leaves, p, a, 0.642, level, rng, count=8)
     b.make("gable spray stems", bark)
     leaves.make("gable spray leaves", green)
+
+
+def mooring_limb(fork, bark, green, level):
+    """A low, rooted limb over the deep water beyond the hull."""
+    wood, leaves = Batch(), Batch()
+    path = np.array(
+        [
+            fork,
+            [8.95, 26.94, 1.14],
+            [8.36, 26.58, 1.58],
+            [7.37, 26.46, 1.77],
+            [6.46, 25.98, 1.59],
+            [5.79, 25.81, 1.76],
+            [4.86, 25.17, 2.28],
+            [4.02, 25.02, 2.21],
+            [3.14, 24.73, 2.04],
+            [2.74, 24.42, 1.49],
+            [2.24, 24.28, 1.19],
+        ]
+    )
+    wood.tube(
+        path,
+        [0.15, 0.128, 0.116, 0.098, 0.108, 0.087, 0.068, 0.047, 0.039, 0.023, 0.011],
+        [0.43, 0.34, 0.26],
+        7,
+        rough=0.084,
+    )
+    # Keep the roots east of the low sunlight that crosses both hulls.
+    for i, side in [(3, 1), (4, -1)]:
+        root = path[i] + np.array(
+            [
+                [0, 0, 0],
+                [0.31, 0.21 * side, -0.27],
+                [0.52, 0.66 * side, -0.79],
+                [0.71, 0.82 * side, -1.64],
+                [0.84, 1.07 * side, -3.46],
+            ]
+        )
+        wood.tube(root, [0.079, 0.072, 0.061, 0.046, 0.027], [0.34, 0.28, 0.205], 6)
+    rng = np.random.default_rng(131)
+    for i, count in [(3, 2), (5, 3), (6, 2), (8, 5), (10, 4)]:
+        for j in range(count):
+            offset = np.array(
+                [rng.uniform(-0.27, 0.29), (j % 2 * 2 - 1) * rng.uniform(0.12, 0.55), rng.uniform(-0.16, 0.39)]
+            )
+            if i == 8 and j == 3:
+                offset[1] = 0.77
+            tip = path[i] + offset
+            wood.tube([path[i], path[i] + offset * 0.57 + UP * 0.067, tip], [0.021, 0.013, 0.006], [0.4, 0.31, 0.19], 4)
+            for k in range(4):
+                angle = 2.4 * k + j
+                bud = tip + unit(angle) * rng.uniform(0.09, 0.243) + UP * rng.uniform(-0.18, 0.117)
+                wood.tube([tip, bud], [0.007, 0.002], [0.32, 0.24, 0.16], 3, caps=False)
+                spray(leaves, bud, angle, 1.47, min(3, level + 1), rng, count=7)
+    wood.make("rooted limb", bark)
+    leaves.make("mooring leaves", green)
 
 
 def reflections(bark, green, level):

@@ -117,5 +117,94 @@
         }
       ]
     }
+  },
+  "bank": {
+    "brown_mud_03": {
+      "id": "polyhaven-brown-mud-03",
+      "author": "Rob Tuytel (Poly Haven)",
+      "licence": "CC0-1.0",
+      "source_url": "https://polyhaven.com/a/brown_mud_03",
+      "credit": "\"Brown Mud 03\" by Rob Tuytel (Poly Haven), CC0 1.0, https://polyhaven.com/a/brown_mud_03",
+      "files": [
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/brown_mud_03/brown_mud_03_diff_4k.jpg",
+          "sha256": "7a013916fc0b03c65bda800cf8666453d96dc0bc876f91ca55f3a7cc7e64a50c",
+          "bytes": 8264154
+        },
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/brown_mud_03/brown_mud_03_nor_gl_4k.jpg",
+          "sha256": "6995762560e4310c94db7aee166ca4f26989e73650cabc4892aca4e30961fa76",
+          "bytes": 10935905
+        },
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/brown_mud_03/brown_mud_03_arm_4k.jpg",
+          "sha256": "fbb3a1509879238b8680ac34eec97eed785410a9052592b403cb62251867a1d9",
+          "bytes": 4106915
+        },
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/brown_mud_03/brown_mud_03_disp_4k.jpg",
+          "sha256": "ae4aabd6850e6c86a720fdaaa15f4b2641dd902ec7e7651af70a16f125f638c1",
+          "bytes": 737128
+        }
+      ]
+    },
+    "brown_mud": {
+      "id": "polyhaven-brown-mud",
+      "author": "Rob Tuytel (Poly Haven)",
+      "licence": "CC0-1.0",
+      "source_url": "https://polyhaven.com/a/brown_mud",
+      "credit": "\"Brown Mud\" by Rob Tuytel (Poly Haven), CC0 1.0, https://polyhaven.com/a/brown_mud",
+      "files": [
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/brown_mud/brown_mud_diff_4k.jpg",
+          "sha256": "f903093d5720da93deec4bd81a6fbbe9da334bddd347ac866547d3c3fe9d8087",
+          "bytes": 8099872
+        },
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/brown_mud/brown_mud_nor_gl_4k.jpg",
+          "sha256": "ec124e678ffc4244d1d4366acadc273209387e490d3e565cfd740cd9bd264125",
+          "bytes": 9152621
+        },
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/brown_mud/brown_mud_arm_4k.jpg",
+          "sha256": "c959c25c2b60ed0686c533911bc718bff6eaad0602319588cf8684b0df1d20a9",
+          "bytes": 3287783
+        },
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/brown_mud/brown_mud_disp_4k.jpg",
+          "sha256": "67be9ecc525cbdff14b8ed20ce4fea42f87af719ff498d3d688a00cd2cd23357",
+          "bytes": 1961236
+        }
+      ]
+    },
+    "mud_forest": {
+      "id": "polyhaven-mud-forest",
+      "author": "eye-candy.xyz (Poly Haven)",
+      "licence": "CC0-1.0",
+      "source_url": "https://polyhaven.com/a/mud_forest",
+      "credit": "\"Mud Forest\" by eye-candy.xyz (Poly Haven), CC0 1.0, https://polyhaven.com/a/mud_forest",
+      "files": [
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/mud_forest/mud_forest_diff_4k.jpg",
+          "sha256": "2bb08b92389e233fc63a82b6384ce1b3bcc802d834bd19108aeae9635ab6665b",
+          "bytes": 13867741
+        },
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/mud_forest/mud_forest_nor_gl_4k.jpg",
+          "sha256": "7f811b502acb4af326bfef0663ef457135f0aed771a98f34128ec1dbc3ee899e",
+          "bytes": 21380951
+        },
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/mud_forest/mud_forest_arm_4k.jpg",
+          "sha256": "65a56a7599a3e9dd6e96f7163261e33b4369d299de91d42c748f4fcb3db7aef9",
+          "bytes": 12622749
+        },
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/mud_forest/mud_forest_disp_4k.jpg",
+          "sha256": "714c2736ed4519195bfc03611b6770fa46c31df580e0fe2181f31c46a57601ce",
+          "bytes": 4708163
+        }
+      ]
+    }
   }
 }
