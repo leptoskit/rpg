@@ -25,9 +25,9 @@ This is the owner's vision, written down so every contributor works from the sam
 ## What it must be
 
 - **For adults, 18+.** Fights are violent, with visible blood and gore, and must be visually compelling. The game is made, rated and marketed for adults, and a public build says so before it starts.
-- **Open world.** The references for feel are *Red Dead Redemption* for what you can do and how people respond to you, and *The Witcher* for fighting. As with *Fable*, nothing is copied.
-
-- **Beautiful.** Graphics come first. The reference is *Fable*: warm, storybook, a little exaggerated, full of character. It is a feeling to aim for, never assets, names or designs to copy.
+- **Open world.** The references for feel are *Red Dead Redemption* for what you can do and how people respond to you, and *The Witcher* for fighting. Nothing is copied from either.
+- **Photoreal.** Graphics come first. The game should look as real as we can make it: a modern game, in full HDR, that feels filmed. The bar for fidelity is *Grand Theft Auto VI*. It is a bar to measure against, never assets, names, places or designs to copy.
+- **Full of things to do.** The world has many points of interaction. Things can be picked up, moved, opened, climbed, broken and used, and the world shows it: footprints, bent grass, wet clothes, ripples, dust.
 - **Fast.** Great looks that miss the frame budget do not count.
 - **Voiced.** Full voice acting with ElevenLabs. The game is in English. Lisbon's people have authentic Portuguese accents and the village has authentic West African ones.
 - **Playable everywhere.** Web and desktop first, Xbox controllers, and mobile web.
@@ -55,6 +55,9 @@ This is the owner's vision, written down so every contributor works from the sam
 | The repository is licensed under Apache-2.0 | 29 December 2026 |
 | There are several invented peoples who deal with each other, and each is free to blend real African cultures | 29 December 2026 |
 | An interesting game matters more than strict historical accuracy | 29 December 2026 |
+| The game is photoreal, in full HDR, with *Grand Theft Auto VI* as the bar for fidelity | 29 December 2026 |
+| The world has many points of interaction | 29 December 2026 |
+| The sky in our Blender pictures is the sky to keep | 29 December 2026 |
 | Village life is harsh, and people are lost to illness, injury and animals. Lisbon's medicine visibly advances, with some inventions pulled forward in time | 29 December 2026 |
 
 ## How we treat the subject

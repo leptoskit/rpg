@@ -25,7 +25,7 @@ The rest of this page is the record of what we tested before the decision. Prais
 | Terrain | Blender | Not tested. It has to match the engine's heightfield |
 | Characters, clips, blend shapes | Blender | The only one that carried a skin, a clip and morphs into the engine |
 | Foliage | Blender | Not tested |
-| Look development | LeptosKit first, Blender EEVEE second | Judge the look in the renderer that ships |
+| Look development | Blender Cycles beside the target, then LeptosKit beside Cycles | The [two gates](../art-direction.md#draw-the-target-then-match-it). EEVEE is for quick looks only. |
 | Trailers and posters | Blender Cycles | Not tested in motion |
 
 ## How the others compared

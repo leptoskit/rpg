@@ -1,6 +1,8 @@
 # Graphics research
 
-What makes a game look like ours should, what it costs, and what to build first. The look itself is in [../art-direction.md](../art-direction.md).
+What a frame costs, what the web allows, and how to draw combat and an open world. The look itself is in [../art-direction.md](../art-direction.md).
+
+**Which parts to use.** The goal is photoreal. The findings about the engine, phones, memory, WebGL2, combat, the open world and the vocabulary all stand. These parts do not serve that goal, and the rendering plan replaces them: items 3 and 5 of the short version, [what admired games do](#what-admired-games-do), [the order of engine work](#engine-work-for-the-village-slice-in-order), [what to leave alone](#what-to-leave-alone-and-why), the split of [GPU time per pass](#gpu-time-per-pass), and the [triangle and draw counts](#what-the-scene-may-contain). Do not plan from them.
 
 Written on 29 December 2026. The engine was read at `leptoskit/leptoskit` `18aa26937` (branch `feat/rpg-engine`). **Nothing was built or run.** Every statement about the engine comes from reading its source, and every cost comes from someone else's measurement on someone else's hardware.
 

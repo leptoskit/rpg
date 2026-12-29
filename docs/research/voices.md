@@ -101,7 +101,7 @@ NPG is listed with one year's notice and the other eleven with two years or more
 
 ### The boy
 
-The game is for adults, but a boy hero in a warm storybook world can look like a children's product. Keep store pages, trailers and the age gate plainly adult. For his voice:
+The game is for adults, but a boy hero in a warm, sunlit village can look like a children's product. Keep store pages, trailers and the age gate plainly adult. For his voice:
 
 - Use an ordinary adult woman's voice that is naturally light and quick.
 - Get youth from the writing: short sentences, questions, breathlessness. Direct the feeling (`[excited, out of breath]`), never the age (`[childlike]`).

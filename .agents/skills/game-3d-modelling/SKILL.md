@@ -5,22 +5,27 @@ description: Model, texture, rig and export assets for this game within its budg
 
 # Game 3D modelling
 
-Shapes, colours and proportions come from [docs/art-direction.md](../../../docs/art-direction.md). Terms are defined in the [vocabulary](../../../docs/research/graphics.md#vocabulary). Budgets below are copied from the [research](../../../docs/research/graphics.md#budgets); if they differ, the research is right.
+The goal is photoreal. Shapes, colours and proportions come from [docs/art-direction.md](../../../docs/art-direction.md), and the picture to match from [docs/look-targets.md](../../../docs/look-targets.md). Terms are defined in the [vocabulary](../../../docs/research/graphics.md#vocabulary). Budgets below are copied from the [research](../../../docs/research/graphics.md#budgets); if they differ, the research is right.
 
 ## Before you model
 
-1. **Collect real references** for this place and object, with sources. At least five. "African village" is not a reference. The home village is on the Nigerian coast. Each people is invented and may blend several real cultures, but they must not blur into one look. Keep patterns, carving, hair and dress in separate parts, and mark them provisional until the peoples are named. Read [how they are told apart](../../../docs/art-direction.md#telling-the-peoples-apart).
-2. **Say what it is for.** Seen from 2 m or 50 m? Moving? One copy or two hundred?
-3. **Block it out in grey at true scale** beside a 1.7 m adult and the boy. Look at it from the game camera. Go on only when the silhouette is right.
+1. **Find the target picture**, and its camera and light.
+2. **Collect real references** for this place and object, with sources and with measurements. At least five photographs. "African village" is not a reference. The home village is on the Nigerian coast. Each people is invented and may blend several real cultures, but they must not blur into one look. Keep patterns, carving, hair and dress in separate parts, and mark them provisional until the peoples are named. Read [how they are told apart](../../../docs/art-direction.md#telling-the-peoples-apart).
+3. **Say what it is for.** Say too what happens when it is touched, carried, hit or rained on. Seen from 2 m or 50 m? Moving? One copy or two hundred?
+4. **Look for a scan** of each material it is made of, under CC0 or CC BY ([asset-sourcing](../asset-sourcing/SKILL.md)).
+5. **Block it out in grey at true scale** beside a 1.7 m adult and the boy. Look at it from the game camera. Go on only when the silhouette is right.
 
 ## Shape
 
 - **Village: bands.** Earth walls in courses, joined cloth strips, layered palm thatch, rounded edges. No horizontal grooves on ordinary houses; in Benin they mark rank. No two neighbouring bands match, and the joins show.
 - **Lisbon: grids.** Squared stone, tile and window bays, chipped at the corners.
-- Exaggerate the big form. Leave detail for where the eye should rest.
-- Model what changes the outline. Put the rest in a normal map, or leave it out.
+- **Use measured sizes.** Do not enlarge, thicken, tilt or round anything for character.
+- **Finish every scale**: outline, large forms, small forms, surface. Things are used, mended and dirty, and the wear is where hands, feet and rain would put it.
+- Model what changes the outline or can be seen from the side at 2 m. Bake the rest from a high-detail source into normal and height maps.
 
 ## Budgets
+
+**Build a high-detail source first, with no triangle limit, and pass gate one with it.** The numbers below are only for what is exported. They are too low for a photoreal desktop frame and the rendering plan will replace them, so do not model down to them on desktop.
 
 | Asset | LOD0 triangles | LODs | Materials | Texture set |
 | --- | --- | --- | --- | --- |
@@ -48,20 +53,23 @@ Shapes, colours and proportions come from [docs/art-direction.md](../../../docs/
 
 - **Three maps:** base colour (sRGB), normal (linear, OpenGL, green up), and ORM (linear: occlusion red, roughness green, metallic blue).
 - **No light in base colour.** No shadows, highlights or gradients that pretend to be the sun. It moves.
-- Keep base colour near the palette, and inside 30–240 per channel unless the palette says otherwise.
+- **Start from a scan** for earth, bark, wood, stone and leaves. Work by hand goes on top, and must be impossible to tell from the scan beside it.
+- Keep the average base colour near the palette, and inside 30–240 per channel unless the palette says otherwise. Vary it within a surface.
+- **Break the repeat**: blend two materials by height, add variation at metre scale, and place dirt and damp by hand.
 - **Roughness does the storytelling:** burnished by hands, dusty by the path, damp at the base. Ground and walls also need to look right wet: darker and smoother.
-- Start with tiling textures and trim sheets. Our bands suit a trim sheet exactly. Paint a unique texture only for faces, important cloth and story items.
+- Use tiling scans and trim sheets for buildings and ground. Our bands suit a trim sheet exactly. Make a unique texture only for faces, important cloth and story items.
 - **Bake occlusion** to a second UV set or vertex colour. The engine can use a second UV set for occlusion today. On characters that set is required, with no overlaps, because blood and dirt will use it too.
-- Darken and tint the lowest 10–20 cm toward the ground's colour, so that things sit in the world.
+- Splash and stain the lowest 10–20 cm with the ground's colour, so that things sit in the world.
 - Leaves: cut-outs, not blended, with coverage preserved in mips and few overlapping layers. Point their normals outward from the canopy for soft shading.
 - Ship as KTX2: BC7 for desktop, ASTC for phones. The engine refuses Basis Universal and supercompressed KTX2 today, and reads three-channel normals, so do not use BC5 yet.
 
 ## People
 
-- Sculpt from several real people from named places, and no single private person's likeness. No caricature: stylise planes, posture, hair, hands and cloth.
-- Paint skin from the palette. Do not sample it from photographs. Palms, soles, lips and knuckles differ.
+- Sculpt from several real people from named places, and no single private person's likeness. Real proportions, life-size hands and feet, uneven faces.
+- Set the average skin colour from the palette, not from a photograph. Take pores, creases and marks from scans. Palms, soles, lips and knuckles differ.
+- Eyes need a wet line at the lid, a cornea with its own highlight, and an iris behind it.
 - Spend time on the roughness map. It is what makes dark skin read.
-- Hair: big sculpted masses first, partings and edges as design, cards only at the edge. Read [Code My Crown](https://www.unilever.com/files/code-my-crown-dove-unilever-guide.pdf) before you begin.
+- Hair is strands, drawn as cards with real partings, edges and regrowth. Read [Code My Crown](https://www.unilever.com/files/code-my-crown-dove-unilever-guide.pdf) before you begin.
 - **Rig:** at most 75 bones for main characters and 55 for villagers. Same bone names and A-pose for everyone, so that they can share animation.
 - **Weights:** at most four bones per vertex, adding up to 1. Test in deep squat, arms overhead, twisted torso and clenched fist. The boy will do all of them.
 - **Blend shapes** on the head mesh only. Start with blink, brows, smile, frown, jaw and about twelve mouth shapes for speech.
@@ -73,7 +81,7 @@ Do this from the first character, even before fighting exists. It is cheap now a
 
 - **Clean second UV set**, no overlaps, about even density, seams away from the face and chest.
 - **Loops where a cut would go:** neck, shoulder, elbow, hip and knee. Adults who fight get hidden caps there. Children never do, and they have no wounds.
-- **Wounds are three clean shapes:** recess, flesh, edge. Bone is rare. On dark skin the edge is lighter than the skin.
+- **Wounds come from medical references:** recess, flesh, edge. Bone is rare. On dark skin the edge is lighter than the skin.
 - **No blood, dirt or damage in the base textures.** The engine adds them, and they must be able to wash off.
 - **No deep red cloth on anyone who fights.** It hides blood.
 - **Weapons:** the tip and edge read at 5 m in plain black. Pivot at the grip. Add named points for the grip, second hand, tip and muzzle.
@@ -84,13 +92,15 @@ Do this from the first character, even before fighting exists. It is cheap now a
 
 - glTF binary (`.glb`), meshopt-compressed, with names that mean something: `village_house_a_lod0`.
 - **Nothing binary goes into Git.** Add the asset to the manifest with URL, SHA-256, licence and author.
-- **CC0 or CC BY only, or made for this game.** Read the licence on the asset's own page and record the credit line. Nothing ripped from a game, and nothing copied from *Fable*.
-- For bought or generated work, check topology, scale, texel density and colour as strictly as for your own. Restyle it until it belongs.
+- **CC0 or CC BY only, or made for this game.** Read the licence on the asset's own page and record the credit line. Nothing ripped or copied from a game.
+- For bought or generated work, check topology, scale, texel density and colour as strictly as for your own. Rework it until it belongs on this coast.
 
 ## Before you say it is done
 
-- [ ] It reads in solid black, from the game camera, at playing distance.
-- [ ] It was rendered in the village's golden hour and at noon, and you opened both images.
+- [ ] Gate one: a `cycles_` picture stands beside its target, and the differences are listed.
+- [ ] Gate two: an `engine_` picture stands beside the Cycles one, and the differences are listed.
+- [ ] You opened both, in the village's golden hour and at noon.
+- [ ] It holds at 1 m and it reads in solid black at playing distance.
 - [ ] Triangles, materials, texture sizes and bones are listed, and within budget.
 - [ ] LODs change without a visible jump.
 - [ ] Bending joints were tested in the four poses.

@@ -5,7 +5,7 @@ description: The exact commands that take a model from a Blender script to an op
 
 # Modelling pipeline
 
-What to make, and its budgets, are in [game-3d-modelling](../game-3d-modelling/SKILL.md). This skill is how to make it. The measurements behind it are in [docs/research/toolchain.md](../../../docs/research/toolchain.md).
+What to make, and its budgets, are in [game-3d-modelling](../game-3d-modelling/SKILL.md). This skill is how to make it. The example scripts were written before the game became photoreal: [art/readme.md](../../../art/readme.md) says what in each still holds. The measurements behind it are in [docs/research/toolchain.md](../../../docs/research/toolchain.md).
 
 ## Pick the tool
 
@@ -13,7 +13,7 @@ Blender, for everything. The owner [compared our renders and chose it](../../../
 
 | Job | How, in Blender |
 | --- | --- |
-| Buildings, props, plants, terrain pieces, cloth | A Python script |
+| Buildings, props, plants, terrain pieces, cloth | A Python script, with scanned materials |
 | Cannons, fittings, guns, machines, furniture | A Python script for the shape, then `dress.py` for the surface |
 | Characters, rigs, retargeted clips, blend shapes | A Python script |
 | Trailers and posters | Cycles |
@@ -32,7 +32,7 @@ blend art/blender/house.py -- out/house                            # final: 2048
 
 Without `--python-exit-code 1`, Blender exits 0 when the script fails.
 
-For a new model, copy `art/blender/pot.py`. A part is a `Patch`: a function from (u, v) to a point, and a function that paints height, colour and roughness. `kit.py` samples it coarsely for the game and densely for the bake, so the two always line up.
+To learn how a part is built and baked, read `art/blender/pot.py`. A part is a `Patch`: a function from (u, v) to a point, and a function that paints height, colour and roughness. `kit.py` samples it coarsely for the game and densely for the bake, so the two always line up.
 
 For a hard-edged model, copy `art/blender/cannon.py`. It makes the plain shape, and `dress.py` gives it a surface:
 
@@ -45,7 +45,7 @@ blend art/blender/dress.py -- out/cannon/shape.glb out/cannon/cannon.glb  # add 
 
 ### A house for the village
 
-Do not model or texture one. `art/blender/village.py` is a kit of parts on a half-metre grid, and every part takes its surface from two shared sheets. A new house is one function of about 30 lines in `art/blender/home.py`: copy `hut`, then add its name to `--only` and to the builders in `main`.
+`art/blender/village.py` is a kit of parts on a half-metre grid, and every part takes its surface from two shared sheets. **Keep its layout. Its rounded shapes and noise-made surfaces are being replaced** with measured shapes and scanned earth, plaster, timber and thatch. A new house is one function of about 30 lines in `art/blender/home.py`: copy `hut`, then add its name to `--only` and to the builders in `main`.
 
 ```bash
 python3 art/village_home.py out/art/home --draft                    # everything, once, for the textures
@@ -66,7 +66,9 @@ blend art/blender/scene.py -- out/art/home out/look --shots hut_gold
 blend art/blender/look.py -- out/house/house.glb out/look.png --distance 11.5 --aim-y 2.85 --pitch 5
 ```
 
-EEVEE takes about two seconds, start-up included. Add `--yaw -40` and a close-up (`--distance 5 --aim-y 1.9`). Open every picture and say what is wrong. Three rounds is normal.
+This is a quick look in EEVEE, which takes about two seconds, start-up included. It passes no gate. Add `--yaw -40` and a close-up (`--distance 5 --aim-y 1.9`). Open every picture and say what is wrong. Three rounds is normal.
+
+**Gate one is a Cycles render beside the target**, at the target's camera and light, saved as `cycles_<view>.png`. `look.py` and `scene.py` render in EEVEE today, so a script for a gate sets `scene.render.engine = "CYCLES"` itself, with adaptive sampling and the denoiser on.
 
 ## 3. Optimise
 
@@ -86,7 +88,9 @@ npx --yes gltfpack@1.3.0 -i house.bc7.glb -o house.pack.glb -c -kn -km
 
 Do not use `gltfpack -tc`, `-tu` or `-tw`, or glTF-Transform's `etc1s`, `uastc` or `webp`: LeptosKit refuses the files.
 
-## 4. Render in the engine
+## 4. Render in the engine: gate two
+
+Save it as `engine_<view>.png`, from the same camera as the Cycles picture, and put them side by side.
 
 In the LeptosKit checkout, inside its devenv shell. Do not edit that checkout from here.
 

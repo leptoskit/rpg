@@ -1,5 +1,7 @@
 # That goat
 
+The rig, gaits, clips and checks here stand. Her shape, face and coat are below our [photoreal goal](art-direction.md) and are to be rebuilt on the same skeleton.
+
 The West African dwarf doe has a wide cream belt with a dark thumbprint on her right flank. In the yard she can swivel either ear towards a voice. On the ridge only one turns towards the family.
 
 ## Build and check

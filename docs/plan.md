@@ -15,21 +15,30 @@ The simulation, the CLI and the studio share one **scenario** format: a place, a
 
 ## Milestones
 
-1. **Foundations.** Research, a game frame drawn to a real surface in the browser and in a window, and an asset taken from source to screen.
-2. **The village.** A small, beautiful, complete slice: the boy with a third-person camera, the elder, mum and dad with voices, and the first two quests from start to finish. In [Quest 1](story/prologue.md#quest-1-the-shy-leaf) he fetches a herb for the elder, in the afternoon. In [Quest 2](story/prologue.md#quest-2-the-goat-on-the-roof) he speaks to mum and dad, and the village turns to golden hour. Playable on web and desktop, with keyboard, controller and touch. This is where the look and the frame budget are proven.
+1. **Foundations.** Research, a game frame drawn to a real surface in the browser and in a window, an asset taken from source to screen, and one view of the village in our engine that stands beside its [target](look-targets.md).
+2. **The village.** A small, photoreal, complete slice: the boy with a third-person camera, the elder, mum and dad with voices, and the first two quests from start to finish. In [Quest 1](story/prologue.md#quest-1-the-shy-leaf) he fetches a herb for the elder, in the afternoon. In [Quest 2](story/prologue.md#quest-2-the-goat-on-the-roof) he speaks to mum and dad, and the village turns to golden hour. Playable on web and desktop, with keyboard, controller and touch. The player can touch, carry, move, mark and break things from the first minute. This is where the look and the frame budget are proven.
 3. **The fight.** A small arena with the grown hero: punch, roll, dodge, spear and bow against two kinds of enemy, with hits that land, blood, and a camera that sells it. Built beside the village rather than after the whole prologue, because combat is the riskiest thing to get right and everything later depends on it.
 4. **The beach and the ship.** Exploring, stowing away, and the voyage.
 5. **Lisbon.** The first district, the first lessons, and firearms.
 6. **The return.** Founding a village: resources, trade, standing, machines, and defending it.
 7. **Living characters.** AI-driven conversation and missions.
 
-Quality before quantity: milestone 4 does not start until the owner is happy with how the village looks and how the fight feels.
+Quality before quantity: one place that looks real is worth more than five that nearly do. Milestone 4 does not start until the owner is happy with how the village looks and how the fight feels.
 
 The story behind these milestones starts in [world.md](story/world.md), which links to the rest.
 
-## Starting targets
+## How visual work is done
 
-Corrected by [the graphics research](research/graphics.md), which says where each number comes from. None has been measured yet; the shipped build decides.
+1. **Draw the target.** A picture of the finished view, described in [look-targets.md](look-targets.md).
+2. **Prove the asset** in Blender Cycles, beside the target.
+3. **Prove the renderer** in our engine, beside Cycles.
+4. **List the differences**, worst first, and fix them in that order.
+
+The [art direction](art-direction.md#draw-the-target-then-match-it) has the detail. Every picture is labelled with which of the three it is.
+
+## Targets
+
+None has been measured yet; the shipped build decides. The first six rows come from [the graphics research](research/graphics.md). The last two are too low for a photoreal frame on desktop, and the rendering plan will replace them. Do not make a model simpler to fit them.
 
 | Target | Desktop | Mobile web |
 | --- | --- | --- |
@@ -41,8 +50,6 @@ Corrected by [the graphics research](research/graphics.md), which says where eac
 | Memory for the tab | 1.5 GB | 450 MB |
 | Draw calls, shadows included | 1,000 | 300 |
 | Triangles, shadows included | 1.2 million | 200,000 |
-
-How it should look is in [art-direction.md](art-direction.md).
 
 ## The engine
 

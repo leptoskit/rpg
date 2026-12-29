@@ -4,12 +4,17 @@ Read [docs/brief.md](docs/brief.md) and [docs/plan.md](docs/plan.md) first. This
 
 ## Rules
 
-- **Graphics and feel are the point.** Look at what you made. A visual change is not done until you have rendered it, opened the image and said what is wrong with it.
+- **The goal is photoreal**, with *Grand Theft Auto VI* as the bar for fidelity. Read [docs/art-direction.md](docs/art-direction.md) before any visual work. If a script, a skill or an older model here says "stylised", it is out of date: follow the art direction and fix the text.
+- **Draw the target, then match it.** Start from the target picture for your place and light in [docs/look-targets.md](docs/look-targets.md). A visual change is done when it stands beside its target and you have listed the differences.
+- **Two gates for every asset.** First in Blender **Cycles** beside the target, which proves the asset. Then in **our engine** beside Cycles, which proves the renderer. Label every picture, in the image and the file name: `target_`, `cycles_` or `engine_`. Never show a Blender picture as the game.
+- **Graphics and feel are the point.** Look at what you made. Open the image and say what is wrong with it.
+- **The world answers the player.** Anything a hand, foot, blade or raindrop would mark should be markable. Ask what each new thing does when it is touched.
 - **Performance is measured, not assumed.** Give the machine, resolution, scene and frame time.
 - **No binaries in Git.** Models, textures, audio, images and video live outside the repository, named in a manifest with a URL, a SHA-256, a licence and an author.
+- **Scanned materials and models are the first choice** for ground, bark, wood, mud, stone and leaves (Poly Haven, ambientCG and others). Work by hand goes on top, for what belongs only to this place.
 - **Only CC0 and CC BY assets**, or work made for this game. No NC, ND, SA or "free for personal use", and nothing ripped from a game. Read the licence on the asset's own page. Record the author's credit line for CC BY.
 - **The repository is Apache-2.0.** Every new crate sets `license = "Apache-2.0"`, through the workspace once there is one. Do not copy in code under GPL, AGPL or another licence that Apache-2.0 cannot include.
-- **Never copy *Fable*.** It is a reference for a feeling.
+- **Never copy another game.** *Grand Theft Auto VI* is a bar for fidelity. *Red Dead Redemption* and *The Witcher* are references for feel. No place, person, prop, interface or mission of ours comes from any of them.
 - **The simulation is deterministic** and knows nothing about rendering.
 - **Engine changes are general** and go to `feat/rpg-engine` in `leptoskit/leptoskit`. Never merge anything to LeptosKit's `main` from this project.
 - **LeptosKit is written builder-style**: `View().class(…).child(…)`, never `view!`.

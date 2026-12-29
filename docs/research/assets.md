@@ -4,21 +4,20 @@ What we can use, what we must make, and how the options compare. Checked on 29 D
 
 ## Recommendation
 
-**Build the village slice on the Quaternius MegaKit look, and make the people and the houses ourselves.** No open set of a Nigerian coastal village exists, and mixing what does exist would look like a jumble. The MegaKits are the only free sets with one consistent, warm, hand-painted-leaning style, real textures, and a skeleton that hundreds of free clips already fit.
+**Start from scans, and make by hand what belongs only to this place.** The [art direction](../art-direction.md#where-surfaces-come-from) is photoreal, so scanned materials and models are the first choice for ground, bark, wood, mud, stone and leaves. No open set of a Nigerian coastal village exists at any quality, so the people, houses, cloth and tools are ours to make.
 
 | Part of the slice | Base | Why |
 | --- | --- | --- |
-| Style anchor and ground plants | Quaternius Stylized Nature MegaKit | Soft, painterly foliage. Everything else is matched to it. |
-| Movement | Quaternius Universal Animation Library 1 and 2, plus Mesh2Motion | Nearly the same skeleton, CC0, and they cover walking, talking, sitting, carrying, farming and later combat |
-| Trees and shore | Tall mangrove, coconut palms, stylised jungle tree, painted vines (Sketchfab, CC BY) | Light, and close to the MegaKit look after retexturing |
-| Houses | The thatched clay house (Sketchfab, CC BY) as raw material | The nearest shape to a mud-and-wattle house. It still needs rebuilding. |
-| Surfaces | 3DTextures.me "Stylized" thatch, mud, red earth, sand, bark | Sculpted and exaggerated, and made as one family |
+| Ground, mud, sand, plaster | Poly Haven: red laterite soil, brown mud with leaves, damp beach sand, clay plaster | Scanned, CC0, and the right materials for this coast |
+| Bark, leaves, wood, rope, wicker | Poly Haven palm bark, ambientCG rope, net and wicker | Scanned, CC0. **Leaves, forest bark, thatch and weathered timber still have to be found.** |
+| Trees and plants | Photographs of the real species, with scanned bark and leaf sheets | No scanned oil palm, raffia, mangrove or silk-cotton tree light enough to use was found |
+| Houses | Built in Blender on the kit's layout, from scanned earth and plaster | Nothing open has the right shape |
 | Faces and bodies | MakeHuman and MPFB as a sculpting base | The only CC0 route to a child, elders, African features and shapes for speech |
-| Animals | Hand-painted goat, rooster, hen and chick | Already in the right style |
-| Light | Poly Haven Qwantani Sunset | Golden hour, no ground in view |
-| Effects and sound | Kenney particles and audio, single Freesound clips | CC0, small, easy to replace |
+| Movement | Quaternius Universal Animation Library 1 and 2, plus Mesh2Motion | CC0, one skeleton, and they cover walking, talking, sitting, carrying, farming and later combat. Good for blocking a scene. Check weight and timing on a real body before shipping one. |
+| Light | Poly Haven pure skies | Real skies to check our own sky and light against |
+| Sound | Kenney audio, single Freesound clips | CC0, small, easy to replace |
 
-The slice should use about a dozen sources, not all 79 the catalogue marks for it. Take single models out of the packs and compress the textures: the free Nature MegaKit alone has about 80 MB of textures, twice the whole desktop download target.
+**This survey searched for a hand-painted look first, so its scanned entries are few.** A second search, for scans only, is the next piece of work here. Stylised sets such as the Quaternius MegaKits, 3DTextures.me and the hand-painted animals are marked `placeholder` in the catalogue: block a scene out with them, and never ship them.
 
 ### Decisions for the owner
 
@@ -33,7 +32,7 @@ Nothing usable was found under an open licence for these.
 **People**
 
 - The boy at eight, his parents, the elder and his friends. The free base characters are two superhero bodies with no child, no jaw bone and no face shapes.
-- Speaking faces in our style. MakeHuman supplies the face shapes, not the look.
+- Speaking faces that hold up in a close-up. MakeHuman supplies the face shapes, not the skin.
 - Hair as one set: low crops, cornrows, threaded and plaited styles, puffs, locs, grey elder hair. There are good starting pieces, but they do not match each other.
 - Nigerian dress: tied wrappers, draped cloth, headties, beads, woven raffia and cotton patterns.
 - Portuguese sailors, merchants, clergy and townspeople of the 1600s.
@@ -50,7 +49,7 @@ Nothing usable was found under an open licence for these.
 
 **Ship and Lisbon**
 
-- A walkable caravel in our style, with a hold and cabins.
+- A walkable caravel, with a hold and cabins.
 - Lisbon landmarks, period azulejos, patterned stone paving, market stalls and dock machinery.
 
 **Animation**
@@ -63,7 +62,7 @@ Nothing usable was found under an open licence for these.
 
 - Nigerian bows, quivers, spears, shields and blades.
 - Wound textures and layered wounds on a character. None were found.
-- Smoke that hangs and drifts, and flames in our style.
+- Smoke that hangs and drifts, and flames.
 - Forest animals: duiker, bushbuck, red river hog, forest buffalo, leopard, monkeys.
 - Low clay furnaces and the paired bellows of a West African smith.
 
@@ -75,7 +74,7 @@ Nothing usable was found under an open licence for these.
 | --- | --- | --- |
 | Quaternius Universal Base Characters | CC0 | **Base for adults.** Free zip: one man (14,318 triangles), one woman (15,060), dark and light skin. 65 joints. |
 | Quaternius Modular Outfits - Fantasy | CC0 | Later, for sailors and townspeople after changes. European. |
-| MakeHuman and MPFB | CC0 output | **Base for faces, the child and elders.** Realistic and a little uncanny until restyled. |
+| MakeHuman and MPFB | CC0 output | **Base for faces, the child and elders.** Realistic and a little uncanny until its skin, eyes and hair are remade. |
 | Canino3d boy, man and girl | CC BY | Not recommended. Modern clothes, 57,000 to 105,000 triangles, and the boy looks close to a well-known film hero. |
 | KayKit and Kenney characters | CC0 | Too toy-like for close conversation. |
 | Quaternius Fantasy Races | Quaternius licence | **Rejected.** It bans passing the files on. |
@@ -127,22 +126,22 @@ Three cautions:
 - The Mesh2Motion knockback clip ends on a bad last frame.
 - These clips are for adult bodies. They are for the grown hero, not the boy.
 
-The catalogue marks combat "later", which includes the fight arena in the [plan](../plan.md). Start that arena with these clips, the stylised spear and the plain bow.
+The catalogue marks combat "later", which includes the fight arena in the [plan](../plan.md). Block out that arena with these clips, the placeholder spear and the plain bow.
 
 ### Nigerian coast: plants and shore
 
 | Need | Best found | Verdict |
 | --- | --- | --- |
-| Mangrove | Tall Mangrove Tree by Matt Bodner, CC BY, 3,096 triangles | **Use.** Add the separate root clusters by lucq22. |
-| Coconut | Palm pack by W_illness, CC BY | **Use.** The best stylised palm set found. |
-| Oil palm | One 1.1-million-triangle model by Hervé Rey, CC BY | Reference. Model our own from the stylised palm set. |
+| Mangrove | Tall Mangrove Tree by Matt Bodner, CC BY, 3,096 triangles | Placeholder. Slightly stylised. The separate root clusters by lucq22 have photographic textures. |
+| Coconut | Palm pack by W_illness, CC BY | Placeholder. Stylised. |
+| Oil palm | One 1.1-million-triangle model by Hervé Rey, CC BY | Reference. Model our own from photographs and this one. |
 | Raffia palm | Nothing | Make |
 | Plantain | Banana Plant by evolveduk, CC BY | **Use** with changed fruit |
-| Iroko | Nothing as a model. Photographs only. | Make from the stylised jungle tree |
-| Rainforest | Tropical Forest pack by Aki, CC BY: kapok, banyan, ferns | Base. Some parts look untextured in the preview. |
-| Creek and beach | Poly Haven mud and damp sand, 3DTextures.me sand, painted shells | **Use** for the ground. The water itself is engine work. |
+| Iroko | Nothing as a model. Photographs only. | Make |
+| Rainforest | Tropical Forest pack by Aki, CC BY: kapok, banyan, ferns | Placeholder. Stylised, and some parts look untextured in the preview. |
+| Creek and beach | Poly Haven mud and damp sand | **Use** for the ground. The water itself is engine work. |
 
-Baobabs, acacias and other savanna plants are "maybe" or left out. Pines must be left out of the Nature MegaKit.
+Baobabs, acacias and other savanna plants are "maybe" or left out.
 
 ### Nigerian coast: village
 
@@ -159,24 +158,24 @@ The round huts found are the wrong shape for this coast. Models sold as "tribal"
 
 ### Animals
 
-The hand-painted goat, rooster, hen, chick, hare and crocodile look like one family. The goat has no skeleton. An animated goat from OpenGameArt can lend its motion.
+The goat, rooster, hen, chick, hare and crocodile found are all hand-painted, so they are placeholders. No realistic one was found that is light enough to use.
 
-**The animal the boy must run from** can start from either of two hand-painted models by Duc Tran: the crocodile, with 3 clips, or a tiger with 8 clips that can be reshaped and repainted as a leopard. If the prologue needs one soon, move it up from "later".
+**The animal the boy must run from** can be blocked out with either of two hand-painted models by Duc Tran: the crocodile, with 3 clips, or a tiger with 8 clips. The final animal has to be made.
 
-For hunting, there is a toon buffalo and an elephant to adapt. No usable duiker, bushbuck, red river hog or monkey was found. A large set of African animals on Sketchfab was rejected because the same account uploads a film character.
+For hunting, there is a toon buffalo and an elephant to block out with. No usable duiker, bushbuck, red river hog or monkey was found. A large set of African animals on Sketchfab was rejected because the same account uploads a film character.
 
 ### Weapons
 
-The Dutch matchlock (1,727 triangles, 17th century) is the best find. The rapier, halberd and stylised spear are light and usable. A museum model of a Portuguese nobleman's rapier gives the right hilt. The flintlock pistol is later than the early 1600s in shape.
+The Dutch matchlock (1,727 triangles, 17th century) is the best find. The rapier and halberd are light and usable. A museum model of a Portuguese nobleman's rapier gives the right hilt. The flintlock pistol is later than the early 1600s in shape.
 
 Nothing Nigerian was found. The models named "West African style" are invented fantasy pieces. Start the bow from the plain wooden one in the OpenGameArt archery set, and draw the rest from museum references.
 
 ### Blood, smoke and fire
 
-- **Blood:** 32 painted splats by knittel suit the look but are small. The splatter masks by johndh are sharp and can be tinted. Both are CC BY 3.0.
-- **Smoke:** Kenney's smoke sprites, CC0.
+- **Blood:** the splatter masks by johndh are sharp and can be tinted. The 32 painted splats by knittel are placeholders. Both are CC BY 3.0.
+- **Smoke:** Kenney's smoke sprites, CC0, as placeholders. Bake our own from a Blender simulation.
 - **Muzzle flash:** one hand-drawn stand-in. A set of 16 was rejected because it credits a stock-art company.
-- **Fire:** one animated cartoon flame. A small shader would be better.
+- **Fire:** one animated cartoon flame, as a placeholder. Bake our own.
 - **Wounds:** nothing.
 
 ### Ship
@@ -184,25 +183,25 @@ Nothing Nigerian was found. The models named "West African style" are invented f
 | Option | Licence | Verdict |
 | --- | --- | --- |
 | Caravel by Ginny Sutton | CC BY 4.0 | **Best base.** A 15th-century Portuguese caravel, 75,666 triangles, 55 MB before compression. |
-| Stylized Pirate Ship by Maksim Batyrev | CC BY 4.0 | Best style. Walkable. Reference for how far to exaggerate. |
-| Poly Haven pinnace and Dutch ships | CC0 | Realistic, rigged, 17th century. Distant harbour ships. |
+| Stylized Pirate Ship by Maksim Batyrev | CC BY 4.0 | Reference for a walkable layout |
+| Poly Haven pinnace and Dutch ships | CC0 | **Best surfaces.** Realistic, rigged, 17th century. Dutch, so for harbour ships and as reference for rigging. |
 | Nao Victoria by Javier López Cuadrado | CC BY 4.0 | Rigging reference |
 
-The Fantasy Props MegaKit covers barrels, crates, rope, lanterns and chests. Ships taken from *Assassin's Creed* are on Sketchfab under CC BY. They are ripped, whatever the page says.
+Poly Haven covers barrels, baskets and a cannon. Ships taken from *Assassin's Creed* are on Sketchfab under CC BY. They are ripped, whatever the page says.
 
 ### Lisbon
 
-The Medieval Village MegaKit covers plaster walls, round roof tiles, arches, shutters and stairs. Leave its half-timbering out. Three matching Portuguese village houses by AlexFerrart3D help with proportions.
+The Medieval Village MegaKit can block out plaster walls, tiled roofs, arches and stairs. Three matching Portuguese village houses by AlexFerrart3D help with proportions.
 
-For azulejos, photographs of real panels from about 1590 to 1651 (CC BY 2.0) are the right source for painting our own. A CC0 set of 72 tiles exists but is at most 256 pixels wide, and was made with AI help.
+For azulejos, photographs of real panels from about 1590 to 1651 (CC BY 2.0) are the right source for making our own. A CC0 set of 72 tiles exists but is at most 256 pixels wide, and was made with AI help.
 
 ### Machines
 
-A stylised treadwheel crane, a capstan, a turning water wheel, bellows, a forge and an anvil are all light enough to adapt. The windmill needs Portuguese sails. A museum model of an Archimedes' screw and a real 17th-century pulley block show how things worked. No period pump, olive press or printing press was found.
+A stylised treadwheel crane, a capstan, a turning water wheel, bellows, a forge and an anvil are all light enough to block out with. The windmill needs Portuguese sails. A museum model of an Archimedes' screw and a real 17th-century pulley block show how things worked. No period pump, olive press or printing press was found.
 
 ### Surfaces and skies
 
-3DTextures.me is the best style match. Its sister site, stylizedtextures.com, has the same set in 4K and also says CC0, but its terms ask people not to repackage textures unmodified. Take the 1K versions from 3DTextures.me. Poly Haven and ambientCG are CC0 and excellent, but photographic: use them for detail, small surfaces and light.
+**Poly Haven and ambientCG come first.** Both are CC0 and scanned or photographed, with height, normal and roughness maps. 3DTextures.me and its sister site, stylizedtextures.com, are sculpted and exaggerated: for blocking out only.
 
 ### Sound
 
@@ -215,7 +214,7 @@ Kenney's packs cover interface, footsteps and impacts. Single CC0 recordings cov
 | Fab and Quixel | The Fab Standard License forbids passing files on, even free ones. Only Fab items marked CC BY could qualify. Those were not surveyed. |
 | Smithsonian 3D | CC0, but nothing useful for this setting. Its own site refused automated reading. |
 | Khronos sample assets | Mixed licences. Good for testing the engine only. |
-| Blender Studio base meshes | Reported as CC0, but the page refused automated reading. A person should check it: the stylised bodies could help. |
+| Blender Studio base meshes | Reported as CC0, but the page refused automated reading. A person should check it. |
 | Ripped, or from accounts that upload ripped work | Not theirs to license |
 
 ## How this was checked

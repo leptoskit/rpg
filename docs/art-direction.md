@@ -1,22 +1,64 @@
 # Art direction
 
-How the game should look, written so a modeller, a lighting artist or an agent can act on it and check the result. The evidence, the costs and the engine work are in [research/graphics.md](research/graphics.md).
+How the game should look, written so a modeller, a lighting artist or an agent can act on it and check the result. The game is **photoreal**: a frame should look filmed. The renderer that has to get us there is described in [research/graphics.md](research/graphics.md) and [engine-gaps.md](engine-gaps.md).
 
 Unless a line cites a source, it is our decision. Numbers marked **starting value** have not been tested in a render. Calibrate them on the first frame the owner approves, then edit this file. This is the look for the whole game; the village comes first.
 
 ## The look in five sentences
 
-1. The world looks shaped by hand and told from memory: real materials, simplified, with shape, colour and light doing the work rather than ink outlines or toon bands.
+1. The world looks filmed: real materials with real wear, lit by one real sun and sky, seen through a camera held by someone who is there.
 2. The village, on the Nigerian coast, is **red earth underfoot, gold thatch overhead**, and blue-and-cream cloth on dark skin, between black-green rainforest and a grey creek, in wet, warm air.
 3. Lisbon turns that upside down: **pale stone underfoot, red roofs overhead**, straight, stacked and steep, with raking light and long blue shadows.
-4. Shadows are cool and never black, dark skin is shaped by its highlights, one wind moves everything, and every frame has one thing to look at.
-5. When violence comes the light stays beautiful: blood is the only deep red in the frame, it follows the blow like a brushstroke, and it leaves marks.
+4. Shade is lit by the sky and by light bouncing off the ground, dark skin is shaped by its highlights, one wind moves everything, and every frame has one thing to look at.
+5. When violence comes the light stays beautiful: blood is the only deep red in the frame, it follows the blow, and it leaves marks.
+
+## The bar
+
+**The bar for fidelity is *Grand Theft Auto VI*.** We mean how real its light, skin, hair, plants, water and crowds look. It is never something to copy: no place, person, prop, costume, interface or mission of ours comes from it, or from any other game.
+
+What sets us apart is where we are. We know of no game that has shown this coast, or this Lisbon, at this fidelity. Being exact about the place is worth more than being spectacular.
+
+A frame is photoreal when all of these hold. Our engine pictures so far fail every row:
+
+| | A photograph has | Ours fails when |
+| --- | --- | --- |
+| **Light** | One sun, one sky, and light that bounces | Shade is flat, or the same everywhere |
+| **Surface** | Variation at every scale: across the wall, across a hand, across a grain of sand | One colour and one roughness cover a whole wall |
+| **Contact** | Things dirty, dent, stain and shade what they touch | A pot could be lifted off the picture |
+| **Air** | Haze, dust, damp and smoke that catch the light | The far trees are as sharp as the near post |
+| **Edges** | No edge is perfectly sharp, perfectly straight or repeated | You can see the polygon, or find the same crack twice |
+| **Camera** | A lens, an exposure, a shutter | Everything is in focus and nothing is ever too bright |
+
+## Draw the target, then match it
+
+Work starts from a picture of the finished result, not from a list of parts. The target pictures are described in [look-targets.md](look-targets.md).
+
+1. **Pick the target** for this place and this light. If there is none, ask for one before you model anything.
+2. **Match its camera**: position, lens, time of day, exposure.
+3. **Gate one, the asset.** Render it in Blender **Cycles** beside the target. This proves the shape, the surface and the light on it. Nothing goes to the engine until it holds here.
+4. **Gate two, the renderer.** Render the same view in **our engine** beside the Cycles picture. Every difference now belongs to the renderer or to the export, not to the artist.
+5. **List the differences**, worst first, and say which are the asset's, the light's and the renderer's.
+
+**A piece of work is done when it stands beside its target and the differences are listed.** Passing gate one alone is half done.
+
+**Every picture says which it is**, in the image and in the file name: `target_`, `cycles_` or `engine_`. A Blender picture is never shown as the game. EEVEE is for working quickly, and is not evidence for either gate.
+
+## Where surfaces come from
+
+**Scanned materials and models come first**, under CC0 or CC BY, for ground, bark, wood, mud, sand, stone, leaves and plaster. [Poly Haven](https://polyhaven.com) and [ambientCG](https://ambientcg.com) are the first places to look. The [asset-sourcing skill](../.agents/skills/asset-sourcing/SKILL.md) has the rules.
+
+**Work by hand goes on top**, for what belongs only here: wall courses and the marks of the hands that smoothed them, stitched raffia, carved doors, cloth, painted walls, hair and faces. We found no open scans of those.
+
+- Build the hand-made part to stand beside the scan. If you can tell which is which, the hand-made part is not finished.
+- A scan brings its own light and its own country. Remove shading that is baked into its colour, and check the plant or the stone belongs on this coast.
+- Set its overall colour by the [palettes](#palettes). Keep its variation.
+- Blender is the tool for all of it.
 
 ## The idea: the band and the grid
 
-Each place is built from one shape. This is our own device, and it is what should stop the game looking like a borrowed fairy tale.
+Each place is built from one shape, because of how people there really built. This is what should make a frame ours at a glance.
 
-**The village is made of bands.** This coast gives us the idea twice. Yoruba *aṣọ-òkè* is narrow woven strips stitched into a whole cloth ([V&A](https://www.vam.ac.uk/articles/cloth-of-a-continent-africa-fashion)). And in Benin, earth walls were raised in counted courses: up to four for most people, five to nine for the palace ([Bright Continent](https://access.thebrightcontinent.org/items/show/2)). Take that as the rule for everything: walls rise in courses, thatch lies in layers, mats, baskets and fences are woven, paths wear in ribbons. Each band differs slightly from the next, and the joins show.
+**The village is made of bands.** This coast gives us the idea twice. Yoruba *aṣọ-òkè* is narrow woven strips stitched into a whole cloth ([V&A](https://www.vam.ac.uk/articles/cloth-of-a-continent-africa-fashion)). And in Benin, earth walls were raised in counted courses: up to four for most people, five to nine for the palace ([Bright Continent](https://access.thebrightcontinent.org/items/show/2)). It holds for everything they make: walls rise in courses, thatch lies in layers, mats, baskets and fences are woven, paths wear in ribbons. Each band differs slightly from the next, and the joins show.
 
 **Lisbon is made of grids.** Tile, dressed stone, window bays, ledgers, rigging, maps. Each unit is square and repeats, and age is what breaks it.
 
@@ -24,40 +66,39 @@ Each place is built from one shape. This is our own device, and it is what shoul
 
 The same red clay links the two places. In the village it is the ground and the walls. In Lisbon it appears only in the roofs, out of the boy's reach.
 
-## Fable's feeling, not its designs
-
-- The makers of the new *Fable* describe it as fairytale rather than fantasy: "intimate" stories about ordinary people touched by magic, and a deliberate Britishness ([Xbox Wire, 2026](https://news.xbox.com/en-us/2026/01/22/fable-interview/)). What carries over is intimacy and **being unmistakably from somewhere**. Ours are the Nigerian coast and Lisbon.
-- Do not copy: Albion's cottages, crooked chimneys, English villages, chickens as a running joke, its costumes, creatures, interface or typefaces.
-- Fairytale here means scale and affection: doors a little too thick, roofs a little too heavy, a pot worth looking at. It does not mean mushrooms and turrets.
-
 ## Shape
+
+**Build from measurements.** Take sizes, thicknesses, slopes and sags from photographs, surveys and museum records, and say which. Do not enlarge, thicken, tilt or round anything to give it character. Real buildings of earth and palm have more character than we could invent.
 
 | | Village | Lisbon |
 | --- | --- | --- |
 | Unit | The band: wall courses 40–60 cm high, thatch layers 15–25 cm, cloth strips 10 cm | The square, about 14 cm (tile) to 60 cm (stone) |
 | Plan | Rooms around open courts, with rounded corners | Rectangular, shared walls, stairs |
-| Silhouette | Low, wide, heavy on top. Roof about twice the height of the visible wall | Tall and narrow. Façades 2.5–3 times as high as wide |
-| Edges | Rounded, radius 3–8 cm. Nothing perfectly straight for longer than a person is tall | Chipped, radius 0.5–2 cm. Verticals plumb within 2°, horizontals may sag |
-| Lean and sag | Walls thin as they rise, 3–6° inward; ridges sag 2–4% of their length | Floors overhang; roof lines sag 1–2% |
+| Outline | Low and wide. The roof is steep enough to shed heavy rain, 40–50°, and reaches past the wall to make a veranda | Tall and narrow. Façades 2.5–3 times as high as wide |
+| Edges | Worn round, radius 3–8 cm, with chips and exposed straw | Chipped, radius 0.5–2 cm. Verticals plumb within 2°, horizontals may sag |
+| Lean and sag | Walls thin as they rise, 1–3° inward; ridges sag up to 1.5% of their length | Floors overhang; roof lines sag 1–2% |
 | Space between | Swept yards, shade trees, curving paths, forest behind | Street width at most a third of building height |
 | Repetition | No two neighbouring bands the same height | Regular rhythm with one odd element per façade |
 
-All starting values.
+All starting values, to be replaced by measured ones.
 
-**Exaggerate the big shape, not the detail.** Work in this order: silhouette, then two or three large forms, then a few details where the eye should rest. *Team Fortress 2*'s team left high-frequency detail out wherever they could, and echoed silhouette curves in the interior folds ([Mitchell et al., 2007](https://www.advances.realtimerendering.com/s2007/Mitchell-IllustrativeRenderingInTF2%28Siggraph07%20Course%20Notes%29.pdf)). *Ghost of Tsushima* limited the variety of foliage and reduced noise in textures ([PlayStation Blog](https://blog.playstation.com/?p=333111)).
+**Detail exists at every distance.** Work from silhouette to large forms to small ones to surface, and finish all four. At 1 m the player should see fibres in the straw, grit in the clay and pores in the skin. At 100 m the same wall should still vary from one end to the other.
+
+**Things are used.** Every object has been carried, mended, leaned on, rained on or swept around. Decide who did that and where it shows. Wear is what tells a player that people live here.
 
 ### People
 
-- **Proportion:** adults about 7 heads tall, the boy about 5.5. Hands and feet about 10% larger than life. Real adults are nearer 7.5, so this is only a slight push. A rounder, shorter cast would make brutal fights look like a joke. Starting values.
-- **Each main character reads in solid black.** Give each a different outline from posture, hair, cloth and what they carry. Test the elder, mum, dad and the boy side by side.
-- **Never exaggerate facial features into caricature.** Stylise planes, posture, hair, hands and clothing. Build each face from several photographs of real, named-region references, and give no two family members the same head with a new texture.
-- **Hair is architecture.** Model the big masses first and treat partings and edges as design. [Code My Crown](https://www.unilever.com/files/code-my-crown-dove-unilever-guide.pdf), a free guide to modelling Black hair for games, is required reading before starting any hair. Check its licence before using any of its files.
+- **Real proportions.** Take height, head size, hands and feet from measured tables for the person's age, build and region. An adult is about 7.5 heads tall and an eight-year-old between 6 and 6.5. Hands and feet are life-size.
+- **Real faces.** Build each face from several photographs of real people from named regions, and never as one private person's likeness. Real faces are uneven. Give no two family members the same head with a new texture.
+- **Skin is not a colour.** It has pores, fine hair, oil, veins, scars and a thin wet line at the eye. See [skin](#skin).
+- **Hair is strands.** Model partings, edges and regrowth as they really grow. [Code My Crown](https://www.unilever.com/files/code-my-crown-dove-unilever-guide.pdf), a free guide to modelling Black hair for games, is required reading before starting any hair. Check its licence before using any of its files.
+- **Each main character is recognisable in solid black**, by posture, hair, cloth and what they carry. Test the elder, mum, dad and the boy side by side.
 - **Everyone is an individual.** At least four clearly different skin tones among any ten villagers, and different ages, builds and dress.
 - **Lisbon is not all white.** In the surviving painting of the city's main street, the Rua Nova dos Mercadores, "many of the figures are of African origin" ([The Art Newspaper](https://www.theartnewspaper.com/2016/04/12/the-worlds-richest-street-roger-crowley-on-the-cosmopolitan-culture-of-renaissance-lisbon)). The street was known for merchants, musicians, sellers, courtiers, knights and enslaved people ([QMUL](https://www.qmul.ac.uk/news/latest-news/2017/items/new-exhibition-sheds-light-on-renaissance-lisbon.html)). Crowds must show Black Lisboetas, in more than one role.
 
 ## Palettes
 
-Hex values are **sRGB base colour** (albedo), painted without light or shadow in them. `L*` is CIE lightness from 0 to 100, computed from the hex. Everything stays inside the sRGB range Filament gives for non-metals, 30–240 per channel in its tolerant range ([Filament](https://google.github.io/filament/Filament.md.html)), except where noted.
+Hex values are **sRGB base colour** (albedo), with no light or shadow in them. **Each is the average of a whole surface, not a flat fill.** Within one wall, let lightness wander by about 8 L* either way and let hue and dampness move with it (starting value). A scan should land within 5 L* of the row it stands for, after you remove its shading. `L*` is CIE lightness from 0 to 100, computed from the hex. Everything stays inside the sRGB range Filament gives for non-metals, 30–240 per channel in its tolerant range ([Filament](https://google.github.io/filament/Filament.md.html)), except where noted.
 
 ### Village
 
@@ -87,7 +128,7 @@ Hex values are **sRGB base colour** (albedo), painted without light or shadow in
 | Brass | `#C99A45` | 67 | Metal: base colour is its reflection colour |
 
 - **Blue belongs to cloth.** In daylight, no wall, door or prop in the village is blue. The sky, the water and what people wear are.
-- **Pattern lives in cloth, mats, baskets, carved wood and combed earth.** It is never a decal on a wall because the wall looked empty.
+- **Pattern lives in cloth, mats, baskets, carved wood and combed earth.** It is never added to a wall because the wall looked empty.
 - **No whitewash and no blue-and-white tile.** Those say Lisbon.
 
 ### Lisbon
@@ -119,7 +160,7 @@ Hex values are **sRGB base colour** (albedo), painted without light or shadow in
 
 ### Skin
 
-Starting albedos, placed inside the range of the [Monk Skin Tone Scale](https://en.wikipedia.org/wiki/Monk_Skin_Tone_Scale), steps 07 to 10:
+Average albedos, placed inside the range of the [Monk Skin Tone Scale](https://en.wikipedia.org/wiki/Monk_Skin_Tone_Scale), steps 07 to 10. Starting values:
 
 | Character | Hex | L* |
 | --- | --- | --- |
@@ -128,9 +169,10 @@ Starting albedos, placed inside the range of the [Monk Skin Tone Scale](https://
 | Dad | `#583828` | 27 |
 | The elder | `#4A3026` | 23 |
 
-- **Paint skin colour directly; do not sample it from photographs.** A 2026 study of about 19,800 renders found the error from photo-derived colour grew from 12 to 49 degrees (ITA) between the lightest and darkest classes ([arXiv 2604.02055](https://arxiv.org/abs/2604.02055)).
+- **Set the average from these values, not from a photograph.** A 2026 study of about 19,800 renders found the error from photo-derived colour grew from 12 to 49 degrees (ITA) between the lightest and darkest classes ([arXiv 2604.02055](https://arxiv.org/abs/2604.02055)). Scans and photographs give the pattern: pores, creases, veins, marks.
 - Skin is not one colour. Lips, palms, soles, knuckles, nose and ears each shift hue. Palms and soles are lighter.
-- Keep the roughness map honest. Forehead, nose, cheekbones and lips 0.35–0.45; cheeks and neck 0.5–0.6. On dark skin this map matters more than the colour map.
+- Roughness matters more than colour on dark skin. Forehead, nose, cheekbones and lips 0.35–0.45; cheeks and neck 0.5–0.6; then break it with pores and sweat.
+- Light passes through ears, nostrils and fingers. How far it travels is set per character, because scattering tuned on lighter skin makes darker skin chalky.
 
 **The red-wall trap.** The boy's skin (L* 33, hue 53°) and a burnished wall (L* 40, hue 45°) are nearly the same colour. A face in front of one disappears. Keep burnished earth below waist height, keep path and walls light, and put cream cloth, sky or lit thatch behind any face that speaks.
 
@@ -147,25 +189,33 @@ Nigeria's coast lies between about 4.3° and 6.5° north; we used 5°. Lisbon is
 
 So the village's noon sun is always high, never below 62° and close to overhead for about half the year. It bounces up off the red ground, and night arrives quickly. Lisbon light comes from the side for most of the year, and dusk lingers. Use this: **village shadows are pools; Lisbon shadows are stripes.**
 
+### The light is physical
+
+- **One sun and one sky light everything.** The sky the player sees is the sky that lights the ground. Shade is filled by that sky and by sunlight that has bounced off red earth, not by a colour someone chose.
+- **Brightness is in real units**, and the camera's exposure turns it into a picture. Noon sun is about 500,000 times brighter than moonlight, and the frame has to carry both.
+- **Highlights keep their range.** The sun, fire, wet mud and brass are far brighter than white paper. On an HDR screen they should be, and on a standard screen they should roll off gently.
+- **Do not flatten the light to make it easier.** Outdoors at noon, sun and sky together give about five times the light of open shade, computed from [Filament](https://google.github.io/filament/Filament.md.html)'s measured 105,000 lux of sun and 25,000 of sky. Photographers live with that, using exposure, placement and bounce. So do we.
+
 ### How to read the tables
 
-- *Key* is the sun's colour, *strength* its intensity relative to clear noon.
-- *Lit : shade* is how much brighter a sunlit matte surface is than the same surface in open shade. Outdoors at noon the physical ratio is about 5:1, computed from Filament's measured 105,000 lux of sun and 25,000 lux of sky. In the same table it is 10:1 by 5:30 pm. **We compress it to 3:1 or less**, because at 4:1 the boy's skin in shade falls to L* 15 and his face is lost.
-- *Sky* and *haze* are the colours on screen after grading.
+- *Sun* is the light on a surface that faces it. **Computed** from sun height with a clear-sky extinction of 0.21, using the [IES daylight model](https://www.brikbase.org/sites/default/files/ies_027.pdf). Haze and cloud take it lower.
+- *Sky* is light from the whole sky on open ground. Starting values.
+- *Exposure* is EV100 for a surface in the key light, **computed** from lux = 2.5 × 2^EV and rounded.
+- *Sun colour*, *sky* and *haze* are how they look on screen. **The owner likes the sky in our Blender pictures, and these are its colours**, so a new sky has to match them.
 - *Visibility* is where haze hides 98% of contrast. Fog density is 3.912 divided by that distance.
-- All values are starting values.
 
 ### Village
 
 | | Dawn | Noon | **Golden hour** (the slice) | Night |
 | --- | --- | --- | --- | --- |
 | Sun height | 4° | 64°; 85° in March and October | 8° | Moon 45° |
-| Key | `#FFC9A0` | `#FFF4E2` | `#FFB066` | `#9DB4D8` |
-| Strength | 0.25 | 1.0 | 0.55 | 0.02 |
-| Lit : shade | 2 : 1 | 3 : 1 | 3 : 1 | 2 : 1 |
+| Sun | 9,500 lux | 101,000 lux | 30,000 lux | 0.2 lux |
+| Sky | 4,000 lux | 20,000 lux | 6,000 lux | Starlight |
+| Exposure | 11.5 | 15 | 13 | −1; 4 beside a fire |
+| Sun colour | `#FFC9A0` | `#FFF4E2` | `#FFB066` | `#9DB4D8` |
 | Sky overhead | `#8FA6B8` | `#5E93C4` | `#6C86AE` | `#141B33` |
 | Sky at horizon | `#F2D3B8` | `#DCE3DE` | `#FFCF8A` | `#2B3350` |
-| Light from the ground | `#A98D7C` | `#C98F66`, strong | `#C98F66` | `#2B3350` |
+| Clouds | Pink-grey | `#F2F3EE` | `#F4C79C` | Dark, edged by the moon |
 | Haze | `#DCC9B8` | `#DCE3DE` | `#EDB987` | `#1E2740` |
 | Visibility | 400 m, in low layers | 6 km | 2 km | 3 km |
 | Local light | Cooking fires | None | First fires, `#FF9A45` | Fires, `#FF9A45` |
@@ -178,30 +228,16 @@ These rows are for the early dry season, when the slice is set. Clouds should co
 | | Dawn | Noon | Golden hour | Night |
 | --- | --- | --- | --- | --- |
 | Sun height | 4° | 51°, or 28° in winter | 8° | Moon 40° |
-| Key | `#FFD8BE` | `#FFF8EE` | `#FFC07A` | `#A9BEDC` |
-| Strength | 0.25 | 0.95 | 0.6 | 0.02 |
-| Lit : shade | 2 : 1 | 3 : 1 | 3 : 1 | 2 : 1 |
+| Sun | 9,500 lux | 97,000 lux; 82,000 in winter | 30,000 lux | 0.2 lux |
+| Sky | 4,000 lux | 18,000 lux | 6,000 lux | Starlight |
+| Exposure | 11.5 | 15 | 13 | −1; 4 by a lantern |
+| Sun colour | `#FFD8BE` | `#FFF8EE` | `#FFC07A` | `#A9BEDC` |
 | Sky overhead | `#8DA9C6` | `#3F7FC0` | `#5B80B8` | `#111A2E` |
 | Sky at horizon | `#E9DCD6` | `#C3DAE8` | `#F6CDA6` | `#26334A` |
-| Light from the ground | `#B9BCC0` | `#D3C8B6` | `#D3C8B6` | `#26334A` |
 | Haze | `#CBD3DA`, on the river | `#C3DAE8` | `#D9C2B4` | `#1C2740` |
 | Visibility | 600 m over water | 20 km | 8 km | 8 km |
 | Local light | Bakeries | None | Windows, `#FFB45E` | Lanterns, `#FFB45E` |
 | Feeling | Bells, river mist | Glare, hard edges | Rooftops on fire, streets already blue | Small lights, long stairs |
-
-### Shadow colour
-
-What a surface should look like in shade at golden hour, on screen:
-
-| Surface | Lit | Shade |
-| --- | --- | --- |
-| Village wall | `#B8694A` | `#6B3F45` |
-| Village path | `#C98F66` | `#7B5F6B` |
-| Undyed cotton | `#E4D8BE` | `#8F8C9C` |
-| Lisbon limewash | `#E6E0D2` | `#8C98AC` |
-| Lisbon paving | `#D3C8B6` | `#7C8596` |
-
-Where light turns to shadow, push saturation up slightly and hue toward red. *Team Fortress 2* did this and sent its shadows "to cool, not black" (cited above).
 
 ### Lighting people
 
@@ -211,20 +247,23 @@ What film lighting says about dark skin:
 - **Do not simply add light.** The same team found it had been over-exposing darker skin by as much as ¾ of a stop.
 - **Use large, soft sources.** *Insecure*'s cinematographer bounces light off white boards rather than pointing a lamp at a face ([Mic](https://mic.com/articles/184244/keeping-insecure-lit-hbo-cinematographer-ava-berkofsky-on-properly-lighting-black-faces)).
 
-What we do with it:
+What we do with it, in this order:
 
-1. A character who speaks gets a character fill that brings lit : shade on the face to **2 : 1 or less**.
-2. Place something large and bright for the skin to reflect: sky, a sunlit wall, cream cloth, a fire.
-3. Add a rim from the sky side, tinted with the sky's colour and strongest from above. The same team that made *Team Fortress 2* used rims, not dark outlines, to separate characters.
-4. Judge the face in greyscale. If the planes of the cheek and brow vanish, change the reflections and the roughness map before touching brightness or skin colour.
+1. **Move the person, or the camera.** A speaker stands where a photographer would put them: at the edge of a veranda, beside a sunlit wall, near a fire.
+2. **Give the skin something large and bright to reflect:** sky, a sunlit wall, cream cloth, a fire.
+3. **Expose for the face** when the face is the subject, and let the sky go bright.
+4. **Only then add light**, as a film crew would with a white board: large, soft, from a direction where light could come from, and at most one stop. A player should never be able to point at it.
+5. Judge the face in greyscale. If the planes of the cheek and brow vanish, change the reflections and the roughness map before touching brightness or skin colour.
 
 ## Composition and movement
 
-- **Three layers, always.** Dark or saturated foreground, readable middle, pale and hazy distance. *Firewatch* gave each layer its own bold colour, and let the sky set most of the frame's colour, sometimes filling half the screen ([GDC 2015 report](https://www.thumbsticks.com/gdc-2015-the-art-of-firewatch)).
 - **One focus.** The strongest contrast in the frame sits on the thing that matters.
+- **Three layers.** A foreground, a readable middle, and distance that fades into the air.
 - **Every place needs a landmark** that can be recognised from 200 m by its outline: the great silk-cotton tree, the elder's roof, the cathedral towers.
 - **One wind.** Leaves, grass, cloth, smoke, dust and water read the same direction and gusts. *Ghost of Tsushima* made it a goal that everything moves, from one global wind ([PlayStation Blog](https://blog.playstation.com/2021/01/12/how-stunning-visual-effects-bring-ghost-of-tsushima-to-life/)).
 - **Pattern gets attention.** Plain surfaces surround patterned ones. A patterned cloth against a patterned wall loses both.
+- **The camera is a camera.** Play at the equivalent of 28–40 mm and talk at 50–85 mm. Exposure takes a moment to adjust when you walk out of a dark room. Focus is shallow only in conversation. No dirt, streaks or drops on the lens.
+- **The world answers.** Grass bends, mud keeps a footprint, dust rises, cloth gets wet, water ripples, pots break, and things can be picked up and put down. A place that looks real and does not react stops looking real.
 
 ## Violence
 
@@ -237,11 +276,11 @@ There are two ways to get this wrong:
 | It turns | Because | So |
 | --- | --- | --- |
 | **Cute** | Blood sprays like confetti, bodies bounce, nobody minds | Give bodies weight, let marks stay, and let people react |
-| **Grimy** | Brown grading, dirt on everything, noise in every wound | Keep the palette, use clean shapes, keep faces readable |
+| **Grimy** | Brown grading, dirt on everything, wounds shown for their own sake | Keep the light as it was, keep faces readable, and cut away sooner |
 
-### Blood is a brushstroke
+### Blood follows the blow
 
-Blood follows the band. A cut throws **one curved ribbon along the weapon's path**, then a few large drops, then a very few specks. A still frame should show which way the blow went. Avoid fine red mist, except as a small puff from a gunshot.
+Blood behaves as blood does. A swung blade throws **a curved line of drops along its path**, a stab wells and runs, a blunt hit spatters little, and only a gunshot makes a fine mist. A still frame should show which way the blow went. There is less of it than films suggest, and it goes on running after the blow.
 
 **Where it falls tells you where you are.** We compared fresh blood with each surface. ΔE is total colour difference (CIE76), and the second number is how much darker (−) or lighter (+) the blood is in L*.
 
@@ -258,17 +297,17 @@ In the village the ground drinks the blood. In Lisbon the stone keeps it. Use th
 
 ### Colour and drying
 
-| State | Base colour | On screen, in sun | On screen, in shade | Roughness | When |
-| --- | --- | --- | --- | --- | --- |
-| Fresh | `#8E1218` | `#A01A18` | `#55121C` | 0.15–0.25 | First 30 s |
-| Pooled | `#6A0D12` | `#7A1012` | `#3E0F18` | 0.1–0.2 | While deep and wet |
-| Dried | `#64302A` | `#6E3A2C` | `#43282C` | 0.6–0.8 | After about 2 min |
-| Old | `#573A2E` | — | — | 0.9 | Until washed or faded |
+| State | Base colour | Roughness | When |
+| --- | --- | --- | --- |
+| Fresh | `#8E1218` | 0.15–0.25 | First 30 s |
+| Pooled | `#6A0D12` | 0.1–0.2 | While deep and wet |
+| Dried | `#64302A` | 0.6–0.8 | After about 2 min |
+| Old | `#573A2E` | 0.9 | Until washed or faded |
 
 - **Drying means duller and browner, not blacker.** A study of bloodstains over 60 days found chroma fell and hue shifted with age, while lightness hardly changed in the first day ([2021 study](https://pmc.ncbi.nlm.nih.gov/articles/PMC8540217)). Real drying takes hours; we compress it to minutes.
 - **Shine is what says "wet".** Lose the shine before the colour.
 - Fresh and pooled blood go below the usual floor of 30 in green and blue, on purpose.
-- **In shade blood must not go black.** At our 3 : 1 light it would fall to L* 9, so it gets the same fill as skin.
+- **In deep shade blood goes nearly black**, as it does in life. It then reads by its shine, so a wet mark always needs something bright to reflect.
 
 | On | It should |
 | --- | --- |
@@ -284,7 +323,7 @@ Marks on people stay until they wash, it rains, or a day passes. Marks on the gr
 
 ### Wounds
 
-- **Three clean shapes, not anatomy:** a dark recess `#5A0E14`, wet flesh `#B5443C`, and a torn edge. On dark skin that edge is *lighter* than the skin around it, near `#C98A78`; on light skin it is darker. Check this against medical references before finishing the first one.
+- **Wounds are right, and brief.** Shape, depth and colour come from medical references, checked before the first one is finished. Inside a cut are a dark recess, near `#5A0E14`, and wet flesh, near `#B5443C`. On dark skin the torn edge is *lighter* than the skin around it, near `#C98A78`; on light skin it is darker. The camera does not linger.
 - **Bone (`#E2D3B4`) is rare.** It marks the worst thing that happens in a fight.
 - **Bruises on dark skin** are less obvious and may look purple, dark brown or black ([Medical News Today](https://www.medicalnewstoday.com/articles/326260.php)). Show them mostly with swelling and shine.
 - A wound changes how someone moves. If the animation does not change, the wound is decoration.
@@ -343,7 +382,7 @@ The Niger Delta's zones run in this order, from lowland rainforest through fresh
 
 ### Never on this coast
 
-These break the look of the home village and its coast. Further inland, drier country may allow the first two rows.
+These are wrong for the home village and its coast. Further inland, drier country may allow the first two rows.
 
 | Wrong here | Why |
 | --- | --- |
@@ -368,12 +407,12 @@ Leave these out unless one makes the game better; then say why.
 
 Lagos averages about 3 hours of sun a day in July and 5.5 to 6 in January and February ([Climates to Travel](https://climatestotravel.com/climate/nigeria/lagos)). So even in the dry months cloud covers the sun about half the time. **This is a cloudy, wet, shining coast, not a land of endless sunshine.** Village skies always have cloud in them.
 
-| Season | When | Sky | Light | Lit : shade | Visibility | What changes |
-| --- | --- | --- | --- | --- | --- | --- |
-| **Rains** | April to July, September and October | `#A9B4B8`; squall lines `#4E5C66` | Soft, from the whole sky, `#E8EDEA` | 1.5 : 1 | 1.5 km; 300 m in rain | Earth darkens to `#7A3B2A`. Puddles mirror the sky. Everything shines and drips. |
-| **Short break** | Two or three weeks around August | Low cloud with gaps | As the rains, with brief sun | 2 : 1 | 3 km | Washing dries, people travel |
-| **Early dry season** (the slice) | November and December | Tall clouds, clear between | The tables above | 3 : 1 | Tables above | Greenest leaves, washed air, best sunsets |
-| **Harmattan** | Spells between December and February | Milky, `#CDBFA8` | White disc of a sun, `#FFE0B0` | 1.7 : 1 | 800 m | Haze `#D8C3A5`, dust on leaves, soft shadows |
+| Season | When | Sky | Light | Visibility | What changes |
+| --- | --- | --- | --- | --- | --- |
+| **Rains** | April to July, September and October | `#A9B4B8`; squall lines `#4E5C66` | Soft, from the whole sky, `#E8EDEA`, with almost no sun | 1.5 km; 300 m in rain | Earth darkens to `#7A3B2A`. Puddles mirror the sky. Everything shines and drips. |
+| **Short break** | Two or three weeks around August | Low cloud with gaps | As the rains, with brief sun | 3 km | Washing dries, people travel |
+| **Early dry season** (the slice) | November and December | Tall clouds, clear between | The tables above | Tables above | Greenest leaves, washed air, best sunsets |
+| **Harmattan** | Spells between December and February | Milky, `#CDBFA8` | White disc of a sun, `#FFE0B0`, with weak shadows | 800 m | Haze `#D8C3A5`, dust on leaves |
 
 - Harmattan reaches Lagos less often than the north, by the same source. When it comes it is thick: an event in January 2000 had an aerosol optical thickness of 1.5–2.5 over the Gulf of Guinea ([NRL](https://webarchive.library.unt.edu/eot2008/20080916011718/http://www.nrlmry.navy.mil/aerosol/Case_studies/20000130_ivorycoast)). Use it for days that should feel strange.
 - **The rains give the best light for faces.** The whole sky becomes one large soft source, which is what dark skin needs.
@@ -401,7 +440,7 @@ All starting values. Square grids stay in Lisbon, and deep red stays with blood.
 
 - **Outline first, then cloth, then pattern.** At 1440p a 5 m house is 39 pixels high from 200 m, a person 26 from 100 m, and a 10 cm strip of cloth 8 wide from 20 m. Halve these at 720p. Heavy rain leaves 7% of the contrast at 200 m (**computed**), so outline and fires must be enough alone.
 - **Start with three or four.** Their main cloths stay at least ΔE 33 apart, even in a simple simulation of red-green colour blindness. Green lowers that to 27 (**computed**), so a fifth people must lean on its outline.
-- **It is one world.** Light tables, seasons, thatch, swept earth, rounded edges and proportions are the same for all.
+- **It is one world.** Light, seasons, thatch, swept earth and the quality of the work are the same for all.
 - **Never separate peoples by skin tone, face or build,** and make none of them the sinister one.
 - **Nobody wears a uniform.** About half of any group wears the main cloth, and border towns mix two outlines.
 
@@ -411,10 +450,10 @@ All starting values. Square grids stay in Lisbon, and deep red stays with blood.
 
 **What is traded is shared; what is made at home is different.** Pots, baskets, mats and canoes are the same models everywhere, which also shows the trade.
 
-- **Shared by all:** ground, plants and building materials; walls, posts, doors and floors; skeleton, bodies, faces and animation; one 2K cloth sheet with a row of patterns for each people.
-- **Each people adds at most** 3 roofs, 2 wall or base pieces, 1 landmark, 2 garment cuts, 3 hair or hat shapes and one 1K trim sheet.
-- **Tint before adding a texture.** Static copies of one mesh can each have their own tint and still draw together (**read** in the engine's `renderer.rs`). A skinned person is one draw each, whatever they wear.
-- **Limit for each extra people:** one material, no new pipeline, 8 MB of memory and 4 MB of download on desktop, 4 and 2 on phones. Load it on the way there. A trim sheet's three maps take 4.0 MB in BC7 or 1.8 in ASTC 6×6 (**computed**).
+- **Shared by all:** ground, plants and scanned building materials; walls, posts, doors and floors; skeletons and animation; one set of cloth weaves, with patterns for each people.
+- **Each people adds** a few roofs, wall or base pieces, one landmark, garment cuts, hair and hats, and one sheet of its own carving and trim.
+- **Tint before adding a texture**, for dye, soil and age. Static copies of one mesh can each have their own tint and still draw together (**read** in the engine's `renderer.rs`). A skinned person is one draw each, whatever they wear.
+- **An extra people must not add a pipeline**, and is loaded on the way there. Its share of memory comes from the [budgets](plan.md#targets).
 - Distant fires are bright cards without shadows, so they work on WebGL2 too.
 
 ### Real cultures to draw from
@@ -438,25 +477,26 @@ The swept roof has no source yet. Until the peoples are named, keep carving, clo
 
 ## Rules to check against a screenshot
 
-Take the shot at the game's normal camera with the interface off. Thresholds are starting values.
+Take the shot in the engine, at the game's normal camera, with the interface off. Put it beside its target. Thresholds are starting values.
 
 | # | Rule | How to check |
 | --- | --- | --- |
-| 1 | You can name the place from a 160-pixel-wide thumbnail with no people in it. | Shrink it and ask someone. |
-| 2 | The village has red-orange ground (hue 40–70°, chroma above 25) and gold above it. Lisbon has pale ground (chroma under 15) and red above it. | Average the bottom third and the roofs, in CIELAB. |
-| 3 | In greyscale, foreground, middle and distance are three groups at least 12 L* apart. | Blur, then average each layer. |
-| 4 | A face that matters differs from what is directly behind it by at least 15 L*. | Eyedropper on cheek and background. |
-| 5 | By day, under 1% of pixels are darker than L* 5, and under 1% are clipped white, not counting sun, fire and glints. | Histogram. |
-| 6 | At golden hour, a wall in shade is 15–30 L* below the same wall in sun. | Eyedropper on both. |
-| 7 | Undyed cotton or limewash in shade is bluer than in sun: b* lower by at least 10. | Eyedropper, in CIELAB. |
-| 8 | The lit side of a face is no more than 10 L* above that character's skin value, and the shaded side no more than 12 below. Its highlights are at least 15 above the lit side. | Eyedropper against the skin table. |
-| 9 | The brightest accents cover under 10% of the frame. | Threshold on chroma above 50. |
-| 10 | A 4-pixel blur at 1440p loses noise, not information. | Blur and compare. |
-| 11 | No straight silhouette edge in the village is longer than a person is tall. | Look at outlines against the sky. |
-| 12 | Every foot, pot and post is darker where it touches the ground. | Look at contact points. |
-| 13 | In a two-second clip, at least three kinds of thing move, all in one direction. | Watch leaves, cloth and smoke. |
-| 14 | Nothing in the frame could be mistaken for a *Fable* asset, a stock "tribal" kit or a modern object. | Ask, item by item. |
+| 1 | Beside its target, someone new cannot find a difference you did not list. | Show them both. |
+| 2 | You can name the place from a 160-pixel-wide thumbnail with no people in it. | Shrink it and ask someone. |
+| 3 | The village has red-orange ground (hue 40–70°, chroma above 20) and gold above it. Lisbon has pale ground (chroma under 15) and red above it. | Average the bottom third and the roofs, in CIELAB. |
+| 4 | No surface has one flat colour or one flat roughness, and no repeat can be found. | Look for the same mark twice. View the roughness alone. |
+| 5 | Within 3 m, surfaces stay sharp at 1440p. | Look at 100%. |
+| 6 | Every foot, pot and post is darker where it touches the ground, and has dirtied it or been dirtied. | Look at contact points. |
+| 7 | Every object in sun casts a shadow of its own shape, leaves included. | Look. |
+| 8 | Shade is coloured by the sky and by what is near it. Undyed cotton or limewash in open shade is bluer than in sun, and the underside of an eave is warmed by the ground. | Eyedropper, in CIELAB. |
+| 9 | At golden hour, a wall in open shade is 1.5 to 3 stops darker than the same wall in sun. | Read the linear image, not the screen. |
+| 10 | By day, under 2% of pixels are darker than L* 5 and under 2% are clipped white, not counting sun, fire and glints. | Histogram. |
+| 11 | A face that matters differs from what is directly behind it by at least 15 L*. | Eyedropper on cheek and background. |
+| 12 | In greyscale, the planes of brow, cheek and jaw can be read on all four family members. | Turn it grey. |
+| 13 | No edge is a razor, no curve shows its polygons, and nothing in the village is ruler-straight for more than 2 m. | Look at outlines against the sky. |
+| 14 | In a two-second clip, at least three kinds of thing move, all in one direction, and nothing shimmers. | Watch leaves, cloth and smoke, then edges. |
 | 15 | The village looks wet and green, not dry: forest or water is in view, and nothing comes from the "never" list. | Check against [the list](#never-on-this-coast). |
+| 16 | Nothing in the frame could be mistaken for another game's asset, a stock "tribal" kit or a modern object. | Ask, item by item. |
 
 ### In a fight
 
@@ -465,11 +505,11 @@ Take these from a still at the moment of contact and another ten seconds later.
 | # | Rule | How to check |
 | --- | --- | --- |
 | V1 | Fresh blood in sun: hue 15–40°, chroma at least 45, L* 22–38. | Eyedropper, in CIELAB. |
-| V2 | No blood is darker than L* 10, and none is pink or orange. | Eyedropper, in shade. |
+| V2 | No blood is pink or orange, and blood in shade still shows a highlight while wet. | Eyedropper, in shade. |
 | V3 | Fresh blood on skin has chroma at least 25 above the skin's, and a highlight. | Eyedropper on both. |
 | V4 | Nothing else near the fighters is a deep red. Keep red cloth and crimson off them. | Look for hue 15–40° with chroma above 45 and L* below 38. |
 | V5 | Blood covers under 3% of the frame in a normal exchange and under 10% at the worst moment. | Mask by V1's range. |
-| V6 | In a 160-pixel thumbnail, the blood is one shape with a direction. | Shrink it. |
+| V6 | The blood shows which way the blow went. | Ask someone who did not see the clip. |
 | V7 | With blood switched off, you can still tell who was hit, where and how hard. | Render it both ways. |
 | V8 | Sky and ground colours are within 3 L* of the same view before the fight, smoke aside. | Compare two stills. |
 | V9 | Dirt and blood leave the face readable, and cover under 40% of the body. | Look. |
@@ -480,7 +520,7 @@ A frame that breaks a rule on purpose can still be right. Say which rule and why
 ## Open for the owner
 
 1. Is the band and the grid the idea to build on?
-2. Do the five sentences above hold in a first render?
+2. Which of the [target pictures](look-targets.md) should the first engine frame be judged against?
 3. Three [limits on violence](#limits-we-recommend) are not in the brief yet. Yes or no to each:
    - Show the suffering of enslaved people only through faces, sound and aftermath, never gore?
    - Ban comic ragdolls and trophies taken from the dead?
