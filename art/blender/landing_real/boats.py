@@ -6,8 +6,9 @@ import bpy
 import layout as L
 import numpy as np
 from geometry import Batch, link
+from geometry import colour as vertex_colour
 from kit import noise, smoothstep
-from materials import BARK, WOOD, material
+from materials import BARK, HULL, material
 from mathutils import Euler
 from shelter import cable, pole, wrap
 
@@ -48,20 +49,40 @@ def hull(name, spec, level, wood):
     z = keel[:, None] + (rail - keel)[:, None] * height + 0.064 * inset * (1 - height)
     points = np.stack([x, y, z], -1)
     marks = noise(points.reshape(-1, 3) * [0.5, 1.2, 1.4], 15, spec["seed"]).reshape(x.shape)
-    y += 0.004 * marks + 0.008 * np.sin(x * 2.9)
+    # Scraped ridges inside the hollow. The polished lip loses material
+    # unevenly where the paddle has rubbed against it for years.
+    cuts = noise(points.reshape(-1, 3) * [1.5, 1.0, 0.66], 19, spec["seed"] + 88).reshape(x.shape)
+    y += 0.0051 * marks + 0.008 * np.sin(x * 2.9) + 0.006 * inset * side * cuts
+    z -= 0.008 * smoothstep(0.21, 0.79, cuts) * smoothstep(0.9, 1, height)
     z += 0.004 * marks + 0.003 * np.cos(7 * x + 3 * y)
     points = np.stack([x, y, z], -1)
     age = spec["age"]
     tint = (0.52 + 0.32 * age) * np.array([1, 0.86, 0.7])
     flakes = noise(points.reshape(-1, 3), 19, 101).reshape(x.shape)
-    stain = 1 - 0.74 * smoothstep(0.66 * spec["depth"], 0.55 * spec["depth"], z + 0.029 * marks)
-    wear = smoothstep(0.32, 0.69, flakes + 0.16 * marks) * (0.83 + 0.88 * age) * stain
+    # The algae cling to the outside of floating hulls, just above the tide.
+    _, _, rise, _, pitch, roll = L.place_of(name)
+    waterline = z * np.cos(pitch) * np.cos(roll) + y * np.sin(roll) * np.cos(pitch) - x * np.sin(pitch) + rise - L.WATER
+    band = waterline + 0.013 * marks + 0.009 * flakes
+    wet = (1 - inset) * smoothstep(0.128, 0.093, band)
+    stain = 1 - 0.895 * wet
+    # Traces of dried silt from the previous tide remain just above
+    # the glossy band. Break the deposit where the grain is worn smooth.
+    trace = (1 - inset) * np.exp(-(((band - 0.128) / 0.017) ** 2)) * smoothstep(-0.49, 0.28, cuts)
+    moss = wet * smoothstep(0.031, 0.074, band) * smoothstep(-0.37, 0.53, flakes + 0.32 * marks)
+    wear = smoothstep(0.18, 0.58, flakes + 0.23 * marks) * (0.83 + 0.88 * age) * stain
     colour = tint * stain[..., None] * (1 + 0.26 * marks[..., None]) + wear[..., None] * [0.8, 0.69, 0.51]
-    colour[:, height >= 1] *= np.array([2.34, 2.03, 1.82])
-    uv = (
-        np.stack([np.cumsum(np.linalg.norm(np.diff(points, axis=1, prepend=points[:, :1]), axis=-1), axis=1), x], -1)
-        * 2.35
-    )
+    colour += moss[..., None] * [0.071, 0.118, 0.025] + trace[..., None] * [0.34, 0.28, 0.17]
+    colour[:, height >= 1] = (0.91 + 0.14 * marks[:, height >= 1, None]) * [1.0, 0.95, 0.90]
+    # Anchor the UVs to the rail. A running sum by row previously bent
+    # the grain through a full turn as the bow narrowed.
+    span = np.linalg.norm(np.diff(points, axis=1, prepend=points[:, :1]), axis=-1)
+    arc = np.cumsum(span, axis=1)
+    outside = np.minimum(arc, arc[:, across : across + 1] - arc)
+    end = 2 * across + 3
+    inside = np.minimum(arc - arc[:, across + 3 : across + 4], arc[:, end : end + 1] - arc)
+    wrap = np.where(inset == 0, -outside - 0.044, np.where(inset == 1, inside + 0.044, (inset - 0.5) * 0.086))
+    wrap[:, -1] = wrap[:, 0]
+    uv = np.stack([0.5 + 0.45 * wrap, x * 0.84 + 0.08 * spec["seed"]], -1)
     b = Batch()
     b.grid(points, colour, uv)
     for end in (0, -1):
@@ -97,6 +118,11 @@ def hull(name, spec, level, wood):
                 [[x0, -0.09, 0.028], [x0 + 0.011, 0, -0.009], [x0 + 0.026, 0.105, 0.022]], 0.009, [1.63, 1.32, 0.74], 6
             )
     o = b.make(name, wood)
+    gloss = np.zeros((len(b.v), 3))
+    gloss[: wet.size] = wet.reshape(-1, 1)
+    vertex_colour(o.data, "hull_wet", gloss)
+    o.data.color_attributes.active_color_index = 0
+    o.data.color_attributes.render_color_index = 0
     smooth = np.ones(len(b.f), bool)
     # Adze flats inside the hollow, continuous outer skin.
     smooth[: rows * (len(side) - 1) * 2] = np.tile(np.repeat(inset[:-1] < 0.7, 2), rows)
@@ -149,7 +175,7 @@ def bail(water):
 
 
 def build(out, level):
-    wood = material("blackened dugout", out, WOOD)
+    wood = material("blackened dugout", out, HULL)
     for name, (_, spec) in L.CANOES.items():
         hull(name, spec, level, wood)
     stakes, line = Batch(), Batch()

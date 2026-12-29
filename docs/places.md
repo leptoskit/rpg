@@ -47,7 +47,9 @@ The approach in [target 01](look-targets.md) fixes the layout. The origin is `pa
 
 ## Names in the models
 
-Every place is an empty node. Its x axis points where the person or thing faces.
+Every place is an empty node. Props face along local +X. In a rebuilt place, a person faces local +Z with +Y up in glTF. The origin is on the ground directly below the pelvis, including for a seated pose. Fit the character to that node with the identity transform. A seat records its height above the ground in `extras.seat_height_m`.
+
+The Landing follows this convention at `dad_carve`, `dad_kneel`, `seat_dad`, `seat_boy` and `path_home`. All three seated poses have a height of 0.41 m. The earlier models still use the prop convention for people.
 
 | Model | Nodes |
 | --- | --- |

@@ -65,6 +65,7 @@ def export(out, level):
             export_vertex_color_name="tint",
             export_all_vertex_colors=False,
             export_animations=False,
+            export_extras=True,
             export_yup=True,
         )
     finally:

@@ -38,9 +38,25 @@ def inspect(path):
     )
     if missing := required - nodes.keys():
         raise ValueError(f"Missing {sorted(missing)}")
+    # Apply the actual glTF quaternion to a character's local +Z.
+    for name, yaw in {"dad_carve": 17, "dad_kneel": 32, "seat_dad": 189, "seat_boy": 189, "path_home": 180}.items():
+        node = nodes[name]
+        x, y, z, w = node.get("rotation", [0, 0, 0, 1])
+        forward = (2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y))
+        angle = math.radians(yaw)
+        if math.dist(forward, (math.sin(angle), 0, math.cos(angle))) > 1e-5:
+            raise ValueError(f"Wrong character heading on {name}")
+        height = node.get("extras", {}).get("seat_height_m")
+        if name in ("dad_carve", "seat_boy", "seat_dad"):
+            if height is None or not math.isclose(height, 0.41, abs_tol=1e-6):
+                raise ValueError(f"Missing seat height on {name}")
+        elif height is not None:
+            raise ValueError(f"Unexpected seat height on {name}")
     tiles = [meshes[n["mesh"]] for name, n in nodes.items() if name.startswith("landing_ground")]
     if len(tiles) != 80:
         raise ValueError("Expected 80 ground tiles")
+    level = int(path.stem[-1])
+    tile_limit = 51200 // 4**level
     for ground in tiles:
         for primitive in ground["primitives"]:
             attrs = primitive["attributes"]
@@ -49,8 +65,8 @@ def inspect(path):
             mat = document["materials"][primitive["material"]]
             if mat["normalTexture"].get("texCoord") != 1 or mat["extras"]["ground"]["mask"] != "landing_mask.ktx2":
                 raise ValueError("Missing tile normal or surface mask")
-            if sum(document["accessors"][p["indices"]]["count"] // 3 for p in ground["primitives"]) > 51200:
-                raise ValueError("Tile exceeds 51,200 triangles")
+            if sum(document["accessors"][p["indices"]]["count"] // 3 for p in ground["primitives"]) > tile_limit:
+                raise ValueError(f"Tile exceeds {tile_limit:,} triangles at level {level}")
 
     def triangles(m):
         return sum(document["accessors"][p["indices"]]["count"] // 3 for p in m["primitives"])
@@ -77,7 +93,7 @@ def inspect(path):
             else:
                 near += triangles(m)
         views[name] = {"near": near, "far": far}
-        scale = 1 if path.stem.endswith("lod0") else 2
+        scale = 1 if level == 0 else 2
         if near * scale > 1200000 or far * scale > 600000 or bank * scale > 250000:
             raise ValueError(f"Over budget at {name}: {near} near, {far} far, {bank} ground")
     report = {

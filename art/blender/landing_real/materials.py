@@ -1,6 +1,10 @@
 """Shared scan sets. The GLB keeps tint and the independent wet/mud/wear channels."""
 
+from pathlib import Path
+
+import adze
 import bpy
+import clay
 import numpy as np
 import OpenImageIO as oiio
 import scene
@@ -9,11 +13,40 @@ CLAY = "red_dirt_mud_01"
 MUD = "brown_mud_02"
 BARK = "tree_bark_03"
 WOOD = "rough_wood"
+HULL = "adze"
+
+
+def scan_path(out, key, kind):
+    stem = f"{key}_{kind}_{'4k' if key in (CLAY, MUD) else '2k'}"
+    return out / "scans" / stem / (stem + ".jpg")
 
 
 def path(out, key, kind):
-    stem = f"{key}_{kind}_{'4k' if key in (CLAY, MUD) else '2k'}"
-    return out / "scans" / stem / (stem + ".jpg")
+    if key == HULL:
+        return out / f"adze_{kind}.png"
+    if key == CLAY and kind in ("diff", "disp", "nor_gl"):
+        return out / f"compacted_{kind}.png"
+    return scan_path(out, key, kind)
+
+
+def prepare(out):
+    # Each Blender process reads the same prepared maps. An interrupted
+    # write must not count as a completed bake.
+    for source, key, maps, recipe, build in (
+        (CLAY, CLAY, ("diff", "disp", "nor_gl"), clay, clay.compact),
+        (WOOD, HULL, ("diff", "nor_gl", "arm"), adze, adze.carve),
+    ):
+        stamp = out / f"{key}.ready"
+        inputs = [Path(recipe.__file__), *[scan_path(out, source, k) for k in maps]]
+        if (
+            stamp.is_file()
+            and all(f.stat().st_mtime <= stamp.stat().st_mtime for f in inputs)
+            and all(path(out, key, k).is_file() for k in maps)
+        ):
+            continue
+        stamp.unlink(missing_ok=True)
+        build(out, lambda k, source=source: scan_path(out, source, k))
+        stamp.touch()
 
 
 def relief(out, key):
@@ -83,7 +116,7 @@ def material(name, out=None, key=None, rough=0.7, transmission=0):
         if key == CLAY:
             wet, mud, wear = channels(tree, attribute(tree, "wet"))[:3]
             other = scan(tree, out, MUD)
-            other[0] = mix(tree, other[0], (1.68, 1.56, 1.44, 1), 1, "MULTIPLY")
+            other[0] = mix(tree, other[0], (1.22, 1.18, 1.13, 1), 1, "MULTIPLY")
             blend = mix(tree, wear, (0.29, 0.29, 0.29, 1), 1, "MULTIPLY")
             mud = mix(tree, mud, blend, 1, "ADD")
             albedo, normal, arm = [mix(tree, a, b, mud) for a, b in zip((albedo, normal, arm), other)]
@@ -95,12 +128,21 @@ def material(name, out=None, key=None, rough=0.7, transmission=0):
         l.new(normal, mapping.inputs["Color"])
         l.new(mapping.outputs[0], shader.inputs["Normal"])
         grain = channels(tree, arm)[1]
+        if key == HULL:
+            grain = mix(tree, grain, (0.19, 0.19, 0.19, 1), attribute(tree, "hull_wet"))
         if key == CLAY:
             grain = mix(tree, grain, (0.75, 0.75, 0.75, 1), 0.75)
-            grain = mix(tree, grain, (0.30, 0.30, 0.30, 1), wet)
-            shader.inputs["Specular IOR Level"].default_value = 0.26
+            grain = mix(tree, grain, (0.258, 0.258, 0.258, 1), wet)
+            shader.inputs["Specular IOR Level"].default_value = 0.48
             # Wet, mud and wear remain separate from albedo in the GLB.
-            base = mix(tree, base, mix(tree, base, (0.63, 0.57, 0.53, 1), 1, "MULTIPLY"), wet)
+            base = mix(tree, base, mix(tree, base, (0.77, 0.72, 0.65, 1), 1, "MULTIPLY"), wet)
+            # Warm return from sunlit red clay beneath the eaves. Limit the
+            # lift to indirect diffuse paths. The bench gets the same sun,
+            # camera and sky and a dry base layer for its own lighting.
+            indirect = n.new("ShaderNodeLightPath").outputs["Is Diffuse Ray"]
+            bounced = mix(tree, base, (3.12, 2.58, 1.97, 1), 1, "MULTIPLY")
+            bounced.node.use_clamp = True
+            base = mix(tree, base, bounced, indirect)
             # Silt scatters light through the grains. Reserve strong Fresnel
             # reflections for the tiny flooded pockets and the creek itself.
             dull = n.new("ShaderNodeBsdfDiffuse")
@@ -108,7 +150,7 @@ def material(name, out=None, key=None, rough=0.7, transmission=0):
             l.new(mapping.outputs[0], dull.inputs["Normal"])
             layer = n.new("ShaderNodeMixShader")
             l.new(
-                mix(tree, (0.076, 0.076, 0.076, 1), (0.44, 0.44, 0.44, 1), mix(tree, wet, wet, 1, "MULTIPLY")),
+                mix(tree, (0.034, 0.034, 0.034, 1), (0.65, 0.65, 0.65, 1), mix(tree, wet, wet, 1, "MULTIPLY")),
                 layer.inputs[0],
             )
             l.new(dull.outputs[0], layer.inputs[1])

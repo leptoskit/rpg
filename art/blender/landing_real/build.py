@@ -32,11 +32,11 @@ def build(out, level):
     trees.overhang(out, level)
     boats.build(out, level)
     workshop.build(out, level)
-    layout.nodes()
+    layout.nodes(bank)
 
 
 def pictures(out, args):
-    frame.figures()
+    frame.figures(args.dad)
     boats.caught_leaf()
     s = frame.setup(args.gpu)
 
@@ -68,6 +68,7 @@ def main():
     p.add_argument("--samples", type=int, default=24)
     p.add_argument("--level", type=int, choices=range(4), default=0)
     p.add_argument("--edge", action="store_true")
+    p.add_argument("--dad", type=Path, help="Use the seated Dad GLB in Cycles only")
     p.add_argument("--details", action="store_true")
     p.add_argument("--export", action="store_true")
     p.add_argument("--only-model", action="store_true")

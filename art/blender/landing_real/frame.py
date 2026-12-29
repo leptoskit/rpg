@@ -51,7 +51,7 @@ def lighting(s):
     dot.inputs[1].default_value = sun
     l.new(tex.outputs["Generated"], dot.inputs[0])
     col = bg.inputs[0].links[0].from_socket
-    for radius, strength in ((0.45, 0.40), (0.18, 0.6), (0.079, 2.2), (0.007, 21)):
+    for radius, strength in ((0.45, 0.39), (0.21, 1.02), (0.081, 3.27), (0.007, 20)):
         fall = n.new("ShaderNodeMapRange")
         fall.interpolation_type = "SMOOTHERSTEP"
         fall.inputs[1].default_value = radius
@@ -59,7 +59,7 @@ def lighting(s):
         l.new(dot.outputs["Value"], fall.inputs[0])
         add = n.new("ShaderNodeMixRGB")
         add.blend_type = "ADD"
-        add.inputs[2].default_value = (strength, 0.57 * strength, 0.26 * strength, 1)
+        add.inputs[2].default_value = (strength, 0.49 * strength, 0.063 * strength, 1)
         l.new(fall.outputs[0], add.inputs[0])
         l.new(col, add.inputs[1])
         col = add.outputs[0]
@@ -76,16 +76,16 @@ def creek():
         import boats
 
         boats.bail(o)
-    mat = scene.flat("creek", (0.458, 0.354, 0.173), 0.016)
+    mat = scene.flat("creek", (0.62, 0.477, 0.248), 0.068)
     o.data.materials.append(mat)
     n, l = mat.node_tree.nodes, mat.node_tree.links
     shader = n["Principled BSDF"]
     shader.inputs["IOR"].default_value = 1.333
-    shader.inputs["Specular IOR Level"].default_value = 0.24
+    shader.inputs["Specular IOR Level"].default_value = 0.51
     shader.inputs["Transmission Weight"].default_value = 0.871
     absorb = n.new("ShaderNodeVolumeAbsorption")
     absorb.inputs[0].default_value = (0.56, 0.447, 0.152, 1)
-    absorb.inputs[1].default_value = 14
+    absorb.inputs[1].default_value = 11
     l.new(absorb.outputs[0], n["Material Output"].inputs["Volume"])
     p = n.new("ShaderNodeNewGeometry").outputs["Position"]
     # Two rings die away within a handspan of the pile.
@@ -112,7 +112,37 @@ def creek():
     l.new(ripple.outputs[0], normal.inputs["Height"])
     normal.inputs["Distance"].default_value = 0.0049
     l.new(normal.outputs[0], shader.inputs["Normal"])
-    for scale, distance in [((1.6, 3.4, 1), 0.047), ((21, 46, 1), 0.0025)]:
+    # Short wind waves on the exposed side of the second berth. The steep
+    # faces catch the low sun even when looking down towards the shoal.
+    crosswind = n.new("ShaderNodeVectorMath")
+    crosswind.operation = "MULTIPLY"
+    crosswind.inputs[1].default_value = (3.1, 15.7, 1)
+    l.new(p, crosswind.inputs[0])
+    fetch = n.new("ShaderNodeVectorMath")
+    fetch.operation = "DISTANCE"
+    fetch.inputs[1].default_value = (0.25, 26.71, plan.WATER)
+    l.new(p, fetch.inputs[0])
+    envelope = n.new("ShaderNodeMapRange")
+    envelope.interpolation_type = "SMOOTHERSTEP"
+    envelope.inputs[1].default_value = 0.7
+    envelope.inputs[2].default_value = 2.56
+    envelope.inputs[3].default_value = 1
+    envelope.inputs[4].default_value = 0
+    l.new(fetch.outputs["Value"], envelope.inputs[0])
+    crest = n.new("ShaderNodeMath")
+    crest.operation = "MULTIPLY"
+    wave = n.new("ShaderNodeTexNoise")
+    wave.inputs["Scale"].default_value = 1
+    wave.inputs["Detail"].default_value = 1.2
+    l.new(crosswind.outputs[0], wave.inputs["Vector"])
+    l.new(math_node("SUBTRACT", wave.outputs[0], 0.5), crest.inputs[0])
+    l.new(envelope.outputs[0], crest.inputs[1])
+    chop = n.new("ShaderNodeBump")
+    chop.inputs["Distance"].default_value = 0.023
+    l.new(crest.outputs[0], chop.inputs["Height"])
+    l.new(normal.outputs[0], chop.inputs["Normal"])
+    l.new(chop.outputs[0], shader.inputs["Normal"])
+    for scale, distance in [((1.6, 3.4, 1), 0.037), ((21, 46, 1), 0.0016)]:
         stretch = n.new("ShaderNodeVectorMath")
         stretch.operation = "MULTIPLY"
         stretch.inputs[1].default_value = scale
@@ -129,7 +159,19 @@ def creek():
         l.new(bump.outputs[0], shader.inputs["Normal"])
 
 
-def figures():
+def seated_dad(path):
+    # All scene roots must travel together. The cloth, paddle, knife and
+    # shavings live outside the skeleton in the separate character export.
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=str(path.resolve()))
+    bpy.context.view_layer.update()
+    transform = bpy.data.objects["dad_carve"].matrix_world.copy()
+    for obj in set(bpy.data.objects) - before:
+        if obj.parent is None:
+            obj.matrix_world = transform @ obj.matrix_world
+
+
+def figures(dad=None):
     mat = scene.flat("grey figures", (0.118, 0.118, 0.118), 0.65)
 
     def oval(a, b, r, w=None):
@@ -152,8 +194,13 @@ def figures():
     v = np.array([-0.26, 0, 0.96])
     w = 0.121 * np.sin(np.linspace(0, np.pi, 19)) ** 0.66
     oar.grid([p + u * s + np.outer([-r, 0, r], v) for s, r in zip(t, w)], 0.21)
-    oar.make("cycles_paddle", mat)
+    if dad:
+        seated_dad(dad)
+    else:
+        oar.make("cycles_paddle", mat)
     for boy, (x, y) in enumerate([plan.DAD, plan.BOY]):
+        if dad and not boy:
+            continue
         z = float(plan.ground(x, y))
 
         def at(u, v, h, x=x, y=y, z=z):
@@ -191,7 +238,7 @@ def setup(gpu):
     s.cycles.adaptive_threshold = 0.035
     s.cycles.use_denoising = True
     s.cycles.max_bounces = 8
-    s.cycles.sample_clamp_direct = 22.0
+    s.cycles.sample_clamp_direct = 110.0
     s.cycles.diffuse_bounces = 4
     if gpu:
         prefs = bpy.context.preferences.addons["cycles"].preferences
@@ -221,9 +268,21 @@ def setup(gpu):
 
     air.links.new(materials.mix(air, (*srgb("B6C3D6"), 1), (*srgb("FFDFAD"), 1), cone.outputs[0]), emission.inputs[0])
     mix = next(n for n in nodes if n.type == "MIX_SHADER")
+    # Leave half the original extinction through the first sixty metres.
+    camera = next(n for n in nodes if n.type == "CAMERA")
+    km = nodes.new("ShaderNodeMapRange")
+    km.inputs[1].default_value = 60
+    km.inputs[2].default_value = 125
+    km.inputs[3].default_value = 0.5
+    km.inputs[4].default_value = 1.0
+    air.links.new(camera.outputs["View Distance"], km.inputs[0])
+    density = nodes.new("ShaderNodeMath")
+    density.operation = "MULTIPLY"
+    air.links.new(km.outputs[0], density.inputs[1])
+    air.links.new(mix.inputs[0].links[0].from_socket, density.inputs[0])
     factor = nodes.new("ShaderNodeMath")
     factor.operation = "MULTIPLY"
-    air.links.new(mix.inputs[0].links[0].from_socket, factor.inputs[0])
+    air.links.new(density.outputs[0], factor.inputs[0])
     path = nodes.new("ShaderNodeLightPath")
     view = nodes.new("ShaderNodeMath")
     view.operation = "MAXIMUM"

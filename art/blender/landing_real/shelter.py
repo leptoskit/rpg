@@ -78,9 +78,26 @@ def wrap(batch, at, r, level, turns=4, cord=0.010, skew=0.016):
     )
 
 
-def mat_of_leaves(rng, level):
+def split_tip(batch, points, colour, uv, seed):
+    """Split the last handspan along the fold, keeping the original triangle count."""
+    rng = np.random.default_rng(seed)
+    root = len(points) - 3
+    batch.grid(points[: root + 1], colour[: root + 1], uv[: root + 1])
+    for half, sign in ((slice(0, 2), -1), (slice(1, 3), 1)):
+        strip = points[root:, half].copy()
+        # The halves shear apart, twist and usually break at different lengths.
+        bend = rng.uniform(-0.035, 0.043)
+        tip = rng.uniform(-0.061, 0.056)
+        for i, f in enumerate((0.0, 0.37, 1.0)):
+            strip[i] += [sign * f * 0.009, tip * f, bend * f * f]
+            mid = strip[i].mean(axis=0)
+            strip[i] = mid + (strip[i] - mid) * (1 - 0.93 * f)
+        batch.grid(strip, colour[root:, half], uv[root:, half])
+
+
+def mat_of_leaves(rng, level, variant):
     leaves = Batch()
-    count = [21, 11, 5, 2][level]
+    count = [18, 11, 5, 2][level]
     for i in range(count):
         x = 0.32 * ((i + rng.uniform(-0.34, 0.34)) / count - 0.5)
         width = rng.uniform(0.016, 0.025) * 30 / count
@@ -106,7 +123,12 @@ def mat_of_leaves(rng, level):
             -1,
         )
         uv = np.stack([vv * width * 1.5 + rng.random(), tt * length * 0.81 + rng.random()], -1)
-        leaves.grid(p, tint * (0.76 + 0.24 * tt[..., None]) * (1 + 0.12 * vv[..., None]), uv)
+        colour = tint * (0.76 + 0.24 * tt[..., None]) * (1 + 0.12 * vv[..., None])
+        if level < 2 and (i + variant) % 4:
+            split_tip(leaves, p, colour, uv, 8820 + variant * 32 + i)
+        else:
+            p[-1] = p[-1].mean(axis=0) + 0.12 * (p[-1] - p[-1].mean(axis=0))
+            leaves.grid(p, colour, uv)
     return leaves
 
 
@@ -125,8 +147,8 @@ def roof(out, level):
     for x, z in [(-1.23, 3.33), (-2.67, 1.925), (-0.36, 2.19)]:
         pole(timber, (x, 5.77, z), (x - 0.026, 9.96, z - 0.04), 0.047, rng, level)
     fiber = material("twisted raffia", rough=0.79)
-    straw = material("dried palm", rough=0.77, transmission=0.24)
-    sources = [mat_of_leaves(rng, level).make(f"leaflets_{i}", straw) for i in range(24)]
+    straw = material("dried palm", rough=0.77, transmission=0.395)
+    sources = [mat_of_leaves(rng, level, i).make(f"leaflets_{i}", straw) for i in range(24)]
     lining = Batch()
     for side, reach in [(-1, 2.65), (1, 1.37)]:
         x0 = -1.23
@@ -213,8 +235,10 @@ def roof(out, level):
             rows = []
             for q in np.linspace(0, 1, 6):
                 p = np.array([x + side * tip * 0.69 * q, y - 0.131 * q, z - tip * (0.54 * q + 0.54 * q * q)])
-                v = np.array([width * (1 - 0.71 * q**5), 0.006, 0.007])
-                rows.append([p - v, p - [0, 0.008, 0.003], p + v])
+                taper = 1 - 0.965 * q**3
+                v = np.array([width, 0.006, 0.007]) * taper
+                p += [0.022 * math.sin(t * 487) * q**2, 0, 0.039 * math.cos(t * 314) * q**3]
+                rows.append([p - v, p - np.array([0, 0.008, 0.003]) * taper, p + v])
             verge.grid(
                 rows, srgb(rng.choice(["b8afa3", "cabfa8", "947c62", "c7ab7e", "716351"])) * rng.uniform(0.59, 1.12)
             )
