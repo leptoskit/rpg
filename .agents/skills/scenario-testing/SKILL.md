@@ -41,22 +41,27 @@ Then run `rpg check my-moment`. It checks every name in the file.
 
 ## Write a scene
 
-A scene is a `[[scene]]` in a quest's file. It starts when everything in `when` is true, and plays once. Its `beats` run from top to bottom. With `holds = true` the boy has to stay, and can only look.
+A scene is a `[[scene]]` in a quest's file. It starts when everything in `when` is true, and plays once. Its `beats` run from top to bottom.
+
+**`holds` says how much of the boy it needs.** `"etebom 8"` keeps him within 8 metres of Etebom, and he can wander, look and touch things all the while. If he goes further, whoever is speaking finishes, everybody waits, and they go on from there when he is back. `false` lets him go anywhere. `true` keeps him where he is: use it only when somebody has hold of him, or when keeping still is what the scene is about.
 
 | Beat | What it does |
 | --- | --- |
 | `{ line = "Q1-010", who = "nkoyo", says = "…" }` | Somebody speaks. `how` is a direction. `seconds` leaves a silence in it |
-| `{ choice = "q1_first_pit", prompt = "…", options = [ … ] }` | The player picks. An option is something to look at, `look = ["pit_big"]`, or a line in a list, `id = "name_udo", words = "Udo"`. Its own `beats` run, and then the scene carries on below the choice |
-| `{ wait = "q2_print", until = ["is wall_clay printed"] }` | Nothing happens until this is true, and has been for as long as `seconds` says. With `free = true` he can walk about, and if he walks off the scene stops and starts again later. With no `until` it is a pause |
+| `{ choice = "q1_first_pit", prompt = "…", options = [ … ] }` | The player picks. An option is something to look at, `look = ["pit_big"]`, or a line in a list, `id = "name_udo", words = "Udo"`. With both, looking at the thing picks out the line. Its own `beats` run, and then the scene carries on below the choice |
+| `{ wait = "q2_print", until = ["is wall_clay printed"] }` | Nothing happens until this is true, and has been for as long as `seconds` says. With no `until` it is a pause |
+| `nudge = { seconds = 6, again = 7, turns = [[ … ], [ … ]] }`, in a wait | What happens if he is slow: the first turn after 6 seconds, the next 7 seconds later, and then the last one over and over. With `when = [ … ]` the time only counts while that is true, so it can also answer a mistake |
+| `{ holds = "mum 2" }` | From here on it needs this much of him |
 | `{ quest = "q1", step = "fetch" }` · `{ set = "flag" }` | The quest moves on · the world remembers |
 | `{ give = "item" }` · `{ take = "item" }` | Into his hands · out of them |
 | `{ order = "goat", route = [ … ], doing = "…", why = "…" }` | Somebody has something to do. `pace` is `walk`, `trot` or `run`, `look` is what they look at when they get there, `follow` is whom they stay close to, and `enters` is where they come in if a scenario left them out |
 | `{ becomes = "wet", on = "wall_clay" }` | A thing is different now |
-| `{ hear = "goat", sound = "a bleat" }` · `{ light = "night" }` | A sound, and where it comes from · the light turns |
+| `{ hear = "goat", sound = "a bleat" }` · `{ see = "mangrove_edge", sight = "birds" }` · `{ light = "night" }` | A sound, and where it comes from · something to see, and where · the light turns |
 
 - **A scene waits for the world, never for a button.** Holding, turning round, looking up and standing still are all one `wait`. What the player did to make it true is up to them.
 - **There is no `if`.** Write another scene with `done <scene>` and `flag` or `not flag` in its `when`. The first in the file whose time has come goes first.
-- **Never let the player miss a moment by being quick.** Put people where they need to be with an earlier order. Skipping a line in a scene that holds him only makes time pass faster, so they still arrive.
+- **Never let the player miss a moment by being quick.** Put people where they need to be with an earlier order. Skipping a line only makes time pass faster while somebody has his attention, so they still arrive.
+- **Give everything he has to hear something to see as well.** Somebody may be playing with the sound off.
 
 ## Add something to interact with
 

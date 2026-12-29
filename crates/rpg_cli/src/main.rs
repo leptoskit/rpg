@@ -23,7 +23,7 @@ A session:
   rpg start quest1-start out/play.json
   rpg step out/play.json --until 'at q1_first_pit'
   rpg act out/play.json look at pit_big
-  rpg act out/play.json use --until free
+  rpg act out/play.json use --until 'quest q1 fetch'
   rpg act out/play.json walk to shed_corner --until 'still hero 0'";
 
 /// Set up, step, inspect and replay any moment of the game.
