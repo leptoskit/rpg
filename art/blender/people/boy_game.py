@@ -135,8 +135,8 @@ def shapes(H, names, level, out):
 
 def cloth_visibility(obj):
     """Sample the weave, fringe and knot together before attaching the rig."""
-    from mathutils.bvhtree import BVHTree
     import occlusion
+    from mathutils.bvhtree import BVHTree
 
     me = obj.data
     tree = BVHTree.FromPolygons(

@@ -496,6 +496,41 @@ def inspect(path, *, expected_clips):
     return doc
 
 
+def trim_hidden(obj, bounds):
+    """Keep a garment-specific overlap at every opening, in the bind pose.
+
+    The limits are the intersection of covered regions over the whole clip
+    set. Disable a cut when adding an untested pose to that set.
+    """
+    if bounds is None:
+        return
+    width, low, high = bounds
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    try:
+        inside = [v for v in bm.verts if abs(v.co.x) < width and low < v.co.z < high]
+        bmesh.ops.delete(bm, geom=inside, context="VERTS")
+        # An orphan outside the garment never intersects its surface.
+        # Every fragment in this band must lead out to an exposed limb.
+        pending = {v for v in bm.verts if low < v.co.z < high}
+        while pending:
+            stack = [pending.pop()]
+            connected = False
+            while stack:
+                for edge in stack.pop().link_edges:
+                    for v in edge.verts:
+                        if v in pending:
+                            pending.remove(v)
+                            stack.append(v)
+                        elif not low < v.co.z < high:
+                            connected = True
+            if not connected:
+                raise ValueError("Detached skin inside the covered band")
+        bm.to_mesh(obj.data)
+    finally:
+        bm.free()
+
+
 def build(
     args,
     sc,
@@ -522,6 +557,8 @@ def build(
 ):
     level = args.level
     sitting = args.stage.startswith("sit")
+    pose = "sit" if sitting else "walk"
+    trim_hidden(o, profile.COVERED.get(pose))
     objects = [o, *outfit]
     o.data.materials[0] = mat
     if level < 2:
@@ -636,7 +673,7 @@ def build(
     out.mkdir(parents=True, exist_ok=True)
     name = profile.NAME + ("_seated" if sitting else "")
     path = out / f"{name}_L{level}.glb"
-    clips = profile.CLIPS["sit" if sitting else "walk"]
+    clips = profile.CLIPS[pose]
     # A live scene may hold this path. Publish only the inspected GLB,
     # after restoring the default pose and appending the extra animation.
     with TemporaryDirectory(dir=out) as folder:

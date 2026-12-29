@@ -165,6 +165,8 @@ PROFILE = {
 }
 
 NAME = "dad"
+# Bind-space half-width and lower/upper limits inside the garment for every clip.
+COVERED = {"walk": (0.30, 0.585, 0.972), "sit": (0.30, 0.34, 0.972)}
 CLIPS = {"walk": ("Walk", "Walk take"), "sit": ("Carve",)}
 ENAMEL = (0.41, 0.314, 0.212)
 NECK = (1.386, 0.096, 1.46, 0.081)

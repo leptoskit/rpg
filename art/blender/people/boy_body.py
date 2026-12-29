@@ -90,9 +90,9 @@ def join(o, H):
     x, _, z = p.T
     # Work downwards from the shoulder. Stop inside the selvedge. Only
     # hands and arms continue past the chest, only lower legs rise into the hem.
-    border = np.minimum(0.941, dress_line(x) - 0.022)
+    border = np.minimum(0.941, dress_line(x) - 0.032)
     border = np.minimum(border, 0.805 + 0.137 * smooth(0.050, 0.018, abs(x)))
-    use = (z < 0.435) | (abs(x) > 0.140) | ((z > border) & (z < 1.040))
+    use = (z < 0.435) | (abs(x) > 0.175) | ((z > border) & (z < 1.040))
     keep = triangles[use[triangles].all(1)]
     me = o.data
     nh = len(me.vertices)

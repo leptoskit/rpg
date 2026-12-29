@@ -639,7 +639,6 @@ def outfit(
     sc, arm, walk, o, offset, joints, indices, weights, out, level, sitting, profile
 ):
     """Fit the two lengths of cloth and the carver's tools to the working pose."""
-    import bmesh
     import rig
     from game import reduce
 
@@ -701,17 +700,4 @@ def outfit(
 
         rig.attach(lower, arm, (hem(v) for v in lower.data.vertices))
         hem_motion = swing(lower, walk["strides"])
-    bm = bmesh.new()
-    bm.from_mesh(o.data)
-    bmesh.ops.delete(
-        bm,
-        geom=[
-            v
-            for v in bm.verts
-            if abs(v.co.x) < 0.30 and (0.34 if sitting else 0.585) < v.co.z < 0.972
-        ],
-        context="VERTS",
-    )
-    bm.to_mesh(o.data)
-    bm.free()
     return objects, hem_motion
