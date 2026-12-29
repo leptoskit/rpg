@@ -56,12 +56,11 @@ A new scene or camera is a new file or entry, and no code. `look.json` holds the
 
 A camera's `target_image` and `cycles_image` can be left out, and the sheet then has no such panel.
 
-To stand other models in the scene, list them. `at` is a node of the scene's model, and `offset` is metres from it along the scene's axes. `turn_degrees` turns the figure about the vertical, counter-clockwise from above:
+To stand other models in the scene, list them. `at` is a node of the scene's model:
 
 ```json
 "figures": [
-  { "model": "../dad-real/dad_seated_L0.glb", "at": "dad_carve", "turn_degrees": 90, "offset": [0, -0.41, 0],
-    "hold": { "clip": "Carve", "seconds": 0.8 } }
+  { "model": "../dad-real/dad_seated_L0.glb", "at": "dad_carve", "hold": { "clip": "Carve", "seconds": 0.8 } }
 ]
 ```
 
@@ -69,7 +68,7 @@ A model can hold its textures and geometry, or name files beside it, in PNG, JPE
 
 `hold` poses the figure as its clip has it at that moment, and keeps it there. Without it, the figure rests as its file says.
 
-The Landing's seat nodes face along +X at the height of the seat. A person exported with their feet at the origin, facing +Z, needs the turn and the drop above.
+The Landing's seat nodes stand on the ground and face along +Z, as people are exported, so a person needs nothing more. For a node that differs, `offset` moves the figure in metres along the scene's axes, and `turn_degrees` turns it about the vertical, counter-clockwise from above.
 
 ## What the engine cannot draw
 

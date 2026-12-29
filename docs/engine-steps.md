@@ -101,16 +101,16 @@ pub struct Sky {
 
 ### The Landing's light
 
-From its `look.json`, turned into our units (**computed**). Its sun has a strength of 10.2 in Blender. Clear air passes 14,600 lux of sun at 5°, so one Blender unit is 2,170 lux.
+From its `look.json`, turned into our units (**computed**). **One Blender unit is 2,170 lux, in every scene.** We took that from clear air, which passes 14,600 lux of sun at 5°, when this sun had a strength of 10.2. Its strength is now 11.55, which makes 17,500 lux.
 
 | `Sky` field | Value |
 | --- | --- |
-| Sun height, width | 5°, 0.64°, so `sun_radius` is 0.0056 |
-| `sun_illuminance` | 22,100, 13,300, 6,300 |
-| `sky_illuminance` | 3,160, added up from its saved sky, `cycles_sky.exr` |
-| `ev100` | 10.2, for Blender's +0.62 |
+| Sun height, width | 5°, 0.48°, so `sun_radius` is 0.0042 |
+| `sun_illuminance` | 25,100, 16,300, 6,600 |
+| `sky_illuminance` | 4,100, added up from its saved sky, `cycles_sky.exr` |
+| `ev100` | 10.3, for Blender's +0.5 |
 
-**Not EV 12.1.** The [light table](art-direction.md#village) sets that for golden hour, with the sun at 8° and twice the light. Here the ground gets about 4,400 lux, and EV 12.1 would draw it nearly four times too dark. For any place: `ev100` = log2(lux per Blender unit ÷ 1.2) − Blender's exposure.
+**Not EV 12.1.** The [light table](art-direction.md#village) sets that for golden hour, with the sun at 8° and twice the light. Here the ground gets about 5,600 lux, and EV 12.1 would draw it more than three times too dark. For any place: `ev100` = log2(lux per Blender unit ÷ 1.2) − Blender's exposure.
 
 ### One curve for every picture
 
@@ -212,7 +212,7 @@ The [limits](#two-machines) of 6 and 3 million include every shadow. Half is for
 9. **Haze takes the colour of the sky behind it,** near the horizon, or the far bank gets an outline. Use 900 m for the Landing, as `scene.py` does. The light table's 2 km is too clear for the target.
 10. **Write "far away" once,** as a constant. Step 4 turns depth round.
 
-**Proof.** The ported `sky()`, with Blender's own colours, within 2% of Blender's linear values at noon, afternoon and gold, and of the Landing's `cycles_sky.exr`, which is linear and can be read directly. The owner's yes to the sheet. π × `irradiance(up)` within 5% of 6,000 lux at gold, 28,000 at noon and 3,160 at the Landing. Then the Landing, and every old test picture unchanged.
+**Proof.** The ported `sky()`, with Blender's own colours, within 2% of Blender's linear values at noon, afternoon and gold, and of the Landing's `cycles_sky.exr`, which is linear and can be read directly. The owner's yes to the sheet. π × `irradiance(up)` within 5% of 6,000 lux at gold, 28,000 at noon and 4,100 at the Landing. Then the Landing, and every old test picture unchanged.
 
 ## Brief 2: sun shadows
 
@@ -234,7 +234,7 @@ The [limits](#two-machines) of 6 and 3 million include every shadow. Half is for
 3. **A low sun reaches far.** At the Landing's 5°, a 15 m palm throws a shadow 171 m, a 4 m roof 46 m and a 2 m post 23 m. The near cascade looks back only 20 m, so it loses even the post. Gather casters toward the sun as far as the tallest one ÷ sin(sun height): 172 m here, 215 m at dawn's 4°. **Do not move the near plane back to match.** The fixed bias in trap 4 would grow from 2 cm to 9 cm, and shadows would leave their feet. Clamp casters' depth to the near plane instead (`DEPTH_CLIP_CONTROL`, which we do not request yet).
 4. **Three biases add up:** 2 constant and 2 slope in the pipeline, 0.0005 in map units, and 2 cm along the normal. Map units mean a different distance in each cascade. Use one offset, in that cascade's own texels.
 5. **Offset along the real surface normal.** Today it is the normal *after* the normal map, which speckles.
-6. **Softness is in metres, not texels,** or it jumps between cascades. The Landing's 0.64° sun blurs 11 mm for each metre to the caster (the real sun, 9.3): 26 cm at the tip of a 2 m post's shadow, and 1.9 m at the palm's.
+6. **Softness is in metres, not texels,** or it jumps between cascades. The Landing's 0.48° sun blurs 8.4 mm for each metre to the caster (the real sun, 9.3): 19 cm at the tip of a 2 m post's shadow, and 1.4 m at the palm's.
 7. **All pixels use the same nine samples,** which shows as bands. Turning them at random shows as grain until step 6. Use 16, turned in a small fixed pattern.
 8. **Cut-out casters need UVs and the material group.** The shadow layout has only positions and normals. Keep solid casters free of a fragment stage.
 9. **Do not move the sun in steps** to save redraws. At 5°, a tenth of a degree moves that palm's shadow tip 3.5 m.

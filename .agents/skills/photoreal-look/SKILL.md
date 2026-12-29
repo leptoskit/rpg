@@ -32,7 +32,7 @@ Work in this order, and stop as soon as the frame reads:
 1. **Pick the row** for the place and time, and enter its values: sun height, lux, exposure, visibility.
 2. **Turn off everything but the sun.** Turn the sun, or the camera, until shadows describe the shapes. In the village, noon shadows pool; in Lisbon they stripe.
 3. **Add the sky as the only other light**, from the same sky the player sees. Do not tint or lift the shade by hand. If shade is flat or black, bounced light is missing: fix that, not the colour.
-4. **Set exposure** from the table, on the lit side of the subject. Let the sky go bright.
+4. **Set exposure** from the table, so that the approved sky looks as approved. Then check that pale cloth and dry clay in the sun keep their detail.
 5. **Add haze** at the visibility in the table. It should glow towards the sun.
 6. **Place the people** (below).
 7. **Add fires and windows** last, in real units.
