@@ -1832,6 +1832,57 @@ use = "base"
 priority = "village-slice"
 
 [[asset]]
+id = "polyhaven-brown-mud-03"
+name = "Brown Mud 03"
+author = "Rob Tuytel (Poly Haven)"
+source_url = "https://polyhaven.com/a/brown_mud_03"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Brown Mud 03\" by Rob Tuytel (Poly Haven), CC0 1.0, https://polyhaven.com/a/brown_mud_03"
+format = ["JPEG"]
+notes = "Landing bank. Relief with the large shelves filtered out. Four maps pinned in assets/landing-scans.json."
+category = "surface"
+style = "Compact wet clumps and trodden ridges."
+restyle = "light"
+use = "base"
+priority = "village-slice"
+
+[[asset]]
+id = "polyhaven-brown-mud"
+name = "Brown Mud"
+author = "Rob Tuytel (Poly Haven)"
+source_url = "https://polyhaven.com/a/brown_mud"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Brown Mud\" by Rob Tuytel (Poly Haven), CC0 1.0, https://polyhaven.com/a/brown_mud"
+format = ["JPEG"]
+notes = "Landing bank. Colour and surface roughness. Four maps pinned in assets/landing-scans.json."
+category = "surface"
+style = "Granular soil with scattered twigs."
+restyle = "light"
+use = "base"
+priority = "village-slice"
+
+[[asset]]
+id = "polyhaven-mud-forest"
+name = "Mud Forest"
+author = "eye-candy.xyz (Poly Haven)"
+source_url = "https://polyhaven.com/a/mud_forest"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Mud Forest\" by eye-candy.xyz (Poly Haven), CC0 1.0, https://polyhaven.com/a/mud_forest"
+format = ["JPEG"]
+notes = "Waterline scan comparison. Four maps pinned in assets/landing-scans.json."
+category = "surface"
+style = "Dark forest mud with leaf fragments."
+restyle = "light"
+use = "reference"
+priority = "village-slice"
+
+[[asset]]
 id = "polyhaven-tree-bark-03"
 name = "Tree Bark 03"
 author = "Rob Tuytel (Poly Haven)"

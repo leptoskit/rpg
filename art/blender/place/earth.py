@@ -32,7 +32,7 @@ def png(file, values):
     )
 
 
-def repeat(out):
+def repeat(out, *, mud_key=materials.MUD, damp_key=None):
     def source(key, kind):
         image = oiio.ImageBuf(str(materials.path(out, key, kind)))
         v = image.get_pixels(oiio.FLOAT)[:, :, :3]
@@ -49,14 +49,19 @@ def repeat(out):
 
     for kind, suffix in [("diff", "colour"), ("nor_gl", "normal"), ("arm", "surface")]:
         clay = source(materials.CLAY, kind)
-        mud = source(materials.MUD, kind)
+        mud = source(mud_key, kind)
         if kind == "diff":
             # Return the damp scan to a dry reference before engine wetting.
             mud *= np.array([1.26, 1.22, 1.18]) ** 2.2
             clay = np.dstack([clay, source(materials.CLAY, "disp")[:, :, 0]])
-            mud = np.dstack([mud, source(materials.MUD, "disp")[:, :, 0]])
+            mud = np.dstack([mud, source(mud_key, "disp")[:, :, 0]])
         for i, weight in enumerate([0, 0.42, 1]):
-            data = clay * (1 - weight) + mud * weight
+            if i == 1 and damp_key:
+                data = source(damp_key, kind)
+                if kind == "diff":
+                    data = np.dstack([data, source(damp_key, "disp")[:, :, 0]])
+            else:
+                data = clay * (1 - weight) + mud * weight
             if kind == "diff":
                 rgb = data[..., :3]
                 rgb[:] = to_srgb(rgb)
@@ -70,9 +75,10 @@ def repeat(out):
     print("Three 2048 dry reference layers", flush=True)
 
 
-def press(x, y, z, prints):
+def press(x, y, z, prints, *, soft_from=None):
     depth = np.zeros_like(x)
     for px, py, a, side, scale, force in prints:
+        soft = soft_from is not None and py >= soft_from
         mask = (abs(x - px) < 0.19) & (abs(y - py) < 0.19)
         u, v = (
             np.column_stack([x[mask] - px, y[mask] - py]) @ np.array([unit(a)[:2], unit(a + np.pi / 2)[:2]]).T / scale
@@ -85,14 +91,19 @@ def press(x, y, z, prints):
 
         d = np.minimum.reduce(
             [
-                ellipse(-0.069, 0.004, 0.049, 0.033),
-                ellipse(-0.011, 0.019, 0.059, 0.016),
+                ellipse(-0.069, 0.004, 0.044, 0.036) if soft else ellipse(-0.069, 0.004, 0.049, 0.033),
+                ellipse(-0.011, 0.008, 0.069, 0.029) if soft else ellipse(-0.011, 0.019, 0.059, 0.016),
                 ellipse(0.033, 0, 0.044, 0.044),
             ]
         )
-        for i in range(5):
-            r = 0.0117 - i * 0.00151
-            d = np.minimum(d, ellipse(0.099 - 0.00125 * i * i, -0.037 + 0.022 * i, r * 1.08, r * 0.93))
+        if soft:
+            # The second toe leads. The last two curl back around the outer ball.
+            for along, across, radius in [(94, -36, 15), (97, -7, 10), (93, 15, 9), (85, 34, 8), (73, 50, 7)]:
+                d = np.minimum(d, ellipse(along / 1000, across / 1000, radius * 0.00116, radius / 1000))
+        else:
+            for i in range(5):
+                r = 0.0117 - i * 0.00151
+                d = np.minimum(d, ellipse(0.099 - 0.00125 * i * i, -0.037 + 0.022 * i, r * 1.08, r * 0.93))
         broken = np.sin(219 * u + 31 * v) * np.cos(411 * v - 36 * u)
         d += 0.079 * broken + 0.041 * np.sin(298 * v)
         # The return wash takes the seaward lip. Pieces survive on the
@@ -104,7 +115,12 @@ def press(x, y, z, prints):
         # occasional grains hold together at the outer ends of the toes.
         lip = np.exp(-(((d - 1.20 - 0.064 * squeeze) / (0.39 + 0.13 * squeeze)) ** 2))
         rim *= (0.42 + 0.58 * smoothstep(-0.089, 0.048, u)) * smoothstep(0.101, 0.072, u)
-        if py > 23:
+        if soft:
+            rim = (rim + 0.59 + 0.19 * squeeze) * (1 - 0.68 * smoothstep(0.054, 0.077, u))
+            # A rolling step presses the ball and heel deeper. The smaller
+            # toes leave shallower pits, separated from the standing water.
+            force = force * (1.73 - (0.58 + 5.1 * v) * smoothstep(0.071, 0.09, u))
+        elif py > 23:
             rim *= smoothstep(0.012, -0.031, x[mask] - px + 0.22 * (y[mask] - py))
         depth[mask] += force * (
             (0.010 + 0.005 * smoothstep(-0.015, -0.065, u)) * smoothstep(1.08, 0.56, d)

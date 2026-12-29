@@ -1,6 +1,6 @@
 """Camera, stand-ins and reference water. Only the sun and the visible sky light the set."""
 
-from math import cos, radians, sin
+from math import cos, pi, radians, sin
 
 import bpy
 import layout as plan
@@ -19,7 +19,7 @@ from handover import (
     SUN_POWER,
 )
 from kit import srgb
-from mathutils import Vector
+from mathutils import Matrix, Vector
 from place import camera
 
 AZ = 0
@@ -171,7 +171,33 @@ def seated_dad(path):
             obj.matrix_world = transform @ obj.matrix_world
 
 
-def figures(dad=None):
+def walking_boy(path):
+    """Pose the optional figure after place export, facing along the path."""
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=str(path.resolve()))
+    objects = set(bpy.data.objects) - before
+    (rig,) = (o for o in objects if o.type == "ARMATURE")
+    motion = rig.animation_data
+    walk = motion.nla_tracks["Walk"].strips[0].action
+    motion.action = walk
+    motion.action_slot = walk.slots[0]
+    # The left ankle passes the planted right ankle at 72% of the stride.
+    start, end = walk.frame_range
+    step = start + (end - start) * 0.72
+    bpy.context.scene.frame_set(int(step), subframe=step % 1)
+    foot = rig.matrix_world @ rig.pose.bones["foot_r"].head
+    # The clip travels along -Y. Remove that translation before turning
+    # the child away from the lens. Set the sole on the trodden path.
+    body = next(obj for obj in objects if obj.name.partition(".")[0] == "Body")
+    posed = body.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    sole = min((posed.matrix_world @ v.co).z for v in posed.data.vertices)
+    x, y = plan.BOY
+    z = float(plan.ground(x, y)) - sole
+    place = Matrix.Translation((x, y + foot.y, z)) @ Matrix.Rotation(pi, 4, "Z")
+    rig.matrix_world = place @ rig.matrix_world
+
+
+def figures(dad=None, walking=None):
     mat = scene.flat("grey figures", (0.118, 0.118, 0.118), 0.65)
 
     def oval(a, b, r, w=None):
@@ -198,8 +224,10 @@ def figures(dad=None):
         seated_dad(dad)
     else:
         oar.make("cycles_paddle", mat)
+    if walking:
+        walking_boy(walking)
     for boy, (x, y) in enumerate([plan.DAD, plan.BOY]):
-        if dad and not boy:
+        if (dad and not boy) or (walking and boy):
             continue
         z = float(plan.ground(x, y))
 

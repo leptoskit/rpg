@@ -77,6 +77,53 @@ def corner(out):
     magick(target, source, "+append", out / "cycles_corner_sheet.png")
 
 
+def waterline_details(out):
+    """Compare each material at native scale without resampling either camera."""
+    for camera, ref, detail, crop in (
+        ("waterline", "02-waterline", "prints", "574x540+0+396"),
+        ("waterline", "02-waterline", "bank", "675x475+0+240"),
+        ("waterline", "02-waterline", "dugout", "754x496+910+0"),
+        ("waterline", "02-waterline", "bed", "640x420+605+516"),
+        ("waterline", "02-waterline", "post", "365x525+517+0"),
+        ("waterline", "02-waterline", "wrack", "594x460+302+476"),
+        ("wide", "01-landing", "crown", "608x381+1056+67"),
+        ("wide", "01-landing", "branch", "460x240+605+0"),
+    ):
+        reference = out.parent / "targets" / f"target_{ref}.png"
+        if not reference.is_file():
+            continue
+        pair = []
+        for source, name in [(reference, "target"), (out / f"cycles_{camera}_plain.png", "cycles")]:
+            pair.extend(
+                [
+                    "(",
+                    source,
+                    "-crop",
+                    crop,
+                    "+repage",
+                    "-gravity",
+                    "North",
+                    "-background",
+                    "#131612",
+                    "-splice",
+                    "0x32",
+                    "-gravity",
+                    "NorthWest",
+                    "-font",
+                    "DejaVu-Sans",
+                    "-pointsize",
+                    "15",
+                    "-fill",
+                    "#fff6dc",
+                    "-annotate",
+                    "+12+6",
+                    f"{name.upper()}    /    {detail.upper()}",
+                    ")",
+                ]
+            )
+        magick(*pair, "+append", out / f"cycles_{detail}_sheet.png")
+
+
 def final(out):
     """Make camera-matched sheets and a native crop of the front joint."""
     targets = out.parent / "targets"
@@ -90,6 +137,8 @@ def final(out):
             compare(out, frame, name, target, "CYCLES    /    " + camera.upper())
         else:
             label(frame, out / f"{name}.png", "CYCLES    /    " + camera.upper(), width)
+    if width == 1664:
+        waterline_details(out)
     for source, caption in [("spray", "MANGROVE LEAVES"), ("clue", "NET AND SPEAR"), ("neutral", "NEUTRAL LIGHT")]:
         image = out / f"cycles_{source}.png"
         label(image, image, "CYCLES    /    " + caption, width)

@@ -20,9 +20,9 @@ import workshop
 from bank import Bank, wrack
 
 
-def build(out, level):
+def build(out, level, **ground):
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    bank = Bank(out)
+    bank = Bank(out, **ground)
     bank.build(out, level)
     bank.scatter()
     wrack(bank)
@@ -39,7 +39,7 @@ def pictures(out, args):
     dad = args.dad
     if dad and args.export:
         dad = deliver.paddle_copy(dad, out / "dad_with_paddle.glb")
-    frame.figures(dad)
+    frame.figures(dad, args.boy)
     boats.caught_leaf()
     s = frame.setup(args.gpu)
     if args.honest_only:
@@ -81,6 +81,7 @@ def main():
     p.add_argument("--shadow", action="store_true", help="Render just the wide frame for the shadow comparison")
     p.add_argument("--honest-only", action="store_true", help="Render just the unassisted clay bounce reference")
     p.add_argument("--dad", type=Path, help="Use the seated Dad GLB in Cycles only")
+    p.add_argument("--boy", type=Path, help="Use the boy's Walk clip in Cycles only")
     p.add_argument("--details", action="store_true")
     p.add_argument("--export", action="store_true")
     p.add_argument("--only-model", action="store_true")

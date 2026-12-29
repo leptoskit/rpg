@@ -10,9 +10,10 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent), str(HERE.parents[1])]
 import layout
 from bank import PRINTS, Bank, press, tile_name
-from handover import GROUND_NORMAL_SCALE
+from handover import BANK_RELIEF, BANK_SCAN, GROUND_NORMAL_SCALE
 from kit import smoothstep
 from place.earth import LAYERS, png, repeat
+from place.materials import CRUMB, SILT
 from place.surface import GROUND_RESPONSE
 
 ORIGIN = [-18, 5]
@@ -57,7 +58,7 @@ def mask(out, bank):
         xy = np.column_stack((x.ravel(), y.ravel()))
         z, _, wet, mud, depth = bank.surface(xy)
         wear = np.maximum(layout.trodden(*xy.T), smoothstep(0.002, 0.014, depth))
-        pool = np.maximum(layout.WATER - z, depth - 0.007)
+        pool = np.maximum(layout.WATER - z, depth - np.where(xy[:, 1] > 23, 0.0095, 0.007))
         channels[start : start + 64] = np.column_stack([wet, mud, wear, pool / 0.05]).reshape(64, size, 4)
     drain_creek(channels[..., 3])
     png(out / "landing_mask.png", channels)
@@ -86,11 +87,14 @@ def tile_normal(bank, x, y, size):
 
     dzdy, dzdx = [interpolate(v) for v in np.gradient(z, g[1] - g[0])]
     base = interpolate(z)
-    index = ((a / 2.0 % 1) * bank.dry.shape[1]).astype(int)
-    row = ((b / 2.0 % 1) * bank.dry.shape[0]).astype(int)
-    mud = smoothstep(-0.06, -0.39, base)
-    grains = (1 - mud) * bank.dry[-1 - row, index] + mud * bank.wet[-1 - row, index]
-    depth = press(a.ravel(), b.ravel(), base.ravel(), PRINTS).reshape(a.shape)
+    u, v = bank.coordinates(a, b)
+    index = ((u % 1) * bank.dry.shape[1]).astype(int)
+    row = ((v % 1) * bank.dry.shape[0]).astype(int)
+    wet = smoothstep(layout.HIGH + 0.32, layout.HIGH, base)
+    mud = smoothstep(0.05, -0.38, layout.shore(b) - a)
+    grains = (1 - wet) * bank.dry[-1 - row, index] + wet * bank.damp[-1 - row, index]
+    grains = grains * (1 - mud) + bank.wet[-1 - row, index] * mud
+    depth = press(a.ravel(), b.ravel(), base.ravel(), PRINTS, soft_from=23).reshape(a.shape)
     fine = 0.006 * grains - depth
     dv, du = np.gradient(fine, step)
     up = np.ones_like(base)
@@ -104,7 +108,7 @@ def tile_normal(bank, x, y, size):
 
 def bake(out):
     bank = Bank(out)
-    repeat(out)
+    repeat(out, mud_key=SILT, damp_key=CRUMB)
     mask(out, bank)
     folder = out / "terrain"
     folder.mkdir(exist_ok=True)
@@ -118,7 +122,7 @@ def bake(out):
             file = folder / f"{name}_normal.png"
             png(file, tile_normal(bank, x, y, size))
             tiles.append({"node": name, "origin_xz": [x, -y], "size": size, "normal": str(file.relative_to(out))})
-    meta = {**GROUND, "width_m": 4, "tiles": tiles}
+    meta = {**GROUND, "bank_scan": BANK_SCAN, "bank_relief": BANK_RELIEF, "width_m": 4, "tiles": tiles}
     (out / "ground.json").write_text(json.dumps(meta, indent=2) + "\n")
     print("Baked", len(tiles), "tile normals", flush=True)
 

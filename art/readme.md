@@ -18,7 +18,16 @@ python3 art/gpu_textures.py --check
 (cd out/art/landing-real && sha256sum --check --quiet locked.sha256)
 ```
 
-The command verifies the [16 source files](../assets/landing-scans.json), bakes the terrain and HDR sky, writes four GLBs and audits them before rendering the wide, waterline, net, leaf and neutral views. Point it at a folder beside `targets/` containing `target_01-landing.png` and `target_02-waterline.png` for the two comparison sheets. Without those local references it still builds and labels the Cycles images. Use `--reuse-terrain` for a camera or prop change after the first bake. Rebuild the maps whenever the shore, the footprints, the paths or their sources change.
+The command verifies the [24 source files](../assets/landing-scans.json), bakes the terrain and HDR sky, writes four GLBs and audits them before rendering the wide, waterline, net, leaf and neutral views. Point it at a folder beside `targets/` containing `target_01-landing.png` and `target_02-waterline.png` for the two comparison sheets. At the default 1664-pixel width it also pairs the native crops of the prints, bank, hull, creek bed, post, leaf line and canopy. Without those local references it still builds and labels the Cycles images. Use `--reuse-terrain` for a camera or prop change after the first bake. Rebuild the maps whenever the shore, the footprints, the paths or their sources change.
+
+For the full comparison with both figures, give `--boy` a local GLB with the boy's `Walk` clip. The pose uses the passing step, 72% through the stride. The build removes the forward travel and places his planted foot on the path for the Cycles stills. The place models contain neither figure.
+
+```sh
+timeout 3600 python3 art/blender/landing_real/run.py out/art/landing-real --gpu --web --samples 16 \
+  --dad out/art/dad-real/dad_seated_L0.glb --boy out/art/boy-real/woven01/boy_L0.glb
+```
+
+To compare scans, run the builder with `--mud-study` in a separate folder beside `targets/`. It adds four Mud Forest files and stops after the three 900 × 700 crops beside the waterline reference. Use `--relief-study` for the two height treatments under the same light. The chosen bank uses the colour and roughness of Brown Mud with the small clumps of Brown Mud 03. The wet margin continues into rippled Brown Mud 02 below the tide. The relief follows the 1.3 m scan width near the two deep prints and eases back to 2 m away from them.
 
 With `--shadow-pair`, inspect `cycles_shadow_sheet.png` for a jump in the shadows across the path. Both crops use the wide camera at the same resolution. The main posts, litter and placement of the trees and thatch stay fixed across levels.
 
@@ -79,7 +88,7 @@ timeout 900 blender -b --factory-startup -t 4 --python-exit-code 1 -P art/blende
 
 ## The Square
 
-Use the same tools as for the Landing web build, including Python 3.14. Put `target_03-square.png` in `out/art/targets/`. The build verifies the same [CC0 scans](../assets/landing-scans.json). All other shapes and maps come from the project. Keep each place in its own output folder.
+Use the same tools as for the Landing web build, including Python 3.14. Put `target_03-square.png` in `out/art/targets/`. The build verifies the 16 shared [CC0 scans](../assets/landing-scans.json) and skips the Landing's bank studies. All other shapes and maps come from the project. Keep each place in its own output folder.
 
 ```sh
 out=out/art/square-real

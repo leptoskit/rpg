@@ -2,9 +2,12 @@
 
 import math
 
+import clods
 import layout as plan
 import numpy as np
 import scene
+import silt
+from handover import BANK_RELIEF
 from kit import noise, smoothstep
 from place import materials
 from place.earth import press, tiles_mesh
@@ -52,6 +55,9 @@ def layout(level):
         detail = np.minimum(near, np.maximum(abs(x - 3.67) - 1.0, abs(y - 7.35) - 1.1))
         step = np.where((dist < 1.0 + size * 2) | (detail < size * 2), 0.03125, 0.125)
         step = np.where((dist < 0.3 + size * 2) & (abs(y) < 10), 0.015625, step)
+        # Resolve the churned strip between the two impressions and the painter.
+        shoal = (abs(y - 24.15) < 1.03 + size) & (abs(plan.shore(y) - x - 0.27) < 0.51 + size)
+        step = np.where(shoal, 0.0078125, step)
         for x0, y0, rx, ry in HOLLOWS:
             inside = (abs(x - x0) < rx + ry + size * 2) & (abs(y - y0) < ry + size * 2)
             step = np.where(inside, 0.015625, step)
@@ -122,30 +128,47 @@ def tile_name(i, j):
 
 
 class Bank:
-    def __init__(self, out):
+    def __init__(self, out, mud_key=materials.SILT, repeat_m=2.0, relief=BANK_RELIEF):
         materials.prepare(out)
+        if mud_key == materials.SILT:
+            silt.prepare(out)
+            clods.prepare(out, relief)
+        self.mud_key = mud_key
+        self.repeat_m = repeat_m
         self.dry = materials.relief(out, materials.CLAY)
-        self.wet = materials.relief(out, materials.MUD)
+        self.wet = materials.relief(out, mud_key)
+        self.damp = materials.relief(out, materials.CRUMB) if mud_key == materials.SILT else self.wet
         self.hollows = [(*h, float(plan.ground(*h[:2])) - 0.009) for h in HOLLOWS]
+
+    def coordinates(self, x, y):
+        # Taper into the scan's 1.3 m pitch near the prints without a UV seam.
+        if self.mud_key != materials.SILT:
+            return x / self.repeat_m, y / self.repeat_m
+
+        def offset(t):
+            tail = np.maximum(0, np.abs(t) - 1.2)
+            return (1 / 1.3 - 0.5) * (np.clip(t, -1.2, 1.2) + np.sign(t) * np.tanh(tail))
+
+        return x / 2 + offset(x + 1), y / 2 + offset(y - 24)
 
     def surface(self, xy, prints=True):
         x, y = xy.T
         base = plan.ground(x, y)
         p = np.column_stack([xy, base])
         ragged = noise(p, 2.4, 915) * 0.035 + noise(p, 11, 91) * 0.014
-        uv = xy / 2.0 + np.column_stack([noise(p, 0.49, 70), noise(p, 0.55, 80)]) * 0.08
+        uv = np.column_stack(self.coordinates(x, y)) + np.column_stack([noise(p, 0.49, 70), noise(p, 0.55, 80)]) * 0.08
 
         def sample(height):
             i, j = ((uv % 1) * height.shape[0]).astype(int).T
             return height[-1 - j, i] - 0.5
 
-        a, b = sample(self.dry), sample(self.wet)
-        depth = press(x, y, base, PRINTS) if prints else np.zeros_like(base)
+        a, b = sample(self.dry), sample(self.damp)
+        depth = press(x, y, base, PRINTS, soft_from=23) if prints else np.zeros_like(base)
         # Follow the bend into the path instead of ending the wash on a row of texels.
         meander = noise(p, 0.63, 417)
         tide = smoothstep(-0.35, 1.35, x + ragged * 6 + 0.15 * (y - 5) + meander * 0.46)
         tide *= smoothstep(1.12, 3.86, y - 0.29 * (x - 1.4) + 0.89 * meander + 5 * ragged)
-        mud = np.maximum(tide * 0.87, smoothstep(-0.06, -0.39, base + ragged + (a - b) * 0.07))
+        mud = np.maximum(tide * 0.87, smoothstep(plan.HIGH + 0.34, plan.HIGH, base + np.minimum(0, ragged)))
         grit = noise(p, 24, 84)
         wear = plan.trodden(x, y)
         z = (
@@ -164,7 +187,10 @@ class Bank:
         z += lip * (0.092 * ragged + 0.00092 * grit - 0.0014)
         churn = tide * smoothstep(7.3, 5.55, y) * smoothstep(3.25, 2.68, x)
         lumps = noise(p, 8.1, 105)
-        z += churn * (0.009 * grit + 0.009 * lumps + 0.007 * noise(p, 4.65, 106))
+        # A keel scours the soft swells flat. Small clods, toe impressions
+        # and the hollows below survive on the levelled surface.
+        swells = plan.swells(x, y)
+        z += churn * (0.004 * grit + 0.0018 * lumps - 0.79 * swells + 0.004 * b)
         # The wash climbs over rough silt tongues at the main bend.
         wash = smoothstep(6.1, 7.6, y) * smoothstep(15, 11, y) * smoothstep(1.3, 0.29, abs(edge))
         z += wash * (0.017 * grit + 0.037 * lumps + 0.068 * noise(p, 3.8, 107))
@@ -177,7 +203,23 @@ class Bank:
         # independently of the flat patch supporting the toe impressions.
         shoal = np.hypot((y - 24.21) / 3.9, (edge - 0.35) / 2.35)
         patch = smoothstep(1.04, 0.31, shoal + 0.14 * meander + 1.6 * ragged)
-        mud = mud * (1 - patch) + patch * smoothstep(0.53, 0.148, edge + ragged)
+        # A tongue of washed clay breaks into clods at each draw of the tide.
+        # Let the clods move both the colour boundary and the wet glints.
+        clumps = noise(p, 38, 410)
+        reach = edge + 2.2 * ragged + 0.082 * lumps + 0.052 * grit + 0.036 * clumps
+        # The same grain continues under the first handspan of water.
+        drift = smoothstep(0.045, -0.38, edge + ragged)
+        z += drift * (0.027 * sample(self.wet) - 0.012 * b - 0.002 * grit)
+        ridge = smoothstep(-0.41, 0.058, edge) * smoothstep(0.91, 0.42, edge)
+        # Keep the pressed islands between the toes. They are only a few
+        # millimetres wide and must stand above the surrounding churn.
+        for px, py, *_ in PRINTS[-2:]:
+            ridge *= smoothstep(0.09, 0.16, np.hypot(x - px, 0.52 * (y - py)))
+        z += patch * ridge * (0.0031 * clumps + 0.0029 * grit + 0.0023 * lumps)
+        if self.mud_key == materials.SILT:
+            # Restore the clods on the flat shoal but leave the floor of the
+            # pressed heel clear. The unscaled scan height spans 14 mm.
+            z += patch * (1 - drift) * (1 - smoothstep(0, 0.003, abs(depth))) * 0.031 * b
         for y0 in POOLS:
             x0 = float(plan.shore(y0)) - 0.68
             bowl = ((x - x0 + 0.63 * (y - y0)) / 0.23) ** 2 + ((y - y0) / 0.16) ** 2
@@ -185,18 +227,58 @@ class Bank:
         # Water collects where the press or a slow dragging keel left a hollow.
         wet = np.maximum(smoothstep(plan.HIGH, plan.WATER + 0.028, z + ragged), smoothstep(0.001, 0.010, depth) * 0.67)
         wet = np.maximum(wet, tide * np.clip(0.41 + ragged * 7 - grit * 0.38, 0, 1))
-        wet = wet * (1 - patch) + patch * np.maximum(
-            smoothstep(0.36, 0.081, edge + 0.61 * ragged), smoothstep(0.001, 0.01, depth)
-        )
+        # Mixed roughness is about 0.35 on damp mud. Only the last handspan
+        # reaches the glossy endpoint shared by the engine and Cycles.
+        sheen = 0.88 * smoothstep(0.79, 0.21, reach + 0.057 * clumps)
+        sheen += 0.12 * smoothstep(0.11, 0.018, edge + ragged)
+        # The raised negative part of the print is wet from the same squeeze.
+        rim = 0.68 * smoothstep(0.00025, 0.0036, abs(depth))
+        wet = wet * (1 - patch) + patch * np.maximum(sheen, rim)
+        wet *= 1 - 0.25 * patch * smoothstep(0.0006, 0.003, -depth)
+        if self.mud_key == materials.SILT:
+            # Red reaches the damp layer by high water, clearing all dry
+            # fissures. Green then takes the bed from clods into fine silt.
+            wet = np.maximum(wet, 0.51 * smoothstep(plan.HIGH + 0.31, plan.HIGH + 0.02, z))
+            # The film extends inland where hulls are hauled out. Knobs of
+            # clay pierce it, breaking up the reflection of the sky.
+            fringe = noise(p * [1, 0.44, 1], 4.5, 239)
+            fingers = x + 0.14 * (y - 4) + 0.31 * meander + 0.22 * fringe + 5 * ragged
+            film = smoothstep(0.68, 1.24, fingers)
+            film *= smoothstep(2.51, 3.39, y + 0.23 * fringe) * smoothstep(8.6, 6.25, y)
+            # Measure the depression beneath the local grade in metres.
+            # The highest clods stay matt, the hollows fill to the surface.
+            hollow = base - churn * 0.79 * swells - z - 0.012 * b + 0.0021 * fringe
+            pools = smoothstep(0.0006, 0.0031, hollow)
+            damp = np.clip(0.45 + 12 * hollow - 0.16 * clumps, 0.31, 0.63)
+            wet = np.maximum(wet, film * (damp + (1 - damp) * pools))
+            mud = drift
         return z, uv, wet, mud, depth
 
     def build(self, out, level):
         xy, faces = layout(level + 1)
         z, uv, wet, mud, depth = self.surface(xy)
         worn = np.maximum(plan.trodden(*xy.T), smoothstep(0.002, 0.014, depth))
-        tint = np.ones(3)
-        tint = np.broadcast_to(tint, (len(worn), 3))
-        mat = materials.material("laterite and mud", out, materials.CLAY, lift_bounce=True)
+        distance = plan.shore(xy[:, 1]) - xy[:, 0]
+        shoal = smoothstep(2.2, 1.1, abs(xy[:, 1] - 24.15)) * smoothstep(1.2, 0.64, abs(distance))
+        # Iron-rich tops dry back to red. Saturated clay stays brown until
+        # the submerged drift takes over. Darken the broken pressed walls.
+        soaked = smoothstep(0.28 + 0.20 * shoal, 0.55 + 0.27 * shoal, wet) * (1 - mud)
+        wall = shoal * smoothstep(0.0004, 0.0034, -depth)
+        # Away from the shallows the dark bed under the reflecting film
+        # takes most of its light from the sky at grazing incidence.
+        stain = [0.54, 0.33, 0.08] - shoal[:, None] * [0.22, 0.18, 0.08]
+        tint = (1 - soaked[:, None] * stain) * (1 - 0.31 * wall[:, None])
+        tint *= 1 - ((1 - soaked) * (1 - mud))[:, None] * [0.0, 0.085, 0.31]
+        # A broken clod dries on its crown while retaining a dark skirt.
+        # Keep the clod's colour independent of the water film above it.
+        worked = smoothstep(0.65, 1.22, xy[:, 0]) * smoothstep(7, 5, xy[:, 1]) * smoothstep(2.5, 3.5, xy[:, 1])
+        worked *= smoothstep(0.2, 0.5, wet) * (1 - mud)
+        pockets = smoothstep(0.27, -0.52, noise(np.column_stack([xy, z]), 7.6, 171))
+        tint *= 1 - (worked * pockets)[:, None] * [0.47, 0.54, 0.62]
+        damp = materials.CRUMB if self.mud_key == materials.SILT else None
+        mat = materials.material(
+            "laterite and mud", out, materials.CLAY, lift_bounce=True, mud_key=self.mud_key, damp_key=damp
+        )
         points = np.column_stack([xy, z])
         wetness = np.column_stack([wet, mud, worn])
         tiles_mesh(points, faces, uv, tint, wetness, mat, tile_name, (-18, -5), (8, 10))
@@ -207,12 +289,16 @@ class Bank:
                 continue
             # Submerge a continuous patch beneath the unpressed bank. The
             # impression alone exposes it. The raised toes stay above it.
-            u, v = np.meshgrid(np.linspace(-0.129, 0.083, 18), np.linspace(-0.062, 0.062, 11))
+            u, v = np.meshgrid(np.linspace(-0.129, 0.124, 57), np.linspace(-0.064, 0.064, 29))
             xy = np.array([px, py]) + scale * (u[..., None] * unit(a)[:2] + v[..., None] * unit(a + np.pi / 2)[:2])
             unpressed = self.surface(xy.reshape(-1, 2), prints=False)[0].reshape(u.shape)
             waterline = unpressed - 0.005 - 0.006 * smoothstep(-0.04, 0.062, u)
             if py > 23:
-                waterline = np.minimum(unpressed - 0.002, np.full_like(u, unpressed.mean() - 0.0042))
+                # A dished meniscus on the pressed walls catches a strip of sky.
+                floor = self.surface(xy.reshape(-1, 2))[0].reshape(u.shape)
+                line = unpressed.mean() - 0.0095
+                meniscus = 0.00091 * np.exp(-np.abs(floor - line) / 0.0026)
+                waterline = line + meniscus
             pools.grid(np.dstack([xy, waterline]), 1)
         for x0, y0, rx, ry, h in self.hollows:
             u, v = np.meshgrid(np.linspace(-1.36, 1.36, 17), np.linspace(-1.36, 1.36, 13))
@@ -236,12 +322,14 @@ class Bank:
                     ]
                 )
             pools.grid(rows, 1)
-        silt = scene.flat("silt in prints", (0.45, 0.32, 0.17), 0.065)
+        silt = scene.flat("silt in prints", (0.99, 0.953, 0.843), 0.009)
         puddle = silt.node_tree.nodes["Principled BSDF"]
         puddle.inputs["IOR"].default_value = 1.333
-        puddle.inputs["Transmission Weight"].default_value = 0.94
-        puddle.inputs["Specular IOR Level"].default_value = 0.69
-        pools.make("cycles_pools", silt)
+        puddle.inputs["Transmission Weight"].default_value = 1
+        puddle.inputs["Specular IOR Level"].default_value = 0.94
+        # A clear film must let the sun reach the bottom when refractive
+        # caustics are disabled in the reference render.
+        pools.make("cycles_pools", silt).visible_shadow = False
 
     def scatter(self):
         rng = np.random.default_rng(742)
@@ -250,39 +338,47 @@ class Bank:
         y = rng.uniform(4.6, 20, n)
         edge = np.column_stack([plan.shore(y) - rng.normal(0.59, 0.50, n), y])
         xy = np.concatenate((xy, edge, rng.uniform([-1.75, 22.67], [-0.76, 25.16], (n // 12, 2))))
-        y = rng.uniform(23.45, 25.12, n // 7)
-        tideline = np.column_stack([plan.shore(y) + rng.normal(0.019, 0.045, len(y)), y])
+        y = rng.uniform(23.25, 25.12, 1420)
+        tideline = np.column_stack([plan.shore(y) - rng.normal(0.29, 0.29, len(y)), y])
         strip = rng.uniform([0.89, 3.15], [2.8, 5.96], (n // 4, 2))
-        xy = np.vstack([xy, tideline, strip])
+        # Gather fragments where a dragged keel has broken the clay. Vary
+        # each group around a centre, leaving clear water between groups.
+        fragments = np.random.default_rng(261)
+        centres = fragments.uniform([1.08, 3.47], [2.63, 5.21], (94, 2))
+        chips = np.repeat(centres, 8, axis=0)
+        chips += fragments.normal(0, [0.062, 0.038], chips.shape)
+        xy = np.vstack([xy, tideline, strip, chips])
         z, _, wet, _, depth = self.surface(xy)
         worn = plan.trodden(*xy.T)
         batch = Batch()
         for k, (x, y) in enumerate(xy):
-            if depth[k] > 0.001 or rng.random() < (0.30 if wet[k] > 0.41 else 0.92) * worn[k]:
+            if abs(depth[k]) > 0.001 or rng.random() < (0.30 if wet[k] > 0.41 else 0.92) * worn[k]:
                 continue
-            r = rng.lognormal(-4.35, 0.54) * (0.34 if y > 22 else 1.25 if wet[k] > 0.45 else 0.64)
-            if y > 22:
-                r = min(0.013, r)
-            if r < 0.0078 and y < 22:
+            r = rng.lognormal(-4.35, 0.58) * (0.51 if y > 22 else 0.79)
+            r = np.clip(r, 0.003, 0.010 if y > 22 else 0.015)
+            if r < 0.0078 and y < 22 and k < len(xy) - len(chips):
                 continue
             a = rng.uniform(0, 6.28)
             d = unit(a) * r
             b = unit(a + 1.57) * r * rng.uniform(0.38, 0.91)
-            center = np.array([x, y, z[k] - (0.0024 if y > 22 else 0.003)])
-            tint = np.array([0.103, 0.062, 0.032]) * rng.uniform(0.45, 1.5) * (1 - wet[k] * 0.58)
-            ring = np.linspace(0, 2 * np.pi, 6)
+            center = np.array([x, y, z[k]])
+            tint = np.array([0.168, 0.086, 0.044])
+            tint *= rng.uniform(0.61, 1.39) * (1 - wet[k] * 0.41)
+            ring = np.linspace(0, 2 * np.pi, 7, endpoint=False)
             base = np.cos(ring)[:, None] * d + np.sin(ring)[:, None] * b
-            crag = base * rng.uniform(0.61, 1.1, (6, 1))
-            crag[-1] = crag[0]
-            batch.grid(
-                [
-                    center + base - [0, 0, r * 0.5],
-                    center + crag + [0, 0, r * 0.23],
-                    center + 0.015 * crag + [0, 0, r * 0.65],
-                ],
-                tint,
-            )
-        batch.make("crumbs", materials.material("clods"))
+            # A broken plateau slopes into the clay on three sides. Carry
+            # the high side through the centre instead of forming a peak.
+            first = len(batch.v)
+            h = r * rng.uniform(0.31, 0.65)
+            lip = np.array([0.71, 1.13, 0.42, -0.21, -0.58, -0.37, 0.84])
+            ridge = base * rng.uniform(0.64, 1.21, (7, 1))
+            ridge[:, 2] = lip * h
+            batch.v.append(center - 0.17 * d + [0, 0, h])
+            batch.v.extend(center + ridge)
+            batch.f.extend((first, first + 1 + j, first + 1 + (j + 1) % 7) for j in range(7))
+            batch.c.extend([tint * 1.25] + [tint * 0.81] * 7)
+            batch.uv.extend([(0, 0)] * 8)
+        batch.make("crumbs", materials.material("clods", rough=0.46))
 
 
 def wrack(bank):
@@ -292,16 +388,38 @@ def wrack(bank):
     rng = np.random.default_rng(1171)
     y = rng.uniform(5.5, 19.4, 144)
     y = np.r_[y, rng.uniform(6.52, 7.68, 8)]
-    y = np.r_[y, rng.uniform(22.9, 25.2, 23)]
+    # The flood strands small groups of blades and empty cases along one
+    # contour. The gaps are where the next wash carries the lighter ones off.
+    y = np.r_[
+        y,
+        [
+            23.15,
+            23.34,
+            23.51,
+            23.60,
+            23.64,
+            23.83,
+            23.88,
+            24.03,
+            24.29,
+            24.43,
+            24.48,
+            24.63,
+            24.71,
+            24.79,
+            25.01,
+            25.13,
+        ],
+    ]
     x = plan.shore(y) - rng.normal(0.126, 0.168, len(y))
-    x[y > 22] = plan.shore(y[y > 22]) + rng.normal(0.044, 0.085, (y > 22).sum())
+    x[y > 22] = plan.shore(y[y > 22]) + rng.normal(-0.039, 0.027, (y > 22).sum())
     xy = np.column_stack([x, y])
     heights = bank.surface(xy)[0]
     leaves = Batch()
     twigs = Batch()
     worn = np.random.default_rng(2902)
     for (x, y), z in zip(xy, heights):
-        if any(abs(x - px) < 0.144 and abs(y - py) < 0.20 for px, py, *_ in PRINTS):
+        if any(abs(x - px) < 0.113 and abs(y - py) < 0.185 for px, py, *_ in PRINTS):
             continue
         a = rng.uniform(0, 6.28)
         p = np.array([x, y, max(z + 0.004, plan.WATER + 0.002)])
@@ -310,24 +428,28 @@ def wrack(bank):
         rows = []
         curl = rng.uniform(0.003, 0.032)
         torn = worn.choice([-1, -1, 2, 4, 5])
-        if y > 22 and worn.random() < 0.43:
-            p[2] -= 0.007
-            u[2] = worn.uniform(-0.018, 0.023)
+        if y > 22:
+            a = 1.79 + worn.normal(0, 0.57)
+            u = unit(a) * worn.uniform(0.064, 0.131)
+            v = unit(a + 1.57) * worn.uniform(0.015, 0.027)
+            u[2] = worn.uniform(-0.008, 0.008)
+            curl *= 0.49
         for j, t in enumerate(np.linspace(0, 1, 8)):
             w = 0.005 + math.sin(math.pi * t) ** 0.7
             q = p + (t - 0.5) * u + [0, 0, curl * (t * 2 - 1) ** 2]
             rows.append([q - v * w * (0.22 if j == torn else 1) + [0, 0, 0.006 * w], q, q + v * w + [0, 0, 0.008 * w]])
         leaves.grid(
             rows,
-            srgb(rng.choice(["aa721b", "956227", "bd8c24", "715c23", "a3852e"]))
+            srgb(rng.choice(["bb8729", "956227", "d5a037", "715c23", "b09334"]))
             * rng.uniform(0.66, 1.26)
             * worn.uniform(0.45, 1.23, (8, 3, 1)),
         )
         twigs.tube([row[1] + [0, 0, 0.002] for row in rows], 0.0009, [0.44, 0.34, 0.11], 3, caps=False)
-        if rng.random() < 0.19:
+        if rng.random() < (0.45 if y > 22 else 0.19):
             twigs.tube([p - u * 0.6, p + v, p + u * 0.85], [0.0034, 0.004, 0.002], srgb("583b21"), 4)
     # A split husk and seed cases strand against sticks in the wrack.
-    spots = np.array([[-0.732, 23.83], [-0.906, 24.38], [-0.956, 24.67]])
+    y = np.array([23.72, 24.14, 24.48, 24.65])
+    spots = np.column_stack((plan.shore(y) - [0.036, 0.054, 0.022, 0.082], y))
     for (x, y), z in zip(spots, bank.surface(spots)[0]):
         p = np.array([x, y, max(plan.WATER, z) + 0.002])
         u = unit(worn.uniform(0, 6.28))
@@ -340,7 +462,7 @@ def wrack(bank):
             mid = p + u * 0.062 * (s - 0.5) + [0, 0, 0.005 * np.cos(5 * s)]
             husk.append([mid + v * radius * np.sin(r) + [0, 0, radius * (1 - np.cos(r))] for r in a])
         twigs.grid(husk, worn.uniform(0.58, 1.22, (len(t), 1, 1)) * srgb("804118"))
-    p = np.array([-0.51, 23.61, plan.WATER + 0.002])
+    p = np.array([plan.shore(23.61) - 0.043, 23.61, plan.WATER + 0.012])
     twigs.tube([p, p + [0.037, -0.041, 0.001], p + [0.118, -0.088, -0.003]], [0.003, 0.004, 0.002], srgb("82562d"), 5)
     leaves.make("wrack", materials.material("spent leaves", rough=0.46))
     twigs.make("twigs", materials.material("petioles"))
