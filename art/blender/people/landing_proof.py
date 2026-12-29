@@ -44,7 +44,6 @@ def main():
     parser.add_argument("file", type=Path)
     parser.add_argument("--width", type=int, default=512)
     parser.add_argument("--samples", type=int, default=12)
-    parser.add_argument("--log-x", type=float, default=0)
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
     file = args.file.resolve()
     art = file.parent.parent

@@ -1,5 +1,7 @@
 """Strip-woven cotton. The seated lap and the walking hem have different rest folds."""
 
+import math
+
 import bpy
 import numpy as np
 from mathutils.bvhtree import BVHTree
@@ -130,52 +132,62 @@ def drape(body, m, sitting):
 
 
 def standing(sc, collision, material, out, *, sitting):
-    """Gather a flat 154 × 77 cm length, turning 3 cm over before tying it."""
+    """Roll the top of a long wrapper and tuck its outer edge over the left hip."""
     import hashlib
     from pathlib import Path
 
     import cloth
 
+    length = 0.94
+    turn = 0.06
+    start_angle = -1.09
+    sweep = math.tau + 2.12
+
+    def roll(distance, angle):
+        # The top six centimetres wind back around the waist. The roll
+        # twists as it runs round the hip and dips where the ends cross.
+        phase = np.clip(1 - distance / turn, 0, 1) * 4.15
+        depth = 0.011 + 0.002 * np.sin(7 * angle)
+        radius = depth * (1 - np.cos(phase))
+        z = 1.022 - 0.019 * np.cos(angle) + 0.006 * np.sin(2 * angle)
+        z += 0.016 * np.sin(phase) - np.maximum(distance - turn, 0)
+        return radius, z
+
     def place(u, v):
-        # Wind the free end across the left hip. Reduce the overlap
-        # towards the feet so each leg has room to swing.
-        angle = -1.22 + u * 9.03 + (0.5 - u) * 1.6 * smooth(0.045, 0.46, v)
-        front = np.cos(angle)
-        wide = smooth(0.025, 0.28, v)
-        over = smooth(0.57, 0.8, u)
-        pleat = 0.008 * np.sin(17 * angle + 3 * v) + 0.004 * np.cos(9 * angle - 5 * v)
-        # Keep the two free ends apart while the pins move in.
-        slack = 0.036 * over + pleat
-        turn = 0.009 * smooth(0.04, 0.03, v)
-        x = (0.166 + 0.052 * wide + slack + turn) * np.sin(angle)
-        y = 0.012 + 0.019 * v - (0.139 + 0.026 * wide + slack + turn) * front
-        z = 1.055 - abs(0.77 * v - 0.03) - 0.017 * front + 0.009 * np.sin(2 * angle)
+        # Ease the underlap out of the near shin. The opening remains
+        # on the left as the outside edge drops straight from the tuck.
+        wide = smooth(0.07, 0.36, v)
+        angle = start_angle + u * sweep + (0.78 - 1.19 * u) * wide
+        over = smooth(0.62, 0.83, u)
+        radius, z = roll(length * v, angle)
+        pleat = 0.006 * np.sin(14 * angle + 2 * v) + 0.003 * np.cos(8 * angle)
+        slack = 0.023 * over + pleat + radius
+        x = (0.17 + 0.066 * wide + slack) * np.sin(angle)
+        y = 0.01 + 0.045 * v - (0.143 + 0.008 * wide + slack) * np.cos(angle)
+        z += 0.021 * v * smooth(0.79, 1.0, u)
         return np.stack((x, y, z), 2)
 
     def tie(u, v, xyz):
-        # Find the actual waist under each pin. The upper selvedge turns
-        # back down over the outside, clear of the layer below it.
-        a = -1.22 + u * 9.03
-        # Pinch the selvedge into small gathers between the hands.
-        a += 0.031 * np.sin(17 * a + 0.4 * np.sin(4 * a))
-        top = 0.77 * v
-        weights = smooth(0.083, 0.043, top)
+        a = start_angle + u * sweep
+        top = length * v
+        gathered = smooth(0.72, 0.96, u)
+        a += (0.009 + 0.028 * gathered) * np.sin(15 * a + 12 * top)
+        weights = smooth(turn + 0.052, turn + 0.008, top)
         body = BVHTree.FromObject(collision, bpy.context.evaluated_depsgraph_get())
         for j, i in zip(*np.nonzero(weights)):
             angle = a[j, i]
-            h = xyz[j, i, 2]
+            lip, h = roll(top[j, i], angle)
             axis = (np.sin(angle), -np.cos(angle), 0)
             hit, _, _, _ = body.ray_cast((0, 0.01, h), axis, 0.35)
             if hit is None:
                 raise ValueError("Open waist on the cloth collider")
-            over = smooth(0.58, 0.79, u[j, i])
-            turn = smooth(0.04, 0.029, top[j, i])
-            gather = np.sin(17 * angle + top[j, i] * 18)
-            radius = 0.008 + 0.012 * over + 0.006 * turn + 0.004 * gather
+            over = smooth(0.59, 0.77, u[j, i])
+            gather = np.sin(15 * angle + top[j, i] * 24)
+            radius = 0.009 + (0.015 + 0.5 * lip) * over + lip + 0.003 * gather
             xyz[j, i] = np.asarray(hit) + radius * np.asarray(axis)
         return xyz, weights
 
-    pattern = cloth.Pattern("Lap wrap", 1.54, 0.77, place, tie, bending=0.045)
+    pattern = cloth.Pattern("Lap wrap", 1.54, length, place, tie, bending=0.045)
     # The four budgets must all decimate the same settled folds. Invalidate
     # the cached points when the cut, solver or posed collider changes.
     h, w = pattern.shape
