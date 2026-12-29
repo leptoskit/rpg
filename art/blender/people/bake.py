@@ -81,7 +81,7 @@ NAIL = (0.013, 0.021)
 ORAL = ((0.974, 0.008), (0.974, 0.021), (0.974, 0.034))
 
 
-def swatches(image, channel, enamel):
+def swatches(image, channel, enamel, nail_edge):
     """Fill the two corners of the unused strip below the neck seam."""
     size = image.size[0]
     rgba = np.empty((size, size, 4), dtype="f")
@@ -99,9 +99,9 @@ def swatches(image, channel, enamel):
         if channel == "Base Color":
             strip[:] = np.array(color) ** (1 / 2.2)
             if nail:
-                strip[round(size * (v + 0.006)) - y0 :] = np.array(
-                    [0.059, 0.025, 0.011]
-                ) ** (1 / 2.2)
+                strip[round(size * (v + 0.006)) - y0 :] = np.array(nail_edge) ** (
+                    1 / 2.2
+                )
         elif channel == "Roughness":
             strip[:] = roughness
         elif channel == "Normal":
@@ -193,7 +193,12 @@ def maps(o, folder, res, profile, *, projection_file=None):
                 margin_type="EXTEND",
                 use_clear=True,
             )
-            swatches(tex, channel, profile.ENAMEL)
+            swatches(
+                tex,
+                channel,
+                profile.ENAMEL,
+                getattr(profile, "NAIL_EDGE", (0.059, 0.025, 0.011)),
+            )
             tex.save()
             print(
                 "Baked", channel, res, round(time.perf_counter() - start, 2), flush=True

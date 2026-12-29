@@ -1,4 +1,6 @@
-"""Short coiled hair. Eight cuts through a layer of curls, then a broken perimeter."""
+"""Short coiled hair. Shells over the roots, with separate fibres at the surface."""
+
+from functools import cache
 
 import bpy
 import numpy as np
@@ -75,7 +77,59 @@ def clumps():
     return field
 
 
-def undercoat(skin_object, landmarks, beard=False, *, growth=None):
+@cache
+def overhead():
+    """Project short locks from above onto a repeating 69 mm square.
+
+    Three staggered beds of hooks cover one another. At a crossing the
+    upper fibre hides the lower and shades the hollow alongside it.
+    """
+    from boy import PORTRAIT_COILS
+
+    rng = np.random.default_rng(464)
+    height = np.zeros((512, 512))
+    for layer, count in enumerate((28, 24, 21)):
+        _, _, _, radius, pitch, _ = PORTRAIT_COILS[layer % 2]
+        n = count**2
+        normal = np.tile([0.0, 0.0, 1.0], (n, 1))
+        xy = np.indices((count, count)).reshape(2, n).T
+        centres = (xy + rng.random((n, 2))) / count
+        h = ringlets(
+            rng,
+            np.zeros_like(normal),
+            normal,
+            normal + rng.normal(0, 0.20, (n, 3)),
+            np.full(n, pitch),
+            radius,
+            pitch,
+            1,
+            44,
+        )[:, 9:41, :2]
+        h -= h.mean(axis=1, keepdims=True)
+        span = np.ptp(h, axis=1).max(axis=1)
+        h *= (rng.uniform(0.0021, 0.0042, n) / span)[:, None, None]
+        strand = raster(centres[:, None] + h / 0.069, 512, periodic=True)
+        height = np.maximum(height, strand * (0.52 + 0.24 * layer))
+    # Surround each lock with softer fibres. The local horizon darkens
+    # recesses at the root, independently of the alpha-test threshold.
+    blur = height
+    for step in (1, 1, 2, 3):
+        for axis in (0, 1):
+            blur = 0.5 * blur + 0.25 * (
+                np.roll(blur, step, axis) + np.roll(blur, -step, axis)
+            )
+    occlusion = np.clip(1 - 1.6 * np.maximum(blur - height, 0), 0.25, 1)
+    coverage = np.clip(0.67 * height + 0.95 * blur, 0, 1)
+    return coverage, height, occlusion
+
+
+def brow_taper(x, inner):
+    return inner + (1 - inner) * smooth(0.013, 0.026, abs(x))
+
+
+def undercoat(
+    skin_object, landmarks, beard=False, *, growth=None, inner_brow=1.0, tufts=None
+):
     """Put the root colour and the same curl relief into the skin bake."""
     S = surface(skin_object)
     crown, face, _ = growth if growth is not None else groom(S, landmarks, beard)
@@ -87,6 +141,7 @@ def undercoat(skin_object, landmarks, beard=False, *, growth=None):
     # A faint shadow below the separate hairs, tapering out at the tail.
     brow = np.minimum(seg(S[0], landmarks[17:22]), seg(S[0], landmarks[22:27]))
     shadow = smooth(0.009, 0.002, brow) * smooth(0.051, 0.026, abs(S[0][:, 0]))
+    shadow *= brow_taper(S[0][:, 0], inner_brow)
     roots = np.maximum.reduce(
         (smooth(0.0, 0.83, crown), face**0.74 * 0.57, shadow * 0.25)
     )
@@ -95,7 +150,11 @@ def undercoat(skin_object, landmarks, beard=False, *, growth=None):
     data.attributes.new("roots", "FLOAT", "POINT").data.foreach_set(
         "value", roots.astype("f")
     )
-    tile = tuft_tile() * (0.7 + 0.3 * clumps())
+    if tufts:
+        _, height, visibility = overhead()
+        tile = np.clip(1.25 * height * visibility, 0, 1)
+    else:
+        tile = tuft_tile() * (0.7 + 0.3 * clumps())
     img = bpy.data.images.new("Follicles", 512, 512, alpha=False, is_data=True)
     img.pixels.foreach_set(
         np.dstack((tile, tile, tile, np.ones_like(tile))).astype("f").ravel()
@@ -120,52 +179,86 @@ def undercoat(skin_object, landmarks, beard=False, *, growth=None):
     shade.inputs[2].default_value = (0.004, 0.002, 0.001, 1)
     t.links.new(fibres.outputs[0], shade.inputs[0])
     mix = t.nodes.new("ShaderNodeMixRGB")
-    t.links.new(root.outputs["Fac"], mix.inputs[0])
+    coverage = root.outputs["Fac"]
+    if tufts:
+        # Resolve tiny breaks in the hairline in the base map, even when
+        # the individual hairs are smaller than a pixel.
+        strokes = t.nodes.new("ShaderNodeMath")
+        strokes.operation = "MULTIPLY_ADD"
+        t.links.new(fibres.outputs[0], strokes.inputs[0])
+        strokes.inputs[1].default_value = 1.32
+        strokes.inputs[2].default_value = 0.67
+        mask = t.nodes.new("ShaderNodeMath")
+        mask.operation = "MULTIPLY"
+        mask.use_clamp = True
+        t.links.new(coverage, mask.inputs[0])
+        t.links.new(strokes.outputs[0], mask.inputs[1])
+        coverage = mask.outputs[0]
+    t.links.new(coverage, mix.inputs[0])
     t.links.new(surface_color.links[0].from_socket, mix.inputs[1])
     t.links.new(shade.outputs[0], mix.inputs[2])
     t.links.new(mix.outputs[0], surface_color)
     gloss = t.nodes.new("ShaderNodeMixRGB")
-    t.links.new(root.outputs["Fac"], gloss.inputs[0])
+    t.links.new(coverage, gloss.inputs[0])
     t.links.new(bs.inputs["Roughness"].links[0].from_socket, gloss.inputs[1])
     gloss.inputs[2].default_value = (0.8, 0.8, 0.8, 1)
     t.links.new(gloss.outputs[0], bs.inputs["Roughness"])
     bump = t.nodes.new("ShaderNodeBump")
     bump.inputs["Distance"].default_value = 0.00041
     t.links.new(bs.inputs["Normal"].links[0].from_socket, bump.inputs["Normal"])
-    t.links.new(root.outputs["Fac"], bump.inputs["Strength"])
+    t.links.new(coverage, bump.inputs["Strength"])
     t.links.new(fibres.outputs[0], bump.inputs["Height"])
     t.links.new(bump.outputs[0], bs.inputs["Normal"])
 
 
-def atlas(folder, rng):
+def atlas(folder, rng, pigment=None, tufts=None):
     """The coiled tile has a wraparound gutter. The top strip holds edge tufts."""
-    group = clumps()
-    density = tuft_tile() * (0.65 + 0.35 * group)
+    if tufts:
+        density, group, visibility = overhead()
+    else:
+        group = clumps()
+        density = tuft_tile() * (0.65 + 0.35 * group)
     shape = np.pad(group, ((128, 128), (256, 256)), mode="wrap")
     alpha = np.zeros((1024, 1024))
     alpha[:768] = np.pad(density, ((128, 128), (256, 256)), mode="wrap")
-    # Cut through a spring at an angle. Each patch carries a root and
-    # two offset turns. Keep a gutter around the 64 px square at every mip.
-    for i in range(16):
-        y, x = divmod(i, 8)
-        t = np.linspace(0, 1, 84)
-        phase = rng.uniform(-0.4, 0.4)
-        angle = (2.15 + rng.random() * 0.65) * np.pi * t - np.pi / 2 + phase
-        r = rng.uniform(0.31, 0.40)
-        u = 0.50 + r * np.cos(angle)
-        v = 0.68 + 0.064 * t + (0.196 if i >= 8 else 0.145) * np.sin(angle)
-        stem = np.linspace(0, 1, 21, endpoint=False)
-        u = np.r_[0.5 + (u[0] - 0.5) * stem, u]
-        v = np.r_[0.105 + (v[0] - 0.105) * stem, v]
-        lines = np.array(
-            [np.stack((u, v), 1), np.stack((u * 0.87 + 0.078, v * 0.94 + 0.052), 1)]
-        )
-        alpha[768 + y * 64 : 832 + y * 64, x * 128 : x * 128 + 64] = raster(lines, 64)
-    tone = rng.uniform(0.91, 1.08, alpha.shape) * (0.64 + 0.58 * alpha)
-    rgb = tone[:, :, None] * [0.219, 0.210, 0.223]
-    rgb[:768] *= (0.74 + 0.48 * shape)[:, :, None]
+    if tufts:
+        tufts.project(alpha, raster)
+    else:
+        # Cut through a spring at an angle. Each patch carries a root and
+        # two offset turns. Keep a gutter around the 64 px square at every mip.
+        for i in range(16):
+            y, x = divmod(i, 8)
+            t = np.linspace(0, 1, 84)
+            phase = rng.uniform(-0.4, 0.4)
+            angle = (2.15 + rng.random() * 0.65) * np.pi * t - np.pi / 2 + phase
+            r = rng.uniform(0.31, 0.40)
+            u = 0.50 + r * np.cos(angle)
+            v = 0.68 + 0.064 * t + (0.196 if i >= 8 else 0.145) * np.sin(angle)
+            stem = np.linspace(0, 1, 21, endpoint=False)
+            u = np.r_[0.5 + (u[0] - 0.5) * stem, u]
+            v = np.r_[0.105 + (v[0] - 0.105) * stem, v]
+            lines = np.array(
+                [np.stack((u, v), 1), np.stack((u * 0.87 + 0.078, v * 0.94 + 0.052), 1)]
+            )
+            alpha[768 + y * 64 : 832 + y * 64, x * 128 : x * 128 + 64] = raster(
+                lines, 64
+            )
+    tone = rng.uniform(0.91, 1.08, alpha.shape)
+    if pigment is None:
+        tone *= 0.64 + 0.58 * alpha
+        rgb = tone[:, :, None] * [0.219, 0.210, 0.223]
+        rgb[:768] *= (0.74 + 0.48 * shape)[:, :, None]
+    else:
+        # Density already controls opacity. Brightening the same clumps
+        # again in the colour map makes pale streaks over dark hair.
+        rgb = tone[:, :, None] * pigment
+        if tufts:
+            sky = np.pad(visibility, ((128, 128), (256, 256)), mode="wrap")
+            tufts.shade(rgb, shape, sky)
     # One opaque texel region for the actual tapered brow and eyelash ribbons.
-    rgb[960:, 960:] = (0.064, 0.047, 0.037)
+    rgb[960:, 960:] = (
+        (0.064, 0.047, 0.037) if pigment is None else np.array(pigment) * 0.62
+    )
     alpha[960:, 960:] = 1
     relief = alpha.copy()
     relief[:768] += 3.4 * shape
@@ -312,7 +405,10 @@ def build(
     close=False,
     growth=None,
     brow_width=1.0,
+    inner_brow=1.0,
     batch=False,
+    tufts=None,
+    pigment=None,
 ):
     """Return one game mesh in rest space. The input carries scalp and beard masks."""
     rng = np.random.default_rng(231)
@@ -322,7 +418,9 @@ def build(
     crown, facial, lengths = (
         growth if growth is not None else groom(S, landmarks, beard)
     )
-    images = atlas(folder, rng)
+    if tufts and beard:
+        raise ValueError("The tufts and beard share the same atlas strip")
+    images = atlas(folder, rng, pigment, tufts)
     # Reduce coverage by layer while sharing one colour/normal pair.
     depths = (
         [0.07, 0.22, 0.39, 0.56, 0.71, 0.82, 0.92, 1.0],
@@ -330,6 +428,8 @@ def build(
         [0.16, 0.46],
         [0.22],
     )[level]
+    if tufts:
+        depths = tufts.DEPTHS[level]
     cutoffs = [
         max(0.055, float(np.quantile(images[2], 1 - cover)))
         for cover in (0.64, 0.32, 0.118)
@@ -376,7 +476,9 @@ def build(
             if close
             else ((760, 455), (520, 280), (352, 180), (140, 76))[level]
         )
-        p, n, f, near = patch(S, mask, budget[chin], 0.075 if chin else 0.30)
+        count_faces = tufts.SHELL[level] if tufts else budget[chin]
+        cutoff = 0.075 if chin else 0.16 if tufts else 0.30
+        p, n, f, near = patch(S, mask, count_faces, cutoff)
         w = mask[near]
         # Keep the smooth scalp or jaw normal through the entire coat.
         # Filter the normal across neighbouring faces, never the positions.
@@ -400,7 +502,7 @@ def build(
         axis = abs(n[f].mean(1)).argmax(1)
         axes = np.array([[1, 2], [0, 2], [0, 1]])[axis]
         base = np.take_along_axis(p[f], axes[:, None, :], axis=2) / (
-            0.076 if not chin else 0.065
+            0.069 if tufts else 0.076 if not chin else 0.065
         )
         # Paint a density field into COLOR_0 in rest space. The glTF
         # alpha test multiplies the fibre sample by the interpolated
@@ -419,6 +521,9 @@ def build(
             # turn on full layers where the reference hides most of the skin.
             density = 0.91 * smooth(0.29, 0.94, w) ** 0.92
         density *= 0.93 + 0.07 * np.cos(611 * x + 309 * y - 87 * z)
+        if tufts:
+            height, density = tufts.underlayer(lengths[near], w, distance, density)
+            direction = n
         if chin:
             # Whiskers overhang the vermilion. Keep each root above
             # the border even as its tip sweeps down across the lip.
@@ -439,8 +544,11 @@ def build(
             shade = (0.28 + 0.56 * depth) * (0.93 + 0.07 * np.sin(x * 390))
             if chin:
                 shade *= 1.32
-            rgba = np.column_stack((shade, shade, shade, density))
             band = np.clip(np.floor(2.52 * depth + 0.14 * chin), 0, 2).astype(int)
+            if tufts:
+                band = 0
+                shade *= tufts.GROUND
+            rgba = np.column_stack((shade, shade, shade, density))
             append(
                 layer,
                 f,
@@ -451,7 +559,9 @@ def build(
                 rgba,
                 p if chin else None,
             )
-    if level < 2:
+        if tufts and level < 3:
+            tufts.cards(append, layer, n, f, w, distance, level)
+    if level < 2 and not tufts:
 
         def fibres(root, tip, axis, width, index, normals):
             d = tip - root
@@ -528,6 +638,7 @@ def build(
                 rng.integers(8 * chin, 8 * chin + 8, amount),
                 n,
             )
+    if level < 2:
         for name, amount, cuts, width in [
             (
                 "hair_brows",
@@ -561,6 +672,7 @@ def build(
             )
             if name == "hair_brows":
                 u = abs(path[:, :, 0])
+                width *= brow_taper(u, inner_brow)
                 width *= (smooth(0.057, 0.029, u) * 0.62 + 0.38) * (
                     0.56 + 0.44 * smooth(0.011, 0.023, u)
                 )

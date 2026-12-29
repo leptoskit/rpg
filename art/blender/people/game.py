@@ -117,7 +117,7 @@ def check_motion(name, points, faces, rest, motion, folds):
             )
 
 
-def reduce_shapes(o, count, deltas, source, *, neck=False):
+def reduce_shapes(o, count, deltas, source, *, neck=False, preserve=None):
     """Carry motion along collapsed edges. Closed lips touch across different jaws."""
     if not deltas:
         reduce(o, count)
@@ -129,7 +129,7 @@ def reduce_shapes(o, count, deltas, source, *, neck=False):
         bottom = rest[moving, 2].min()
         moving = moving * smooth(bottom, bottom + 0.034, rest[:, 2])
     faces, lengths = triangle_lengths(o.data, rest, both_diagonals=True)
-    protected = np.zeros(len(rest), dtype=bool)
+    protected = np.zeros(len(rest), dtype=bool) if preserve is None else preserve
     folds = {}
     for name, delta in deltas.items():
         displacement = (delta[source] * moving[:, None]).astype("f")
@@ -259,7 +259,10 @@ def split_groom(groom, H, delta):
     return facial
 
 
-def iris_texture():
+SCLERA_WHITE = (0.165, 0.115, 0.075)
+
+
+def iris_texture(white=SCLERA_WHITE):
     """Radial stroma, dark limbus and pupil on a single shared disc."""
     y, x = (np.mgrid[:512, :512] + 0.5) / 256 - 1
     r = np.hypot(x, y)
@@ -282,7 +285,7 @@ def iris_texture():
     pupil = smooth(0.323, 0.34, r[:, :, None])
     colour = colour * pupil + (1 - pupil) * [0.012, 0.008, 0.005]
     # The eye white has its own UV island in a corner of the same texture.
-    colour[r > 1] = np.array([0.165, 0.115, 0.075]) ** (1 / 2.2)
+    colour[r > 1] = np.array(white) ** (1 / 2.2)
     image = bpy.data.images.new("Umber fibres", 512, 512, alpha=False)
     image.pixels.foreach_set(np.dstack((colour, np.ones_like(r))).astype("f").ravel())
     image.pack()
@@ -290,7 +293,7 @@ def iris_texture():
 
 
 def eyes(H, level, profile):
-    image = iris_texture()
+    image = iris_texture(getattr(profile, "SCLERA_WHITE", SCLERA_WHITE))
     disc = studio.simple("Iris beneath cornea", (1, 1, 1), TEAR_ROUGHNESS)
     tree = disc.node_tree
     tex = tree.nodes.new("ShaderNodeTexImage")
@@ -322,6 +325,9 @@ def eyes(H, level, profile):
         ]
         if level > 1:
             u = np.array([0.0001, 0.373, 0.71, 1.42, 2.4])
+        rim = 1 if level > 1 else 5
+        if hasattr(profile, "IRIS_RADIUS"):
+            u[rim] = np.arcsin(profile.IRIS_RADIUS / radius)
         n = (26, 16, 12, 6)[level]
         th, a = np.meshgrid(u, np.arange(n) * np.pi * 2 / n, indexing="ij")
         r = radius * np.sin(th)
@@ -362,7 +368,6 @@ def eyes(H, level, profile):
             name="Sclera", type="FLOAT_COLOR", domain="POINT"
         ).data.foreach_set("color", rgba.astype("f").ravel())
         o.data.materials.append(disc)
-        rim = 1 if level > 1 else 5
         uv = (
             np.stack((np.cos(a), np.sin(a)), 2)
             * (0.46 * r[:, :, None] / (radius * np.sin(u[rim])))
@@ -396,7 +401,7 @@ def oral_parts(o, H, f, profile, level):
     for obj, tint, budget in zip(
         parts,
         [(0.095, 0.023, 0.017), profile.ENAMEL],
-        [(2250, 650), (4800, 1700)],
+        [(2250, 650), getattr(profile, "TEETH_BUDGET", (4800, 1700))],
     ):
         obj.data.materials[0] = studio.simple(obj.name, tint, 0.28)
         obj["budget"] = budget[level]
@@ -404,17 +409,39 @@ def oral_parts(o, H, f, profile, level):
     return parts
 
 
-def mouth_shadows(head, parts, *, pack=False):
-    """Bake indirect visibility against the closed mouth, in bind space."""
+def mouth_surface(obj, laugh):
+    """Sample the reduced shape keys in bind space, before the rig moves."""
+    mesh = obj.data
+    if not mesh.shape_keys:
+        return [(v.co.copy(), v.normal.copy()) for v in mesh.vertices]
+    blocks = mesh.shape_keys.key_blocks
+    saved = {k.name: k.value for k in list(blocks)[1:]}
+    pose = None
+    try:
+        for name in saved:
+            blocks[name].value = 0.5 * laugh.get(name, 0.0)
+        pose = obj.shape_key_add(name="Half laugh", from_mix=True)
+        normals = np.asarray(pose.normals_vertex_get()).reshape(-1, 3)
+        return [(v.co.copy(), n) for v, n in zip(pose.data, normals)]
+    finally:
+        if pose is not None:
+            obj.shape_key_remove(pose)
+        for name, weight in saved.items():
+            blocks[name].value = weight
+
+
+def mouth_shadows(head, parts, *, pack=False, laugh=expression.POSES["laugh"]):
+    """Bake indirect visibility when the teeth first show through the lips."""
     from mathutils import Vector
     from mathutils.bvhtree import BVHTree
 
     objects = [head, *parts]
+    surfaces = [mouth_surface(obj, laugh) for obj in objects]
     skin = head.data.materials[0]
     points, polygons = [], []
-    for obj in objects:
+    for obj, surface in zip(objects, surfaces):
         start = len(points)
-        points.extend(v.co[:] for v in obj.data.vertices)
+        points.extend(p for p, _ in surface)
         polygons.extend([start + i for i in f.vertices] for f in obj.data.polygons)
     shell = BVHTree.FromPolygons(points, polygons)
     # Sample a cosine-weighted hemisphere. Count rays that reach beyond
@@ -435,14 +462,25 @@ def mouth_shadows(head, parts, *, pack=False):
         if not keep:
             raise ValueError("Missing oral surface on " + obj.name)
         values = np.ones(len(mesh.vertices))
+        surface = surfaces[index]
+        teeth = index == 2
+        if teeth:
+            front = min(p.y for p, _ in surface)
         for i in keep:
-            v = mesh.vertices[i]
-            n = v.normal
+            point, normal = surface[i]
+            n = Vector(normal)
             turn = n.to_track_quat("Z", "Y")
-            origin = v.co + n * 0.00004
+            origin = point + n * 0.00004
             values[i] = sum(
                 shell.ray_cast(origin, turn @ d, 0.02)[0] is None for d in samples
             ) / len(samples)
+            if teeth:
+                # One static map must also work with the mouth wide open.
+                # The outward enamel faces the opening. Round off into
+                # shade between teeth and fade the allowance at the molars.
+                near = smooth(0.012, 0.004, point.y - front)
+                floor = near * (0.35 + 0.20 * smooth(0.0, 0.55, -n.y))
+                values[i] = min(0.06 + 0.49 * near, max(values[i], floor))
         print(
             "Mouth visibility",
             obj.name,
@@ -879,11 +917,17 @@ def build(
         rig.attach(obj, arm, "Head")
         keys(obj, motion)
         objects.append(obj)
-    original = index([v.co[:] for v in o.data.vertices])
+    points = np.array([v.co[:] for v in o.data.vertices])
+    original = index(points)
     ids = bake.source_indices(o.data)
     room = BUDGETS[level] - sum(triangles(item) for item in objects[1:])
     print("Skin target", room, "available", triangles(o), flush=True)
-    motion = reduce_shapes(o, room, delta, np.where(ids < offset, ids, -1), neck=True)
+    preserve = None
+    if names and hasattr(profile, "preserve_face"):
+        preserve = profile.preserve_face(points, L)
+    motion = reduce_shapes(
+        o, room, delta, np.where(ids < offset, ids, -1), neck=True, preserve=preserve
+    )
     ids = np.array([ids[original.find(v.co)[1]] for v in o.data.vertices])
     weights_by_vertex = rig.skin_weights(
         o, ids, offset, joints, indices, weights, profile
@@ -903,9 +947,14 @@ def build(
     if plates:
         objects = [item for item in objects if item not in plates]
         join_parts(body, plates)
-    mouth_shadows(o, parts, pack=level > 0)
     if names:
         keys(o, motion, rows)
+    mouth_shadows(
+        o,
+        parts,
+        pack=level > 0,
+        laugh=getattr(profile, "LAUGH_WEIGHTS", expression.POSES["laugh"]),
+    )
     if level:
         left, right = [item for item in objects if item.name.startswith("Eye ")]
         objects.remove(right)

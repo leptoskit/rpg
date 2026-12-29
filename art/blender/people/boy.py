@@ -168,10 +168,19 @@ NAME = "boy"
 # Bind-space half-width and lower/upper limits inside the garment for every clip.
 COVERED = {"walk": (0.175, 0.435, 0.770)}
 CLIPS = {"walk": ("Stand", "Walk")}
-ENAMEL = (0.213, 0.163, 0.119)
+ENAMEL = (0.317, 0.236, 0.158)
+LAUGH_WEIGHTS = boy_laugh.WEIGHTS
 NECK = (0.981, 0.059, 1.033, 0.042)
 JOIN_BAND = (0.992, 1.073)
 SOLE = None
+
+
+def preserve_face(points, landmarks):
+    """Keep the loops that fold over the bridge when the cheeks rise."""
+    x, y, z = (points - landmarks[36:48].mean(0)).T
+    bridge = ((abs(x) - 0.011) / 0.006) ** 2 + ((z + 0.009) / 0.007) ** 2
+    nostril = ((abs(x) - 0.012) / 0.007) ** 2 + ((z + 0.033) / 0.005) ** 2
+    return (y < -0.001) & (np.minimum(bridge, nostril) < 1)
 
 
 def shapes(H, names, level, out):
@@ -180,10 +189,14 @@ def shapes(H, names, level, out):
     return shapes(H, names, level, out)
 
 
-BAKE_SOURCES = ("../boy", "boy", "boy_body")
+TEETH_BUDGET = (2670, 1200)
+BAKE_SOURCES = ("../boy", "boy", "boy_body", "boy_game")
 SCLERA = 0.85
 LASH_SCATTER = 0.03
-GAZE = (0.0, -1.60, 0.025)
+GAZE = (0.0, -1.60, 0.0)
+IRIS_RADIUS = 0.00615
+SCLERA_WHITE = (0.19, 0.161, 0.142)
+NAIL_EDGE = (0.196, 0.094, 0.068)
 AGE = 8
 HAIR = "tight_coils"
 BEARD = False
@@ -727,6 +740,12 @@ def hairline(p, landmarks, scalp):
     return mask * smooth(-0.008, 0.018, z + 0.061 * smooth(0.093, 0.129, y))
 
 
+PORTRAIT_COILS = (
+    ("Short coils", 3840, 11, 0.00228, 0.00365, 0.000048),
+    ("Open coils", 2450, 3, 0.00355, 0.0059, 0.000055),
+)
+
+
 def crown(sc, o, landmarks):
     """Small irregular groups of tight coils, interrupted by fine regrowth."""
     from materials import hairmat
@@ -740,8 +759,7 @@ def crown(sc, o, landmarks):
     mask = scalp[3]["scalp"]
     patch = 0.87 + 0.11 * np.sin(x * 328 + y * 259) + 0.10 * np.cos(z * 438 - y * 267)
     for layer, count, group, radius, pitch, width in (
-        ("Short coils", 3840, 11, 0.00228, 0.00365, 0.000048),
-        ("Open coils", 2450, 3, 0.00355, 0.0059, 0.000055),
+        *PORTRAIT_COILS,
         ("Regrowth", 1610, 2, 0.0031, 0.0064, 0.000038),
     ):
         fringe = layer == "Regrowth"

@@ -32,7 +32,7 @@ def limbs(p, joints):
     for side in "lr":
         for a, b, factor in (
             ("uparm", "lowarm", 0.075),
-            ("lowarm", "wrist", -0.085),
+            ("lowarm", "wrist", -0.051),
             ("lowleg", "foot", -0.024),
         ):
             start, end = swap(np.array([joints[side + "_" + key] for key in (a, b)]))
@@ -43,12 +43,37 @@ def limbs(p, joints):
             if a == "uparm":
                 weight *= smooth(-0.10, 0.29, t)
             elif a == "lowarm":
-                weight *= (
-                    smooth(0.102, 0.028, np.linalg.norm(p - end, axis=1)) * 2.8 + 0.6
-                )
+                # The clamped end of the segment includes the palm. End
+                # the forearm adjustment before it can widen the hand.
+                weight *= smooth(1.0, 0.68, t)
             else:
                 weight *= smooth(0.99, 0.72, t)
             p -= radial * (factor * weight)[:, None]
+        knuckles(p, joints, side)
+
+
+def knuckles(p, joints, side):
+    """Four low heads and the tendons running back towards the wrist."""
+    fingers = ("index1", "middle1", "ring1", "pinky1")
+    wrist, *row = swap(np.array([joints[side + "_" + k] for k in ("wrist", *fingers)]))
+    along = row[1] - wrist
+    along /= np.linalg.norm(along)
+    back = np.cross(row[0] - row[-1], along)
+    back *= (1 if side == "l" else -1) / np.linalg.norm(back)
+    across = np.cross(along, back)
+    near = np.linalg.norm(p - wrist, axis=1) < 0.095
+    frame = np.stack((along, across, back), axis=1)
+    x, y, z = ((p[near] - wrist) @ frame).T
+    relief = -0.0016 * np.exp(-(((x - 0.035) / 0.018) ** 2 + (y / 0.028) ** 4))
+    for centre in row:
+        u, v, h = (centre - wrist) @ frame
+        ridge = y - v * (0.52 + 0.48 * x / u)
+        tip = 0.0025 * np.exp(-(((x - u) / 0.008) ** 2 + ((y - v) / 0.0058) ** 2))
+        tendon = 0.0009 * np.exp(-((ridge / 0.0038) ** 2))
+        relief += smooth(h, h + 0.005, z) * (
+            tip + tendon * smooth(u, u - 0.012, x) * smooth(-0.006, 0.026, x)
+        )
+    p[near] += (smooth(-0.004, 0.005, z) * relief)[:, None] * back
 
 
 def shoulder_form(p):

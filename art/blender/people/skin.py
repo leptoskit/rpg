@@ -184,7 +184,7 @@ from materials import N
 from skin_detail import laugh_folds
 
 
-def skin(L, profile, projection=()):
+def skin(L, profile, projection=(), *, finish=None):
     mature = float(np.clip((profile.AGE - 14) / 21, 0, 1))
     g = N("skin")
     v = g.at("rest", 1)
@@ -422,6 +422,8 @@ def skin(L, profile, projection=()):
         import skin_from_target
 
         col, h, ro = skin_from_target.apply(g, projection, col, h, ro, profile)
+    if finish is not None:
+        col, h, ro = finish(g, v, L, col, h, ro)
     tear = g.at("tear_line")
     lash = g.at("lash_line")
     col = g.mix(g.mul(lash, 0.88), col, (0.029, 0.012, 0.009))
