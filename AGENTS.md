@@ -18,7 +18,7 @@ Read [docs/brief.md](docs/brief.md) and [docs/plan.md](docs/plan.md) first. This
 ## Working
 
 - Branch as `feat/…`, `fix/…`, `docs/…` or `chore/…`, and open a pull request. Worktrees go beside the repository, never inside it.
-- Commits are signed and authored by the owner alone: no co-author or "generated with" lines. If signing fails, stop and say so. Never change Git's signing configuration.
+- Commits are authored by the owner alone: no co-author or "generated with" lines. Sign them where the machine can. Where it cannot, create the commit with the GitHub CLI (`gh api graphql` with `createCommitOnBranch`). Unsigned commits are acceptable at this stage. Never change Git's signing configuration.
 - Return evidence: the commands you ran with their real output, the changed paths, and links to any renders. Say what you did not check.
 - Project skills live in `.agents/skills` (`.claude/skills` points there). Read the relevant one before modelling, texturing, lighting or sourcing.
 - Run `cargo` through `mbx`. Lint and format what you touch. Full CI is not required yet.
