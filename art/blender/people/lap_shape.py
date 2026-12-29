@@ -9,6 +9,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).parent))
 import clip_proof
 import cloth
+import cloth_normals
 from close_hair import read
 from skin_from_target import sample
 
@@ -171,6 +172,7 @@ def bake(actor, pose, output, coverage=None):
     del doc["animations"]
     names.append(cloth.SEAT_SHAPE)
     mesh["weights"].append(0.0)
+    cloth_normals.add_cloth_normals(doc, binary)
     clip_proof.write(output, doc, binary)
     import dad
     import game
