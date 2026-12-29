@@ -62,8 +62,13 @@ def build(
     include=None,
     foot_weights=cloth.foot_weights,
     scaled=False,
+    keep=None,
 ):
-    """Add only the requested tracks. Unselected clips and arm layers stay intact."""
+    """Add cloth to the included actions. Optionally restrict the output library.
+
+    By default keep every action, including unmodified additive layers.
+    An explicit keep set names every action and layer permitted for playback.
+    """
     if output.resolve() in {actor.resolve(), source.resolve()}:
         raise ValueError(
             "The output must be separate from the actor and motion library"
@@ -73,6 +78,10 @@ def build(
     _, doc, payload = read(source)
     if doc.get("meshes"):
         raise ValueError("Expected a motion library with just a skeleton")
+    if keep is not None:
+        doc["animations"] = [a for a in doc["animations"] if a["name"] in keep]
+        if {a["name"] for a in doc["animations"]} != set(keep):
+            raise ValueError("Missing requested action or layer")
     clips = [
         c
         for c in doc["animations"]
@@ -164,7 +173,10 @@ def build(
     _, after, result = read(output)
     if result[8 : len(raw)] != raw[8:]:
         raise ValueError("The shared binary samples changed")
-    for old, new in zip(before["animations"], after["animations"], strict=True):
+    original = [a for a in before["animations"] if keep is None or a["name"] in keep]
+    for old, new in zip(original, after["animations"], strict=True):
+        if old["name"] != new["name"]:
+            raise ValueError("Unexpected action in the exported library")
         if old["name"] not in selected:
             if new != old:
                 raise ValueError(f"Changed unselected clip {old['name']}")
@@ -183,7 +195,8 @@ if __name__ == "__main__":
     parser.add_argument("motion", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--scale", type=float, default=1.0)
+    parser.add_argument("--keep", nargs="+", help="Ship only these clips and layers")
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
     sc = studio.new(1)
     sc.render.fps = 30
-    build(sc, args.actor, args.motion, args.output, args.scale)
+    build(sc, args.actor, args.motion, args.output, args.scale, keep=args.keep)

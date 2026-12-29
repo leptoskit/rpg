@@ -40,6 +40,9 @@ def engine_scene(art, file, views, clip, seconds, offset):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("file", type=Path)
+    parser.add_argument(
+        "--library", type=Path, help="Supply the separate sitting action"
+    )
     parser.add_argument("--width", type=int, default=512)
     parser.add_argument("--samples", type=int, default=12)
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
@@ -48,6 +51,15 @@ def main():
     folder = art / "landing-real/terms-07"
     seated = "seated" in file.stem
     clip, frame = ("Carve", 24) if seated else ("Walk", 0)
+    if args.library:
+        import clip_proof
+
+        seated, clip, frame = True, "sit", 0
+        # Give both renderers exactly the same staged action and meshes.
+        # The game asset itself carries no embedded study takes.
+        test = art / "dad-real" / (file.stem + "_landing_sit.glb")
+        clip_proof.stage(file, args.library, test, [clip])
+        file = test
     views = (
         {
             "seated": {
@@ -80,6 +92,15 @@ def main():
             },
         }
     )
+    if args.library:
+        # The resting clip has no tools. Inspect the sunlight on the
+        # crown and nape instead of the carving grip in this shot.
+        del views["grip"]
+        views["crown"] = {
+            "eye": [-2.14, 1.58, -6.47],
+            "target": [-1.64, 1.21, -5.60],
+            "fov_degrees": 29,
+        }
     # Move the standing figure and his cameras together, clear of the seat.
     offset = [0.0, 0.0, 0.0] if seated else [0.43, 0.0, 0.53]
     for view in views.values():

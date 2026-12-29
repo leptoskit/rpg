@@ -202,6 +202,20 @@ def undercoat(
         t.links.new(coverage, mask.inputs[0])
         t.links.new(strokes.outputs[0], mask.inputs[1])
         coverage = mask.outputs[0]
+    relief = coverage
+    if beard:
+        # The gaps in the cards must reveal dark roots, even under direct
+        # sun. Use the nine-millimetre skin taper without the texture holes.
+        data.attributes.new("scalp_cover", "FLOAT", "POINT").data.foreach_set(
+            "value", crown.astype("f")
+        )
+        scalp = t.nodes.new("ShaderNodeAttribute")
+        scalp.attribute_name = "scalp_cover"
+        floor = t.nodes.new("ShaderNodeMath")
+        floor.operation = "MAXIMUM"
+        t.links.new(scalp.outputs["Fac"], floor.inputs[0])
+        t.links.new(coverage, floor.inputs[1])
+        coverage = floor.outputs[0]
     t.links.new(coverage, mix.inputs[0])
     t.links.new(surface_color.links[0].from_socket, mix.inputs[1])
     t.links.new(shade.outputs[0], mix.inputs[2])
@@ -210,11 +224,17 @@ def undercoat(
     t.links.new(coverage, gloss.inputs[0])
     t.links.new(bs.inputs["Roughness"].links[0].from_socket, gloss.inputs[1])
     gloss.inputs[2].default_value = (0.8, 0.8, 0.8, 1)
+    if beard:
+        matte = t.nodes.new("ShaderNodeMixRGB")
+        t.links.new(scalp.outputs["Fac"], matte.inputs[0])
+        t.links.new(gloss.outputs[0], matte.inputs[1])
+        matte.inputs[2].default_value = (0.93, 0.93, 0.93, 1)
+        gloss = matte
     t.links.new(gloss.outputs[0], bs.inputs["Roughness"])
     bump = t.nodes.new("ShaderNodeBump")
     bump.inputs["Distance"].default_value = 0.00041
     t.links.new(bs.inputs["Normal"].links[0].from_socket, bump.inputs["Normal"])
-    t.links.new(coverage, bump.inputs["Strength"])
+    t.links.new(relief, bump.inputs["Strength"])
     t.links.new(fibres.outputs[0], bump.inputs["Height"])
     t.links.new(bump.outputs[0], bs.inputs["Normal"])
 

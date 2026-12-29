@@ -166,22 +166,16 @@ def bake(actor, pose, output, coverage=None):
     )
     xyz[ids] = delta[roots][:, [0, 2, 1]] * [1, 1, -1]
     p["targets"].append({"POSITION": store(xyz, "VEC3")})
-    for clip in doc.get("animations", []):
-        for channel in clip["channels"]:
-            if channel["target"] == {"node": node, "path": "weights"}:
-                sampler = clip["samplers"][channel["sampler"]]
-                original = accessor(doc, data, sampler["output"]).reshape(
-                    -1, len(names)
-                )
-                padded = np.column_stack((original, np.zeros(len(original))))
-                sampler["output"] = store(padded.reshape(-1, 1), "SCALAR")
+    # The two travelling takes are for the study. Game playback comes
+    # exclusively from the separate library with all five controls.
+    del doc["animations"]
     names.append(cloth.SEAT_SHAPE)
     mesh["weights"].append(0.0)
     clip_proof.write(output, doc, binary)
     import dad
     import game
 
-    game.inspect(output, expected_clips=dad.CLIPS["walk"], profile=dad)
+    game.inspect(output, expected_clips=(), profile=dad)
     print(
         output.name,
         "grid",

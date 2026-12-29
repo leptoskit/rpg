@@ -275,7 +275,7 @@ dad_tool() {
     -P "art/blender/people/$script.py" -- "$@"
 }
 raw=out/art/dad-real
-release=out/art/dad-levels
+release=out/art/dad-ready
 motion=out/motion/ready/adult_4.glb
 mkdir -p "$release"
 dad_tool lap_pose "$raw/dad_L0.glb" "$motion" "$raw/seat.npz"
@@ -285,13 +285,24 @@ for level in 0 1 2 3; do
   dad_tool sash_cover "$source" "$motion" "$cover"
   dad_tool lap_shape "$source" "$raw/seat.npz" "$release/dad_L$level.glb" --cover "$cover"
 done
-dad_tool wrap_clips "$release/dad_L0.glb" "$motion" "$release/dad_clips.glb"
+dad_tool wrap_clips "$release/dad_L0.glb" "$motion" "$release/dad_clips.glb" \
+  --keep idle idle_look walk_wrapped stop turn_left_45 turn_right_45 \
+  turn_left_90 turn_right_90 sit_down sit sit_look get_up give take \
+  give_sit take_sit carry_left carry_right grip_left grip_right
 dad_tool motion_proof "$release/dad_L0.glb" "$release/dad_clips.glb"
 dad_tool standing_proof "$release/dad_L0.glb" \
   --library "$release/dad_clips.glb" --clip walk_wrapped
 dad_tool standing_proof "$release/dad_L0.glb" \
   --library "$release/dad_clips.glb" --clip sit --frames 0 270 --hands
+dad_tool landing_proof "$release/dad_L0.glb" --library "$release/dad_clips.glb"
 ```
+
+The final meshes have no embedded takes. Keep the study files to inspect
+the original captured walk. Use `walk_wrapped` in the game, and turn
+through 180° with two 90° turns. The regular walk, start, full turns,
+pickup and put-down caught the hem. The seated exchanges still need
+inspection at the fingertips. The Landing proof stages just `sit` in
+the study folder for matching Cycles and engine cameras.
 
 Use one copy of the resulting motion library for all four levels. Its
 single triangle names the five controls. The mesh in each character file
@@ -305,7 +316,7 @@ The proof reimports the tracks on the dressed mesh. Its `.motion.json`
 records the samples with shin intersections, the depth at the crossing
 triangles and the maximum bend of the back edge. It samples equal blends
 over 0.2 seconds from idle to the wrapped walk, that walk to stop, and
-stop to a left turn or a seat. For sitting actions it also records the
+stop to a seat. It also checks the full left turn when present. For sitting actions it also records the
 range of the nearest palm distances. A small gap alone cannot prove the
 hand is resting naturally. Inspect the pose under the roof.
 

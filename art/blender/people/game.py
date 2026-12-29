@@ -1076,9 +1076,7 @@ def build(
         if "Walk take" in clips:
             import travelling
 
-            travelling.add(
-                pending, arm, walk, body, profile, finish_clips=finish_clips
-            )
+            travelling.add(pending, arm, walk, body, profile, finish_clips=finish_clips)
         inspect(pending, expected_clips=clips, profile=profile)
         pending.replace(path)
         pending.with_suffix(".json").replace(path.with_suffix(".json"))
