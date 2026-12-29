@@ -131,6 +131,11 @@ the pictures in the teeth and the creases.
 
 ## Checks for every face
 
+- **Start at the front at full size.** Check the neutral face and the
+  laugh side by side. The iris should never have white both above and
+  below it. Avoid wide eyes with a round mouth. In side light, look for
+  two folds from the nose when the cheeks rise. Reject a dark or raised
+  ring around the mouth.
 - **Match each expression that has a target.** Mark the same visible
   points on target and render at the same crop and resolution. Include
   both lids and corners of each eye, nose tip and wings, both corners of
@@ -155,6 +160,38 @@ the pictures in the teeth and the creases.
 - **Keep form in shade.** At the front camera compare neutral and laugh
   in daylight and the low Landing sun. Keep the forehead and cheeks
   visible in soft light and retain red-brown warmth through the shadows.
+
+### Dense checks across views
+
+Use [face_match.py](../art/blender/people/face_match.py) outside Blender
+with Python 3.12, MediaPipe 0.10.33, NumPy, Pillow and SciPy. Download
+the unmodified `face_landmarker.task` from the `mediapipe-face-landmarker`
+entry in the [catalogue](../assets/catalog.toml). The script checks its
+hash and reads images locally. The game does not load the detector.
+
+Trace both masks at render resolution as single-channel PNGs. Use value
+1 for background or hair, 2 for face and 3 for neck. Use 0 where an edge
+is hidden or has no counterpart, such as the hairline in bald clay.
+Include the jaw against the neck. Keep the target mask fixed across runs.
+
+```sh
+python art/blender/people/face_match.py face_landmarker.task \
+  target_04-boy-turnaround.png cycles_front.png \
+  target_mask.png cycles_mask.png front.npz --crop 0 99 418 501
+```
+
+The mean covers all 478 points, divided by the target's vertical span
+from forehead (10) to chin (152). Use that same denominator for the worst
+distance between mask edges, checked in both directions. Aim for a mean
+below 1.5% and no face or neck edge over 3%. Compare against the previous
+render of the same view. Check the masks at the reported worst pixels.
+
+For the fit, load the NPZ for each camera. The `features`, `face` and
+`neck` arrays each pair render pixels with target pixels. The feature
+set excludes the estimated oval. Pass all views together to `solve`
+with the projected change of each pixel per unit of each sculpt or
+camera control. Penalise large changes, particularly depth. Render and
+measure again after fitting. Keep the separate eye and bite checks.
 
 ### Repeating the boy's laugh check
 

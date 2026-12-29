@@ -31,6 +31,24 @@ checked_on = 2026-12-29
 # ---- Characters and hair ---------------------------------------------------
 
 [[asset]]
+id = "mediapipe-face-landmarker"
+name = "MediaPipe Face Landmarker"
+author = "Google"
+source_url = "https://huggingface.co/litert-community/MediaPipe-FaceLandmarker"
+licence = "Apache-2.0"
+licence_url = "https://huggingface.co/litert-community/MediaPipe-FaceLandmarker#license-and-citation"
+licence_evidence = "asset-page"
+credit = "MediaPipe Face Landmarker, Google, Apache-2.0. Unmodified."
+format = ["TASK"]
+category = "characters"
+restyle = "none"
+use = "reference"
+priority = "village-slice"
+url = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
+sha256 = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"
+notes = "Offline portrait measurements only. The model is not part of the game."
+
+[[asset]]
 id = "ict-facekit"
 name = "ICT-FaceKit Light"
 author = "USC Institute for Creative Technologies"
