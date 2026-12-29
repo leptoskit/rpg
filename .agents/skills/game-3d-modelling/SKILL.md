@@ -5,7 +5,7 @@ description: Model, texture, rig and export assets for this game within its budg
 
 # Game 3D modelling
 
-The goal is photoreal. Shapes, colours and proportions come from [docs/art-direction.md](../../../docs/art-direction.md), and the picture to match from [docs/look-targets.md](../../../docs/look-targets.md). Terms are defined in the [vocabulary](../../../docs/research/graphics.md#vocabulary). Budgets below are copied from the [research](../../../docs/research/graphics.md#budgets); if they differ, the research is right.
+The goal is photoreal. Shapes, colours and proportions come from [docs/art-direction.md](../../../docs/art-direction.md), and the picture to match from [docs/look-targets.md](../../../docs/look-targets.md). Terms are defined in the [vocabulary](../../../docs/research/graphics.md#vocabulary). Budgets below come from the [realism plan](../../../docs/research/realism.md#6-new-budgets), and those for people from [people.md](../../../docs/research/people.md#budgets); if they differ, those pages are right.
 
 ## Before you model
 
@@ -29,14 +29,14 @@ The goal is photoreal. Shapes, colours and proportions come from [docs/art-direc
 
 | Asset | Desktop LOD0, triangles | Phone LOD0 | Materials | Texture set |
 | --- | --- | --- | --- | --- |
-| Hero, speaking cast, with hair | 80,000 | 15,000 | 4: skin, eyes, hair, cloth | Head 4K, body 4K, hair 2K |
-| Villager | 35,000 | 6,000 | 3 | 2K, shared by several |
+| Hero, speaking cast, with hair and clothes | 80,000 | 25,000 | 4: skin, eyes, hair, cloth | Head 2K, body 2K, hair 2K, tiling pores |
+| Villager, near | 25,000 | 8,000 | 3 | 2K, shared by several |
 | House | 120,000 | 10,000 | 4, shared | Tiling scans, trim sheet, detail maps |
 | Tree | 40,000 | 5,000 | 2, shared | 2K leaves, tiling bark |
 | Prop, held or examined | 15,000 | 2,500 | 1, shared | 2K |
 | Prop, background | 1,500 | 500 | 1, shared | Atlas |
 
-- **LODs:** each has half the triangles of the one before, down to about 2,000 for a person or a house and 300 for a prop. Trees end as an impostor. The phone's LOD0 is one of the desktop's lower LODs.
+- **LODs:** each has about half the triangles of the one before, down to about 2,000 for a house and 300 for a prop. People have five levels of their own, in people.md. Trees end as an impostor. The phone's LOD0 is one of the desktop's lower LODs.
 - **Texel density:** 2,048 texels per metre for faces, 1,024 for anything the player can reach, 512 for the rest of the world and clothes, 256 for roofs and canopies. Detail maps repeat on top. Phones drop the top mip.
 - **Triangles** stay above 10 pixels in area at the distance where that LOD is used. Avoid long, thin ones.
 - **Few materials.** Every extra one costs a draw call for each object, in the frame and again in each shadow map.

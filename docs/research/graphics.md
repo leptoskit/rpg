@@ -2,7 +2,7 @@
 
 What the web allows, how far a phone is from a computer, and how to draw combat and an open world. The look is in [../art-direction.md](../art-direction.md). **The frame we are building, its budgets and the order of the work are in [realism.md](realism.md)**, which replaced several sections of this page.
 
-Written on 29 December 2026. The engine was read at `leptoskit/leptoskit` `18aa26937` (branch `feat/rpg-engine`). **Our engine was not built or run.** Every statement about it comes from reading its source. Costs come from someone else's measurement on someone else's hardware, except in the one table marked **measured**.
+Written on 29 December 2026. The engine was read at `leptoskit/leptoskit` `18aa26937` (branch `feat/rpg-engine`). **Our engine was not built or run.** Every statement about it comes from reading its source. Every cost comes from someone else's measurement, nearly always on other hardware.
 
 Each claim carries one of these marks:
 
@@ -275,7 +275,7 @@ The engine has a terrain patch picker that nothing calls, and no LODs for models
 
 Counts are **ours**. What each may use is in [people.md](people.md#budgets). Skinned models do not draw as instances today (**read**), so each person costs at least one draw, plus one for every shadow map they appear in.
 
-**A fight needs its own time.** Keep 1.5 ms of GPU time free on desktop and 3 ms on phones while exploring. If a fight still runs over, lower the render scale before removing anything that tells the player what is about to hit them.
+**A fight needs its own time.** Exploring already uses the whole desktop budget, so a fight pays for itself by drawing the scene smaller for as long as it lasts. On phones, keep 3 ms free while exploring. Lower the render scale before removing anything that tells the player what is about to hit them.
 
 ## Corrections to the plan
 

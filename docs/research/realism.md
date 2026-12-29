@@ -36,7 +36,7 @@ Draw at **1707×960** and rebuild **2560×1440** from several frames. *GTA VI* i
 | Smoke, spray, rain | Lit cards at half size | Simulated volumes | 0.4 |
 | Steady edges, full size | [FSR 2](https://github.com/GPUOpen-Effects/FidelityFX-FSR2)'s method (MIT), in WGSL | MetalFX, DLSS | 1.1 |
 | Exposure, bloom, output | Linear light, one tone curve at the end | A curve in each material | 0.6 |
-| Motion blur | Depth of field is extra, in conversations only | | 0.4 |
+| Motion blur | From each thing's own motion. Depth of field is extra, in conversations. | | 0.4 |
 | **Total** | | | **13.8** |
 
 **Why this bounced light.** *The Division* stores what each probe sees as small patches of surface, and relights the patches as the sun moves: 600–800 probes a frame in [0.95 ms on an Xbox One](http://www.mrakobes.com/Nikolay.Stefanov.GDC.2016.pdf). A 300 m village at 4 m spacing needs about 11,000 probes, or 2 MB (**computed**). Sun, moon and fires all bounce, browsers can run it and Blender can bake it. Its limit: a broken wall keeps its old bounce.
@@ -51,12 +51,7 @@ Draw at **1707×960** and rebuild **2560×1440** from several frames. *GTA VI* i
 - **In a browser,** Chrome 159 accepts an HDR canvas (**run**, with no window). Safari is unclear and **not run**. Firefox refuses. No browser says how bright the screen is, so start at twice white and give the player a slider. [Each platform in detail](graphics.md#hdr-output-by-platform).
 - **One picture, both screens:** the [*Gran Turismo 7* curve](https://blog.selfshadow.com/publications/s2025-shading-course/pdi/supplemental/gt7_tone_mapping.cpp) (MIT) takes the peak as a number. Grade before it.
 
-**Proof, without trusting a screenshot. None of it has been run.**
-
-1. Draw patches at 0.5, 1, 2, 4 and 8 through the real pass into a texture, and read the numbers. On a linear surface 0.5 must read 0.5, not 0.735.
-2. With no headroom, the HDR picture must equal the standard one.
-3. Ask macOS for the headroom in use before the window opens, and while it shows the patches.
-4. Look at the built-in display, which offers up to 16×; the external one offers none (**run**). Our white must match an ordinary app's beside it. A camera with locked exposure gives the 4× patch's ratio to it.
+**Proof, without trusting a screenshot:** read known patches back as numbers, check that the HDR picture equals the standard one on an ordinary screen, ask macOS how much headroom is in use, and look at the panel. [In full](../engine-steps.md#brief-5-one-output). **None of it has been run.** Here the built-in display offers up to 16 times white, and the external one nothing (**run**).
 
 ## 4. The sky the owner likes
 
@@ -105,7 +100,7 @@ It is four colours and one noise pattern, in `sky()` in [scene.py](../../art/ble
 
 ## 8. The order of work
 
-Each step is one engine pull request. [Engine steps](../engine-steps.md) names the scene, camera, target and one visible difference for each, and has full briefs for 1, 2 and 3. Limits are in milliseconds, for an M2 Max at 2560×1440 and a 10-core M4 at 1920×1080. The M4 stands for an ordinary buyer's computer and runs [lighter settings](../engine-steps.md#two-machines).
+Each step is one engine pull request. [Engine steps](../engine-steps.md) names the scene, camera, target and one visible difference for each, and has briefs for 1, 2, 3 and 5. Limits are in milliseconds, for an M2 Max at 2560×1440 and a 10-core M4 at 1920×1080. The M4 stands for an ordinary buyer's computer and runs [lighter settings](../engine-steps.md#two-machines).
 
 | # | Build | Picture | Test | M2 Max | M4 |
 | --- | --- | --- | --- | --- | --- |
@@ -114,7 +109,7 @@ Each step is one engine pull request. [Engine steps](../engine-steps.md) names t
 | 2 | Sun shadows | Landing | A tree behind the camera casts | 1.8 | 2.2 |
 | 3 | Surfaces, wet and blended ground | Waterline | PNG and KTX2 agree | 0.3 | 0.3 |
 | 4 | [Shared frame](../engine-gaps.md#the-shared-frame), occlusion | Landing | Open ground is unblocked | 3.8 | 3.7 |
-| 5 | One output, HDR and standard | Patches | The four proofs above | 0.6 | 0.7 |
+| 5 | One output, HDR and standard | Patches | Numbers read back; a look at the panel | 0.6 | 0.7 |
 | 6 | Steady edges, upscaling | Landing, walking | Settles to a 64-sample picture | 1.1 | 1.4 |
 | 7 | Relit probes, local reflections | Under the shelter | A box matches Cycles | 0.4 | 0.5 |
 | 8 | Reflections, lit haze | Landing, Spring | A mirror matches a second camera | 1.3 | 1.1 |
@@ -125,7 +120,7 @@ Each step is one engine pull request. [Engine steps](../engine-steps.md) names t
 
 With water and smoke, both come to 13.8.
 
-**At the same time:** once 0 is in, 1, 2, 3 and 5, which then meet only in a few lines of `renderer.rs`. Then 4. Then 6, 7, 9 and 11. Then 8, 10 and 12. Step 5 must land before 6, which needs a linear picture. Bounced light waits for 7 because it is drawn with what 4 provides. We are least sure of 2 and 4, so time them first, by [this method](graphics.md#how-to-time-a-pass).
+**At the same time:** once 0 is in, 1, 2, 3 and 5, which then meet only in a few lines of `renderer.rs`. Then 4. Then 6, 7, 9 and 11. Then 8, 10 and 12. Step 5 must land before 6, which needs a linear picture, and 4 before 7. We are least sure of 2 and 4, so time them first, by [this method](graphics.md#how-to-time-a-pass).
 
 **The Landing test.** What takes our Landing to the first target, in order: **1** replaces grey with a low sun, a warm sky and a pale far bank. **2** draws long shadows with a thatch edge. **3** turns one flat orange into dry earth, wet mud and puddles. **Water** joins at the seam in **4**, which also sets posts and pots on the ground. At that point it is the same place at the same hour. **7** warms the underside of the thatch, **8** lays the sun's path on the mud, **6** steadies the net, **10** lights leaves from behind, and **11** adds the footprints. The rest is art: finer nets, litter, uneven ground and two people.
 

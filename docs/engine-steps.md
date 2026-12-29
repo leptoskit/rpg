@@ -1,6 +1,6 @@
 # Engine steps
 
-The detail behind [the order of work](research/realism.md#8-the-order-of-work): what each step must show, how fast it must be, and full briefs for the first three. The engine was read at `c6246ff20` on `feat/rpg-engine`, and not run. Written on 29 December 2026.
+The detail behind [the order of work](research/realism.md#8-the-order-of-work): what each step must show, how fast it must be, and briefs for the four that can start first. The engine was read at `c6246ff20` on `feat/rpg-engine`, and not run. Written on 29 December 2026.
 
 ## Two machines
 
@@ -40,7 +40,7 @@ Cameras come from [the look targets](look-targets.md#camera-and-light), as heigh
 | Smoke, spray | Fire: 1.03 m, 35 mm | 07 | Smoke lit by the fire | 0.4 | 0.3 |
 | **Total** | | | | **13.8** | **13.8** |
 
-## What steps 1, 2 and 3 share
+## What the first steps share
 
 Agree this before starting. Step 0 leaves the four functions as empty places. If it lands without them, each step adds its own first, as a commit that changes no pixel.
 
@@ -172,3 +172,33 @@ pub struct Sky {
 12. **Every textured test picture will change a little.** Show them all, before and after, as one set to approve.
 
 **Proof.** One picture as PNG and as KTX2 agrees within 1 in 255. A fine black and white checker reads as 188 from afar, not 128. A leaf card keeps its cover at 40 m, within 5%. BC5 and three-channel normals agree within 2 in 255. Then wet silt beside dry clay.
+
+## Brief 5: one output
+
+| | |
+| --- | --- |
+| Owns | `post.rs`, `post.wgsl`; `surface.rs` in `leptoskit_gpu`; `presenter.rs`, `upscale.rs` and `hud.rs` in the game's `realtime` folder |
+| Must not touch | `lighting.rs`, the sky files, `upload.rs`, `ktx2.rs`, the surface module |
+| Judged on | The patches below; then the Landing beside `target_01`, on an HDR display and on a standard one |
+| Limit | 0.6 ms on M2 Max, 0.7 on M4, with bloom and exposure metering |
+| Time it by | 8-bit window against HDR window, in turn |
+| Hands on | A linear picture, before the tone curve, for 6 to upscale and 12 to blur and grade |
+
+**Build.** `Renderer` draws into a linear `Rgba16Float` picture and never learns the window's format. One last pass maps tones to the screen's peak, lays the interface over at paper white, and encodes. One value decides everything else: surface format, colour space, encoding, peak, and the interface's brightness. [What each platform offers](research/graphics.md#hdr-output-by-platform).
+
+**Traps**
+
+1. **`prefer_hdr` alone gives wrong brightness.** `Rgba16Float` counts as "not sRGB" in `post.rs`, `renderer.rs` and `shader.wgsl`, so all three would encode, on to a linear surface.
+2. **Fixing the encoding is not enough.** `linear_to_srgb`, AgX and ACES in `post.wgsl` all stop at white.
+3. **Browsers want the opposite of Metal:** encoded values, and `ExtendedSrgb` asked for by name. wgpu's `Auto` never gives HDR there.
+4. **`upscale.rs` stretches a finished, encoded picture.** Move the stretch before the tone curve.
+5. **The interface is 8-bit and encoded.** Decode it in the last pass. Compare how its soft edges blend: linear light makes them look thinner or bolder.
+6. **Headroom changes** with brightness, battery and which screen the window is on. Ask often, and ease to the new peak.
+7. **Transparent windows and augmented reality** need the alpha this pass writes today.
+
+**Proof, without trusting a screenshot**
+
+1. Draw patches at 0.5, 1, 2, 4 and 8 through the real pass into a texture, and read the numbers. On a linear surface 0.5 must read 0.5, not 0.735. Values above 1 survive, up to the peak.
+2. With no headroom, the HDR picture equals the standard one within 1 in 255.
+3. Ask macOS for the headroom in use before the window opens, and while it shows the patches. It should rise.
+4. Look at the panel. Our white matches white in an ordinary app beside it. A camera with locked exposure, or a light meter, gives the ratio of the 4× patch to it.
