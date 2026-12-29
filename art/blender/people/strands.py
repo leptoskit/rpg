@@ -203,7 +203,15 @@ def beard(sc, o, X):
     patch = face * (x < 0.008) * (height > -0.019) * (height < -0.012)
     density[arc] = 0
     density[patch] = 0.67
+    # The corner height alone does not track the lower lip as the jaw
+    # drops. Reject individual roots after sampling triangles at the edge.
+    line = X[[48, 59, 58, 57, 56, 55, 54]]
+    lower = np.interp(a[:, 0], line[:, 0], line[:, 2])
+    density[face & (x < 0.027) & (a[:, 2] > lower - 0.004)] = 0
     p, n = scatter(rng, S, density, 2300)
+    near_lip = seg(p[:, [0, 2]], line[:, [0, 2]]) < 0.0036
+    keep = ~near_lip | (p[:, 1] > X[48, 1] + 0.012)
+    p, n = p[keep], n[keep]
     chin = np.clip((mid - p[:, 2]) / 0.034, 0, 1)
     h = ringlets(
         rng,

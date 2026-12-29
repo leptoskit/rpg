@@ -76,7 +76,7 @@ def build(target, clay, fit_only=False):
     H = H @ R.T + t
     C = H[F.L[36:48]].mean(0)
     if not fit_only:
-        H = sculpt.lids_lips(H, C, F.L)
+        H = sculpt.lids_lips(H, C, F.L, **getattr(target, "LID_RELIEF", {}))
 
     # --- blend the ICT bust on to the body's own surface, low on the neck
     nh = 11248

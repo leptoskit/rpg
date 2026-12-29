@@ -68,6 +68,11 @@ Keep proofs, assets and derived caches outside Git.
    tooth variation small, about a degree of turn and 0.17 mm of offset.
    Inspect neutral and laugh at identical camera and exposure in both lights.
 
+**Surprise.** Never show white both above and below the iris. Keep the
+jaw opening to about a finger's width at most. Lift the brows and let
+the lips part slightly. For fear, build intensity through the eyebrows,
+breathing and posture while keeping the same limit on the eyes.
+
 The portrait uses metres, Z up and negative Y forward. ICT and MHR use
 Y up and positive Z forward. Keep source indices through the neck bridge.
 The [anthropometry study](https://discovery.dundee.ac.uk/ws/files/76389159/Facial_Anthropometry_Measurements_Using_3D_Stereophotogrammetry_Analysis_Among_Nigerians.pdf)
@@ -320,6 +325,45 @@ the eye occlusion map. Check both eyes under the same light. Give
 the teeth and mouth interior occlusion maps too. Check that the
 closed seam stays dark when the head turns into the sun.
 
+## Dressed exports
+
+Build the neutral portrait and its projection first. Use the same art
+directory for the people study, motion study, targets and portrait.
+Choose a separate output directory when the engine has a file open.
+
+```sh
+timeout 600 blender -b -t 4 --factory-startup --python-exit-code 1 \
+  -P art/blender/boy.py -- out/art --stage export --level 0 --size 2048 \
+  --output out/art/boy-real/proof
+timeout 600 blender -b -t 4 --factory-startup --python-exit-code 1 \
+  -P art/blender/dad.py -- out/art --stage walk --size 2048 \
+  --output out/art/dad-real/proof
+```
+
+Each profile supplies the neck blend, eye fixation, sole contacts, enamel,
+skin bake inputs and clip names. Keep the costume and the pose in the
+character's entry point. Give `game.build` the dressed meshes and the
+offset of the body in the source index table. The boy uses the same
+64 joints as Dad. His `Walk` contains two steps and retains the distance
+travelled. Reimport the file, check the first and last poses, and measure
+heel and ball motion in world space over each flat contact.
+
+For each pose family, `COVERED` gives the half-width and the lower and
+upper heights of a band in bind space, in metres. Cut only where the cloth
+covers skin throughout **every** clip. Leave about 30 mm inside the edges.
+Omit a family to keep the skin until new poses have been checked.
+Inspect the silhouette as well as testing intersections. A disconnected
+piece entirely outside a wrap can pass the crossing test. The exporter
+rejects isolated skin in the band before reducing the mesh.
+
+Count the primitives in the GLB, including every material on a mesh.
+The report's `draws` includes props. The nail plates share the body atlas
+and retain their last finger joint. At level one the mouth shares the
+face atlas and the two eyes share a draw. Eye bones steer the globes.
+Only the face carries `eyeLook*` shapes. Pupil dilation at level zero
+belongs to the eyes. The audit counts moving shapes across the whole
+character and rejects empty targets on individual meshes.
+
 ## Short coils in the game
 
 For close portraits, keep the individual curves. For the game,
@@ -334,6 +378,10 @@ mesh with the portrait skin material, update the view layer and call
 roughness and relief to the skin below the curls. After growing the brow
 and lash curves, call `coils.build(o, L, out, level, beard=profile.BEARD)`.
 Attach the returned mesh to the head. Exclude the source curves from export.
+Pass `batch=True` for a dressed export. This scales each layer's vertex
+alpha by the common cutoff divided by its own cutoff, preserving coverage
+with one material. Keep the original lighting directions when separating
+moving facial fibres from the rigid crown.
 
 The near, middle and distant grooms have eight, four and two shells.
 Only the first two have separate cards at the edges. The shells share one

@@ -20,7 +20,7 @@ def local(b):
     )
 
 
-def create(sc, out, joints):
+def create(sc, out, joints, profile):
     import hashlib
     import shutil
     import tomllib
@@ -41,7 +41,7 @@ def create(sc, out, joints):
         dst.objects = ["cleaned"]
     rig = dst.objects[0]
     sc.collection.objects.link(rig)
-    rig.name = "Dad"
+    rig.name = profile.NAME.title()
     action = rig.animation_data.action
     rig.animation_data.action = None
     hip_height = rig.data.bones["pelvis"].head_local.z
@@ -144,7 +144,7 @@ def create(sc, out, joints):
         for key in curves['pose.bones["pelvis"].location', k].keyframe_points:
             key.co.y *= at["pelvis"].z / hip_height
     action["strides"] = transfer_contacts(
-        curves, old, old_ankles, bones, at["pelvis"].z / hip_height
+        curves, old, old_ankles, bones, at["pelvis"].z / hip_height, profile.SOLE
     )
     for channel in list(bag.fcurves):
         if "_twist_" in channel.data_path or any(
@@ -159,7 +159,7 @@ def create(sc, out, joints):
     return rig, action
 
 
-def lock_feet(frames, bones):
+def lock_feet(frames, bones, sole):
     """Contact intervals on the 30 Hz cleaned take. Allow the heel to turn around the ball."""
     for side, first, last, mid in [
         ("l", 88, 108, 94),
@@ -167,8 +167,8 @@ def lock_feet(frames, bones):
         ("r", 199, 245, 206),
     ]:
         name = "foot_" + side
-        # Centre of Dad's twelve lowest vertices under each metatarsal pad in bind space.
-        centre = Vector((0.209 if side == "l" else -0.207, -0.062, 0))
+        # Centre of the twelve lowest vertices under each metatarsal pad in bind space.
+        centre = Vector(sole[side])
         local_point = bones[name].matrix_local.inverted() @ centre
         path = [
             target[side][2] + orientation[name] @ local_point
@@ -183,7 +183,7 @@ def lock_feet(frames, bones):
             ankle += offset * (t * t * (3 - 2 * t))
 
 
-def transfer_contacts(curves, old, ankles, bones, scale):
+def transfer_contacts(curves, old, ankles, bones, scale, sole):
     """Match the cleaned ankle paths with Dad's leg lengths and the captured knee poles."""
 
     def keys(name, prop, n):
@@ -224,7 +224,8 @@ def transfer_contacts(curves, old, ankles, bones, scale):
             lengths = [bind[k].translation.length for k in chain[1:]]
             targets[side] = chain, hip, ankle, lengths
         frames.append((world, targets))
-    lock_feet(frames, bones)
+    if sole is not None:
+        lock_feet(frames, bones, sole)
     for frame, (world, targets) in enumerate(frames):
         drop = 0.0
         for _, hip, ankle, lengths in targets.values():
@@ -331,13 +332,14 @@ def attach(o, rig, influences):
     o.modifiers.new("Skeleton", "ARMATURE").object = rig
 
 
-def skin_weights(o, ids, nhead, joints, indices, weights):
+def skin_weights(o, ids, nhead, joints, indices, weights, profile):
+    neck_base, neck_span, head_base, head_span = profile.NECK
     influences = []
     names = [mapped(key) for key in joints]
     for vertex, source in zip(o.data.vertices, ids):
         if source < nhead:
-            h = float(np.clip((vertex.co.z - 1.46) / 0.081, 0, 1))
-            neck = float(np.clip((vertex.co.z - 1.386) / 0.096, 0, 1))
+            h = float(np.clip((vertex.co.z - head_base) / head_span, 0, 1))
+            neck = float(np.clip((vertex.co.z - neck_base) / neck_span, 0, 1))
             influences.append({"Head": h, "neck_01": neck - h, "spine_03": 1 - neck})
         else:
             result = defaultdict(float)
@@ -345,11 +347,11 @@ def skin_weights(o, ids, nhead, joints, indices, weights):
                 if w > 0:
                     result[names[int(k)]] += float(w)
             influences.append(result)
-    fair_join(o.data, ids < nhead, influences)
+    fair_join(o.data, ids < nhead, influences, profile.JOIN_BAND)
     return influences
 
 
-def fair_join(mesh, head, influences):
+def fair_join(mesh, head, influences, band):
     """Smooth the joined geometry and bone weights together within 45 mm of either rim."""
     from mathutils.kdtree import KDTree
     from sculpt import smooth
@@ -362,7 +364,9 @@ def fair_join(mesh, head, influences):
         tree.insert(mesh.vertices[int(i)].co, int(i))
     tree.balance()
     xyz = np.array([v.co for v in mesh.vertices])
-    distance = np.array([tree.find(p)[2] if 1.26 < p[2] < 1.58 else 1.0 for p in xyz])
+    distance = np.array(
+        [tree.find(p)[2] if band[0] < p[2] < band[1] else 1.0 for p in xyz]
+    )
     region = distance < 0.045
     edges = edges[region[edges].any(1)]
     ids, local_edges = np.unique(edges.ravel(), return_inverse=True)
@@ -383,7 +387,7 @@ def fair_join(mesh, head, influences):
     mesh.update()
 
 
-def sit(rig):
+def sit(rig, cut=(0, 0, 0)):
     bones = rig.pose.bones
     for bone in bones:
         bone.matrix_basis = Matrix.Identity(4)
@@ -444,6 +448,8 @@ def sit(rig):
         x = d.cross(thumb).normalized()
         basis = Matrix((x, d, x.cross(d))).transposed()
         knuckle = Vector((0.176, -0.531, 0.563) if left else (-0.088, -0.500, 0.704))
+        if not left:
+            knuckle += Vector(cut)
         wrist = knuckle - basis @ (
             hand.matrix.to_3x3().inverted() @ (bones["middle_01_" + s].head - hand.head)
         )

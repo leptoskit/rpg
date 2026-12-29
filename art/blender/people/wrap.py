@@ -15,29 +15,22 @@ def cotton(out):
     y, x = np.mgrid[:n, :n]
     s = x / n + 0.0017 * np.sin(y / 65) + rng.normal(0, 0.00065, x.shape)
     # Two salvaged strips meet at a slightly raised, pale running stitch.
+    # The few pale picks are broken, irregular yarns in a 115 mm strip.
+    # No solid bands. The colour comes from the dyed warp.
     stripe = np.zeros_like(s)
     for centre, width, strength in [
-        (0.05, 0.008, 0.45),
-        (0.09, 0.003, 0.62),
-        (0.20, 0.043, 0.25),
-        (0.246, 0.004, 0.7),
-        (0.78, 0.006, 0.57),
-        (0.797, 0.005, 0.48),
-        (0.9, 0.018, 0.22),
-        (0.981, 0.006, 0.85),
+        (0.038, 0.0022, 0.38),
+        (0.081, 0.0016, 0.3),
+        (0.318, 0.0031, 0.54),
+        (0.644, 0.0022, 0.41),
+        (0.961, 0.0032, 0.46),
     ]:
-        stripe += np.exp(-(((s - centre) / width) ** 4)) * strength
-    stripe += (
-        0.11
-        * np.exp(-(((y - 222 + np.sin(x * 0.11)) / 2) ** 2))
-        * (np.sin(x * 0.12) > 0.07)
-    )
-    # Indigo checks cross the stripes at a lower contrast than the warp.
-    weft = (y + 0.83 * np.sin(x / 71)) / n
-    stripe += 0.36 * np.exp(-(((weft - 0.25) / 0.013) ** 4)) + 0.14 * np.exp(
-        -(((weft - 0.284) / 0.005) ** 4)
-    )
-    stripe += 0.112 * (weft > 0.72)
+        shift = 0.0018 * np.sin(y / 22 + centre * 17)
+        broken = 0.36 + 0.64 * (np.sin(y * 0.47 + centre * 100) > -0.27)
+        stripe += strength * broken * np.exp(-(((s - centre + shift) / width) ** 4))
+    for centre in [0.115, 0.435, 0.907]:
+        pick = (y + 1.25 * np.sin(x / 34 + centre * 8)) / n
+        stripe += 0.22 * np.exp(-(((pick - centre) / 0.003) ** 4)) * (x % 17 < 11)
     grain = (
         1
         + 0.18 * rng.normal(size=s.shape)
@@ -47,9 +40,9 @@ def cotton(out):
         + 0.05 * rng.normal(size=(n, 1))
     )
     rgb = (
-        np.array([0.094, 0.164, 0.307]) + stripe[:, :, None] * [0.252, 0.257, 0.217]
+        np.array([0.24, 0.277, 0.342]) + stripe[:, :, None] * [0.348, 0.312, 0.237]
     ) * grain[:, :, None]
-    rgb[(abs(s - 0.982) < 0.005) & (y % 19 < 10)] = [0.615, 0.494, 0.371]
+    rgb[(abs(s - 0.982) < 0.0025) & (y % 19 < 10)] = [0.405, 0.398, 0.373]
     tex = bpy.data.images.new("Indigo strips", n, n, alpha=False)
     tex.pixels.foreach_set(
         np.dstack((np.maximum(rgb, 0), np.ones_like(x))).astype("f").ravel()
@@ -159,6 +152,14 @@ def standing(m):
     x += depth_fold * np.sin(angle)
     y -= depth_fold * front
     z += gather * 0.019 * np.cos(line * 71)
+    # Slack gathers into wandering folds below a firmly held waistband.
+    # Start these in the pattern so gravity and self contact shape them.
+    pleat = 13 * angle + 0.67 * np.cos(4 * angle + v) + 1.6 * v
+    fullness = smooth(0.0, 0.19, v) * (0.62 + 0.38 * smooth(1, 0.27, v))
+    tuck = fullness * (0.020 * np.sin(pleat) + 0.009 * np.sin(7 * angle - 3 * v))
+    x += tuck * np.sin(angle)
+    y -= tuck * front
+    z -= v**3 * (0.039 + 0.025 * np.sin(5 * angle + 1.3) + 0.014 * np.cos(3 * angle))
     # Fold the first 35 mm back on itself. The outer lip stands proud.
     x[:2] += 0.009 * np.sin(angle[:2])
     y[:2] -= 0.009 * front[:2]
@@ -168,7 +169,7 @@ def standing(m):
     o.shape_key_add(name="Basis")
     rest = o.shape_key_add(name="Flat cotton", from_mix=False)
     rest.value = 0.0
-    flat = np.stack((1.58 * u, np.zeros_like(u), -0.72 * v), 2)
+    flat = np.stack((1.69 * u, np.zeros_like(u), -0.769 * v), 2)
     rest.data.foreach_set("co", flat.astype("f").ravel())
     return o
 
@@ -179,9 +180,9 @@ def skirt(m, sit):
     v, u = np.mgrid[0:1:39j, 0:1:85j]
     a = (u - 0.5) * 2 * np.pi
     fold = (
-        0.012 * np.sin(15 * a + 2 * v)
-        + 0.007 * np.sin(29 * a - 2 * v)
-        + 0.005 * np.sin(9 * a + 5 * v)
+        0.019 * np.sin(15 * a + 2 * v)
+        + 0.009 * np.sin(29 * a - 2 * v)
+        + 0.009 * np.sin(9 * a + 5 * v)
     ) * (0.4 + 0.6 * v)
     # A ring turns over the knees, then falls in front of the shins.
     t = [0, 0.09, 0.22, 0.40, 0.53, 0.62, 0.74, 0.9, 1]
@@ -223,6 +224,67 @@ def skirt(m, sit):
     z += front * 0.016 * np.sin(21 * v + 11 * a) * smooth(0.3, 0.8, v)
     x += 0.014 * np.sin(15 * v + 2 * a) * smooth(0.4, 0.88, v)
     return panel("Lap wrap", np.stack((x, y, z), 2), np.stack((u * 14, 8 * v), 2), m)
+
+
+def fold_map(skirt, sash, sitting):
+    """Keep short folds from the simulated grid when simplifying the lap."""
+    me = skirt.data
+    # Rebuild the draped grid by pattern coordinates. The two sides of
+    # the seated seam share vertices but have different UVs.
+    w, h = 85, 39
+    uv = np.empty((len(me.loops), 2), dtype="f")
+    me.uv_layers[0].data.foreach_get("uv", uv.ravel())
+    xy = np.rint(uv * [(w - 1) / 14, (h - 1) / (8 if sitting else 7)]).astype(int)
+    x, y = xy.T
+    grid = np.zeros((h, w, 3))
+    grid[y, x] = [me.vertices[loop.vertex_index].co[:] for loop in me.loops]
+    assert np.count_nonzero(grid[:, :, 2]) == w * h
+    # Compare the fine normal to a broader patch of the same drape.
+    # Use the coarse tangent frame, with the bitangent along the weft.
+    coarse = grid.copy()
+    for _ in range(5):
+        coarse[:, 1:-1] = (coarse[:, :-2] + 2 * coarse[:, 1:-1] + coarse[:, 2:]) / 4
+        coarse[1:-1] = (coarse[:-2] + 2 * coarse[1:-1] + coarse[2:]) / 4
+    dv, du = np.gradient(coarse, axis=(0, 1))
+    normal = norm(np.cross(dv, du))
+    tangent = norm(du)
+    bitangent = np.cross(tangent, normal)
+    v, u = np.gradient(grid, axis=(0, 1))
+    detail = norm(np.cross(v, u))
+    xyz = np.stack([(detail * axis).sum(2) for axis in (tangent, bitangent, normal)], 2)
+    xyz[:, :, 2] = np.maximum(xyz[:, :, 2], 0.45)
+    rgb = norm(xyz) * 0.5 + 0.5
+    # Reserve a neutral patch at the top for the shoulder. Both lengths
+    # keep their original repeating cotton UVs and use the same material.
+    extra = np.full((5, w, 3), [0.5, 0.5, 1.0])
+    rgb = np.concatenate([rgb, extra])
+    h = len(rgb)
+    image = bpy.data.images.new("Cotton folds", w, h, alpha=False, is_data=True)
+    image.pixels.foreach_set(np.dstack((rgb, np.ones((h, w)))).astype("f").ravel())
+    image.pack()
+    layer = me.uv_layers.new(name="Drape")
+    layer.data.foreach_set("uv", ((xy + 0.5) / [w, h]).astype("f").ravel())
+    me.uv_layers.active_index = 0
+    mat = me.materials[0].copy()
+    mat.name = "Gathered cotton"
+    sash.data.materials[0] = mat
+    flat = sash.data.uv_layers.new(name="Drape")
+    flat.data.foreach_set(
+        "uv", np.tile([0.5, (h - 2.5) / h], len(flat.data)).astype("f")
+    )
+    sash.data.uv_layers.active_index = 0
+    me.materials[0] = mat
+    tree = mat.node_tree
+    coords = tree.nodes.new("ShaderNodeUVMap")
+    coords.uv_map = layer.name
+    tex = tree.nodes.new("ShaderNodeTexImage")
+    tex.image = image
+    bump = tree.nodes.new("ShaderNodeNormalMap")
+    bump.uv_map = layer.name
+    bump.inputs["Strength"].default_value = 0.86
+    tree.links.new(coords.outputs[0], tex.inputs["Vector"])
+    tree.links.new(tex.outputs["Color"], bump.inputs["Color"])
+    tree.links.new(bump.outputs[0], tree.nodes["Principled BSDF"].inputs["Normal"])
 
 
 def paddle(out):
@@ -299,7 +361,28 @@ def knife():
         yield panel("Shaving", np.stack((x, y, z), 2), np.stack((t, a), 2), m)
 
 
-def settle(sc, arm, o, skirt, sash, offset, joints, indices, weights, sitting):
+def clear_calves(p):
+    """Set the side folds outside the swept width of both lower legs."""
+    x, y, z = p.T
+    shin = smooth(0.59, 0.32, z)
+    d = abs(y - (0.032 + 0.031 * shin))
+    edge = (0.219 + 0.018 * shin) * smooth(0.133, 0.052, d)
+    limit = smooth(0.72, 0.57, z) * smooth(0.054, 0.139, abs(x))
+    p[:, 0] += (
+        limit * np.sign(x) * 0.5 * (edge - abs(x) + np.hypot(edge - abs(x), 0.017))
+    )
+    # Let the front fold fall forward of the advancing knee.
+    lead = smooth(-0.006, -0.053, y) * smooth(-0.16, -0.082, y)
+    p[:, 1] -= 0.040 * lead * smooth(0.77, 0.58, z) * smooth(0.29, 0.45, z)
+    # Pull the gathered fabric closer at the hips. Preserve the bottom
+    # width where the legs need separate clearance.
+    waist = smooth(0.60, 0.77, z)
+    p[:, 0] -= 0.76 * waist * np.sign(x) * np.maximum(abs(x) - 0.189, 0)
+    heel = smooth(0.083, 0.148, y) * smooth(0.69, 0.5, z)
+    p[:, 1] += 0.023 * heel * smooth(0.11, 0.178, abs(x))
+
+
+def settle(sc, arm, o, skirt, sash, offset, joints, indices, weights, sitting, profile):
     """Run the cotton against the full posed thighs before removing any hidden skin."""
     import time
 
@@ -330,6 +413,7 @@ def settle(sc, arm, o, skirt, sash, offset, joints, indices, weights, sitting):
             joints,
             indices,
             weights,
+            profile,
         ),
     )
     bpy.context.view_layer.objects.active = collision
@@ -367,6 +451,13 @@ def settle(sc, arm, o, skirt, sash, offset, joints, indices, weights, sitting):
     pin = skirt.vertex_groups.new(name="Tucked at waist")
     pin.add(list(range(85 * 2)), 1.0, "REPLACE")
     pin.add(list(range(85 * 2, 85 * 4)), 0.68, "REPLACE")
+    if not sitting:
+        for row in range(4, 13):
+            pin.add(
+                list(range(row * 85, (row + 1) * 85)),
+                0.54 * ((13 - row) / 9) ** 2,
+                "REPLACE",
+            )
     if sitting:
         bm = bmesh.new()
         bm.from_mesh(skirt.data)
@@ -378,7 +469,7 @@ def settle(sc, arm, o, skirt, sash, offset, joints, indices, weights, sitting):
         sim.settings.rest_shape_key = skirt.data.shape_keys.key_blocks["Flat cotton"]
     sim.settings.quality = 5
     sim.settings.mass = 0.23
-    sim.settings.bending_stiffness = 0.42
+    sim.settings.bending_stiffness = 0.18
     sim.settings.tension_stiffness = 24
     sim.settings.compression_stiffness = 15
     sim.settings.shear_stiffness = 9
@@ -414,6 +505,19 @@ def settle(sc, arm, o, skirt, sash, offset, joints, indices, weights, sitting):
         ease = 0.043 * smooth(0.039, 0.121, y) * smooth(0.682, 0.497, z)
         p[:, 1] += ease
         p[:, 0] += 0.38 * ease * np.tanh(x / 0.12)
+        # A bias-cut point hangs between the shins. Keep the deep
+        # folds clear of the leading knee as the support leg changes.
+        u = np.tile(np.linspace(0, 1, 85), 39)
+        v = np.repeat(np.linspace(0, 1, 39), 85)
+        angle = -0.57 + u * 7.56
+        phase = 13 * angle + 0.67 * np.cos(4 * angle + v) + 1.6 * v
+        arc = smooth(0.08, 0.34, v) * (
+            0.020 * np.sin(phase) + 0.008 * np.cos(7 * angle - 3 * v)
+        )
+        p[:, 0] += np.sin(angle) * arc
+        p[:, 1] -= np.cos(angle) * arc
+        p[:, 2] -= v**4 * (0.031 * np.sin(4 * angle + 0.5) + 0.028 * np.cos(angle) ** 8)
+        clear_calves(p)
         skirt.data.vertices.foreach_set("co", p.astype("f").ravel())
         skirt.data.update()
     bpy.context.view_layer.objects.active = sash
@@ -438,14 +542,14 @@ def clearance(o, body, sitting):
     bpy.ops.object.modifier_apply(modifier=fair.name)
     reduce(o, 8100 if sitting else 5900)
     for vertex in o.data.vertices:
-        hit, n, _, _dist = tree.find_nearest(vertex.co, 0.066)
+        hit, n, _, _dist = tree.find_nearest(vertex.co, 0.066 if sitting else 0.11)
         if hit is None:
             continue
         distance = (vertex.co - hit).dot(n)
         if distance < 0.006:
             vertex.co = hit + n * 0.006
         elif not sitting:
-            pull = 0.92 * smooth(1.43, 1.32, vertex.co.z)
+            pull = 0.98 * smooth(1.43, 1.32, vertex.co.z)
             vertex.co = vertex.co.lerp(hit + n * 0.007, pull)
         elif 0.68 < vertex.co.z < 0.98:
             # Let the free edge fall against the upper arm.
@@ -518,13 +622,13 @@ def swing(skirt, strides):
         * fall[:, None]
     )
     flare = (
-        np.column_stack((0.036 * bias, -0.048 * forward, 0.033 * forward**2))
+        np.column_stack((0.027 * bias, -0.036 * forward, 0.02475 * forward**2))
         * fall[:, None]
     )
     # A trailing calf pushes on the rear half even before the two feet
     # are furthest apart. Leave room for the roll from heel onto toe.
     back = smooth(0.02, 0.126, y) * smooth(0.57, 0.35, z)
-    flare[:, 1] += 0.066 * back
+    flare[:, 1] += 0.0495 * back
     for name, change in [("Lead left", drift), ("Lead right", -drift), ("Bell", flare)]:
         block = skirt.shape_key_add(name=name, from_mix=False)
         block.value = 0.0
@@ -532,7 +636,7 @@ def swing(skirt, strides):
     values = []
     lag = speed = bell = 0.0
     for stride in strides:
-        speed = 0.73 * speed + 0.11 * (stride - lag)
+        speed = 0.77 * speed + 0.08 * (stride - lag)
         lag += speed
         bell = 0.79 * bell + 0.21 * abs(stride)
         offset = np.clip(lag - stride, -1, 1)
@@ -540,3 +644,75 @@ def swing(skirt, strides):
             [max(0, offset), max(0, -offset), min(1, 0.56 * abs(stride) + 0.44 * bell)]
         )
     return values
+
+
+def outfit(
+    sc, arm, walk, o, offset, joints, indices, weights, out, level, sitting, profile
+):
+    """Fit the two lengths of cloth and the carver's tools to the working pose."""
+    import rig
+    from game import reduce
+
+    cloth = cotton(out)
+    sash = drape(o, cloth, sitting)
+    lower = skirt(cloth, sitting)
+    objects = [sash, lower]
+    hem_motion = None
+
+    def shoulder(v):
+        x, _, z = v.co
+        a = smooth(1.11, 1.29, z)
+        b = smooth(1.32, 1.46, z) * smooth(0.07, 0.2, x)
+        return {"spine_01": 1 - a, "spine_03": a - b, "clavicle_l": b}
+
+    rig.attach(sash, arm, (shoulder(v) for v in sash.data.vertices))
+    if sitting:
+        rig.sit(arm)
+    settle(sc, arm, o, lower, sash, offset, joints, indices, weights, sitting, profile)
+    if level:
+        fold_map(lower, sash, sitting)
+        reduce(sash, [0, 1400 if sitting else 1700, 635, 204][level])
+        reduce(lower, [0, 1750, 690, 232][level])
+    else:
+        finish(sash, False)
+        finish(lower, True)
+    if sitting:
+        board = paddle(out)
+        if level:
+            reduce(board, [0, 448, 178, 66][level])
+        objects.append(board)
+        hand = arm.pose.bones["hand_r"]
+        to_rest = hand.bone.matrix_local @ hand.matrix.inverted()
+        for tool in knife():
+            if level and tool.name.startswith("Shaving"):
+                continue
+            if level:
+                reduce(tool, [0, 76, 32, 14][level])
+            if tool.name in {"Handle", "Knife"}:
+                tool.data.transform(to_rest)
+                rig.attach(tool, arm, "hand_r")
+            objects.append(tool)
+    else:
+        sash.vertex_groups.clear()
+        rig.attach(sash, arm, (shoulder(v) for v in sash.data.vertices))
+
+        def hem(v):
+            x, _y, z = v.co
+            a = smooth(1.01, 0.66, z) * 0.975
+            calf = smooth(0.61, 0.30, z) * 0.81
+            b = smooth(-0.155, 0.155, x)
+            return {
+                "pelvis": 1 - a,
+                "thigh_l": a * b * (1 - calf),
+                "thigh_r": a * (1 - b) * (1 - calf),
+                "calf_l": a * b * calf,
+                "calf_r": a * (1 - b) * calf,
+            }
+
+        rig.attach(lower, arm, (hem(v) for v in lower.data.vertices))
+        hem_motion = swing(lower, walk["strides"])
+    from game import join_parts
+
+    objects.remove(sash)
+    join_parts(lower, [sash])
+    return objects, hem_motion

@@ -35,7 +35,20 @@ SMILE = paired(
 )
 POSES = {
     "neutral": {},
-    "smile": {**SMILE, "jawOpen": 0.082, **paired(eyeLookDown=0.38, eyeBlink=0.32)},
+    "smile": {
+        **SMILE,
+        "jawOpen": 0.054,
+        **paired(
+            mouthSmile=(0.76, 0.71),
+            mouthUpperUp=(0.20, 0.18),
+            eyeLookDown=0.08,
+            eyeBlink=0.02,
+            eyeSquint=0.12,
+            eyeWide=0.20,
+            cheekSquint=(0.49, 0.45),
+            cheekRaiser=0.20,
+        ),
+    },
     "laugh": {
         **SMILE,
         "jawOpen": 0.42,
@@ -50,26 +63,29 @@ POSES = {
         ),
     },
     "surprise": {
-        "jawOpen": 0.5,
-        "mouthFunnel": 0.27,
-        **paired(eyeWide=0.95, browInnerUp=0.9, browOuterUp=0.85),
+        "jawOpen": 0.078,
+        "mouthFunnel": 0.045,
+        **paired(eyeWide=0.31, browInnerUp=0.86, browOuterUp=0.69),
     },
     "anger": {
         **paired(
-            browDown=0.72,
-            eyeSquint=0.42,
-            noseSneer=(0.45, 0.34),
-            mouthPress=0.62,
-            mouthFrown=0.33,
+            browDown=(0.96, 0.9),
+            eyeSquint=0.22,
+            eyeWide=0.27,
+            noseSneer=(0.35, 0.29),
+            mouthPress=0.89,
+            mouthFrown=0.16,
         )
     },
     "grief": {
-        "mouthShrugLower": 0.46,
+        "mouthShrugLower": 0.31,
         **paired(
-            browInnerUp=(0.94, 0.86),
-            browDown=0.31,
-            eyeBlink=0.44,
-            mouthFrown=0.9,
+            browInnerUp=(1.0, 0.97),
+            browDown=0.045,
+            eyeBlink=0.055,
+            eyeWide=0.10,
+            cheekRaiser=0.135,
+            mouthFrown=(0.57, 0.66),
         ),
     },
 }
@@ -138,6 +154,28 @@ def displacement(name, H, R, rest):
                 * rest[counter]
                 * (0.42 if counter == "mouthPress" else 1)
             )
+    if key in ("browDown", "browInnerUp"):
+        # Draw a short crease on either side of the glabella on compression.
+        # Lift only the medial brow on a worried face. Use eye spacing for scale.
+        landmarks = H[face.L]
+        span = np.linalg.norm(landmarks[42] - landmarks[39])
+        side = 1 if name.endswith("_L") else -1
+        x, y, z = ((H[:11248] - landmarks[27]) / span).T
+        u = side * x
+        inner = np.exp(
+            -(((u - 0.41) / 0.38) ** 2) - ((z - 0.48) / 0.43) ** 2 - (y / 0.64) ** 2
+        )
+        if key == "browDown":
+            v[:11248, 0] -= side * 0.062 * span * inner
+            v[:11248, 2] -= 0.035 * span * inner
+            fold = np.exp(
+                -(((u - 0.083 - 0.061 * z) / 0.061) ** 2)
+                - ((z - 0.54) / 0.46) ** 2
+                - (y / 0.48) ** 2
+            )
+            v[:11248, 1] += 0.035 * span * fold
+        else:
+            v[:11248, 2] += 0.109 * span * inner
     if key == "mouthSmile":
         side = 1 if name.endswith("_L") else -1
         v[:11248] += smile_relief(H, side)

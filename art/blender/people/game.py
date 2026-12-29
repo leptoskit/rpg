@@ -10,7 +10,6 @@ import bake
 import bases
 import bmesh
 import bpy
-import dad
 import expression
 import face
 import model
@@ -18,10 +17,12 @@ import numpy as np
 import occlusion
 import rig
 import studio
-import wrap
+import vertex_cache
 from mathutils.kdtree import KDTree
 from sculpt import smooth
 from strands import norm
+
+BUDGETS = (80000, 25000, 8000, 2500)
 
 
 def triangles(o):
@@ -36,8 +37,23 @@ def reduce(o, count):
     bpy.context.view_layer.objects.active = o
     mod = o.modifiers.new("Budget", "DECIMATE")
     mod.ratio = count / before
+    if o.name == "Skin":
+        # A collapsed atlas boundary interpolates across empty texels.
+        # Preserve the bridge when shrinking the head.
+        group = o.vertex_groups.new(name="Atlas borders")
+        ids = bake.source_indices(o.data)
+        protected = set()
+        for poly in o.data.polygons:
+            if len({ids[i] < 14062 for i in poly.vertices}) > 1:
+                protected.update(poly.vertices)
+        group.add(sorted(protected), 1.0, "REPLACE")
+        mod.vertex_group = group.name
+        mod.invert_vertex_group = True
+        mod.vertex_group_factor = 10
     mod.use_collapse_triangulate = True
     bpy.ops.object.modifier_apply(modifier=mod.name)
+    if o.name == "Skin":
+        o.vertex_groups.remove(o.vertex_groups["Atlas borders"])
 
 
 def index(points):
@@ -52,9 +68,14 @@ def keys(o, deltas, source):
     base = np.array([v.co for v in o.data.vertices])
     o.shape_key_add(name="Basis")
     for name, delta in deltas.items():
+        # Eye bones steer the globes. Only the lids follow the gaze.
+        if o.data.name != "Face" and name.startswith("eyeLook"):
+            continue
+        if o.data.name in {"Gums and tongue", "Teeth"} and name.startswith("eye"):
+            continue
         displacement = delta[source] * (source >= 0)[:, None]
         displacement[np.linalg.norm(displacement, axis=1) < 0.00006] = 0
-        if o.name != "Skin" and not np.any(displacement):
+        if not np.any(displacement):
             continue
         coords = base + displacement
         block = o.shape_key_add(name=name, from_mix=False)
@@ -92,6 +113,53 @@ def split_face(o, ids):
     return body, source
 
 
+def split_groom(groom, H, delta):
+    """Keep the crown rigid and give each facial fibre one moving root."""
+    roots = np.empty((len(groom.data.vertices), 3), dtype="f")
+    groom.data.attributes["HairRoot"].data.foreach_get("vector", roots.ravel())
+    moving = np.any(roots != 0, axis=1)
+    # Store the *split* normals, not the geometric vertex normals. The
+    # latter point out of the cards instead of out of the skin below.
+    normals = np.empty((len(groom.data.loops), 3), dtype="f")
+    groom.data.corner_normals.foreach_get("vector", normals.ravel())
+    facial = groom.copy()
+    facial.data = groom.data.copy()
+    bpy.context.collection.objects.link(facial)
+    facial.name = facial.data.name = "Whiskers"
+    for item in (facial, groom):
+        original = item.data.attributes.new("Original loop", "INT", "CORNER")
+        original.data.foreach_set("value", np.arange(len(normals), dtype=np.int32))
+        bm = bmesh.new()
+        bm.from_mesh(item.data)
+        discard = [v for v in bm.verts if moving[v.index] == (item == groom)]
+        bmesh.ops.delete(bm, geom=discard, context="VERTS")
+        bm.to_mesh(item.data)
+        bm.free()
+        attr = item.data.attributes["Original loop"]
+        ids = np.empty(len(attr.data), dtype=np.int32)
+        attr.data.foreach_get("value", ids)
+        item.data.attributes.remove(attr)
+        # Re-encode from the original directions. Feeding the compressed
+        # loop normals back into Blender loses precision on narrow cards.
+        direction = item.data.attributes["FibreNormal"]
+        item.data.normals_split_custom_set_from_vertices(
+            [v.vector[:] for v in direction.data]
+        )
+        item.data.attributes.remove(direction)
+        check = np.empty((len(ids), 3), dtype="f")
+        item.data.corner_normals.foreach_get("vector", check.ravel())
+        error = np.max(np.linalg.norm(check - normals[ids], axis=1))
+        print(item.name, "maximum fibre normal change", error)
+        if error > 0.001:
+            raise ValueError("Lost the groom's split normals")
+    tree = index(H[:11248])
+    source = np.array(
+        [tree.find(v.vector)[1] for v in facial.data.attributes["HairRoot"].data]
+    )
+    keys(facial, delta, source)
+    return facial
+
+
 def iris_texture():
     """Radial stroma, dark limbus and pupil on a single shared disc."""
     y, x = (np.mgrid[:512, :512] + 0.5) / 256 - 1
@@ -114,14 +182,32 @@ def iris_texture():
     colour *= 1 - 0.59 * smooth(0.75, 0.88, r[:, :, None])
     pupil = smooth(0.323, 0.34, r[:, :, None])
     colour = colour * pupil + (1 - pupil) * [0.012, 0.008, 0.005]
+    # The eye white has its own UV island in a corner of the same texture.
+    colour[r > 1] = np.array([0.165, 0.115, 0.075]) ** (1 / 2.2)
     image = bpy.data.images.new("Umber fibres", 512, 512, alpha=False)
     image.pixels.foreach_set(np.dstack((colour, np.ones_like(r))).astype("f").ravel())
     image.pack()
     return image
 
 
-def eyes(H, level):
+def eyes(H, level, profile):
     image = iris_texture()
+    disc = studio.simple("Iris beneath cornea", (1, 1, 1), 0.064)
+    tree = disc.node_tree
+    tex = tree.nodes.new("ShaderNodeTexImage")
+    tex.image = image
+    shader = tree.nodes["Principled BSDF"]
+    tree.links.new(tex.outputs["Color"], shader.inputs["Base Color"])
+    y, x = (np.mgrid[:64, :64] + 0.5) / 32 - 1
+    gloss = np.where(np.hypot(x, y) > 1, 0.21, 0.064)
+    rough = bpy.data.images.new("Eye roughness", 64, 64, alpha=False, is_data=True)
+    rough.pixels.foreach_set(
+        np.dstack((gloss, gloss, gloss, np.ones_like(gloss))).astype("f").ravel()
+    )
+    rough.pack()
+    tex = tree.nodes.new("ShaderNodeTexImage")
+    tex.image = rough
+    tree.links.new(tex.outputs[0], shader.inputs["Roughness"])
     for side, start in [("l", 21451), ("r", 23021)]:
         p = H[start : start + 770]
         A = np.c_[2 * p, np.ones(len(p))]
@@ -144,11 +230,14 @@ def eyes(H, level):
             2.65,
             3.14,
         ]
-        n = 26 if level == 0 else 16
+        if level > 1:
+            u = np.array([0.0001, 0.373, 0.71, 1.42, 2.4])
+        n = (26, 16, 12, 6)[level]
         th, a = np.meshgrid(u, np.arange(n) * np.pi * 2 / n, indexing="ij")
         r = radius * np.sin(th)
         # Aim both optical axes at one point just above the horizon.
-        gaze = norm(np.array([[0.0, -1.28, c[2] + 0.038]]) - c)[0]
+        gx, gy, lift = profile.GAZE
+        gaze = norm(np.array([[gx, gy, c[2] + lift]]) - c)[0]
         right = norm(np.cross(gaze, [0, 0, -1]))
         up = np.cross(gaze, right)
         depth = radius * np.cos(th) + 0.00082 * np.exp(-((th / 0.41) ** 2))
@@ -169,45 +258,38 @@ def eyes(H, level):
         # The white takes its shadow from the actual upper and lower
         # lid, expressed as a fraction of the opening rather than millimetres.
         lids = H[face.L][42:48] if side == "l" else H[face.L][36:42]
-        x, _, z = verts.reshape(-1, 3).T
-        top = lids[:4]
-        bottom = lids[[0, 5, 4, 3]]
-        high = np.interp(x, top[:, 0], top[:, 2])
-        low = np.interp(x, bottom[:, 0], bottom[:, 2])
-        shadow = smooth(0.57, 0.06, (high - z) / np.maximum(high - low, 0.001))
+        from eyes import lid_shadow
+
+        x = verts[:, :, 0].ravel()
+        shadow = lid_shadow(verts.reshape(-1, 3), lids)
         corners = smooth(0.006, 0.013, abs(x - c[0]))
         sclera = smooth(0.33, 0.51, th.ravel())
         stain = 1 - corners[:, None] * np.array([0.16, 0.39, 0.51])
         falloff = 1 - 0.72 * shadow[:, None]
-        color = 1 + (falloff * stain - 1) * sclera[:, None]
+        color = 1 + (profile.SCLERA * falloff * stain - 1) * sclera[:, None]
         rgba = np.column_stack((color, np.ones(th.size)))
         o.data.color_attributes.new(
             name="Sclera", type="FLOAT_COLOR", domain="POINT"
         ).data.foreach_set("color", rgba.astype("f").ravel())
-        disc = studio.simple("Iris beneath cornea", (1, 1, 1), 0.105)
-        tree = disc.node_tree
-        tex = tree.nodes.new("ShaderNodeTexImage")
-        tex.image = image
-        tree.links.new(
-            tex.outputs["Color"], tree.nodes["Principled BSDF"].inputs["Base Color"]
-        )
         o.data.materials.append(disc)
-        o.data.materials.append(
-            studio.simple("Warm sclera", (0.165, 0.115, 0.075), 0.21)
-        )
-        for poly in o.data.polygons:
-            poly.material_index = int(poly.index // n >= 5)
+        rim = 1 if level > 1 else 5
         uv = (
             np.stack((np.cos(a), np.sin(a)), 2)
-            * (0.46 * r[:, :, None] / (radius * np.sin(u[5])))
+            * (0.46 * r[:, :, None] / (radius * np.sin(u[rim])))
             + 0.5
         )
         indices = np.empty(len(o.data.loops), np.int32)
         o.data.loops.foreach_get("vertex_index", indices)
+        coords = uv.reshape(-1, 2)[indices]
+        coords[4 * n * rim :] = (0.055, 0.055)
         o.data.uv_layers.new(name="Cornea").data.foreach_set(
-            "uv", uv.reshape(-1, 2)[indices].astype("f").ravel()
+            "uv", coords.astype("f").ravel()
         )
-        occlusion.visibility(o.data, 1 - 0.89 * shadow)
+        occlusion.visibility(
+            o.data,
+            1 - 0.89 * shadow * smooth(0.374, 0.49, th.ravel()),
+            materials=[disc] if side == "l" else [],
+        )
         yield o, side
 
 
@@ -219,20 +301,23 @@ def oral_parts(o, H, f, profile, level):
     parts = expression.mouth(H, f, profile)
     for obj, tint, budget in zip(
         parts,
-        [(0.095, 0.023, 0.017), (0.41, 0.314, 0.212)],
+        [(0.095, 0.023, 0.017), profile.ENAMEL],
         [(2250, 650), (4800, 1700)],
     ):
         obj.data.materials[0] = studio.simple(obj.name, tint, 0.28)
         reduce(obj, budget[level])
+    parts[1]["start"] = 17039
+    parts[1].name = parts[1].data.name = "Teeth"
     return parts
 
 
-def mouth_shadows(head, parts):
+def mouth_shadows(head, parts, *, pack=False):
     """Bake indirect visibility against the closed mouth, in bind space."""
     from mathutils import Vector
     from mathutils.bvhtree import BVHTree
 
     objects = [head, *parts]
+    skin = head.data.materials[0]
     points, polygons = [], []
     for obj in objects:
         start = len(points)
@@ -248,7 +333,7 @@ def mouth_shadows(head, parts):
         Vector(d)
         for d in np.stack((r * np.cos(phi), r * np.sin(phi), np.sqrt(1 - r * r)), 1)
     ]
-    for obj in objects:
+    for index, obj in enumerate(objects):
         mesh = obj.data
         slot = int(obj == head)
         keep = {
@@ -272,7 +357,21 @@ def mouth_shadows(head, parts):
             round(float(values[list(keep)].mean()), 3),
             flush=True,
         )
-        occlusion.visibility(mesh, values, materials=[mesh.materials[slot]])
+        if not pack:
+            occlusion.visibility(mesh, values, materials=[mesh.materials[slot]])
+            continue
+        # The lining shares a rim with the lip. Set UVs per corner to
+        # preserve both sides of the seam when they use one material.
+        atlas = mesh.uv_layers.get("Atlas") or mesh.uv_layers.new(name="Atlas")
+        u, v = bake.ORAL[index]
+        for poly in mesh.polygons:
+            if poly.material_index != slot:
+                continue
+            for loop in poly.loop_indices:
+                i = mesh.loops[loop].vertex_index
+                atlas.data[loop].uv = (u + (values[i] - 0.5) * 0.016, v)
+        mesh.materials.clear()
+        mesh.materials.append(skin)
 
 
 def serialize_pose(path, arm, sitting, hem_motion):
@@ -296,10 +395,28 @@ def serialize_pose(path, arm, sitting, hem_motion):
     for mesh in doc["meshes"]:
         if "weights" in mesh:
             mesh["weights"] = [0.0] * len(mesh["weights"])
-    for animation in doc.get("animations", []):
-        if not sitting:
-            animation["name"] = "Walk"
-    tail = animate(doc, raw[20 + size :], hem_motion)
+    tail = raw[20 + size :]
+    if hem_motion is not None:
+        doc["animations"][0]["name"] = "Walk"
+    if sitting or hem_motion is not None:
+        tail = animate(doc, tail, hem_motion, arm if sitting else None)
+    if path.stem.endswith("_L3") and not sitting:
+        # Keep the same bind skeleton for interchange. Distant hands
+        # follow the wrist without evaluating thirty moving fingers.
+        for clip in doc["animations"]:
+            clip["channels"] = [
+                c
+                for c in clip["channels"]
+                if not doc["nodes"][c["target"]["node"]]["name"].startswith(
+                    ("thumb_", "index_", "middle_", "ring_", "pinky_")
+                )
+            ]
+            used = [c["sampler"] for c in clip["channels"]]
+            clip["samplers"] = [clip["samplers"][s] for s in used]
+            for i, channel in enumerate(clip["channels"]):
+                channel["sampler"] = i
+    tail, cache = vertex_cache.optimise(doc, tail)
+    print("Cache FIFO32", [row for row in cache if row[1] > 250], flush=True)
     data = json.dumps(doc, separators=(",", ":")).encode()
     data += b" " * (-len(data) % 4)
     packet = (
@@ -312,7 +429,7 @@ def serialize_pose(path, arm, sitting, hem_motion):
     path.write_bytes(packet)
 
 
-def inspect(path, *, expected_clips=None):
+def inspect(path, *, expected_clips):
     raw = path.read_bytes()
     size = struct.unpack_from("<I", raw, 12)[0]
     doc = json.loads(raw[20 : 20 + size])
@@ -341,7 +458,7 @@ def inspect(path, *, expected_clips=None):
         sizes[image["name"]] = struct.unpack_from(">II", raw, start + 16)
     assert all(max(dims) <= 2048 for dims in sizes.values())
     groom = next(m for m in doc["meshes"] if m["name"] == "Coils")
-    assert totals["Coils"] <= 15000
+    assert totals["Coils"] + totals.get("Whiskers", 0) <= 15000
     atlas = set()
     for primitive in groom["primitives"]:
         material = doc["materials"][primitive["material"]]
@@ -361,11 +478,13 @@ def inspect(path, *, expected_clips=None):
     for mesh in doc["meshes"]:
         if mesh["name"] not in {
             "Coils",
+            "Whiskers",
             "Face",
             "Teeth",
             "Gums and tongue",
             "Eye l",
             "Eye r",
+            "Eyes",
         }:
             continue
         for part in mesh["primitives"]:
@@ -373,7 +492,7 @@ def inspect(path, *, expected_clips=None):
             channel = mat["occlusionTexture"]
             uv = channel.get("texCoord", 0)
             assert "TEXCOORD_" + str(uv) in part["attributes"]
-            if mesh["name"] == "Coils" or mesh["name"].startswith("Eye "):
+            if mesh["name"] in {"Coils", "Whiskers"} or mesh["name"].startswith("Eye"):
                 assert uv == 1
             image = doc["textures"][channel["index"]]["source"]
             assert max(sizes[doc["images"][image]["name"]]) <= 1024
@@ -381,6 +500,7 @@ def inspect(path, *, expected_clips=None):
         "sha256": hashlib.sha256(raw).hexdigest(),
         "triangles": sum(totals.values()),
         "primitives": totals,
+        "draws": sum(len(m["primitives"]) for m in doc["meshes"]),
         "bytes": len(raw),
         "shapes": targets,
         "joints": bones,
@@ -408,28 +528,82 @@ def inspect(path, *, expected_clips=None):
         for key in ("meshes", "nodes")
         for item in doc[key]
     )
-    if expected_clips is None:
-        expected_clips = ["Carve"] if "seated" in path.name else ["Walk"]
     assert sorted(result["clips"]) == sorted(expected_clips), result["clips"]
     assert not result["twist_tracks"]
     assert not any(name in {"eye_l", "eye_r", "jaw"} for name, _ in poses)
     # Some shapes (pupil dilation in particular) move just the eyeball.
     # Count the union of *nonzero* deltas, not the labels on the head.
     moving = set()
+    joints = {doc["nodes"][i]["name"] for skin in doc["skins"] for i in skin["joints"]}
     for mesh in doc["meshes"]:
         names = targets.get(mesh["name"], [])
-        if mesh["name"] == "Lap wrap":
-            continue
+        if {"eye_l", "eye_r"} <= joints and mesh["name"] != "Face":
+            assert not any(name.startswith("eyeLook") for name in names), mesh["name"]
+        changed = set()
         for primitive in mesh["primitives"]:
             for name, target in zip(names, primitive.get("targets", []), strict=True):
                 a = acc[target["POSITION"]]
                 if any(a["min"] + a["max"]):
-                    moving.add(name)
-    assert moving == set(targets["Face"])
-    assert len(moving) == (25 if "_L1." in path.name else 57)
-    assert result["triangles"] <= (25000 if "_L1." in path.name else 80000)
+                    changed.add(name)
+        assert changed == set(names), (mesh["name"], set(names) - changed)
+        if mesh["name"] != "Lap wrap":
+            moving.update(changed)
+    level = int(path.stem[-1])
+    assert moving == set(targets.get("Face", [])) | {
+        n for n in moving if n.startswith("PupilDilate")
+    }
+    assert len(moving) == (57, 25, 0, 0)[level]
+    assert result["triangles"] <= BUDGETS[level]
+    # A seated craft scene can also contain a board, tools and shavings.
+    # Report those draws, but budget a walking character by itself.
+    if "Walk" in expected_clips:
+        assert result["draws"] <= (12, 6, 6, 6)[level], result["draws"]
     assert not ("Body" in targets or "Coils" in targets)
     return doc
+
+
+def join_parts(base, others):
+    """Keep the base armature and combine matching materials and morph names."""
+    bpy.ops.object.select_all(action="DESELECT")
+    for obj in [base, *others]:
+        obj.select_set(True)
+    bpy.context.view_layer.objects.active = base
+    bpy.ops.object.join()
+
+
+def trim_hidden(obj, bounds):
+    """Keep a garment-specific overlap at every opening, in the bind pose.
+
+    The limits are the intersection of covered regions over the whole clip
+    set. Disable a cut when adding an untested pose to that set.
+    """
+    if bounds is None:
+        return
+    width, low, high = bounds
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    try:
+        inside = [v for v in bm.verts if abs(v.co.x) < width and low < v.co.z < high]
+        bmesh.ops.delete(bm, geom=inside, context="VERTS")
+        # An orphan outside the garment never intersects its surface.
+        # Every fragment in this band must lead out to an exposed limb.
+        pending = {v for v in bm.verts if low < v.co.z < high}
+        while pending:
+            stack = [pending.pop()]
+            connected = False
+            while stack:
+                for edge in stack.pop().link_edges:
+                    for v in edge.verts:
+                        if v in pending:
+                            pending.remove(v)
+                            stack.append(v)
+                        elif not low < v.co.z < high:
+                            connected = True
+            if not connected:
+                raise ValueError("Detached skin inside the covered band")
+        bm.to_mesh(obj.data)
+    finally:
+        bm.free()
 
 
 def build(
@@ -450,79 +624,41 @@ def build(
     mat,
     nails,
     groom,
+    *,
+    profile,
+    outfit,
+    hem_motion,
+    offset,
 ):
-    level = 1 if args.stage.endswith("1") else 0
+    level = args.level
     sitting = args.stage.startswith("sit")
-    cloth = wrap.cotton(out)
-    sash = wrap.drape(o, cloth, sitting)
-    skirt = wrap.skirt(cloth, sitting)
-    objects = [o, sash, skirt]
-    hem_motion = None
-
-    def shoulder(v):
-        x, _, z = v.co
-        a = smooth(1.11, 1.29, z)
-        b = smooth(1.32, 1.46, z) * smooth(0.07, 0.2, x)
-        return {"spine_01": 1 - a, "spine_03": a - b, "clavicle_l": b}
-
-    rig.attach(sash, arm, (shoulder(v) for v in sash.data.vertices))
-    if sitting:
-        rig.sit(arm)
-    wrap.settle(sc, arm, o, skirt, sash, len(H), joints, indices, weights, sitting)
-    if level:
-        reduce(sash, 1400 if sitting else 1700)
-        reduce(skirt, 1750)
-    else:
-        wrap.finish(sash, False)
-        wrap.finish(skirt, True)
-    if sitting:
-        objects.extend([wrap.paddle(out), *wrap.knife()])
-    else:
-        sash.vertex_groups.clear()
-        rig.attach(sash, arm, (shoulder(v) for v in sash.data.vertices))
-
-        def hem(v):
-            x, _y, z = v.co
-            a = smooth(1.01, 0.66, z) * 0.975
-            calf = smooth(0.61, 0.30, z) * 0.81
-            b = smooth(-0.155, 0.155, x)
-            return {
-                "pelvis": 1 - a,
-                "thigh_l": a * b * (1 - calf),
-                "thigh_r": a * (1 - b) * (1 - calf),
-                "calf_l": a * b * calf,
-                "calf_r": a * (1 - b) * calf,
-            }
-
-        rig.attach(skirt, arm, (hem(v) for v in skirt.data.vertices))
-        hem_motion = wrap.swing(skirt, walk["strides"])
-    bm = bmesh.new()
-    bm.from_mesh(o.data)
-    bmesh.ops.delete(
-        bm,
-        geom=[
-            v
-            for v in bm.verts
-            if abs(v.co.x) < 0.30 and (0.34 if sitting else 0.585) < v.co.z < 0.972
-        ],
-        context="VERTS",
-    )
-    bm.to_mesh(o.data)
-    bm.free()
+    pose = "sit" if sitting else "walk"
+    trim_hidden(o, profile.COVERED.get(pose))
+    objects = [o, *outfit]
     o.data.materials[0] = mat
-    parts = oral_parts(o, H, f, dad, level)
+    if level < 2:
+        parts = oral_parts(o, H, f, profile, level)
+    else:
+        parts = []
+        o.data.materials.append(studio.simple("Mouth", (0.009, 0.002, 0.002), 0.65))
+        for poly, k in zip(o.data.polygons, o.data.attributes["part"].data):
+            poly.material_index = k.value
     objects.append(groom)
     rig.attach(groom, arm, "Head")
-    for eye, side in eyes(H, level):
+    for eye, side in eyes(H, level, profile):
         objects.append(eye)
         rig.attach(eye, arm, "eye_" + side)
-    keratin = studio.simple("Horn", (0.188, 0.078, 0.052), 0.46)
-    edge = studio.simple("Nail edge", (0.059, 0.025, 0.011), 0.64)
-    for nail in nails:
-        nail.data.materials[0] = keratin
-        nail.data.materials.append(edge)
-        for poly in nail.data.polygons:
-            poly.material_index = int(poly.index // 10 == 7)
+    plates = nails if level < 2 else []
+    for nail in plates:
+        nail.data.materials[0] = mat
+        # The 11 columns and 9 rows follow hands.build from cuticle to tip.
+        uv = nail.data.uv_layers.new(name="Atlas")
+        for loop in nail.data.loops:
+            row, col = divmod(loop.vertex_index, 11)
+            uv.data[loop.index].uv = (
+                bake.NAIL[0] + (col - 5) * 0.0015,
+                bake.NAIL[1] + (row - 4) * 0.002,
+            )
         reduce(nail, 76 if not level else 28)
         rig.attach(nail, arm, nail["bone"])
         objects.append(nail)
@@ -554,10 +690,19 @@ def build(
                 )
             )
         ]
-    delta = {key: expression.displacement(key, H, R, rest) for key in names}
+    if level >= 2:
+        names = []
+    if names and hasattr(profile, "shapes"):
+        delta = profile.shapes(H, names, level, out)
+    else:
+        delta = {key: expression.displacement(key, H, R, rest) for key in names}
+    if names:
+        whiskers = split_groom(groom, H, delta)
+        # The copy already carries the same Head weights and armature.
+        objects.append(whiskers)
     for obj in objects:
-        if obj.name.startswith("Eye "):
-            eye_targets(obj, names)
+        if level == 0 and obj.name.startswith("Eye "):
+            pupil_target(obj)
     for obj in parts:
         rig.attach(obj, arm, "Head")
         start = obj["start"]
@@ -567,15 +712,39 @@ def build(
         objects.append(obj)
     original = index([v.co[:] for v in o.data.vertices])
     ids = bake.source_indices(o.data)
-    room = (80000, 25000)[level] - sum(triangles(item) for item in objects[1:])
+    room = BUDGETS[level] - sum(triangles(item) for item in objects[1:])
     print("Skin target", room, "available", triangles(o), flush=True)
     reduce(o, room)
     ids = np.array([ids[original.find(v.co)[1]] for v in o.data.vertices])
-    rig.attach(o, arm, rig.skin_weights(o, ids, len(H), joints, indices, weights))
+    weights_by_vertex = rig.skin_weights(
+        o, ids, offset, joints, indices, weights, profile
+    )
+    if level == 2:
+        for vertex, source_id, mix in zip(o.data.vertices, ids, weights_by_vertex):
+            if source_id < 14062 and "Head" in mix:
+                _, y, z = vertex.co
+                jaw = smooth(L[62, 2], L[57, 2] - 0.012, z) * smooth(
+                    L[8, 1] + 0.088, L[8, 1], y
+                )
+                mix["jaw"] = mix["Head"] * jaw
+                mix["Head"] -= mix["jaw"]
+    rig.attach(o, arm, weights_by_vertex)
     body, source = split_face(o, ids)
     objects.append(body)
-    mouth_shadows(o, parts)
-    keys(o, delta, source)
+    if plates:
+        objects = [item for item in objects if item not in plates]
+        join_parts(body, plates)
+    mouth_shadows(o, parts, pack=level > 0)
+    if names:
+        keys(o, delta, source)
+    if level:
+        left, right = [item for item in objects if item.name.startswith("Eye ")]
+        objects.remove(right)
+        join_parts(left, [right])
+        left.name = left.data.name = "Eyes"
+        if parts:
+            objects = [item for item in objects if item not in parts]
+            join_parts(o, parts)
     for item in sc.objects:
         if item not in objects + [arm]:
             item.hide_render = True
@@ -590,7 +759,11 @@ def build(
     for item in objects + [arm]:
         item.select_set(True)
     bpy.context.view_layer.objects.active = arm
-    path = out / (("dad_seated" if sitting else "dad") + f"_L{level}.glb")
+    out = args.output or out
+    out.mkdir(parents=True, exist_ok=True)
+    name = profile.NAME + ("_seated" if sitting else "")
+    path = out / f"{name}_L{level}.glb"
+    clips = profile.CLIPS[pose]
     # A live scene may hold this path. Publish only the inspected GLB,
     # after restoring the default pose and appending the extra animation.
     with TemporaryDirectory(dir=out) as folder:
@@ -601,7 +774,7 @@ def build(
             export_vertex_color="ACTIVE",
             use_selection=True,
             export_animations=not sitting,
-            export_animation_mode="ACTIVE_ACTIONS",
+            export_animation_mode="ACTIONS" if "Stand" in clips else "ACTIVE_ACTIONS",
             export_current_frame=sitting,
             export_force_sampling=False,
             export_optimize_animation_size=False,
@@ -611,44 +784,29 @@ def build(
             export_def_bones=False,
         )
         serialize_pose(pending, arm, sitting, hem_motion)
-        inspect(pending)
+        if "Walk take" in clips:
+            import travelling
+
+            travelling.add(pending, arm, walk, body, profile.NAME)
+        inspect(pending, expected_clips=clips)
         pending.replace(path)
         pending.with_suffix(".json").replace(path.with_suffix(".json"))
 
 
-def eye_targets(o, names):
-    from mathutils import Matrix
-
-    side = o.name[-1].upper()
+def pupil_target(o):
+    """Only the pupil changes shape. Eye rotation is skeletal."""
     p = np.array([v.co for v in o.data.vertices])
     c = (p.min(0) + p.max(0)) * 0.5
+    d = p - c
+    r = np.linalg.norm(d[:, [0, 2]], axis=1)
+    d[:, [0, 2]] *= 1 + 0.58 * (1 - smooth(0.0019, 0.0048, r[:, None]))
+    d = norm(d) * np.linalg.norm(p - c, axis=1)[:, None]
     o.shape_key_add(name="Basis")
-    for name in names:
-        if not name.endswith("_" + side):
-            continue
-        key = name[:-2]
-        if key == "PupilDilate":
-            d = p - c
-            r = np.linalg.norm(d[:, [0, 2]], axis=1)
-            d[:, [0, 2]] *= 1 + 0.58 * (1 - smooth(0.0019, 0.0048, r[:, None]))
-            d = norm(d) * np.linalg.norm(p - c, axis=1)[:, None]
-        elif key.startswith("eyeLook"):
-            sign = 1 if side == "L" else -1
-            axis, angle = {
-                "eyeLookIn": ("Z", -sign * 0.45),
-                "eyeLookOut": ("Z", sign * 0.45),
-                "eyeLookDown": ("X", 0.42),
-                "eyeLookUp": ("X", -0.43),
-            }[key]
-            d = (p - c) @ np.array(Matrix.Rotation(angle, 3, axis)).T
-        else:
-            continue
-        k = o.shape_key_add(name=name, from_mix=False)
-        k.value = 0
-        k.data.foreach_set("co", (c + d).astype("f").ravel())
+    key = o.shape_key_add(name="PupilDilate_" + o.name[-1].upper(), from_mix=False)
+    key.data.foreach_set("co", (c + d).astype("f").ravel())
 
 
-def animate(doc, tail, hem_motion):
+def animate(doc, tail, hem_motion, seated=None):
     """Append facial animation or hem movement, keeping neutral morph weights zero."""
     data = bytearray(tail[8:])
 
@@ -719,6 +877,46 @@ def animate(doc, tail, hem_motion):
         motion["samplers"].append(
             {"input": timeline, "output": accessor(weights), "interpolation": "LINEAR"}
         )
+    if seated:
+        # The right hand and knife move together along the paddle grain.
+        # Lift the edge on the return. Keep the left grip planted.
+        tracks = {name: [] for name in ("upperarm_r", "lowerarm_r", "hand_r")}
+        for dx, lift in [
+            (0, 0),
+            (0.016, 0),
+            (-0.012, 0.008),
+            (-0.012, 0.008),
+            (-0.012, 0.004),
+            (0.018, 0),
+            (0, 0),
+        ]:
+            rig.sit(seated, (dx, -lift * 0.4, dx * 0.225 + lift))
+            for name, keys in tracks.items():
+                bone = seated.pose.bones[name]
+                q = (bone.parent.matrix.inverted() @ bone.matrix).to_quaternion()
+                if keys and np.dot(keys[-1], [q.x, q.y, q.z, q.w]) < 0:
+                    q.negate()
+                keys.append([q.x, q.y, q.z, q.w])
+        for name, values in tracks.items():
+            node = next(i for i, n in enumerate(doc["nodes"]) if n["name"] == name)
+            output = accessor(values)
+            a = doc["accessors"][output]
+            a.update(
+                type="VEC4",
+                count=len(values),
+                min=np.min(values, axis=0).tolist(),
+                max=np.max(values, axis=0).tolist(),
+            )
+            motion["channels"].append(
+                {
+                    "sampler": len(motion["samplers"]),
+                    "target": {"node": node, "path": "rotation"},
+                }
+            )
+            motion["samplers"].append(
+                {"input": timeline, "output": output, "interpolation": "LINEAR"}
+            )
+        rig.sit(seated)
     doc["animations"] = [motion]
     doc["buffers"][0]["byteLength"] = len(data)
     return struct.pack("<I4s", len(data), b"BIN\0") + data

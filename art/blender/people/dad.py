@@ -165,10 +165,21 @@ PROFILE = {
 }
 
 NAME = "dad"
+# Bind-space half-width and lower/upper limits inside the garment for every clip.
+COVERED = {"walk": (0.30, 0.585, 0.972), "sit": (0.30, 0.34, 0.972)}
+CLIPS = {"walk": ("Walk", "Walk take"), "sit": ("Carve",)}
+ENAMEL = (0.41, 0.314, 0.212)
+NECK = (1.386, 0.096, 1.46, 0.081)
+JOIN_BAND = (1.26, 1.58)
+SOLE = {"l": (0.209, -0.062, 0), "r": (-0.207, -0.062, 0)}
+BAKE_SOURCES = ("../dad", "dad", "work")
+SCLERA = 1.0
+GAZE = (0.0, -1.28, 0.038)
 AGE = 35
 HAIR = "tight_coils"
 BEARD = True
-BROW_WIDTH = 0.595
+BROW_WIDTH = 0.685
+LID_RELIEF = {"crease_height": 6.85, "lid_depth": 0.57}
 # Broad comparison regions in original crop pixels, including the clear skin
 # on both cheeks, mouth and entire chin. Independent of the rendered groom.
 BEARD_REGIONS = {
@@ -307,6 +318,18 @@ def contour(mm):
     y += 1.25 * centre * np.exp(-(((y + 65) / 5) ** 2))
     under = smooth(-82, -99, y) * smooth(-124, -106, y)
     y += 5.4 * under * smooth(12, -28, z) * smooth(-80, -42, z)
+    # Thin the upper lid between the crease and the margin without
+    # moving the rim, the globe or the outline of the face.
+    from face import L
+
+    for first in (36, 42):
+        rim = mm[L[first : first + 4]]
+        distance = y - np.interp(x, rim[:, 0], rim[:, 1])
+        area = smooth(rim[0, 0] - 2, rim[1, 0], x) * smooth(rim[3, 0] + 2, rim[2, 0], x)
+        area *= smooth(0, 3, distance) * smooth(12, 5, distance)
+        area *= smooth(12, 4, abs(z - np.interp(x, rim[:, 0], rim[:, 2])))
+        y -= 1.54 * area
+        z -= 0.93 * area
     # Bring each pupil down into the aperture. Translate the globe as
     # one piece to preserve its radius and the depth of its iris.
     for start, side in [(21451, 1), (23021, -1)]:

@@ -445,7 +445,9 @@ def skin(L, profile, projection=()):
             g.mul(A["fore"], getattr(profile, "FOREHEAD_SPECULAR", -0.24)),
             g.mul(A["nose"], getattr(profile, "NOSE_SPECULAR", 0)),
         ),
-        Subsurface_Weight=g.add(0.64, g.mul(lash, -0.47)),
+        Subsurface_Weight=g.add(
+            0.64, g.mul(lash, getattr(profile, "LASH_SCATTER", 0.17) - 0.64)
+        ),
         Subsurface_Radius=(1.0, 0.34, 0.19),
         Subsurface_Scale=g.add(
             getattr(profile, "SCATTER_DEPTH", 0.0013), g.mul(g.at("ear"), 0.002)

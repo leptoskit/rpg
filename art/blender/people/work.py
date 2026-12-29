@@ -141,5 +141,5 @@ def prepare(sc, o, H, L, joints, out, size):
     )
     growth = coils.groom(surface, L, dad.BEARD, beard_density=coverage)
     coils.undercoat(o, L, growth=growth, beard=dad.BEARD)
-    mat = bake.maps(o, out, size)
+    mat = bake.maps(o, out, size, dad)
     return mat, growth, nails
