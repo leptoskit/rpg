@@ -3,6 +3,7 @@
 import boy_laugh
 import mixed_teeth as TEETH
 import numpy as np
+import skin_detail
 
 EXTRA = [4853, 5312, 8435, 8315, 1398, 8122, 7395, 7486, 6759, 7670, 6943, 7511, 6784]
 START = np.array(
@@ -175,16 +176,18 @@ TURNAROUND = "target_04-boy-turnaround.png"
 LAUGH = "target_04-boy-laughing.png"
 LAUGH_FACE = "516x619+405+0"
 LAUGH_LIPS = "220x173+680+379"
-BROW_DENSITY = 0.33
+BROW_DENSITY = 0.48
 # The two laugh crops share a camera in the original laughing target.
 CAMERAS = {
     "side": (87.69, 0.495, 3.626, 2.039, 1185.3, 379.2),
     "angle": boy_laugh.ANGLE,
+    "shade": boy_laugh.ANGLE,
     "straight": boy_laugh.FRONT,
     "detail": boy_laugh.ANGLE,
 }
 TARGETS = {
     "angle": LAUGH,
+    "shade": LAUGH,
     "detail": LAUGH,
     "straight": "target_04-boy-laughing-front.png",
 }
@@ -226,6 +229,7 @@ def relief(p, d):
 VIEWS = {
     "straight": (97, 29, 930, 1042, -5.5, 588, 551, 4.78),
     "angle": (405, 0, 516, 619, -32, 784, 334, 2.61),
+    "shade": (405, 0, 516, 619, -32, 784, 334, 2.61),
     "detail": (680, 379, 220, 173, -32, 784, 334, 2.61),
     "mouth": (121, 405, 220, 173, -5, 225, 384, 2.11),
     "lid": (113, 331, 108, 108, -5, 225, 384, 2.11),
@@ -249,6 +253,8 @@ def portrait(scan, fitted, faces, clay):
         head = preserve_features(scan, fitted, face.L)
         fair(head, faces)
         TEETH.shape(head)
+        boy_laugh.bite(head, TEETH.BOUNDS[0])
+        head += resting() / 1000
     head += [0, 1.16, 0.085]
     v = model.swap(head)
     skin = [q for q in faces[:11144] if v[q, 2].min() > 1.022]
@@ -295,27 +301,27 @@ def proportions(head):
             [24, 17, 11, 0, 0, -2.3],
             [46, 17, -1, 0, 0, 0],
             [0, 0, 17, 0, 0, -3.7],
-            [0, -16, 30, 0, 0, -7.2],
-            [0, -26, 33, 0, 1, -7.5],
-            [17, -28, 18, -0.8, 1, 0],
-            [0, -34, 20, 0, 0, -1.0],
-            [0, -42, 22, 0, 0, -2.8],
+            [0, -16, 30, 0, 1.3, -8.6],
+            [0, -26, 33, 0, 2.4, -9.1],
+            [17, -28, 18, -2.7, 1.4, -0.85],
+            [0, -34, 20, 0, 0.4, -1.4],
+            [0, -42, 22, 0, 1.5, -4.6],
             [14, 0, 0, 0.5, 0, 1.6],
             [28, 0, 3, 0.5, 0, 2.6],
             [41, 0, -6, 2.3, 0, 2.8],
             [28, 0, -12, 0.5, 0, 3.3],
             # full cheeks, shorter jaw, small chin and throat
-            [35, -27, 5, 1, 0, 5.3],
-            [51, -29, -9, 3, 0, 6.5],
+            [35, -27, 5, 2, 1.3, 7.5],
+            [51, -29, -9, 3.6, 0.8, 7.6],
             [59, -42, -40, 0, 3, 2.4],
-            [40, -48, -3, 1.7, 1, 3.5],
+            [40, -48, -3, 3.6, 1.8, 4.5],
             [21, -52, 10, -0.2, 0, 3],
-            [0, -52, 18, 0, 0.5, -2.2],
+            [0, -52, 18, 0, 1.6, -3.8],
             [0, -55, 0, 0, 0, -2.2],
             [0, -68, 11, 0, 1, -2.9],
             [0, -84, 10, 0, 10, -2.1],
             [24, -82, -4, -2.5, 8, -1.3],
-            [47, -64, -31, -4.7, 5, 0.7],
+            [47, -64, -31, -2.7, 5, 1.4],
             [0, -106, -52, 0, 4, 1.4],
             # The underside of the chin and the turn into the throat
             # are visible in profile. The paired points taper the jaw.
@@ -324,10 +330,11 @@ def proportions(head):
             [0, -84, -48, 0, 9, 0],
             [22, -98, -27, -3, 10, -1],
             [45, -83, -50, -6, 10, 0],
-            [52, -101, -99, -12, 0, 0],
+            [52, -101, -99, -16, 0, 0],
             [0, -84, -144, 0, 0, 19],
             [0, -115, -147, 0, 0, 17],
-            [49, -135, -95, -11, 0, 1],
+            [49, -135, -95, -17, 0, 1],
+            [42, -113, -48, -11, 5, -1],
         ],
         dtype=float,
     )
@@ -461,21 +468,29 @@ def complexion(g, v, landmarks, colour, height, roughness):
         g.step(0.00135, 0.00012, distance),
         g.mul(g.add(*segments), g.step(-0.028, -0.052, y)),
     )
-    skin = g.stretch(colour, 1.17, 1.05, 1.09)
-    skin = g.n("HueSaturation", Color=skin, Saturation=0.91, Value=0.94)
+    # Start from the same complexion as Dad. Keep bounce light in the
+    # lighting setup so the same albedo works on the water at sunset.
+    skin = g.stretch(colour, 1.015, 0.965, 0.98)
+    t_zone = g.add(g.at("fore"), g.at("nose"))
     skin = g.mix(g.mul(0.28, g.at("dark")), skin, (0.047, 0.017, 0.012))
     seam = (landmarks[62, 2] + landmarks[66, 2]) * 0.5
     lower = g.step(seam + 0.0006, seam - 0.0018, z)
     # The lower lip catches a rose reflection. The upper lip is darker
     # than the philtrum. The same broad mask feathers both into the face.
-    lips = g.mix(lower, (0.070, 0.028, 0.0155), (0.061, 0.0196, 0.0195))
+    lips = g.mix(lower, (0.069, 0.027, 0.0165), (0.068, 0.026, 0.0265))
     skin = g.mix(g.mul(g.at("lip"), 0.78), skin, lips)
     colour = g.mix(g.mul(0.70, mark), skin, (0.26, 0.061, 0.037))
     flecks = g.mul(g.step(0.70, 0.83, g.noise(v, 0.0026)), g.at("cheek"))
     colour = g.mix(g.mul(0.47, flecks), colour, (0.32, 0.17, 0.085))
-    height = g.add(g.mul(height, 0.88), g.mul(mark, 0.25), g.mul(flecks, 0.15))
-    roughness = g.add(roughness, 0.026, g.mul(mark, 0.047), g.mul(g.at("lip"), 0.15))
-    return colour, height, roughness
+    height = g.add(height, g.mul(mark, 0.25), g.mul(flecks, 0.15))
+    roughness = g.add(
+        roughness,
+        0.012,
+        g.mul(mark, 0.047),
+        g.mul(g.at("lip"), 0.15),
+        g.mul(t_zone, -0.085),
+    )
+    return skin_detail.pores(g, v, colour, height, roughness)
 
 
 def crown(sc, o, landmarks):
@@ -490,38 +505,75 @@ def crown(sc, o, landmarks):
     eye = landmarks[36:48].mean(0)
     x, y, z = (p - eye).T
     # The front edge rises in the centre, with an irregular temple on each side.
-    edge = 0.082 - 0.022 * (x / 0.058) ** 2 + 0.002 * np.sin(460 * x + 320 * y)
+    edge = (
+        0.081
+        - 0.022 * (x / 0.058) ** 2
+        + 0.0024 * np.sin(460 * x + 320 * y)
+        + 0.0015 * np.sin(750 * x - 419 * y)
+    )
     mask = scalp[3]["scalp"] * smooth(
         edge - 0.012, edge + 0.009, z + smooth(0.014, 0.06, y) * 0.13
     )
-    mask *= smooth(-0.002, 0.016, z + 0.061 * smooth(0.093, 0.129, y))
+    mask *= smooth(-0.006, 0.016, z + 0.061 * smooth(0.093, 0.129, y))
     patch = 0.79 + 0.16 * np.sin(x * 328 + y * 259) + 0.13 * np.cos(z * 438 - y * 267)
     for fringe, count, group, radius, width in (
-        (False, 3850, 13, 0.00215, 0.000049),
-        (True, 1170, 3, 0.00175, 0.000029),
+        (False, 3580, 13, 0.00238, 0.000050),
+        (True, 1970, 2, 0.0018, 0.000037),
     ):
         density = (mask * (1 - mask) if fringe else mask**2) * patch
         roots, normal = scatter(rng, scalp, density, count)
-        growth = normal + [0.12, 0.42, -0.13]
+        growth = normal + [0.08, 0.26, -0.15] + rng.normal(0, 0.40, normal.shape)
         length = 0.008 + 0.007 * smooth(0, 0.07, roots[:, 2] - eye[2])
         if fringe:
             length *= rng.uniform(0.32, 0.91, count)
-        h = ringlets(rng, roots, normal, growth, length, radius, 0.0045, group, 38)
+        h = ringlets(rng, roots, normal, growth, length, radius, 0.00365, group, 44)
         curves(
             sc,
             "Regrowth" if fringe else "Short coils",
             h,
             width,
-            hairmat(0.70 if fringe else 0.94, 0.30),
+            hairmat(0.73 if fringe else 0.93, 0.24),
             0.38 if fringe else 0.66,
         )
+
+
+def resting():
+    """The rest pose, indexed on ICT so the laugh can release it exactly."""
+    import face
+    from sculpt import smooth
+
+    p = face.V - face.V[face.L[36:48]].mean(0)
+    x, y, z = p[:11248].T
+    u = abs(x)
+    changes = np.zeros_like(p)
+    # At 478 px the lip loops already span 101 by 41 px. Roll the margins
+    # forward to catch light between the bow and the seam, keeping contact.
+    line = y + 68.2 + 0.002 * x * x
+    lips = smooth(33, 13, u) * smooth(3, 15, z)
+    changes[:11248, 2] = lips * (
+        1.75 * np.exp(-(((line - 4.6) / 3.8) ** 2))
+        + 2.15 * np.exp(-(((line + 5.0) / 4.5) ** 2))
+    )
+    # Narrow the upper aperture by about 1 mm. The paired blink also
+    # follows the curve of the eyeball.
+    changes += 0.14 * (face.delta("eyeBlink_L") + face.delta("eyeBlink_R"))
+    # Carry fullness down to the jaw corner. The cheekbone remains behind
+    # the rounded lower cheek in three-quarter view.
+    side = smooth(24, 55, u) * smooth(-108, -50, z)
+    jaw = np.exp(-(((y + 80) / 27) ** 2))
+    cheek = np.exp(-(((y + 19) / 24) ** 2))
+    changes[:11248, 0] += np.sign(x) * side * (1.75 * jaw - 2.45 * cheek)
+    changes[:11248, 2] += side * (1.15 * jaw - 1.50 * cheek)
+    return changes
 
 
 def laugh(head):
     import face
     import model
 
-    neutral = (head - head[face.L[36:48]].mean(0))[:, [0, 2, 1]] * [1000, 1000, -1000]
+    release = resting()
+    free = head[:, [0, 2, 1]] * [1000, 1000, -1000] - release
+    neutral = free - free[face.L[36:48]].mean(0)
     delta = boy_laugh.fit(neutral)
     # Follow the lower arch and curl the tongue tip behind the incisors.
     from sculpt import smooth
@@ -535,18 +587,27 @@ def laugh(head):
     delta[19247:21451, 1:] += [2.15, 1.3]
     x, y, z = neutral[:14062].T
     u = abs(x)
-    # Keep the crease confined to the wing of the nose.
-    fold = np.exp(-(((u - 18 + 0.39 * (y + 31)) / 3.7) ** 2) - ((y + 33) / 6.1) ** 2)
-    delta[:14062, 2] -= 0.76 * fold * smooth(-1, 9, z)
-    # Carry the inner cheek with the receding lip corners. The side
-    # light should catch the rim and leave the teeth in its shadow.
-    cheek = (
-        smooth(11, 19, u)
-        * smooth(32, 23, u)
-        * np.exp(-(((y + 54) / 7.8) ** 2))
-        * smooth(-14, 4, z)
-    )
-    delta[:14062, 2] += cheek * 2.6
-    pad = smooth(30, 47, u) * smooth(-64, -21, z) * np.exp(-(((y + 21) / 18) ** 2))
-    delta[:14062, 0] -= np.sign(x) * pad * 1.85
-    return model.swap(delta) / 1000
+    # The side of the nose rises with the cheek.
+    # Recruit the scanned cheek and nose together. Taper before the mobile
+    # lip and upper lid so the smile keeps its aperture and corneal glint.
+    lift = smooth(-58, -38, y) * smooth(6, -5, y) * smooth(-26, -4, z)
+    for muscle, amount in (
+        ("cheekRaiser", 0.32),
+        ("noseSneer", 0.25),
+        ("mouthDimple", 0.20),
+    ):
+        movement = sum(face.delta(muscle + "_" + side) for side in "LR")
+        delta[:14062] += movement[:14062] * (amount * lift)[:, None]
+    # The cheek rises as a broad pad, leaving a transition to the upper
+    # lip at the inner margin. Cutting a groove here leaves a raised ring.
+    apple = np.exp(-(((u - 32) / 14) ** 2) - ((y + 22) / 14) ** 2) * smooth(-29, -2, z)
+    delta[:14062, 1] += 1.65 * apple
+    delta[:14062, 2] += 3.4 * apple
+    delta[:14062] += boy_laugh.surface(neutral + delta)
+    # Relax the upper lid against the raised cheek. Retain the lower fold.
+    for side in "LR":
+        delta -= 0.15 * face.delta("eyeBlink_" + side)
+        delta -= 0.12 * face.delta("cheekSquint_" + side)
+    posed = neutral + delta
+    delta[:11248] += boy_laugh.outline(posed[:11248])
+    return model.swap(delta - release) / 1000

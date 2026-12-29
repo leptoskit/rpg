@@ -124,6 +124,7 @@ def shoot(profile, sc, centre, view, px, out, light="soft"):
         (1, 0.97, 0.93),
     )
     sun = None
+    bounce = None
     sc.view_settings.exposure = 0.95
     if light == "soft":
         sc.view_settings.exposure = 1.32
@@ -154,6 +155,25 @@ def shoot(profile, sc, centre, view, px, out, light="soft"):
         )
         horizon.data.shape = "RECTANGLE"
         horizon.data.size_y = 0.51
+        if view == "shade":
+            # A gap in the thatch at camera left and earth below the chin.
+            # Keep the rest of the hemisphere in the shade.
+            bg = sc.world.node_tree.nodes["Background"].inputs[1]
+            ambient = bg.default_value
+            bg.default_value = 0.116
+            soft.location = target + 1.15 * back - 1.04 * right + Vector((0, 0, 1.38))
+            soft.data.energy = 36
+            soft.data.size = 1.86
+            aim(soft, target)
+            bounce = area(
+                sc,
+                target + 0.7 * back - Vector((0, 0, 0.94)),
+                2.1,
+                1.59,
+                target,
+                (1.0, 0.55, 0.33),
+            )
+            horizon.data.energy = 4.0
     if light != "soft":
         soft.location = (
             target
@@ -184,6 +204,9 @@ def shoot(profile, sc, centre, view, px, out, light="soft"):
     )
     if sun:
         bpy.data.objects.remove(sun, do_unlink=True)
+    if bounce:
+        bpy.data.objects.remove(bounce, do_unlink=True)
+        bg.default_value = ambient
     if light == "soft":
         bpy.data.objects.remove(horizon, do_unlink=True)
     for item in [co, soft]:

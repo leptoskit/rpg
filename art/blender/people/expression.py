@@ -146,6 +146,7 @@ def displacement(name, H, R, rest):
 
 
 def pose(o, H, R, rest, name, weight_scale=1, *, profile=None):
+    o["laugh"] = float(weight_scale) if name == "laugh" else 0.0
     if name == "laugh" and hasattr(profile, "laugh"):
         delta = profile.laugh(H)
     else:

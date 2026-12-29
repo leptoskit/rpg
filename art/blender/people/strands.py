@@ -254,7 +254,7 @@ def brows(sc, o, X, density=1.0):
 
     rng = np.random.default_rng(18)
     bvh = BVHTree.FromObject(o, bpy.context.evaluated_depsgraph_get())
-    hm = materials.hairmat() if density == 1 else materials.hairmat(0.68)
+    hm = materials.hairmat() if density == 1 else materials.hairmat(0.84)
     # brows: short, nearly flat, sweeping out
     out = []
     for idx, s in ((range(17, 22), -1), (range(26, 21, -1), 1)):
@@ -293,6 +293,9 @@ def brows(sc, o, X, density=1.0):
                 0.37 * u - 0.17 + rng.normal(0, 0.22, m),
             ]
         )
+        if density < 1:
+            dr[:, 2] += 0.75 * u**5
+            dr = norm(dr)
         sz = np.linspace(0, 1, 9)
         hs = np.zeros((m, 9, 3))
         le = rng.uniform(0.004, 0.0076, m)
@@ -306,7 +309,10 @@ def brows(sc, o, X, density=1.0):
                 h = bvh.ray_cast((w[b, 0], w[b, 1] - 0.04, w[b, 2]), (0, 1, 0))
                 hs[b, a] = h[0] if h[0] else w[b]
                 hs[b, a, 1] -= 0.00010 + 0.00067 * math.sin(q * 2.6)
-        out.append(hs[np.abs(c[:, 0] + 0.037 - (c[:, 2] - X[19, 2]) * 0.38) > 0.0011])
+        keep = np.abs(c[:, 0] + 0.037 - (c[:, 2] - X[19, 2]) * 0.38) > 0.0011
+        if density < 1:
+            keep &= rng.random(m) > 0.53 * u**5 + 0.4 * (1 - u) ** 4
+        out.append(hs[keep])
     curves(sc, "hair_brows", np.vstack(out), 0.000042, hm, 0.25)
 
 

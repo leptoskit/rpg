@@ -84,7 +84,7 @@ support belongs under it.
 Run the commands above with `--person boy` in the function and omit
 `hands`. The output is in `out/art/boy-real/`. For the laugh use
 `portrait laugh_clay --views straight angle side detail --width 478`, then
-`portrait hair --pose laugh --views straight angle side detail landing --width 478 --samples 24`.
+`portrait hair --pose laugh --views straight angle side detail shade landing --width 478 --samples 20`.
 The angle and detail share one perspective camera and use crops from
 `target_04-boy-laughing.png`. Put `target_04-boy-laughing-front.png`
 beside it for the straight view. It is a second invented picture of the
@@ -110,12 +110,24 @@ the pictures in the teeth and the creases.
    tongue behind the lower teeth and the cheek lining against the arch.
 3. [Fit the laugh](../art/blender/people/boy_laugh.py) using the ICT
    channels directly. A projected mark constrains a 3D point to a ray.
-   Solve both cameras in millimetres with lower weight on the second
-   view. Penalise movement away from the scanned blend on every surface
-   vertex. Limit jaw opening and upper lip roll to keep the gum behind
-   the lip. A separate tongue motion follows the jaw.
+   Solve both cameras in millimetres, giving the front view and the lip
+   edges more weight. Penalise movement away from the scanned blend on
+   every surface vertex. Limit jaw opening and upper lip roll. Fit the
+   height of each upper crown from both cutting edges and keep the gum
+   behind the lip. A separate tongue motion follows the jaw. Release the
+   resting lip roll and lid adjustment as the laugh comes in. The cheek
+   and jaw outline fit stops outside the mouth corners.
 4. The scratch follows his right cheek in rest space. Check individual
    short coils and softer regrowth along the temples in both lights.
+   [Skin detail](../art/blender/people/skin_detail.py) adds fine relief
+   and roughness from the same broken pattern. The object's `laugh`
+   value brings up fine creases below the lids, across the nose and
+   beside the mouth. Check them at rest and in the full laugh.
+5. Compare `shade` with `angle` from the same camera. The first has a
+   soft key at camera left and warm bounce from the ground. The second
+   uses the daylight studio. Keep one skin material for these views and
+   `landing`. The boy starts with Dad's base colour, multiplied by
+   (1.015, 0.965, 0.98) in linear RGB before the local marks and lips.
 
 ## Checks for every face
 
@@ -169,11 +181,17 @@ one-view fit the mean miss was 4.25 px over 434 px (0.98%). A raised
 ring around the mouth was still visible from the front. Always inspect
 the other views before accepting a low number.
 
-With the two camera fit, the same 29 marks on the coloured laugh gave
-a mean miss of 3.06 px (0.71%). The far cheek was 14 px too wide and
-the near lip corner was 11.7 px off. Check those first when refining
-the cheeks. For the 478 px mouth detail, use the median display luma
-in corresponding patches away from glints and shadows. Upper lip over
-skin above measured 0.57 against 0.55 in the target. Lower lip over
-chin measured 1.30 against 1.32. The choice of patch matters, so keep
-both samples with the comparison.
+The first two-camera fit reached 3.06 px (0.71%) yet left the upper lip
+too thick and the teeth separate in front. After fitting the front lip
+loops and the biting edge, the angled view gave 3.57 px (0.82%). Hold
+the two views side by side. On the 478 px front crop the centre of the
+upper lip spans about 14 px, down from 22 px, and the central incisors
+end near y = 402. The mesh keeps 24 separate teeth, with 2,948 vertices
+before subdivision. The inner corners are 36.47 mm apart at rest and
+51.76 mm apart in the full laugh.
+
+In the 478 px mouth crop, sample corresponding areas as the contour moves.
+The final upper lip and skin above gave median display luma 41.1 and
+71.1 (ratio 0.58, reference 0.55). The lower lip and chin gave 68.6 and
+51.9 (1.32, reference 1.32). Blue to green was 0.735 and 0.896 for the
+upper and lower lip, against 0.711 and 0.899 in the reference.

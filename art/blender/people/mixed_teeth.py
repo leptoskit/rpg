@@ -21,7 +21,7 @@ def shape(head):
     gums = head[14062:14630]
     lateral, height, depth = ((gums - head[18067:18219].mean(0)) * 1000).T
     gum = smooth(26, 14, abs(lateral)) * smooth(-14, -5, depth) * smooth(12, 3, height)
-    gums[:, 1] -= gum * 0.00087
+    gums[:, 1] += gum * 0.00205
     # Taper back above the margin so the gum cannot break through
     # the philtrum as the lip flattens at the peak of the laugh.
     gums[:, 2] += gum * (0.00154 - 0.0011 * smooth(0, 5, height))
@@ -42,6 +42,10 @@ def shape(head):
             # stagger the two erupting laterals above the biting plane.
             tip = smooth(10, 1, edge)
             size = 0.89 if milk else 1.0
+            if not lower:
+                # Restore interproximal contact across the smaller arch.
+                # The central gap remains just visible after subdivision.
+                size *= (1.034, 1.24, 1.29, 1.19, 1.15, 1.04)[rank]
             right *= size
             forward *= size
             if milk:
@@ -69,8 +73,8 @@ def shape(head):
             if lower:
                 tooth[:, 0] += side * 0.35
             else:
-                tooth[:, 0] += side * (0.33, 1.10, 1.54, 1.4, 1.4, 1.0)[rank]
-                tooth[:, 2] += (-0.52, -0.3, 0.4, 0.0, -0.3, -0.5)[rank]
+                tooth[:, 0] += side * (0.18, 1.08, 1.88, 2.55, 2.61, 2.3)[rank]
+                tooth[:, 2] += (-1.1, -0.30, 0.63, 1.68, 1.48, 0.83)[rank]
     head[17039:21451] = p / 1000
     # Seat the entire arch behind the lip, including the gum. From
     # profile the cutting edges should clear the corner in a laugh.
@@ -117,6 +121,7 @@ def enamel():
     colour = g.mix(g.mul(back, 0.72), colour, (0.069, 0.049, 0.034))
     thin = g.step(0.87, 1.0, tip)
     colour = g.mix(g.mul(0.32, thin), colour, (0.19, 0.169, 0.139))
+    colour = g.stretch(colour, 1.11, 1.00, 0.84)
     fleck = g.noise(v, 0.0016, 3)
     normal = g.bump(g.mul(fleck, 0.045))
     return g.done(

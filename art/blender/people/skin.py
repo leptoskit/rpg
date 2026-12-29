@@ -166,6 +166,7 @@ def masks(me, L, ringz, profile):
 
 
 from materials import N
+from skin_detail import laugh_folds
 
 
 def skin(L, profile):
@@ -399,7 +400,7 @@ def skin(L, profile):
     )
     if hasattr(profile, "complexion"):
         col, h, ro = profile.complexion(g, v, L, col, h, ro)
-    nrm = g.bump(h, 0.95)
+    nrm = g.bump(g.add(h, g.mul(laugh_folds(g, v, L), -0.19)), 0.95)
     b = g.n(
         "BsdfPrincipled",
         0,
