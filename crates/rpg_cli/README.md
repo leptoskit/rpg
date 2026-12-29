@@ -26,6 +26,15 @@ rpg act  out/play.json walk to leaf_patch --until prompt
 rpg act  out/play.json use
 ```
 
+And the start of the second quest, where the button has to be held:
+
+```sh
+rpg start quest2-palm out/palm.json
+rpg act  out/palm.json hold --seconds 1
+rpg act  out/palm.json release                                          # too soon. She puts it back
+rpg act  out/palm.json hold --until 'is wall_clay two_prints'
+```
+
 ## Commands
 
 | Command | What it does |
@@ -42,7 +51,7 @@ rpg act  out/play.json use
 | `rpg hash <file>` | Prints the hash of the state |
 | `rpg record <file>` | Prints everything the player did |
 | `rpg replay <scenario> <recording>` | Does it all again |
-| `rpg autoplay [scenario]` | Finishes Quest 1 by itself. `--pit`, `--hasty`, or `--all` for every branch |
+| `rpg autoplay [scenario]` | Finishes the story so far by itself. `--pick <option>`, `--hasty`, or `--all` for every option |
 | `rpg bench` | Measures how fast the simulation runs |
 
 - `--json` works on all of them, errors included.
@@ -51,27 +60,30 @@ rpg act  out/play.json use
 
 ## Actions
 
-`walk <where>` · `run <where>` · `stop` · `look <where>` · `use` · `next`
+`walk <where>` · `run <where>` · `stop` · `look <where>` · `use [verb]` · `hold [verb]` · `release` · `choose up|down|<number>` · `next` · `rest <thing> <x,y>`
 
 `<where>` is a compass word (`north`, `southwest`), a direction (`dir:0.6,0.8`), a point in metres (`152,158`), or the id of a place, person or thing. `to`, `toward` and `at` can be added and are ignored.
 
-`use` presses the button for the prompt on the screen. `next` skips the line being spoken.
+- `use` taps the button for the prompt on the screen, and `hold` keeps it down until `release`. Name the verb when a thing has several: `use sit`.
+- `choose` moves along a list, and `use` picks the line that is lit.
+- `next` hurries past the line being spoken. In a scene that keeps him where he is, the time still passes for everybody else.
+- `rest` is not the player. It is how the engine says where a thing it was moving has stopped.
 
 ## Conditions
 
-`rpg assert --help` has the list: `quest q1 done`, `near hero spring 8`, `not open shy_leaf`, `at Q1-130`, `free` and so on. Content files use the same ones to start scenes.
+`rpg assert --help` has the list: `quest q1 done`, `near hero spring 8`, `not open shy_leaf`, `is gift noticed`, `at Q1-130`, `free` and so on. Content files use the same ones to start scenes.
 
 ## Files
 
 | Where | What |
 | --- | --- |
 | `content/cast.toml`, `items.toml` | People, animals, and what can be carried |
-| `content/places/` | Maps: landmarks, spots, paths, obstacles, leaves |
-| `content/quests/` | Quests: steps, scenes, lines, choices |
+| `content/places/` | Maps: landmarks, spots, paths, obstacles, leaves, things, and what can be done to them |
+| `content/quests/` | Quests: steps, scenes, lines, choices, and the verbs that belong to them |
 | `content/scenarios/` | Moments to start from |
 
 `rpg` uses the nearest `content` folder at or above the working directory. `--content <folder>` picks another.
 
 **A scenario** has a `version`, a `title`, an `about` and a `state`: the place, the time of day, the cast and where they stand, quests, flags and a seed. A saved game is the same file with everything filled in, and a `history` of what was done and what happened.
 
-How to test with all this is in the [scenario-testing skill](../../.agents/skills/scenario-testing/SKILL.md).
+How to test with all this, and how to write scenes and things to interact with, is in the [scenario-testing skill](../../.agents/skills/scenario-testing/SKILL.md).

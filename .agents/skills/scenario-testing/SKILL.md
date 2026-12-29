@@ -1,6 +1,6 @@
 ---
 name: scenario-testing
-description: Set up any moment of the game and check what happens, with the `rpg` command line. Use it when you add or change a quest, a line, a place, a character or a rule of the simulation, when you need to know what somebody is doing and why, when you want to reproduce a bug, or when you have to prove that a quest can still be finished.
+description: Set up any moment of the game and check what happens, with the `rpg` command line, and write quests and things to interact with in the content files. Use it when you add or change a quest, a line, a place, a character, a thing the player can touch or a rule of the simulation, when you need to know what somebody is doing and why, when you want to reproduce a bug, or when you have to prove that a quest can still be finished.
 ---
 
 # Scenario testing
@@ -39,12 +39,66 @@ Copy the nearest file in `content/scenarios` and change it. Only `place`, `day`,
 
 Then run `rpg check my-moment`. It checks every name in the file.
 
+## Write a scene
+
+A scene is a `[[scene]]` in a quest's file. It starts when everything in `when` is true, and plays once. Its `beats` run from top to bottom. With `holds = true` the boy has to stay, and can only look.
+
+| Beat | What it does |
+| --- | --- |
+| `{ line = "Q1-010", who = "nkoyo", says = "…" }` | Somebody speaks. `how` is a direction. `seconds` leaves a silence in it |
+| `{ choice = "q1_first_pit", prompt = "…", options = [ … ] }` | The player picks. An option is something to look at, `look = ["pit_big"]`, or a line in a list, `id = "name_udo", words = "Udo"`. Its own `beats` run, and then the scene carries on below the choice |
+| `{ wait = "q2_print", until = ["is wall_clay printed"] }` | Nothing happens until this is true, and has been for as long as `seconds` says. With `free = true` he can walk about, and if he walks off the scene stops and starts again later. With no `until` it is a pause |
+| `{ quest = "q1", step = "fetch" }` · `{ set = "flag" }` | The quest moves on · the world remembers |
+| `{ give = "item" }` · `{ take = "item" }` | Into his hands · out of them |
+| `{ order = "goat", route = [ … ], doing = "…", why = "…" }` | Somebody has something to do. `pace` is `walk`, `trot` or `run`, `look` is what they look at when they get there, `follow` is whom they stay close to, and `enters` is where they come in if a scenario left them out |
+| `{ becomes = "wet", on = "wall_clay" }` | A thing is different now |
+| `{ hear = "goat", sound = "a bleat" }` · `{ light = "night" }` | A sound, and where it comes from · the light turns |
+
+- **A scene waits for the world, never for a button.** Holding, turning round, looking up and standing still are all one `wait`. What the player did to make it true is up to them.
+- **There is no `if`.** Write another scene with `done <scene>` and `flag` or `not flag` in its `when`. The first in the file whose time has come goes first.
+- **Never let the player miss a moment by being quick.** Put people where they need to be with an earlier order. Skipping a line in a scene that holds him only makes time pass faster, so they still arrive.
+
+## Add something to interact with
+
+Put a `[[thing]]` on the map and say what can be done to it with a `[[verb]]`. Nothing needs compiling:
+
+```toml
+[[thing]]
+id = "stool"
+name = "Mum's stool"
+at = [58.8, 124.6, 0.3]
+state = "upright"             # one word, if that can change
+loose = true                  # if it can be moved
+
+[[verb]]
+id = "tip_the_stool"
+on = "stool"                  # a thing, an animal, a person or a patch of leaves
+verb = "tip"                  # one word: animation, sound and physics go by it
+prompt = "Tip it over."
+when = ["is stool upright"]
+becomes = "on its side"
+# reach = 1.2                 # metres
+# hold = 2                    # seconds with the button down. Letting go puts it back
+# meanwhile = "tipping"       # how it is while the button is down
+# even_held = true            # also while a scene keeps him where he is
+# then = [{ give = "seed" }]  # any beat that happens at once
+```
+
+- **Its state is saved**, and anything can ask about it: `is stool upright`, in a scene, a verb, `--until` or `assert`.
+- **Doing it sends one event**, `did`, with the verb, the thing and how it is now. A held one also sends `began`, and `let_go` if he stops too soon.
+- **The core never moves a thing by itself.** The engine rolls it, floats it or drops it, and then says where it stopped with the action `rest stool 56.2,130.5`. That is in the recording, so a replay is exact, and in the save.
+- **A verb that does something no beat can do** is one small function called from `finish` in `crates/rpg_core/src/verb.rs`. There are two: `take`, for a shy leaf, and `sit`.
+
+Put verbs that are always there in the map's file, and verbs that belong to a quest in the quest's.
+
 ## Prove a quest still works
 
 ```sh
 rpg check            # every line, place, person and scenario makes sense
-rpg autoplay --all   # every branch is finished, and every line is said by somebody
+rpg autoplay --all   # every option is picked, both ways, and every line is said by somebody
 ```
+
+The automatic player does whatever the next scene or verb is waiting for, so most new quests need no new code in it.
 
 Do both after any change to `content/`. If the automatic player gets stuck, `rpg autoplay --out out/stuck.json` keeps the game where it stopped, ready for step 5 above.
 
@@ -59,7 +113,10 @@ To keep a bug, keep the recording: `rpg record out/a.json > bug.json`, and later
 - **He looks where he walks.** To look at something else, stop, then `look`.
 - **`--until` gives up** after 120 seconds of the game with exit code 1, and still saves, so you can see why.
 - **Exit code 1 means no. 2 means the question made no sense**, such as a misspelt id.
-- **Put lasting checks in `crates/rpg_core/tests`**, next to the ones for Quest 1. They use the same words.
+- **`hold` lasts until `release`.** `rpg act out/a.json hold --seconds 2` holds for two seconds and is still holding.
+- **Look straight at a thing to use it.** `inspect` says what he is looking at. A roof is up: looking at the wall below it is not enough.
+- **A scenario made by hand has to list the scenes that are over** in `scenes_done`, or those whose `when` is still true will play. Starting from a saved game does it for you.
+- **Put lasting checks in `crates/rpg_core/tests`**, next to the ones for these quests. They use the same words.
 
 ## If you need something that isn't there
 
