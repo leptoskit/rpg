@@ -81,7 +81,9 @@ def tree(seed, lod, close=False, *, distant=False):
         )
         if lod < 2 and i % 3 == 0:
             anchor = root[len(t) // 3]
-            b.tube([anchor, anchor - UP * 0.42, anchor * [1, 1, 0] - UP * 0.26], [0.022, 0.017, 0.012], bark * 0.74, 4)
+            toe = anchor * [1, 1, 0] - UP * 0.26 + unit(a + 0.68) * 0.36
+            bend = anchor * 0.59 + toe * 0.41 + unit(a - 0.44) * 0.12
+            b.tube([anchor, bend, toe], [0.022, 0.017, 0.012], bark * 0.74, 4)
         toes = rng.uniform(0.31, 0.84, 2)
         if lod == 0:
             for k, reach in zip((-1, 1), toes):
@@ -207,10 +209,10 @@ def forest(out, level):
         plant(x, 136 + rng.uniform(-4, 5), scale, 3)
     # A narrow island behind the second berth. Keep the low sun clear
     # between the outermost prop roots when seen from the path.
-    plant(-3.8, 32.9, 1.03, 2)
+    island = plant(-3.8, 32.9, 1.03, 2)
     plant(-2.31, 31.71, 0.86, 2)
     mooring_limb(plant(9.48, 27.11, 0.77, 2), bark, green, level)
-    reflections(bark, green, level)
+    reflections(island, bark, green, level)
     bank = Batch()
     xs = np.linspace(-102, 102, 214)
     bank.grid(
@@ -389,18 +391,22 @@ def mooring_limb(fork, bark, green, level):
         7,
         rough=0.084,
     )
-    # Keep the roots east of the low sunlight that crosses both hulls.
+    # The second root must arch east of the low sun crossing the long
+    # canoe before turning down. At y = 25 the last ray clears x = 7.13.
     for i, side in [(3, 1), (4, -1)]:
         root = path[i] + np.array(
             [
                 [0, 0, 0],
-                [0.31, 0.21 * side, -0.27],
-                [0.52, 0.66 * side, -0.79],
-                [0.71, 0.82 * side, -1.64],
-                [0.84, 1.07 * side, -3.46],
+                [0.48, 0.21 * side, -0.062],
+                [0.86, 0.57 * side, -0.26],
+                [1.09, 0.81 * side, -0.62],
+                [1.18, 0.96 * side, -1.12],
+                [1.11, 0.93 * side, -1.67],
+                [1.17, 1.06 * side, -2.21],
+                [1.43, 1.19 * side, -3.62],
             ]
         )
-        wood.tube(root, [0.079, 0.072, 0.061, 0.046, 0.027], [0.34, 0.28, 0.205], 6)
+        wood.tube(root, [0.079, 0.076, 0.071, 0.062, 0.058, 0.045, 0.036, 0.027], [0.34, 0.28, 0.205], 6)
     rng = np.random.default_rng(131)
     for i, count in [(3, 2), (5, 3), (6, 2), (8, 5), (10, 4)]:
         for j in range(count):
@@ -420,14 +426,24 @@ def mooring_limb(fork, bark, green, level):
     leaves.make("mooring leaves", green)
 
 
-def reflections(bark, green, level):
+def reflections(island, bark, green, level):
     """Leaning limbs from the two outer trees at the second mooring."""
     rng = np.random.default_rng(311)
     stems, blades = Batch(), Batch()
-    for base, end in [((-2.31, 31.71, 1.36), (2.46, 32.31, 1.58)), ((9.48, 27.11, 1.13), (5.51, 29.68, 2.25))]:
-        trunk, tip = np.array(base), np.array(end)
-        elbow = trunk * 0.53 + tip * 0.47 + UP * 0.53
-        stems.tube([trunk, elbow, tip], [0.136, 0.085, 0.022], [0.41, 0.36, 0.28], 6)
+    # The island leader rises clear of the low light on the overturned
+    # hull before bending over the berth. Its gaps reflect in both prints.
+    west = [
+        island,
+        [-3.93, 32.61, 2.22],
+        [-3.78, 32.25, 3.49],
+        [-3.22, 31.7, 3.86],
+        [-1.93, 30.21, 3.98],
+        [-0.94, 27.17, 4.12],
+    ]
+    east = [[9.48, 27.11, 1.13], [7.77, 28.32, 2.39], [5.85, 29.68, 2.69]]
+    for path in (west, east):
+        elbow, tip = np.array(path[-2:])
+        stems.tube(path, np.linspace(0.136, 0.022, len(path)), [0.41, 0.36, 0.28], 6)
         for k in range(22):
             t = rng.uniform(0.26, 1)
             p = elbow * (1 - t) + tip * t

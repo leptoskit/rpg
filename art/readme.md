@@ -47,6 +47,8 @@ Use `cycles_wide_honest.png` to judge bounced light. The art reference warms the
 
 The [ground material](../docs/engine-steps.md#the-grounds-masks-and-layers) uses the same wet response in `ground.json` and on every tile in `extras.ground`. Green already holds dry roughness in both the embedded 4K texture and the three shared layers. Mix roughness and colour by wetness, specular strength by wetness squared. Apply `normal_scale` (0.39) to the layer normals. Only isolated prints and puddles hold water in mask alpha. Rebuild older bakes once without `--reuse-terrain` to clear the creek.
 
+Keep vertex tint independent of red wetness. At the second mooring, a small toe can fall between two mask samples. The bake samples each texel in the two prints on a five by five grid before draining the connected creek. The Cycles pools and mask use the same 7.5 mm drop from the unpressed surface.
+
 The normal map strength comes from the Cycles material. Each export checks it against `normalTexture.scale` before and after packing. Both audits list it by material under `normal_scales`.
 
 The plain glTF material carries the dry value in `KHR_materials_specular.specularFactor`. Thatch, green leaves, fallen leaves and wrack export the share left after their translucent lobe. The creek and pool shaders are Cycles references only.

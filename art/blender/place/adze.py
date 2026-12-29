@@ -10,25 +10,32 @@ def carve(out, source):
     n = 2048
     depth = np.zeros((n, n), np.float32)
     stain = np.ones_like(depth)
-    for i in range(35):
-        for j in range(26):
-            x0 = (i + rng.uniform(-0.11, 0.11)) * n / 35
-            y0 = (j + (i % 2) * 0.41 + rng.uniform(-0.17, 0.17)) * n / 26
-            width, reach = rng.uniform(37, 51), rng.uniform(35, 47)
-            a = rng.uniform(-0.11, 0.23)
-            px = np.arange(int(x0 - reach - 18), int(x0 + reach + 18))
-            py = np.arange(int(y0 - width - 57), int(y0 + width + 57))
+    # Work from the rail into the hollow in overlapping runs. The cutter
+    # changes pitch as the carver reaches across the bottom of the hull.
+    for j in range(27):
+        pitch = rng.uniform(-0.26, 0.23)
+        run = (j + rng.uniform(-0.23, 0.23)) * n / 27
+        x0 = rng.uniform(0, 68)
+        while x0 < n:
+            reach = rng.uniform(43, 90)
+            x0 += reach * rng.uniform(0.79, 1.64)
+            y0 = run + rng.uniform(-22, 22) + 32 * np.sin(x0 * 2 * np.pi / n + j * 0.37)
+            width = rng.uniform(33, 58)
+            a = pitch + rng.uniform(-0.14, 0.19)
+            px = np.arange(int(x0 - reach - 32), int(x0 + reach + 32))
+            py = np.arange(int(y0 - width - 42), int(y0 + width + 42))
             x, y = px[None, :] - x0, py[:, None] - y0
             u = (x * np.cos(a) + y * np.sin(a)) / reach
             v = (-x * np.sin(a) + y * np.cos(a)) / width
             # A rounded leading edge, two almost straight sides and a ridge
             # where the cutter exits. The next cut can pare that ridge away.
-            bowl = np.clip(1 - u**2 - v**4, 0, 1)
-            stroke = bowl**0.53 * (1.02 + 0.62 * u) * rng.uniform(1.9, 4.2)
+            u += 0.025 * np.sin(0.37 * y) + 0.039 * np.sin(0.11 * y)
+            bowl = np.clip(1 - u**4 - v**6, 0, 1)
+            stroke = bowl**0.67 * (1.02 + 0.51 * u) * rng.uniform(1.3, 3.6)
             ix = np.ix_(py % n, px % n)
             old = depth[ix]
             depth[ix] = np.where(stroke > 0.52, stroke, old)
-            stain[ix] = np.where(stroke > 0.52, rng.uniform(0.91, 1.09) - 0.079 * u, stain[ix])
+            stain[ix] = np.where(stroke > 0.52, rng.uniform(0.93, 1.07) - 0.041 * u, stain[ix])
 
     def read(kind):
         return oiio.ImageBuf(str(source(kind))).get_pixels(oiio.FLOAT)[:, :, :3]

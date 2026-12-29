@@ -25,7 +25,7 @@ def build(out, level, **ground):
     bank = Bank(out, **ground)
     bank.build(out, level)
     bank.scatter()
-    wrack(bank)
+    wrack(bank, out)
     shelter.roof(out, level)
     shelter.sweepings(bank)
     trees.forest(out, level)

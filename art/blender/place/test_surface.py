@@ -32,7 +32,12 @@ class LeafTransmission(unittest.TestCase):
     def test_solid_blades_pass_light_without_cutouts(self):
         from .surface import CUTOUTS, DIFFUSE_TRANSMISSION, leaf_transmission
 
-        for name, amount in (("dried palm", 0.395), ("gable leaves", 0.65), ("creek leaves", 0.42)):
+        for name, amount in (
+            ("dried palm", 0.395),
+            ("gable leaves", 0.65),
+            ("creek leaves", 0.42),
+            ("spent leaves", 0.12),
+        ):
             with self.subTest(name=name):
                 self.assertNotIn(name, CUTOUTS)
                 leaf = {"name": name + " PBR", "pbrMetallicRoughness": {"baseColorTexture": {"index": 2}}}

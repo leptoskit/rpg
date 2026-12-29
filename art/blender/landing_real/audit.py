@@ -29,7 +29,7 @@ def check_nodes(document, nodes, meshes):
     )
     if missing := required - nodes.keys():
         raise ValueError(f"Missing {sorted(missing)}")
-    leaves = {"dried palm PBR", "gable leaves PBR", "creek leaves PBR"}
+    leaves = {"dried palm PBR", "gable leaves PBR", "creek leaves PBR", "spent leaves PBR"}
     grain = set()
     for mat in document["materials"]:
         if mat["name"] in leaves:
