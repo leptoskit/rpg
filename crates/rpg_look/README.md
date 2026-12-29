@@ -28,6 +28,7 @@ A picture's name starts with `target_`, `cycles_` or `engine_`, for what made it
 Other programs share the GPU, and it changes speed to save power. So a fixed piece of work, the ruler, runs after every frame. The tool finds the speed the GPU ran at most, and drops each frame whose ruler was more than 5% off it on either side. Then it says whether to trust the result.
 
 - Two runs compare only if their rulers agree. To compare two engines, run each a few times, in turns.
+- The scene has to be the same too, and exports change often. Copy `look.json` and its model to a folder of their own, and time that.
 - A pass counts from its first vertex to its last pixel, waits included. For what a thing really costs, use `--without`.
 - One dim lamp stands in the scene, because the engine skips its lamp pass when there is none.
 - The engine reports the camera's triangles, and not the shadow passes'.
