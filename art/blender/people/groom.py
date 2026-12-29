@@ -185,7 +185,7 @@ def build(folder, path, level, close, size):
     import work
 
     mat, growth, _ = work.prepare(sc, body, H, L, joints, folder, size)
-    parts.extend(eye for eye, _ in game.eyes(H, min(level, 1)))
+    parts.extend(eye for eye, _ in game.eyes(H, min(level, 1), dad))
     body.data.materials[0] = mat
     import materials
 

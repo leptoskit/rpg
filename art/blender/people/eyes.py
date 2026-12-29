@@ -16,7 +16,7 @@ def lid_shadow(points, lid):
     return smooth(0.57, 0.06, (upper - z) / np.maximum(0.001, upper - lower))
 
 
-def build(sc, side, pts, look, lid, fibre=None):
+def build(sc, side, pts, look, lid, fibre=None, sclera=1.0):
     A = np.c_[2 * pts, np.ones(len(pts))]
     x = np.linalg.lstsq(A, (pts**2).sum(1), rcond=None)[0]
     c = x[:3]
@@ -54,7 +54,7 @@ def build(sc, side, pts, look, lid, fibre=None):
         for i in range(len(th) - 1)
         for j in range(n)
     ]
-    globe = mk(sc, "eyeball_" + side, vs, fs, rr, look.eyeball())
+    globe = mk(sc, "eyeball_" + side, vs, fs, rr, look.eyeball(sclera))
     shadow = globe.data.attributes.new("lid_shadow", "FLOAT", "POINT")
     shadow.data.foreach_set("value", lid_shadow(vs, lid).astype("f"))
     vs, rr, fs = [], [], []
@@ -179,6 +179,7 @@ def portrait(sc, H, X, f, o, profile=None):
             look,
             X[lid : lid + 6],
             getattr(profile, "IRIS_FIBRE", None),
+            getattr(profile, "SCLERA", 1.0),
         )
     mesh(
         "Meniscus",

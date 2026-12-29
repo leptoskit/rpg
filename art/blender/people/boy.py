@@ -165,6 +165,23 @@ PROFILE = {
 }
 
 NAME = "boy"
+CLIPS = {"walk": ("Stand", "Walk")}
+ENAMEL = (0.213, 0.163, 0.119)
+NECK = (0.981, 0.059, 1.033, 0.042)
+JOIN_BAND = (0.992, 1.073)
+SOLE = None
+
+
+def shapes(H, names, level, out):
+    from boy_game import shapes
+
+    return shapes(H, names, level, out)
+
+
+BAKE_SOURCES = ("../boy", "boy", "boy_body")
+SCLERA = 0.85
+LASH_SCATTER = 0.03
+GAZE = (0.0, -1.60, 0.025)
 AGE = 8
 HAIR = "tight_coils"
 BEARD = False
@@ -535,19 +552,21 @@ def complexion(g, v, landmarks, colour, height, roughness):
     # The lower lip catches a rose reflection. The upper lip is darker
     # than the philtrum. The same broad mask feathers both into the face.
     lips = g.mix(lower, (0.069, 0.027, 0.0165), (0.068, 0.026, 0.0265))
-    skin = g.mix(g.mul(g.at("lip"), 0.78), skin, lips)
+    centre = g.ma("ABSOLUTE", g.add(x, -landmarks[62, 0]))
+    tint = g.mul(g.at("lip"), g.step(0.020, 0.015, centre))
+    skin = g.mix(g.mul(tint, 0.78), skin, lips)
     # Fade the extra colour and shape of the rolled resting lip as it
     # stretches open. The unrolled laugh has its own measured colour.
     laugh = g.n("Attribute", 2, {"attribute_type": "OBJECT", "attribute_name": "laugh"})
     rest = g.ma("SUBTRACT", 1, laugh)
-    centre = g.ma("ABSOLUTE", g.add(x, -landmarks[62, 0]))
     span = g.step(0.020, 0.006, centre)
     vermilion = g.mul(rest, g.mul(span, g.at("lip")))
     roll = g.step(seam - 0.008, seam - 0.003, z)
     rose = g.mix(g.mul(roll, lower), (0.143, 0.052, 0.032), (0.185, 0.045, 0.043))
     skin = g.mix(g.mul(0.89, vermilion), skin, rose)
-    corner = g.mul(g.step(0.012, 0.019, centre), g.step(0.025, 0.019, centre))
-    corner = g.mul(corner, g.step(0.005, 0, g.ma("ABSOLUTE", g.add(z, -seam))))
+    corner = g.mul(g.step(0.016, 0.018, centre), g.step(0.021, 0.018, centre))
+    level = (landmarks[48, 2] + landmarks[54, 2]) * 0.5
+    corner = g.mul(corner, g.step(0.00094, 0, g.ma("ABSOLUTE", g.add(z, -level))))
     skin = g.mix(
         g.mul(g.mul(rest, corner), g.step(-0.070, -0.09, y)),
         skin,

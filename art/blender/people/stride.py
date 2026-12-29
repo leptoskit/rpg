@@ -9,7 +9,7 @@ from mathutils import Matrix, Vector
 from sculpt import smooth
 
 
-def sample(sc, arm, take, wrist_clearance):
+def sample(sc, arm, take, wrist_clearance, toe_lift):
     """Strip the take's displacement and blend its last eight frames into the next step."""
     arm.animation_data.action = take
     arm.animation_data.action_slot = take.slots[0]
@@ -38,6 +38,16 @@ def sample(sc, arm, take, wrist_clearance):
             space = turn @ arm_bone.matrix
             correction = space.inverted() @ Matrix.Rotation(angle, 4, "Y") @ space
             pose[arm_bone.name] @= correction.to_quaternion()
+        if toe_lift:
+            # The longer bare forefoot would scrape the ground on the
+            # right swing. Ease off before the captured heel strike.
+            foot = bones["foot_r"]
+            pitch = -toe_lift * smooth(155, 159, i) * smooth(163, 161, i)
+            pitch += 0.66 * toe_lift * smooth(163, 165, i) * smooth(169, 166, i)
+            space = turn @ foot.matrix
+            pose[foot.name] @= (
+                space.inverted() @ Matrix.Rotation(pitch, 4, "X") @ space
+            ).to_quaternion()
         poses[i] = pose
     arm.animation_data.action = None
     bpy.data.actions.remove(take)
@@ -106,11 +116,13 @@ def contact_path(arm, cycle, skin):
     return offset, stride
 
 
-def clips(sc, arm, take, skin, stand, actor, scale=1.0, *, wrist_clearance=None):
+def clips(
+    sc, arm, take, skin, stand, actor, scale=1.0, *, wrist_clearance=None, toe_lift=0.0
+):
     """Key only the animated joints. Eye aim and the jaw remain engine controls."""
     rules = Path(__file__).resolve().parents[3] / "content" / "cast.toml"
     speed = tomllib.loads(rules.read_text())[actor]["walk"]
-    cycle = sample(sc, arm, take, wrist_clearance)
+    cycle = sample(sc, arm, take, wrist_clearance, toe_lift)
     offset, stride = contact_path(arm, cycle, skin)
     stride *= scale
     arm.scale = (scale,) * 3

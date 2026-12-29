@@ -49,7 +49,7 @@ def main():
         dad, studio.simple("Clay", (0.28, 0.28, 0.28), 0.7)
     )
     _, growth, _ = work.prepare(sc, body, H, L, joints, out, 2048)
-    arm, _ = rig.create(sc, out, joints)
+    arm, _ = rig.create(sc, out, joints, dad)
     eyes.lashes(sc, L, materials, body)
     strands.brows(sc, body, dad.brow_guides(L))
     groom = coils.build(

@@ -10,7 +10,6 @@ import bake
 import bases
 import bmesh
 import bpy
-import dad
 import expression
 import face
 import model
@@ -19,7 +18,6 @@ import occlusion
 import rig
 import studio
 import vertex_cache
-import wrap
 from mathutils.kdtree import KDTree
 from sculpt import smooth
 from strands import norm
@@ -162,7 +160,7 @@ def iris_texture():
     return image
 
 
-def eyes(H, level):
+def eyes(H, level, profile):
     image = iris_texture()
     for side, start in [("l", 21451), ("r", 23021)]:
         p = H[start : start + 770]
@@ -192,7 +190,8 @@ def eyes(H, level):
         th, a = np.meshgrid(u, np.arange(n) * np.pi * 2 / n, indexing="ij")
         r = radius * np.sin(th)
         # Aim both optical axes at one point just above the horizon.
-        gaze = norm(np.array([[0.0, -1.28, c[2] + 0.038]]) - c)[0]
+        gx, gy, lift = profile.GAZE
+        gaze = norm(np.array([[gx, gy, c[2] + lift]]) - c)[0]
         right = norm(np.cross(gaze, [0, 0, -1]))
         up = np.cross(gaze, right)
         depth = radius * np.cos(th) + 0.00082 * np.exp(-((th / 0.41) ** 2))
@@ -221,7 +220,7 @@ def eyes(H, level):
         sclera = smooth(0.33, 0.51, th.ravel())
         stain = 1 - corners[:, None] * np.array([0.16, 0.39, 0.51])
         falloff = 1 - 0.72 * shadow[:, None]
-        color = 1 + (falloff * stain - 1) * sclera[:, None]
+        color = 1 + (profile.SCLERA * falloff * stain - 1) * sclera[:, None]
         rgba = np.column_stack((color, np.ones(th.size)))
         o.data.color_attributes.new(
             name="Sclera", type="FLOAT_COLOR", domain="POINT"
@@ -264,11 +263,13 @@ def oral_parts(o, H, f, profile, level):
     parts = expression.mouth(H, f, profile)
     for obj, tint, budget in zip(
         parts,
-        [(0.095, 0.023, 0.017), (0.41, 0.314, 0.212)],
+        [(0.095, 0.023, 0.017), profile.ENAMEL],
         [(2250, 650), (4800, 1700)],
     ):
         obj.data.materials[0] = studio.simple(obj.name, tint, 0.28)
         reduce(obj, budget[level])
+    parts[1]["start"] = 17039
+    parts[1].name = parts[1].data.name = "Teeth"
     return parts
 
 
@@ -341,10 +342,11 @@ def serialize_pose(path, arm, sitting, hem_motion):
     for mesh in doc["meshes"]:
         if "weights" in mesh:
             mesh["weights"] = [0.0] * len(mesh["weights"])
-    for animation in doc.get("animations", []):
-        if not sitting:
-            animation["name"] = "Walk"
-    tail = animate(doc, raw[20 + size :], hem_motion, arm if sitting else None)
+    tail = raw[20 + size :]
+    if hem_motion is not None:
+        doc["animations"][0]["name"] = "Walk"
+    if sitting or hem_motion is not None:
+        tail = animate(doc, tail, hem_motion, arm if sitting else None)
     if path.stem.endswith("_L3") and not sitting:
         # Keep the same bind skeleton for interchange. Distant hands
         # follow the wrist without evaluating thirty moving fingers.
@@ -374,7 +376,7 @@ def serialize_pose(path, arm, sitting, hem_motion):
     path.write_bytes(packet)
 
 
-def inspect(path, *, expected_clips=None):
+def inspect(path, *, expected_clips):
     raw = path.read_bytes()
     size = struct.unpack_from("<I", raw, 12)[0]
     doc = json.loads(raw[20 : 20 + size])
@@ -471,8 +473,6 @@ def inspect(path, *, expected_clips=None):
         for key in ("meshes", "nodes")
         for item in doc[key]
     )
-    if expected_clips is None:
-        expected_clips = ["Carve"] if "seated" in path.name else ["Walk", "Walk take"]
     assert sorted(result["clips"]) == sorted(expected_clips), result["clips"]
     assert not result["twist_tracks"]
     assert not any(name in {"eye_l", "eye_r", "jaw"} for name, _ in poses)
@@ -514,83 +514,18 @@ def build(
     mat,
     nails,
     groom,
+    *,
+    profile,
+    outfit,
+    hem_motion,
+    offset,
 ):
     level = args.level
     sitting = args.stage.startswith("sit")
-    cloth = wrap.cotton(out)
-    sash = wrap.drape(o, cloth, sitting)
-    skirt = wrap.skirt(cloth, sitting)
-    objects = [o, sash, skirt]
-    hem_motion = None
-
-    def shoulder(v):
-        x, _, z = v.co
-        a = smooth(1.11, 1.29, z)
-        b = smooth(1.32, 1.46, z) * smooth(0.07, 0.2, x)
-        return {"spine_01": 1 - a, "spine_03": a - b, "clavicle_l": b}
-
-    rig.attach(sash, arm, (shoulder(v) for v in sash.data.vertices))
-    if sitting:
-        rig.sit(arm)
-    wrap.settle(sc, arm, o, skirt, sash, len(H), joints, indices, weights, sitting)
-    if level:
-        wrap.fold_map(skirt, sitting)
-        reduce(sash, [0, 1400 if sitting else 1700, 635, 204][level])
-        reduce(skirt, [0, 1750, 690, 232][level])
-    else:
-        wrap.finish(sash, False)
-        wrap.finish(skirt, True)
-    if sitting:
-        paddle = wrap.paddle(out)
-        if level:
-            reduce(paddle, [0, 448, 178, 66][level])
-        objects.append(paddle)
-        hand = arm.pose.bones["hand_r"]
-        to_rest = hand.bone.matrix_local @ hand.matrix.inverted()
-        for tool in wrap.knife():
-            if level and tool.name.startswith("Shaving"):
-                continue
-            if level:
-                reduce(tool, [0, 76, 32, 14][level])
-            if tool.name in {"Handle", "Knife"}:
-                tool.data.transform(to_rest)
-                rig.attach(tool, arm, "hand_r")
-            objects.append(tool)
-    else:
-        sash.vertex_groups.clear()
-        rig.attach(sash, arm, (shoulder(v) for v in sash.data.vertices))
-
-        def hem(v):
-            x, _y, z = v.co
-            a = smooth(1.01, 0.66, z) * 0.975
-            calf = smooth(0.61, 0.30, z) * 0.81
-            b = smooth(-0.155, 0.155, x)
-            return {
-                "pelvis": 1 - a,
-                "thigh_l": a * b * (1 - calf),
-                "thigh_r": a * (1 - b) * (1 - calf),
-                "calf_l": a * b * calf,
-                "calf_r": a * (1 - b) * calf,
-            }
-
-        rig.attach(skirt, arm, (hem(v) for v in skirt.data.vertices))
-        hem_motion = wrap.swing(skirt, walk["strides"])
-    bm = bmesh.new()
-    bm.from_mesh(o.data)
-    bmesh.ops.delete(
-        bm,
-        geom=[
-            v
-            for v in bm.verts
-            if abs(v.co.x) < 0.30 and (0.34 if sitting else 0.585) < v.co.z < 0.972
-        ],
-        context="VERTS",
-    )
-    bm.to_mesh(o.data)
-    bm.free()
+    objects = [o, *outfit]
     o.data.materials[0] = mat
     if level < 2:
-        parts = oral_parts(o, H, f, dad, level)
+        parts = oral_parts(o, H, f, profile, level)
     else:
         parts = []
         o.data.materials.append(studio.simple("Mouth", (0.009, 0.002, 0.002), 0.65))
@@ -598,7 +533,7 @@ def build(
             poly.material_index = k.value
     objects.append(groom)
     rig.attach(groom, arm, "Head")
-    for eye, side in eyes(H, level):
+    for eye, side in eyes(H, level, profile):
         objects.append(eye)
         rig.attach(eye, arm, "eye_" + side)
     keratin = studio.simple("Horn", (0.188, 0.078, 0.052), 0.46)
@@ -641,7 +576,10 @@ def build(
         ]
     if level >= 2:
         names = []
-    delta = {key: expression.displacement(key, H, R, rest) for key in names}
+    if names and hasattr(profile, "shapes"):
+        delta = profile.shapes(H, names, level, out)
+    else:
+        delta = {key: expression.displacement(key, H, R, rest) for key in names}
     if names:
         whiskers = split_groom(groom, H, delta)
         # The copy already carries the same Head weights and armature.
@@ -662,7 +600,9 @@ def build(
     print("Skin target", room, "available", triangles(o), flush=True)
     reduce(o, room)
     ids = np.array([ids[original.find(v.co)[1]] for v in o.data.vertices])
-    weights_by_vertex = rig.skin_weights(o, ids, len(H), joints, indices, weights)
+    weights_by_vertex = rig.skin_weights(
+        o, ids, offset, joints, indices, weights, profile
+    )
     if level == 2:
         for vertex, source_id, mix in zip(o.data.vertices, ids, weights_by_vertex):
             if source_id < 14062 and "Head" in mix:
@@ -694,7 +634,9 @@ def build(
     bpy.context.view_layer.objects.active = arm
     out = args.output or out
     out.mkdir(parents=True, exist_ok=True)
-    path = out / (("dad_seated" if sitting else "dad") + f"_L{level}.glb")
+    name = profile.NAME + ("_seated" if sitting else "")
+    path = out / f"{name}_L{level}.glb"
+    clips = profile.CLIPS["sit" if sitting else "walk"]
     # A live scene may hold this path. Publish only the inspected GLB,
     # after restoring the default pose and appending the extra animation.
     with TemporaryDirectory(dir=out) as folder:
@@ -705,7 +647,7 @@ def build(
             export_vertex_color="ACTIVE",
             use_selection=True,
             export_animations=not sitting,
-            export_animation_mode="ACTIVE_ACTIONS",
+            export_animation_mode="ACTIONS" if "Stand" in clips else "ACTIVE_ACTIONS",
             export_current_frame=sitting,
             export_force_sampling=False,
             export_optimize_animation_size=False,
@@ -715,11 +657,11 @@ def build(
             export_def_bones=False,
         )
         serialize_pose(pending, arm, sitting, hem_motion)
-        if not sitting:
+        if "Walk take" in clips:
             import travelling
 
-            travelling.add(pending, arm, walk, body, dad.NAME)
-        inspect(pending)
+            travelling.add(pending, arm, walk, body, profile.NAME)
+        inspect(pending, expected_clips=clips)
         pending.replace(path)
         pending.with_suffix(".json").replace(path.with_suffix(".json"))
 

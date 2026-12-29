@@ -75,7 +75,7 @@ def unwrap(o, offset):
     me.uv_layers.new(name="Atlas").data.foreach_set("uv", atlas.ravel())
 
 
-def maps(o, folder, res, *, projection_file=None):
+def maps(o, folder, res, profile, *, projection_file=None):
     bpy.ops.object.select_all(action="DESELECT")
     o.select_set(True)
     bpy.context.view_layer.objects.active = o
@@ -94,10 +94,9 @@ def maps(o, folder, res, *, projection_file=None):
     stamp = hashlib.sha256()
     root = Path(__file__).parent
     for script in (
-        "../dad",
+        *profile.BAKE_SOURCES,
         "bake",
         "coils",
-        "dad",
         "face",
         "hands",
         "materials",
@@ -105,7 +104,6 @@ def maps(o, folder, res, *, projection_file=None):
         "sculpt",
         "skin",
         "skin_detail",
-        "work",
     ):
         stamp.update((root / (script + ".py")).read_bytes())
     roots = o.data.attributes.get("roots")

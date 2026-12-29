@@ -371,7 +371,7 @@ def clear_calves(p):
     p[:, 1] += 0.023 * heel * smooth(0.11, 0.178, abs(x))
 
 
-def settle(sc, arm, o, skirt, sash, offset, joints, indices, weights, sitting):
+def settle(sc, arm, o, skirt, sash, offset, joints, indices, weights, sitting, profile):
     """Run the cotton against the full posed thighs before removing any hidden skin."""
     import time
 
@@ -402,6 +402,7 @@ def settle(sc, arm, o, skirt, sash, offset, joints, indices, weights, sitting):
             joints,
             indices,
             weights,
+            profile,
         ),
     )
     bpy.context.view_layer.objects.active = collision
@@ -632,3 +633,85 @@ def swing(skirt, strides):
             [max(0, offset), max(0, -offset), min(1, 0.56 * abs(stride) + 0.44 * bell)]
         )
     return values
+
+
+def outfit(
+    sc, arm, walk, o, offset, joints, indices, weights, out, level, sitting, profile
+):
+    """Fit the two lengths of cloth and the carver's tools to the working pose."""
+    import bmesh
+    import rig
+    from game import reduce
+
+    cloth = cotton(out)
+    sash = drape(o, cloth, sitting)
+    lower = skirt(cloth, sitting)
+    objects = [sash, lower]
+    hem_motion = None
+
+    def shoulder(v):
+        x, _, z = v.co
+        a = smooth(1.11, 1.29, z)
+        b = smooth(1.32, 1.46, z) * smooth(0.07, 0.2, x)
+        return {"spine_01": 1 - a, "spine_03": a - b, "clavicle_l": b}
+
+    rig.attach(sash, arm, (shoulder(v) for v in sash.data.vertices))
+    if sitting:
+        rig.sit(arm)
+    settle(sc, arm, o, lower, sash, offset, joints, indices, weights, sitting, profile)
+    if level:
+        fold_map(lower, sitting)
+        reduce(sash, [0, 1400 if sitting else 1700, 635, 204][level])
+        reduce(lower, [0, 1750, 690, 232][level])
+    else:
+        finish(sash, False)
+        finish(lower, True)
+    if sitting:
+        board = paddle(out)
+        if level:
+            reduce(board, [0, 448, 178, 66][level])
+        objects.append(board)
+        hand = arm.pose.bones["hand_r"]
+        to_rest = hand.bone.matrix_local @ hand.matrix.inverted()
+        for tool in knife():
+            if level and tool.name.startswith("Shaving"):
+                continue
+            if level:
+                reduce(tool, [0, 76, 32, 14][level])
+            if tool.name in {"Handle", "Knife"}:
+                tool.data.transform(to_rest)
+                rig.attach(tool, arm, "hand_r")
+            objects.append(tool)
+    else:
+        sash.vertex_groups.clear()
+        rig.attach(sash, arm, (shoulder(v) for v in sash.data.vertices))
+
+        def hem(v):
+            x, _y, z = v.co
+            a = smooth(1.01, 0.66, z) * 0.975
+            calf = smooth(0.61, 0.30, z) * 0.81
+            b = smooth(-0.155, 0.155, x)
+            return {
+                "pelvis": 1 - a,
+                "thigh_l": a * b * (1 - calf),
+                "thigh_r": a * (1 - b) * (1 - calf),
+                "calf_l": a * b * calf,
+                "calf_r": a * (1 - b) * calf,
+            }
+
+        rig.attach(lower, arm, (hem(v) for v in lower.data.vertices))
+        hem_motion = swing(lower, walk["strides"])
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    bmesh.ops.delete(
+        bm,
+        geom=[
+            v
+            for v in bm.verts
+            if abs(v.co.x) < 0.30 and (0.34 if sitting else 0.585) < v.co.z < 0.972
+        ],
+        context="VERTS",
+    )
+    bm.to_mesh(o.data)
+    bm.free()
+    return objects, hem_motion

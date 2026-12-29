@@ -54,7 +54,7 @@ def main():
         return
     import rig
 
-    arm, walk = rig.create(sc, out, joints)
+    arm, walk = rig.create(sc, out, joints, dad)
     import eyes
 
     sc["fixation"] = [0.0, -1.26, 1.607]
@@ -71,6 +71,22 @@ def main():
         brow_width=dad.BROW_WIDTH,
     )
     import game
+    import wrap
+
+    outfit, hem_motion = wrap.outfit(
+        sc,
+        arm,
+        walk,
+        o,
+        len(H),
+        joints,
+        indices,
+        weights,
+        out,
+        args.level,
+        args.stage.startswith("sit"),
+        dad,
+    )
 
     game.build(
         args,
@@ -90,6 +106,10 @@ def main():
         mat,
         nails,
         groom,
+        profile=dad,
+        outfit=outfit,
+        hem_motion=hem_motion,
+        offset=len(H),
     )
 
 

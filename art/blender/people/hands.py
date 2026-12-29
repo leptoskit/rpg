@@ -29,7 +29,7 @@ def material():
     )
 
 
-def build(sc, skin, joints):
+def build(sc, skin, joints, scale=1.0):
     bpy.context.view_layer.update()
     tree = BVHTree.FromObject(skin, bpy.context.evaluated_depsgraph_get())
     p = np.array([v.co for v in skin.data.vertices])
@@ -50,15 +50,18 @@ def build(sc, skin, joints):
         dorsal = sign * norm(np.cross(across, along))
         if side == "l":
             sc["hand_axis"] = dorsal.tolist()
-            sc["hand_centre"] = (wrist + along * 0.089).tolist()
-        mask = p[:, 0] * sign > 0.4
-        plane[mask] = (p[mask] - wrist) @ np.stack((along, across, dorsal), axis=1)
+            sc["hand_centre"] = (wrist + along * 0.089 * scale).tolist()
+        mask = p[:, 0] * sign > 0.4 * scale
+        plane[mask] = (
+            (p[mask] - wrist) @ np.stack((along, across, dorsal), axis=1) / scale
+        )
         palm += (
-            smooth(-0.018, 0.026, (p - wrist) @ along)
+            smooth(-0.018, 0.026, (p - wrist) @ along / scale)
             * smooth(0.35, -0.47, normals @ dorsal)
-            * smooth(0.23, 0.14, np.linalg.norm(p - wrist, axis=1))
+            * smooth(0.23, 0.14, np.linalg.norm(p - wrist, axis=1) / scale)
         )
         for finger, width in zip(FINGERS, (0.0064, 0.0051, 0.00535, 0.0048, 0.0042)):
+            width *= scale
             base = joint(finger + "3")
             tip = joint(finger + "_null")
             tangent = norm(tip - base)
@@ -68,7 +71,8 @@ def build(sc, skin, joints):
             for i in (1, 2, 3):
                 centre = joint(finger + str(i))
                 knuckles = np.maximum(
-                    knuckles, smooth(0.019, 0.005, np.linalg.norm(p - centre, axis=1))
+                    knuckles,
+                    smooth(0.019, 0.005, np.linalg.norm(p - centre, axis=1) / scale),
                 )
             points = []
             faces = []
@@ -83,11 +87,13 @@ def build(sc, skin, joints):
                         + q * (tip - base)
                         + across_nail * width * u * (1 - 0.15 * (2 * t - 1) ** 4)
                     )
-                    hit = tree.ray_cast(start + direct * 0.017, -direct, 0.026)[0]
+                    hit = tree.ray_cast(
+                        start + direct * 0.017 * scale, -direct, 0.026 * scale
+                    )[0]
                     if hit is None:
-                        hit = tree.find_nearest(start + direct * 0.006)[0]
+                        hit = tree.find_nearest(start + direct * 0.006 * scale)[0]
                     height = 0.00021 + 0.00054 * (1 - u * u) * np.sin(t * np.pi)
-                    points.append(np.array(hit) + direct * height)
+                    points.append(np.array(hit) + direct * height * scale)
                     edge.append(smooth(0.75, 0.93, t))
                     root.append(smooth(0.19, 0, t))
                     if i and j:
@@ -99,7 +105,7 @@ def build(sc, skin, joints):
                 o.data.attributes.new(name, "FLOAT", "POINT").data.foreach_set(
                     "value", np.array(data, "f")
                 )
-            o.modifiers.new("Free edge", "SOLIDIFY").thickness = 0.00048
+            o.modifiers.new("Free edge", "SOLIDIFY").thickness = 0.00048 * scale
             nails.append(o)
     for name, values in [("palm", palm), ("knuckle", knuckles)]:
         skin.data.attributes.new(name, "FLOAT", "POINT").data.foreach_set(

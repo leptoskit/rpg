@@ -165,6 +165,14 @@ PROFILE = {
 }
 
 NAME = "dad"
+CLIPS = {"walk": ("Walk", "Walk take"), "sit": ("Carve",)}
+ENAMEL = (0.41, 0.314, 0.212)
+NECK = (1.386, 0.096, 1.46, 0.081)
+JOIN_BAND = (1.26, 1.58)
+SOLE = {"l": (0.209, -0.062, 0), "r": (-0.207, -0.062, 0)}
+BAKE_SOURCES = ("../dad", "dad", "work")
+SCLERA = 1.0
+GAZE = (0.0, -1.28, 0.038)
 AGE = 35
 HAIR = "tight_coils"
 BEARD = True
