@@ -28,7 +28,7 @@ FLOOR = 0.18  # the veranda stands this far above the ground
 WALL_TOP = 2.50  # above the floor
 RIDGE_IN = 2.0  # the ridge runs this far inside the outer wall
 EAVE_OUT = 1.25
-MATERIALS = ("earth", "palm", "painted")
+MATERIALS = ("earth", "palm", "painted", "craft", "board")
 
 # (distance in from the wall, height), from the eave to the ridge.
 STREET_ROOF = np.array(
@@ -62,9 +62,13 @@ class Part:
 
         `u` is in metres and repeats, unless `fixed`, when it is texture U.
         `bend` is (direction, amount): how far normals turn from the surface.
+        `tint` is a number, one number for each point, a colour, or rows of colour.
         """
         points = np.asarray(points, float).reshape(-1, 3)
         count = len(points)
+        tint = np.asarray(tint, float)
+        if tint.shape != (3,) or count == 3:
+            tint = tint if tint.shape == (count, 3) else tint.reshape(-1, 1)
         self.pieces.append(
             {
                 "points": points,
@@ -74,9 +78,10 @@ class Part:
                 "material": MATERIALS.index(material or STRIPS[strip].sheet),
                 "smooth": zlib.crc32(smooth.encode()),
                 "track": track,
+                "strip": strip,
                 "bend": np.zeros(3) if bend is None else np.asarray(bend[0], float),
                 "amount": 0.0 if bend is None else bend[1],
-                "tint": np.broadcast_to(np.asarray(tint, float).reshape(-1, 1), (count, 1)).copy(),
+                "tint": np.broadcast_to(tint, (count, 3)).copy(),
                 "fixed": fixed,
             }
         )
@@ -319,7 +324,7 @@ def slope_rows(profile, eave, tier, marks, level):
     return np.array([under, outer]), np.array([outer, top]), marks[tier + 1] - marks[tier]
 
 
-def thatch(length, level, profile, eave, count, columns, seed=0, rafters=True):
+def thatch(length, level, profile, eave, count, columns, seed=0, rafters=True, soft=True):
     """A straight length of roof from the eave to the ridge."""
     part = Part()
     marks = tiers(profile, count)
@@ -341,7 +346,7 @@ def thatch(length, level, profile, eave, count, columns, seed=0, rafters=True):
                 v = strip.v([0.0, min(1.0, tall / 1.0)])
                 part.grid(points, x, v, "thatch_a", smooth=f"top{tier}", track=f"top{tier}")
         part.spans[f"lip{tier}"] = part.spans[f"top{tier}"] = length
-    if level < 3:
+    if level < 3 and soft:
         soffit(part, x, eave, level)
     if level < 2:
         fringe(part, np.linspace(0, length, max(1, round(length / (level + 1))) + 1), eave, level)
@@ -423,29 +428,27 @@ def round_corner(r, a):
     return r * k * np.sin(a), -r * k * np.cos(a)
 
 
-def thatch_corner(level, seed=0):
+def thatch_corner(level, seed=0, profile=STREET_ROOF, soft=True):
     """A rounded hip. The origin is where the ridges meet."""
     part = Part()
     count = DETAIL[level]["street"]
-    marks = tiers(STREET_ROOF, count)
+    ridge_in = profile[-1][0]
+    marks = tiers(profile, count)
     most = (8, 5, 3, 3)[level]
 
     def sheet(rows, a):
         points = np.zeros((len(rows), len(a), 3))
         for k, (inwards, z) in enumerate(rows):
-            points[k, :, 0], points[k, :, 1] = round_corner(max(RIDGE_IN - inwards, 0.0), a)
+            points[k, :, 0], points[k, :, 1] = round_corner(max(ridge_in - inwards, 0.0), a)
             points[k, :, 2] = z
         return points
 
-    def outward(a):
-        return np.stack([np.sin(a), -np.cos(a), np.ones_like(a)], -1)
-
     for tier in range(count):
-        lip, top, tall = slope_rows(STREET_ROOF, STREET_EAVE, tier, marks, level)
-        radius = RIDGE_IN - lip[1, 0]
+        lip, top, tall = slope_rows(profile, STREET_EAVE, tier, marks, level)
+        radius = ridge_in - lip[1, 0]
         columns = max(2, round(most * min(1, radius / 3.0 + 0.12)))
         a = np.linspace(0, np.pi / 2, columns + 1)
-        span = (RIDGE_IN - top.mean(0)[0]) * np.pi / 2 * 1.05
+        span = (ridge_in - top.mean(0)[0]) * np.pi / 2 * 1.05
         strip = STRIPS[WEATHER[tier] if count > 1 else "thatch_a"]
         if tier == 0 or level < 3:
             size = np.linalg.norm(lip[1] - lip[0]) / STRIPS["cut"].metres
@@ -463,8 +466,8 @@ def thatch_corner(level, seed=0):
         part.grid(sheet(top, a), a / a[-1] * span, v, "thatch_a", smooth=f"top{tier}", track=f"top{tier}")
         part.spans[f"lip{tier}"] = part.spans[f"top{tier}"] = span
     a = np.linspace(0, np.pi / 2, (6, 4, 3, 3)[level] + 1)
-    span = (RIDGE_IN + 0.5) * np.pi / 2
-    if level < 3:
+    span = (ridge_in + 0.5) * np.pi / 2
+    if level < 3 and soft:
         under = sheet([STREET_EAVE, (0.26, FLOOR + WALL_TOP + 0.02)], a)
         part.grid(
             under,
@@ -519,10 +522,13 @@ def stick(a, b, thick, seed=0, sides=3, tip=0.5, strip="timber"):
     return part
 
 
-def ridge(length, level, seed=0):
-    """Mats folded over the top, a pole laid along them, and crossed pins that hold it."""
+def ridge(length, level, seed=0, crest=(RIDGE_IN, STREET_ROOF[-1][1])):
+    """Mats folded over the top, a pole laid along them, and crossed pins that hold it.
+
+    `crest` is how far in from the wall the ridge runs, and how high.
+    """
     part = Part()
-    top = STREET_ROOF[-1][1]
+    middle_in, top = crest
     if level < 2:
         rows = np.array([(-0.36, -0.30), (-0.20, -0.02), (0.0, 0.09), (0.20, -0.02), (0.36, -0.30)])
     else:
@@ -531,27 +537,26 @@ def ridge(length, level, seed=0):
     x = np.linspace(0, length, max(1, round((2, 2, 1, 1)[level] * length / 2)) + 1)
     points = np.zeros((len(rows), len(x), 3))
     points[..., 0] = x
-    points[..., 1] = rows[:, :1] + RIDGE_IN
+    points[..., 1] = rows[:, :1] + middle_in
     points[..., 2] = rows[:, 1:] + top
     part.grid(points, x, STRIPS["thatch_a"].v(reach), "thatch_a", smooth="ridge", track="ridge")
     part.spans["ridge"] = length
     if level < 2:
-        part.merge(stick((0, RIDGE_IN, top + 0.12), (length, RIDGE_IN, top + 0.12), 0.05, seed, tip=1.0))
+        part.merge(stick((0, middle_in, top + 0.12), (length, middle_in, top + 0.12), 0.05, seed, tip=1.0))
     if level == 0:
         rng = np.random.default_rng(4000 + seed)
         middle = length / 2 + rng.normal(0, 0.28)
         for way in (-1, 1):
             tall, lean = rng.uniform(0.15, 0.27), rng.normal(0, 0.05)
-            low = (middle + 0.05 * way, RIDGE_IN + 0.34 * way, top - 0.20)
-            high = (middle + 0.05 * way + lean, RIDGE_IN - 0.62 * tall * way, top + 0.12 + tall)
+            low = (middle + 0.05 * way, middle_in + 0.34 * way, top - 0.20)
+            high = (middle + 0.05 * way + lean, middle_in - 0.62 * tall * way, top + 0.12 + tall)
             part.merge(stick(low, high, 0.045, seed * 2 + way, tip=0.7))
     return part
 
 
-def ridge_end(level):
+def ridge_end(level, top=STREET_ROOF[-1][1]):
     """A bound knot of leaf over the place where ridges meet."""
     part = Part()
-    top = STREET_ROOF[-1][1]
     sides = (7, 5, 4, 3)[level]
     a = np.linspace(0, 2 * np.pi, sides + 1)
     rows = [(0.44, -0.40), (0.30, 0.02), (0.13, 0.20), (0.0, 0.26)] if level < 2 else [(0.42, -0.36), (0.0, 0.22)]
@@ -846,6 +851,339 @@ def step(level, width=1.3):
     return part
 
 
+# --- Open halls ----------------------------------------------------------
+
+# A hall has no ceiling, so its roof needs an inside. (distance in, height).
+HALL_ROOF = np.array(
+    [(-1.25, 2.38), (-1.05, 2.72), (-0.62, 3.30), (0.10, 4.16), (0.90, 5.10), (1.70, 5.98), (2.50, 6.80)]
+)
+HALL_UNDER = np.array([(-1.05, 2.15), (0.10, 3.75), (1.10, 4.98), (2.50, 6.50)])
+
+
+def mats(level, sheet, columns, bend, tint):
+    """The inside of a roof: a lap of leaf mats for each stretch of its underside."""
+    part = Part()
+    rows = HALL_UNDER if level < 2 else HALL_UNDER[[0, 2, 3]] if level < 3 else HALL_UNDER[[0, 3]]
+    for k, (low, high) in enumerate(zip(rows, rows[1:])):
+        strip = "thatch_b" if k % 2 == 0 else "thatch_a"
+        points = sheet([low, high])
+        # What light there is comes off the red floor.
+        shade = np.repeat([tint - 0.10 * k, tint - 0.10 * (k + 1)], len(columns))[:, None] * (1.0, 0.90, 0.74)
+        v = STRIPS[strip].v([0.05, 0.95])
+        part.grid(points, columns, v, strip, smooth=f"mats{k}", track="mats", flip=True, bend=(bend, 0.75), tint=shade)
+    part.spans["mats"] = columns[-1]
+    return part
+
+
+def ceiling(length, level, tint=0.72):
+    """The underside of a straight length of hall roof, from the eave to the ridge."""
+    x = np.linspace(0, length, max(1, round((2, 1, 1, 1)[level] * length / 2)) + 1)
+    return mats(level, lambda rows: np.array([[(q, *row) for q in x] for row in rows]), x, (0, -0.80, 0.35), tint)
+
+
+def ceiling_corner(level, tint=0.72):
+    """The underside of a rounded hall corner. The origin is where the ridges meet."""
+    a = np.linspace(0, np.pi / 2, (5, 4, 3, 2)[level] + 1)
+    middle = HALL_ROOF[-1][0]
+
+    def sheet(rows):
+        return np.array([np.stack([*round_corner(middle - d, a), np.full(len(a), z)], 1) for d, z in rows])
+
+    return mats(level, sheet, a / a[-1] * middle * np.pi / 2, (0.57, -0.57, 0.35), tint)
+
+
+def verge(level, profile=HALL_ROOF, eave=STREET_EAVE):
+    """The cut end of a roof at an open gable, seen from its left end, and the pole that edges it."""
+    part = Part()
+    count = DETAIL[level]["street"]
+    marks = tiers(profile, count)
+    outer = []
+    for tier in range(count):
+        lip, top, _ = slope_rows(profile, eave, tier, marks, level)
+        outer += [lip[1], top[1]] if level < 3 else [lip[1]]
+    outer = np.array([*outer, (HALL_UNDER[-1][0] + 0.04, profile[-1][1])])
+    # The nearest place on the underside, so the end is as thick as the roof.
+    share = np.linspace(0, 1, 60)[:, None, None]
+    line = (HALL_UNDER[:-1] * (1 - share) + HALL_UNDER[1:] * share).reshape(-1, 2)
+    inner = line[np.argmin(np.linalg.norm(outer[:, None] - line[None], axis=2), axis=1)]
+    inner[0], inner[-1] = HALL_UNDER[0], HALL_UNDER[-1]
+    walked = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(inner, axis=0), axis=1))])
+    points = np.array([[(0, *q) for q in side] for side in (outer, inner)])
+    part.grid(points, walked, STRIPS["cut"].v([0.95, 0.05]), "cut", smooth="verge", bend=((-0.9, 0, 0.5), 0.4))
+    if level < 3:
+        for k, (a, b) in enumerate(zip(HALL_UNDER, HALL_UNDER[1:])):
+            part.merge(stick((0.02, *a), (0.02, *b), 0.055, 3 * k, sides=5 - level, tip=1.0))
+    return part
+
+
+def sweep(path, inwards, rows, strip, v, level_z=None, **options):
+    """Clay that follows a line: `rows` are (distance in from the line, height) from its outer foot.
+
+    `level_z` is an optional function of (walked, row) that lowers or raises each point.
+    """
+    path, inwards = np.asarray(path, float), np.asarray(inwards, float)
+    walked = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))])
+    points = np.zeros((len(rows), len(path), 3))
+    for k, (d, z) in enumerate(rows):
+        points[k, :, :2] = path + inwards * np.broadcast_to(d, len(path))[:, None]
+        points[k, :, 2] = z + (level_z(walked, k) if level_z else 0)
+    part = Part()
+    part.grid(points, walked, STRIPS[strip].v(v), strip, **options)
+    part.spans = {options["track"]: walked[-1]} if options.get("track") else {}
+    return part
+
+
+def rounded(a, b, r, steps=4):
+    """A closed rectangle, half sizes `a` and `b`, with round corners: points and inward directions."""
+    points, ways = [], []
+    for k, (x, y) in enumerate(((1, -1), (1, 1), (-1, 1), (-1, -1))):
+        for t in np.linspace(0, np.pi / 2, steps):
+            way = np.array([np.cos(t + (k - 1) * np.pi / 2), np.sin(t + (k - 1) * np.pi / 2)])
+            points.append(np.array([x * (a - r), y * (b - r)]) + r * way)
+            ways.append(-way)
+    return np.array([*points, points[0]]), np.array([*ways, ways[0]])
+
+
+def turned(rows, sides, strip, turn=0.0, along_u=True, start=0.0, scale=1.0, stretch=(0.0, 1.0), **options):
+    """A post or block from (height, radius) rows. Its grain runs up it, unless `along_u` is off."""
+    rows = np.asarray(rows, float)
+    a = np.linspace(0, 2 * np.pi, sides + 1)
+    points = np.stack([np.stack([r * np.cos(a + turn), r * np.sin(a + turn), np.full(len(a), z)], 1) for z, r in rows])
+    walked = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(rows, axis=0), axis=1))])
+    part = Part()
+    if along_u:
+        u = np.repeat(start + rows[:, :1] / scale, sides + 1, axis=1)
+        v = np.repeat(STRIPS[strip].v(np.linspace(*stretch, sides + 1))[None], len(rows), axis=0)
+    else:
+        u, v = start + a * rows[:, 1].max(), STRIPS[strip].v(stretch[0] + (stretch[1] - stretch[0]) * walked / walked[-1])
+    part.grid(points, u, v, strip, **options)
+    return part
+
+
+OILED = np.array([1.0, 0.80, 0.66])  # hull wood, rubbed with palm oil and hands
+REGISTER = PERIOD / 9  # metres of the carved strip that one mark takes
+
+
+def carved_post(level, seed, mark, height, radius=0.125, marks=1, foot=0.80):
+    """A family's post: worn plain at the foot, its mark at a boy's eye height, plain above.
+
+    `mark` counts from 0 in the order craft.py gives. No two are turned alike.
+    The carved part uses the sheet's round and height together, so marks keep their shape.
+    """
+    rng = np.random.default_rng(5200 + seed)
+    sides = (8, 6, 4, 3)[level] if marks == 1 else (10, 7, 5, 3)[level]
+    size = 2 * np.pi * radius * 1.10 / STRIPS["carved"].metres
+    tall = marks * REGISTER * size
+    top = foot + tall
+    part = Part()
+    lean = rng.normal(0, 0.006, 2)
+    turn = rng.uniform(0, 6)
+    grain = rng.uniform(0, PERIOD)
+    r = radius
+    if level > 2:
+        rows = [(-0.02, r), (height, r)]
+        part.merge(turned(rows, sides, "hull", turn, start=grain, smooth=f"carved{seed}", tint=OILED))
+    else:
+        # Each carver had their own idea of a good foot and a good neck.
+        kind = seed % 3
+        low = [(-0.02, 1.30), (0.16, 1.22), (0.24, 0.92), (foot - 0.14, 1.02), (foot - 0.07, 0.74), (foot, 1.10)]
+        if kind == 1:
+            low = [(-0.02, 1.12), (0.34, 1.05), (0.44, 1.26), (0.54, 1.02), (foot - 0.06, 0.80), (foot, 1.10)]
+        if kind == 2:
+            low = [(-0.02, 1.42), (0.10, 1.38), (foot - 0.22, 0.94), (foot - 0.10, 0.80), (foot, 1.10)]
+        rest = height - top
+        high = [(top, 1.10), (top + 0.06, 0.76), (top + 0.14, 1.04), (top + 0.55 * rest, 0.90)]
+        high += [(height - 0.26, 0.82), (height - 0.12, 1.15), (height, 1.32)]
+        if marks > 1:
+            high = [(top, 1.10), (top + 0.05, 0.76), (top + 0.12, 1.02), (height, 0.92)]
+        if level:
+            low, high = [low[0], low[-2], low[-1]], [high[0], high[1], high[-1]]
+        if level > 1:
+            low, high = [low[0], low[-1]], [high[0], high[-1]]
+        for k, rows in enumerate((low, high)):
+            rows = [(z, q * r) for z, q in rows]
+            worn = OILED * (1.0 if k == 0 else 0.86)
+            part.merge(
+                turned(rows, sides, "hull", turn, start=grain, stretch=(0, 0.9), smooth=f"carved{seed}{k}", tint=worn)
+            )
+        rows = []
+        for k in range(marks):
+            a, b = foot + k * REGISTER * size, foot + (k + 1) * REGISTER * size
+            # Wood is cut away between marks, so the post reads as carved in outline.
+            rows += [(a, 1.10), (a + 0.05 * size, 1.0), (b - 0.05 * size, 1.0)] if level == 0 else [(a, 1.05)]
+        rows.append((top, 1.10 if level == 0 else 1.05))
+        body = turned(
+            [(z - foot, q * r) for z, q in rows],
+            sides,
+            "carved",
+            turn,
+            start=mark * REGISTER,
+            scale=size,
+            smooth=f"marks{seed}",
+        )
+        for piece in body.pieces:
+            piece["fixed"] = True
+            piece["u"] = piece["u"] / PERIOD
+        part.merge(body, (0, 0, foot))
+    for piece in part.pieces:
+        z = piece["points"][:, 2:]
+        piece["points"] = piece["points"] + np.concatenate([lean[None] * z, 0 * z], 1) + (0, 0, FLOOR)
+    return part
+
+
+def pedestal(level, radius=0.36, height=0.34, seed=0):
+    """Polished clay heaped round the foot of a great post."""
+    rows = [(-0.02, 1.0), (0.05, 1.02), (0.18, 0.80), (0.29, 0.72), (0.34, 0.58), (0.31, 0.30)]
+    if level:
+        rows = [rows[0], rows[2], rows[5]]
+    rows = [(FLOOR + z * height / 0.34, q * radius) for z, q in rows]
+    sides = (12, 8, 5, 3)[level]
+    return turned(rows, sides, "burnished", 0.3, False, stretch=(0.05, 0.95), smooth=f"pedestal{seed}", tint=0.95)
+
+
+def slit_drum(level, length=2.15, radius=0.46):
+    """A great drum, hollowed through one slit from a single log. x runs along it; the ground is z = 0.
+
+    It is a plain log: the figures some carry belong to real societies.
+    """
+    part = Part()
+    half = length / 2
+    x = np.array([-1.0, -0.90, -0.84, -0.66, -0.50, -0.49, 0.0, 0.49, 0.50, 0.66, 0.84, 0.90, 1.0]) * half
+    fat = np.array([0.88, 0.97, 0.93, 0.98, 1.0, 1.0, 1.02, 1.0, 1.0, 0.98, 0.93, 0.97, 0.88]) * radius
+    wide = np.array([0.0, 0.0, 0.0, 0.075, 0.075, 0.026, 0.032, 0.026, 0.075, 0.075, 0.0, 0.0, 0.0])
+    if level:
+        keep = [0, 3, 6, 9, 12]
+        x, fat, wide = x[keep], fat[keep], np.array([0, 0.045, 0.045, 0.045, 0])
+    middle = radius + 0.19
+    folds = 3
+    steps = folds * (4, 3, 2, 1)[level]
+    gap = np.arcsin(wide / fat)
+    turn = gap[None] + np.linspace(0, 1, steps + 1)[:, None] * (2 * np.pi - 2 * gap[None])
+    points = np.stack([np.broadcast_to(x, turn.shape), np.sin(turn) * fat, middle + np.cos(turn) * fat], -1)
+    fold = np.abs((np.linspace(0, folds, steps + 1) + 1) % 2 - 1)
+    # Hands and beaters have polished the lips. The belly keeps its adze marks and dust.
+    height = np.cos(turn)
+    tint = (0.62 + 0.38 * smoothstep(0.55, 1.0, height))[..., None] * OILED
+    part.grid(points, x, STRIPS["hull"].v(fold), "hull", smooth="drum", tint=tint.reshape(-1, 3))
+    # The slit stops short of both ends, so the log rings instead of splitting.
+    cut = slice(2, -2) if level == 0 else slice(None)
+    lips, x_cut = points[[0, -1]][:, cut], x[cut]
+    drop = np.array([0, 0, 0.20])
+    inner = np.array([lips[0], lips[0] - drop])
+    other = np.array([lips[1] - drop, lips[1]])
+    dark = np.repeat([[0.50], [0.10]], len(x_cut), axis=0)
+    part.grid(inner, x_cut, STRIPS["hull"].v([0.2, 0.4]), "hull", smooth="slit_a", tint=dark, flip=True)
+    part.grid(other, x_cut, STRIPS["hull"].v([0.4, 0.2]), "hull", smooth="slit_b", tint=dark[::-1], flip=True)
+    part.grid(np.array([inner[1], other[0]]), x_cut, STRIPS["hull"].v([0.3, 0.4]), "hull", smooth="slit_c", tint=0.08, flip=True)
+    for end, way in ((0, -1), (-1, 1)):
+        outline = points[:, end]
+        centre = np.array([x[end], 0, middle])
+        rings = [outline, centre + (outline - centre) * 0.80 + (0.0, 0, 0), centre + (outline - centre) * 0.72 - (0.035 * way, 0, 0)]
+        rings = np.array([*(rings if level == 0 else rings[:1]), np.repeat((centre - (0.03 * way, 0, 0))[None], len(outline), 0)])
+        spread = 0.5 + (rings[..., 1] / radius) * 0.42
+        part.grid(
+            rings,
+            0.4 + rings[..., 2] * 0.9,
+            STRIPS["hull"].v(spread),
+            "hull",
+            smooth=f"drum_end{end}",
+            flip=way > 0,
+            tint=0.74 * OILED,
+            bend=((way, 0, 0.5), 0.3),
+        )
+    for way in (-1, 1):
+        # A lug at each end, where it is lifted.
+        a, b = (way * (half - 0.05), 0, middle - 0.02), (way * (half + 0.17), 0, middle - 0.03)
+        if level < 2:
+            part.merge(peg(a, b, 0.085, 6 - level, way))
+        # What it lies on.
+        at = way * half * 0.62
+        part.merge(peg((at, -0.46, 0.105), (at + 0.05 * way, 0.44, 0.10), 0.115, 7 - 2 * level if level < 3 else 3, 2 + way, tip=0.9))
+    return part
+
+
+def peg(a, b, thick, sides, seed=0, tip=0.85, strip="hull", tint=OILED * 0.8):
+    """A short length of wood with both ends closed."""
+    part = Part()
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    body = stick(a, b, thick, seed, sides, tip, strip)
+    for piece in body.pieces:
+        piece["tint"] = np.broadcast_to(tint, piece["tint"].shape).copy()
+    part.merge(body)
+    grid = body.pieces[0]["points"].reshape(sides + 1, 2, 3)
+    axis = (b - a) / np.linalg.norm(b - a)
+    for k, way in ((0, -1), (1, 1)):
+        ring = grid[:-1, k]
+        fan = [(0, i, i + 1) for i in range(1, sides - 1)]
+        normal = np.cross(ring[1] - ring[0], ring[2] - ring[0])
+        if normal @ axis * way < 0:
+            fan = [f[::-1] for f in fan]
+        turn = np.linspace(0, 2 * np.pi, sides, endpoint=False)
+        v = STRIPS[strip].v(0.5 + 0.10 * np.cos(turn))
+        part.add(ring, fan, 0.3 + 0.03 * np.sin(turn), v, strip, smooth=f"peg_end{k}", tint=np.tile(np.asarray(tint) * 0.85, (sides, 1)))
+    return part
+
+
+def round_stool(level, seed=0):
+    """A round seat on short splayed legs, all one piece of wood, dished and shiny on top."""
+    rng = np.random.default_rng(5500 + seed)
+    tall, r = rng.uniform(0.21, 0.30), rng.uniform(0.150, 0.175)
+    sides = (12, 7, 5, 3)[level]
+    a = np.linspace(0, 2 * np.pi, sides + 1)
+    rows = [(0.0, -0.030), (0.62, -0.048), (0.96, -0.030), (1.03, -0.008), (0.97, 0.008), (0.66, -0.004), (0.0, -0.012)]
+    if level:
+        rows = [rows[1], rows[3], rows[6]]
+    points = np.array([np.stack([q * r * np.cos(a), q * r * np.sin(a), np.full(len(a), tall + z)], 1) for q, z in rows])
+    worn = np.interp([z for _, z in rows], [-0.048, -0.02, 0.008], [0.55, 0.85, 1.0])
+    worn[[-1, -2] if not level else [-1]] = 1.0
+    part = Part()
+    tint = np.repeat(worn, sides + 1)[:, None] * OILED
+    grain = STRIPS["hull"].v(0.42 + points[..., 1])
+    part.grid(points, rng.uniform(0, PERIOD) + points[..., 0], grain, "hull", smooth=f"round{seed}", tint=tint)
+    legs = 3 + seed % 2
+    for k in range(legs):
+        turn = 2 * np.pi * (k + rng.uniform(-0.06, 0.06)) / legs
+        way = np.array([math.cos(turn), math.sin(turn), 0])
+        foot = way * r * rng.uniform(0.92, 1.04) + (0, 0, 0.0)
+        part.merge(peg(foot, way * r * 0.60 + (0, 0, tall - 0.03), 0.026, (6, 4, 3, 3)[level], k, 1.45, tint=OILED * 0.82))
+    return part
+
+
+def stool(level, seed=0):
+    """A low stool cut from one block: two feet and a seat dished by sitting. The ground is z = 0."""
+    rng = np.random.default_rng(5400 + seed)
+    tall, half, deep = rng.uniform(0.22, 0.31), rng.uniform(0.19, 0.235), rng.uniform(0.105, 0.135)
+    x = np.array([-1.0, -0.94, -0.55, -0.28, 0.0, 0.28, 0.55, 0.94, 1.0])
+    foot = x * (0.90, 0.90, 1.05, 1, 1, 1, 1.05, 0.90, 0.90) * half
+    under = np.array([0, 0, 0, 0.50, 0.60, 0.50, 0, 0, 0]) * tall + rng.normal(0, 0.004, 9)
+    if level:
+        x, foot, under = (q[[0, 2, 4, 6, 8]] for q in (x, foot, under))
+    top = tall * (0.90 + 0.17 * np.abs(x) ** 2.2)
+    top[[0, -1]] -= 0.012
+    lean = rng.normal(0, 0.012)
+    part = Part()
+
+    def line(across, z, y):
+        return np.stack([across, np.full(len(x), y) + lean * z / tall, z], 1)
+
+    seat = np.array([line(x * half, top - 0.006, -deep), line(x * half, top - 0.014, 0), line(x * half, top - 0.004, deep)])
+    seat = seat if level == 0 else seat[[0, 2]]
+    v = STRIPS["hull"].v(np.linspace(0.40, 0.66, len(seat)))
+    start = rng.uniform(0, PERIOD)
+    part.grid(seat, start + x * half, v, "hull", smooth=f"seat{seed}", tint=OILED)
+    for y, flip in ((-deep, False), (deep, True)):
+        points = np.array([line(foot, under, y * 1.08), line(x * half, top - 0.006, y)])
+        height = STRIPS["hull"].v(0.1 + points[..., 2])
+        part.grid(points, start + foot, height, "hull", smooth=f"side{y}", flip=flip, tint=OILED * 0.86)
+    low = np.array([line(foot, under, deep * 1.08), line(foot, under, -deep * 1.08)])
+    part.grid(low, start + foot, STRIPS["hull"].v([0.7, 0.9]), "hull", smooth="under", tint=OILED * 0.6)
+    for k, flip in ((0, True), (-1, False)):
+        end = np.array([[line(foot, under, y * 1.08)[k] for y in (-deep, deep)], [seat[0][k], seat[-1][k]]])
+        v = STRIPS["hull"].v([0.1, 0.1 + tall])
+        part.grid(end, np.array([0, 2 * deep]), v, "hull", smooth=f"end{k}", flip=flip, tint=OILED * 0.86)
+    return part
+
+
 def slab(corners, strip, u, v, **options):
     """One flat panel through four corners, anticlockwise from its lower left."""
     part = Part()
@@ -867,10 +1205,15 @@ class House:
         self.placed, self.cursors = [], {}
         self.smoke = []  # (x, y, radius, amount): what a fire below has blackened
         self.paths = []  # lines of (x, y) that feet have kept pale
+        self.lift = None  # function of points: how far each one is raised, for an eave that climbs
+        self.weather = None  # function of (points, arrays): a colour factor for sun, rain and hands
         self.count = 0
 
-    def place(self, part, origin=(0, 0, 0), turn=0.0, ring=None, mitre=None, tint=1.0, name="house", bent=True):
+    def place(self, part, origin=(0, 0, 0), turn=0.0, ring=None, mitre=None, tint=1.0, name="house", bent=True, warp=None):
         """Puts a part at `origin`, turned by `turn` degrees.
+
+        `warp` moves placed points, before the house is bent: a gable that rakes
+        forward is a straight length of roof, warped. The texture follows it.
 
         `ring` names a run whose textures carry on from part to part. `mitre`
         is half the length of the wall it stands on, for roofs that meet in a
@@ -897,10 +1240,16 @@ class House:
                     u = u + self.cursors.get(key, 0.0)
                 else:
                     u = u + shift
+            points = points @ rotate.T + np.asarray(origin)
+            if warp:
+                moved = warp(points)
+                if piece["track"]:
+                    u = u + (moved - points) @ rotate[:, 0]
+                points = moved
             self.placed.append(
                 {
                     **piece,
-                    "points": points @ rotate.T + np.asarray(origin),
+                    "points": points,
                     "u": u,
                     "bend": rotate @ piece["bend"],
                     "tint": piece["tint"] * tint,
@@ -929,6 +1278,8 @@ class House:
         high = smoothstep(2.4, 5.7, p[:, 2])
         if self.sag is not None:
             q[:, 2] -= self.sag(p[:, 0], p[:, 1]) * high
+        if self.lift is not None:
+            q[:, 2] += self.lift(p)
         q[:, 0] += self.lean[0] * high
         q[:, 1] += self.lean[1] * high
         return q
@@ -995,22 +1346,28 @@ class House:
             "normals": shading,
             "surface": normals,
             "amount": amount[:, 0],
-            "tint": np.concatenate([p["tint"] for p in self.placed])[:, 0],
+            "tint": np.concatenate([p["tint"] for p in self.placed]),
             "weld": weld,
             "palm": np.repeat([p["material"] == 1 for p in self.placed], sizes),
+            "timber": np.repeat([p["strip"] in ("timber", "hull", "carved") for p in self.placed], sizes),
             "earth": np.repeat([p["material"] == 0 for p in self.placed], sizes),
         }
 
-    def build(self, rays=48, shade=True):
-        """Returns one Blender object per name, with vertex colours."""
+    def build(self, rays=48, shade=True, reach=2.2):
+        """Returns one Blender object per name, with vertex colours.
+
+        `reach` is how near a thing must be to shade another, in metres.
+        """
         data = self.arrays()
-        light = occlusion(data, rays) if shade else np.ones(len(data["points"]))
-        color = data["tint"] * light
+        light = occlusion(data, rays, reach) if shade else np.ones(len(data["points"]))
+        color = data["tint"] * light[:, None]
         p = data["points"]
         # Slow drift of tone, so repeated texture never shows as repeated.
         drift = 1 - 0.13 * smoothstep(-0.1, 0.8, noise(p + (0, 0, self.seed * 5), 0.42, 71))
         grey = 0.45 * smoothstep(-0.05, 0.7, noise(p + (0, 0, self.seed * 5), 0.30, 72)) * data["palm"]
-        rgb = np.stack([color * drift] * 3, 1)
+        rgb = color * drift[:, None]
+        if self.weather is not None:
+            rgb *= self.weather(p, data)
         rgb *= 1 - grey[:, None] * np.array([0.15, 0.17, 0.08])
         for x, y, radius, amount in self.smoke:
             away = np.hypot(p[:, 0] - x, p[:, 1] - y) + 0.25 * noise(p, 1.4, 73)
@@ -1058,7 +1415,7 @@ def occlusion(data, rays, reach=2.2, strength=0.82, darkest=0.45):
         # A bent normal looks where its light comes from.
         aim = Vector(data["normals"][vertex]) if data["amount"][vertex] > 0.5 else normal
         turn = Vector((0, 0, 1)).rotation_difference(aim)
-        origin = Vector(points[vertex]) + normal * 0.035
+        origin = Vector(points[vertex]) + normal * 0.016 * reach
         seen = 0.0
         for direction in fan:
             ray = turn @ direction

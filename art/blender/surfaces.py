@@ -1,4 +1,4 @@
-"""The village's shared surfaces: every earth house is dressed from these two sheets.
+"""The village's shared surfaces: every earth house is dressed from two of these sheets.
 
     blender --background --factory-startup --python-exit-code 1 \
         --python art/blender/surfaces.py -- OUT_DIR [--size 2048]
@@ -12,6 +12,7 @@ material can hold several surfaces.
     palm:  two depths of leaf thatch, cut ends, a cut-out fringe, timber, rope,
            and the trim:
            the carved door, a strip-woven cloth and a mat
+    craft: painted by craft.py, for the Shed, the Landing and what is made there
 
 Leaves, ends, rope, mat and the carved door are modelled and baked in Cycles:
 thousands of folded leaflets, laid in rows. The clay, the poles and the cloth
@@ -58,6 +59,7 @@ WET = {
     "earth": {"base_color": [0.52, 0.42, 0.40], "roughness": 0.45},
     "palm": {"base_color": [0.62, 0.58, 0.54], "roughness": 0.62},
     "painted": {"base_color": [0.66, 0.58, 0.55], "roughness": 0.55},
+    "craft": {"base_color": [0.58, 0.56, 0.55], "roughness": 0.50},
 }
 
 
@@ -99,6 +101,16 @@ STRIPS = {
     "door": Strip("palm", 1584, 2048, 0, 1000),
     "cloth": Strip("palm", 1584, 1816, 1000, 2048),
     "mat": Strip("palm", 1816, 2048, 1000, 2048),
+    # The third sheet, for things people make and the creek. craft.py paints it.
+    "hull": Strip("craft", 0, 512),
+    "mud": Strip("craft", 512, 1024),
+    "carved": Strip("craft", 1024, 1408),
+    "net": Strip("craft", 1408, 1728),
+    "trap": Strip("craft", 1728, 1920),
+    "foot": Strip("craft", 1920, 2048, 0, 256),
+    "small_foot": Strip("craft", 1920, 2048, 256, 448),
+    "chips": Strip("craft", 1920, 2048, 448, 960),
+    "fresh": Strip("craft", 1920, 2048, 960, 2048),
 }
 
 
@@ -889,6 +901,7 @@ def main():
         "strips": {
             name: {"sheet": s.sheet, "texels": [s.left, s.bottom, s.right, s.top], "metres": round(s.metres, 3)}
             for name, s in STRIPS.items()
+            if s.sheet in ("earth", "palm")
         },
         "wet": WET,
     }
