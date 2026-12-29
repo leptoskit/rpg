@@ -54,6 +54,18 @@ A scene is a folder with a `look.json`. `landing` means `landing-real` in the ne
 
 A new scene or camera is a new file or entry, and no code. `look.json` holds the model, the cameras, the sun, the sky, the exposure, the tone curve and the water. Paths start at its folder, directions are glTF's, and `fov_degrees` is from top to bottom. A missing or impossible value is named, and nothing is drawn.
 
+A camera's `target_image` and `cycles_image` can be left out, and the sheet then has no such panel.
+
+To stand other models in the scene, list them. `at` is a node of the scene's model, and `offset` is metres from it along the scene's axes. `turn_degrees` turns the figure about the vertical, counter-clockwise from above:
+
+```json
+"figures": [
+  { "model": "../dad-real/dad_seated_L0.glb", "at": "dad_carve", "turn_degrees": 90, "offset": [0, -0.41, 0] }
+]
+```
+
+The Landing's seat nodes face along +X at the height of the seat. A person exported with their feet at the origin, facing +Z, needs the turn and the drop above.
+
 ## What the engine cannot draw
 
 The bench never fakes it. It prints a list, and puts the list under the sheet. [`stage.rs`](src/stage.rs) is the only file that decides what to ask the engine for. When the engine learns something, ask for it there and delete its line from `not_drawn`.
@@ -64,4 +76,4 @@ The bench never fakes it. It prints a list, and puts the list under the sheet. [
 mbx test --release
 ```
 
-Two tests need a GPU, and are skipped without one. The first draws white cards and checks that the sun and the sky give them the light `look.json` asks for. The second checks that `time` draws the same picture as `shot`. `--release` saves building the engine twice.
+Two tests need a GPU, and are skipped without one. The first draws white cards and checks that the sun and the sky give them the light `look.json` asks for. The second checks that `time` draws the same picture as `shot`, with two models in different places. `--release` saves building the engine twice.

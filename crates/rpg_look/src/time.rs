@@ -6,19 +6,18 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::sync::Arc;
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use leptoskit_game::GlobalTransform;
 use leptoskit_game::leptoskit_3d::wgpu;
 use leptoskit_game::leptoskit_3d::{
-    Asset, AssetId, FrameStats, Gpu, Light, NodeId, Op, PunctualLight, RenderTarget, Renderer, SceneLimits, World,
+    AssetId, FrameStats, Gpu, Light, NodeId, Op, PunctualLight, RenderTarget, Renderer, SceneLimits, World,
 };
 
 use crate::Size;
 use crate::look::{Camera, Look};
-use crate::stage::{self, Switches};
+use crate::stage::{self, Placed, Switches};
 
 /// Always timed, so that runs can be compared: the sizes the plan draws the
 /// game at before it scales the picture up.
@@ -59,7 +58,7 @@ impl Part {
 pub(crate) fn time(look: &Look, name: &str, asked: &[Size], without: Option<Part>, seconds: u64) -> Result<(), String> {
     let camera = look.camera(name)?;
     let gpu = Gpu::headless().map_err(|error| error.to_string())?;
-    let mut renderer = scene(&gpu, look, stage::load(look)?, camera)?;
+    let mut renderer = scene(&gpu, look, &stage::load(look)?, camera)?;
 
     if !renderer.set_gpu_timing(true) {
         return Err("this GPU cannot time its passes".to_owned());
@@ -119,14 +118,19 @@ pub(crate) fn time(look: &Look, name: &str, asked: &[Size], without: Option<Part
 /// The scene in the renderer the game uses, asked for directly: the game's own
 /// wrapper around it keeps the timings to itself. A test checks that both
 /// draw the same picture.
-fn scene(gpu: &Gpu, look: &Look, asset: Arc<Asset>, camera: &Camera) -> Result<Renderer, String> {
+fn scene(gpu: &Gpu, look: &Look, models: &[Placed], camera: &Camera) -> Result<Renderer, String> {
     let limits = SceneLimits { nodes: usize::MAX, assets: usize::MAX };
     let mut renderer = Renderer::with_world(gpu, World::with_limits(limits));
-    let id = AssetId(1);
     let world = renderer.world_mut();
-    world.apply([Op::LoadAsset { asset: id, path: "scene.glb".to_owned() }]);
-    let _ = world.take_loads();
-    world.asset_loaded(id, Ok(asset));
+
+    for (number, model) in (1..).zip(models) {
+        let (asset, node) = (AssetId(number), NodeId(number));
+        world.apply([Op::LoadAsset { asset, path: format!("{number}.glb") }]);
+        let _ = world.take_loads();
+        world.asset_loaded(asset, Ok(Arc::clone(&model.asset)));
+        let transform = GlobalTransform(model.place.to_matrix()).to_3d_transform();
+        world.apply([Op::Spawn { node, asset: Some(asset), parent: None }, Op::SetTransform { node, transform }]);
+    }
 
     let (sun, (place, lens)) = (stage::sun(look), stage::eye(camera));
     let light = Light {
@@ -147,7 +151,6 @@ fn scene(gpu: &Gpu, look: &Look, asset: Arc<Asset>, camera: &Camera) -> Result<R
         },
         Op::SetLight(light),
         Op::SetPunctualLights(vec![PunctualLight::point(camera.target, lamp.color, lamp.intensity, lamp.range)]),
-        Op::Spawn { node: NodeId(1), asset: Some(id), parent: None },
     ]);
     switch(&mut renderer, look, Switches::ALL)?;
     Ok(renderer)
@@ -238,6 +241,8 @@ impl Bench {
         settling: bool,
     ) -> Result<(), String> {
         let before = self.ruler.begin_read();
+        // As the game does every frame: this is what puts each model in its place.
+        self.renderer.advance(0.0);
         let stats = self.renderer.render(target).map_err(|error| error.to_string())?;
         let number = self.renderer.frames();
         self.ruler.measure(view);
@@ -595,7 +600,7 @@ fn load_average() -> String {
 mod tests {
     use std::path::Path;
 
-    use leptoskit_game::leptoskit_3d::ProceduralMaterial;
+    use leptoskit_game::leptoskit_3d::{Asset, ProceduralMaterial};
     use leptoskit_game::{GameRenderer3d, Transform3d};
 
     use super::*;
@@ -614,19 +619,24 @@ mod tests {
             eye: [2.0, 1.5, 3.0],
             target: [0.0; 3],
             fov_degrees: 40.0,
-            target_image: "target_".into(),
-            cycles_image: "cycles_".into(),
+            target_image: None,
+            cycles_image: None,
         };
-        let block = Arc::new(Asset::box_mesh([1.0, 0.8, 1.2], ProceduralMaterial::new().roughness(0.4)));
-        let mut timed = scene(&gpu, &look, Arc::clone(&block), &camera).expect("it loads");
+        let block = |place| Placed {
+            asset: Arc::new(Asset::box_mesh([1.0, 0.8, 1.2], ProceduralMaterial::new().roughness(0.4))),
+            place,
+        };
+        let models = [block(Transform3d::IDENTITY), block(Transform3d::from_xyz(0.3, 0.9, 0.1))];
+        let mut timed = scene(&gpu, &look, &models, &camera).expect("it loads");
 
         for switches in [Switches::ALL, Part::Shadows.off(), Part::Post.off()] {
-            let mut world = stage::world(&look, Arc::clone(&block), &camera, switches).expect("the curve is known");
+            let mut world = stage::world(&look, &models, &camera, switches).expect("the curve is known");
             let [x, y, z] = camera.target;
             let _ = world.spawn((Transform3d::from_xyz(x, y, z), stage::dim_lamp()));
             let expected = game.render_frame(&mut world, None, 160, 90).expect("it draws");
 
             switch(&mut timed, &look, switches).expect("the curve is known");
+            timed.advance(0.0);
             let drawn = timed.render_to_rgba(160, 90).expect("it draws");
             assert!(drawn == expected, "{switches:?} draws another picture");
             assert!(drawn.as_chunks::<4>().0.iter().any(|pixel| pixel[..] != drawn[..4]), "{switches:?} draws nothing");
