@@ -89,7 +89,7 @@ This is a reading, not legal advice.
 | Question | Answer | Source |
 | --- | --- | --- |
 | Can we ship the speech in a public game? | Yes, if it was generated on a **paid** plan. You keep your rights in the output, and content made during a paid subscription can be used commercially and indefinitely. Free-plan output cannot, even after upgrading. | [Terms](https://elevenlabs.io/terms-of-use), [publishing](https://elevenlabs.io/docs/help-center/legal/can-i-publish-the-content-i-generate-on-the-platform) |
-| Does that cover beta models? | No. Beta output cannot be used commercially. The models above are not labelled beta. | [Beta addendum](https://elevenlabs.io/bsa) |
+| Does that cover beta models? | No. Beta services may not be used "for any commercial purposes or in any production environment". The addendum does not mention their output separately, so treat it as unusable. The models above are not labelled beta. | [Beta addendum](https://elevenlabs.io/bsa) |
 | Can the game be for children? | **Not without written approval.** Products "directed at individuals under 18 are prohibited unless we have assessed and approved them in writing". | [Prohibited Use Policy](https://elevenlabs.io/use-policy), section 1 |
 | Can we clone a child's voice? | No. No recordings of anyone under 18, and nothing designed to be recognised as a specific real child. | Same |
 | Can we use a childlike voice? | The library bans children's voices **and adult voices designed to sound like children**. The policy does not name private voice design, but the reason given covers it, so we do not do it. | [Library rule](https://elevenlabs.io/docs/help-center/product/voices/voice-library/can-childrens-or-child-like-voices-be-added-to-the-voice-library) |
