@@ -1,0 +1,145 @@
+"""Dad's worn hands and bare feet, in the neutral body pose."""
+
+import itertools
+
+import numpy as np
+from hands import FINGERS
+from model import swap
+from sculpt import smooth
+from strands import norm
+
+
+def sculpt(body, joints, landmarks):
+    me = body.data
+    p = np.array([v.co for v in me.vertices])
+    normal = np.array([v.normal for v in me.vertices])
+    stain = np.zeros(len(p))
+    relief = stain.copy()
+    for side, sign in [("l", 1), ("r", -1)]:
+
+        def joint(k, side=side):
+            return swap(joints[side + "_" + k][None])[0]
+
+        wrist = joint("wrist")
+        along = norm(joint("middle1") - wrist)
+        across = norm(joint("index1") - joint("pinky1"))
+        dorsal = sign * norm(np.cross(across, along))
+        a, b = (p - wrist) @ along, (p - wrist) @ across
+        back = smooth(0.15, 0.7, normal @ dorsal) * smooth(
+            0.15, 0.1, np.linalg.norm(p - wrist, axis=1)
+        )
+        thumb = joint("thumb1")
+        relief += 0.0028 * smooth(0.036, 0.011, np.linalg.norm(p - thumb, axis=1))
+        for finger in FINGERS[1:]:
+            knuckle = joint(finger + "1")
+            v = knuckle - wrist
+            t = a / (v @ along)
+            tendon = (
+                back
+                * np.exp(-(((b - (v @ across) * (0.53 + 0.47 * t)) / 0.0037) ** 2))
+                * smooth(-0.4, 0.04, t)
+                * smooth(1.12, 0.9, t)
+            )
+            relief += 0.00145 * tendon
+            stain += 0.17 * tendon
+            for k in (1, 2):
+                delta = p - joint(finger + str(k))
+                near = smooth(0.022, 0.006, np.linalg.norm(delta, axis=1))
+                relief += 0.00135 * near * smooth(-0.33, 0.4, normal @ dorsal)
+                fold = np.cos(1005 * (delta @ along + 0.3 * (delta @ across)))
+                stain += near * (0.14 + 0.29 * np.maximum(fold, 0))
+        vein = (
+            back
+            * np.exp(-(((b - 0.006 - 0.007 * np.sin(83 * a + sign)) / 0.0026) ** 2))
+            * smooth(0.087, 0.041, a)
+        )
+        relief += 0.00105 * vein
+        stain += 0.21 * vein
+        cut = back * np.exp(
+            -(((a - 0.061 + 0.44 * b) / 0.0019) ** 2)
+            - ((b + 0.009 * sign) / 0.009) ** 2
+        )
+        relief -= 0.00075 * cut
+        stain += 0.75 * cut
+    p += normal * relief[:, None]
+    # A shadow under the hairs survives minification and follows the brow rises.
+    for ids in (range(17, 22), range(26, 21, -1)):
+        brow = landmarks[list(ids)]
+        for a, b in itertools.pairwise(brow):
+            d = b - a
+            t = np.clip((p - a) @ d / (d @ d), 0, 1)[:, None]
+            q = p - a - t * d
+            root = np.exp(
+                -(((q[:, 2] + 0.003) / 0.005) ** 2)
+                - (q[:, 1] / 0.016) ** 2
+                - (q[:, 0] / 0.0045) ** 2
+            )
+            stain = np.maximum(stain, root * 0.54 * smooth(0.061, 0.042, abs(p[:, 0])))
+    # The base has a single rounded toe box. Carve four grooves into the
+    # upper surface and scallop the leading edge, keeping the sole continuous.
+    x, y, z = p.T.copy() * 1000
+    mask = smooth(43, 26, z) * smooth(49, 85, -y)
+    for edge in (186, 202, 216, 228):
+        arc = abs(x) - edge - 0.15 * (y + 97)
+        groove = np.exp(-((arc / 3.3) ** 2)) * mask
+        p[:, 2] -= 0.009 * groove * smooth(4, 17, z)
+        p[:, 1] += 0.014 * groove * smooth(77, 114, -y + 0.34 * (abs(x) - 174))
+        stain += 0.85 * groove
+    me.vertices.foreach_set("co", p.astype("f").ravel())
+    me.attributes.new("wear", "FLOAT", "POINT").data.foreach_set(
+        "value", np.clip(stain, 0, 1).astype("f")
+    )
+    me.update()
+
+
+def colour(material):
+    tree = material.node_tree
+    bs = next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED")
+    color = bs.inputs["Base Color"]
+    attr = tree.nodes.new("ShaderNodeAttribute")
+    attr.attribute_name = "wear"
+    mix = tree.nodes.new("ShaderNodeMixRGB")
+    tree.links.new(attr.outputs["Fac"], mix.inputs[0])
+    tree.links.new(color.links[0].from_socket, mix.inputs[1])
+    mix.inputs[2].default_value = (0.008, 0.004, 0.003, 1.0)
+    tree.links.new(mix.outputs[0], color)
+
+
+def prepare(sc, o, H, L, joints, out, size):
+    """Build all the same skin inputs for the portrait crop and the dressed export."""
+    import bake
+    import beard
+    import bpy
+    import coils
+    import dad
+    import hands
+    import skin
+    import skin_from_target
+    import strands
+
+    sculpt(o, joints, L)
+    nails = hands.build(sc, o, joints)
+    skin.masks(o.data, L, L[8, 2] - 0.060, dad)
+    dust = o.data.attributes["dust"]
+    for v, a in zip(o.data.vertices, dust.data):
+        if v.co.z < 0.53:
+            a.value *= 0.26 + max(0.0, 1 - v.co.z / 0.047) * 0.34
+    projection = skin_from_target.bind(o.data, L, out / "projection")
+    o.data.materials[0] = skin.skin(L, dad, projection)
+    colour(o.data.materials[0])
+    bake.unwrap(o, len(H))
+    o.modifiers.clear()
+    bpy.context.view_layer.update()
+    surface = strands.surface(o)
+    coverage = beard.project(
+        o.data,
+        surface[0],
+        L,
+        out / "projection",
+        out.parent / "targets" / dad.TURNAROUND,
+        shape=dad.shape_beard,
+    )
+    growth = coils.groom(surface, L, dad.BEARD, beard_density=coverage)
+    coils.undercoat(o, L, growth=growth, beard=dad.BEARD)
+    mat = bake.maps(o, out, size)
+    return mat, growth, nails

@@ -175,7 +175,8 @@ def render(profile, args, d, views, pose, label):
         if stage not in ("hands", "teeth"):
             strands.sweat(sc, o)
         if stage not in ("hands", "skin", "teeth"):
-            strands.brows(sc, o, L, getattr(profile, "BROW_DENSITY", 1.0))
+            guides = profile.brow_guides(L) if hasattr(profile, "brow_guides") else L
+            strands.brows(sc, o, guides, getattr(profile, "BROW_DENSITY", 1.0))
             if profile.BEARD:
                 strands.beard(sc, o, L)
             if profile.HAIR == "tight_coils":

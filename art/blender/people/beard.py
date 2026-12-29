@@ -68,9 +68,17 @@ def project(mesh, points, landmarks, folder, target, *, shape=None):
     # Avoid growing on a dark nostril, inside the mouth or on the ear.
     lip = np.vstack([landmarks[48:60], landmarks[48]])[:, [0, 2]]
     q = points[:, [0, 2]]
-    measured[near] *= (~inside(q[near], lip)) * smooth(
-        0.0014, 0.0036, seg(q[near], lip)
-    )
+    top = landmarks[48:55]
+    above = points[:, 2] - np.interp(points[:, 0], top[:, 0], top[:, 2])
+    upper = smooth(0.029, 0.021, abs(x)) * smooth(-0.001, 0.0001, above)
+    # Upper whiskers sweep down over the lip. Keep roots on the skin.
+    clearance = seg(q[near], lip) + 0.0028 * upper[near]
+    measured[near] *= (~inside(q[near], lip)) * smooth(0.0014, 0.0036, clearance)
+    if shape is not None:
+        band = smooth(0.000, 0.0009, above) * smooth(0.010, 0.006, above)
+        measured = np.maximum(
+            measured, (0.54 + 0.28 * smooth(0.001, 0.006, abs(x))) * band * upper * near
+        )
     whiskers = smooth(0.031, 0.056, abs(x))
     measured *= smooth(
         0.0005, -0.0025, points[:, 2] - landmarks[33, 2] - 0.062 * whiskers

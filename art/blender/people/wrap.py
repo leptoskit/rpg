@@ -1,0 +1,542 @@
+"""Strip-woven cotton. The seated lap and the walking hem have different rest folds."""
+
+import bpy
+import numpy as np
+from mathutils.bvhtree import BVHTree
+from model import mesh
+from sculpt import smooth
+from strands import norm
+from studio import simple
+
+
+def cotton(out):
+    n = 512
+    rng = np.random.default_rng(1612)
+    y, x = np.mgrid[:n, :n]
+    s = x / n + 0.0017 * np.sin(y / 65) + rng.normal(0, 0.00065, x.shape)
+    # Two salvaged strips meet at a slightly raised, pale running stitch.
+    stripe = np.zeros_like(s)
+    for centre, width, strength in [
+        (0.05, 0.008, 0.45),
+        (0.09, 0.003, 0.62),
+        (0.20, 0.043, 0.25),
+        (0.246, 0.004, 0.7),
+        (0.78, 0.006, 0.57),
+        (0.797, 0.005, 0.48),
+        (0.9, 0.018, 0.22),
+        (0.981, 0.006, 0.85),
+    ]:
+        stripe += np.exp(-(((s - centre) / width) ** 4)) * strength
+    stripe += (
+        0.11
+        * np.exp(-(((y - 222 + np.sin(x * 0.11)) / 2) ** 2))
+        * (np.sin(x * 0.12) > 0.07)
+    )
+    # Indigo checks cross the stripes at a lower contrast than the warp.
+    weft = (y + 0.83 * np.sin(x / 71)) / n
+    stripe += 0.36 * np.exp(-(((weft - 0.25) / 0.013) ** 4)) + 0.14 * np.exp(
+        -(((weft - 0.284) / 0.005) ** 4)
+    )
+    stripe += 0.112 * (weft > 0.72)
+    grain = (
+        1
+        + 0.18 * rng.normal(size=s.shape)
+        + 0.13 * np.sin(x * 1.76)
+        + 0.15 * np.cos(y * 1.58)
+        + 0.1 * rng.normal(size=(1, n))
+        + 0.05 * rng.normal(size=(n, 1))
+    )
+    rgb = (
+        np.array([0.094, 0.164, 0.307]) + stripe[:, :, None] * [0.252, 0.257, 0.217]
+    ) * grain[:, :, None]
+    rgb[(abs(s - 0.982) < 0.005) & (y % 19 < 10)] = [0.615, 0.494, 0.371]
+    tex = bpy.data.images.new("Indigo strips", n, n, alpha=False)
+    tex.pixels.foreach_set(
+        np.dstack((np.maximum(rgb, 0), np.ones_like(x))).astype("f").ravel()
+    )
+    tex.filepath_raw = str(out / "indigo.png")
+    tex.file_format = "PNG"
+    tex.save()
+    m = simple("Handwoven cotton", (0.025, 0.046, 0.071), 0.92)
+    t = m.node_tree
+    bs = t.nodes["Principled BSDF"]
+    bs.inputs["Sheen Weight"].default_value = 0.0
+    image = t.nodes.new("ShaderNodeTexImage")
+    image.image = tex
+    t.links.new(image.outputs[0], bs.inputs["Base Color"])
+
+    return m
+
+
+def panel(name, points, uv, m):
+    h, w = points.shape[:2]
+    faces = [(i, i + 1, i + 1 + w, i + w) for i in range(w * (h - 1)) if (i + 1) % w]
+    if name == "Lap wrap":
+        faces = [f[::-1] for f in faces]
+    o = mesh(name, points.reshape(-1, 3), faces, m, 0)
+    o.data.uv_layers.new().data.foreach_set(
+        "uv", uv.reshape(-1, 2)[faces].astype("f").ravel()
+    )
+    return o
+
+
+def drape(body, m, sitting):
+    tree = BVHTree.FromObject(body, bpy.context.evaluated_depsgraph_get())
+    v, u = np.mgrid[-1:1:53j, 0:1:49j]
+    t = abs(v)
+    fall = smooth(0.0, 0.97, t)
+    # Pull the inside selvedge towards the other hip. The outer edge
+    # stays inside the deltoid so the arm can swing without catching it.
+    x = (
+        0.073
+        + 0.111 * u
+        - (0.238 - 0.192 * u) * fall
+        - (0.154 - 0.169 * u) * np.sin(t * np.pi)
+    )
+    z = (
+        1.484
+        - 0.036 * (u - 0.28) ** 2
+        - 0.515 * t**1.36
+        - 0.134 * (1 - u) * np.sin(t * np.pi)
+    )
+    fold = 2 * np.pi * (4.35 * u + 0.13 * np.cos(3.9 * t + 3 * u) + 0.24 * t)
+    r = (
+        0.006 * np.sin(fold)
+        + 0.003 * np.sin(2.33 * fold + 0.9 * t)
+        + 0.004 * np.cos(13 * t + 6 * u)
+    )
+    z += 0.004 * (1 - smooth(0, 0.18, t))
+    y = np.zeros_like(x)
+    for i, j in np.ndindex(x.shape):
+        side = 1 if v[i, j] > 0 else -1
+        hit = tree.ray_cast((x[i, j], side * 0.36, z[i, j]), (0, -side, 0), 0.52)[0]
+        y[i, j] = max(0.084, side * hit.y if hit else 0.084)
+    for _ in range(5):
+        y = np.maximum(y, (2 * y + np.roll(y, 1, 1) + np.roll(y, -1, 1)) / 4)
+    y = (y + 0.018 + r + 0.004 * (1 - u) * fall) * np.sign(v) * smooth(
+        0, 0.095, t
+    ) + 0.018 * (1 - smooth(0, 0.12, t))
+    z += 0.34 * r * (1 - smooth(0, 0.15, t))
+    if not sitting:
+        # The ends meet inside the folded waistband. Keep the outside of
+        # the cloth close to the ribs as it passes under the arm.
+        x *= 1 - 0.19 * smooth(0.25, 0.78, t)
+        y *= 1 - 0.091 * smooth(0.18, 0.74, t)
+        z -= 0.029 * fall
+        # Draw in the fabric where it tucks into the opposite hip.
+        x += 0.042 * (1 - u) ** 3 * smooth(0.37, 0.65, t)
+    return panel(
+        "Shoulder cloth", np.stack((x, y, z), 2), np.stack((u * 4, v * 6), 2), m
+    )
+
+
+def standing(m):
+    """Wrap an uncut cotton rectangle with a full overlap at the left front."""
+    v, u = np.mgrid[0:1:39j, 0:1:85j]
+    angle = -0.57 + u * 7.56 + 0.06 * v * np.sin(5 * u)
+    front = np.cos(angle)
+    over = smooth(0.76, 0.99, u)
+    pull = np.exp(-(((u - 0.939 - 0.063 * v) / (0.027 + 0.093 * v)) ** 2))
+    fan = (
+        0.022 * np.sin(4 * angle - 4 * v) * np.exp(-(((v - 0.45) / 0.4) ** 2))
+        + 0.015 * np.cos(2 * angle + 3 * v) * v
+    )
+    radius = 0.151 + 0.105 * smooth(0.015, 0.38, v) + 0.012 * over + 0.017 * pull + fan
+    depth = 0.129 + 0.049 * smooth(0.06, 0.27, v) + 0.01 * over + 0.024 * pull + fan
+    x = radius * np.sin(angle)
+    y = 0.012 - depth * front + 0.024 * v
+    z = (
+        1.057
+        - 0.72 * v
+        - 0.032 * np.maximum(front, 0) ** 2
+        + 0.019 * np.sin(angle + 0.5)
+        + 0.039 * pull
+    )
+    # Long diagonal folds from the tuck die out before the opposite hip.
+    line = u - 0.942 + 0.168 * v
+    gather = np.exp(-((line / 0.116) ** 2) - (v / 0.56) ** 2)
+    depth_fold = 0.019 * gather * np.sin(line * 94 / (1 + 1.6 * v))
+    x += depth_fold * np.sin(angle)
+    y -= depth_fold * front
+    z += gather * 0.019 * np.cos(line * 71)
+    # Fold the first 35 mm back on itself. The outer lip stands proud.
+    x[:2] += 0.009 * np.sin(angle[:2])
+    y[:2] -= 0.009 * front[:2]
+    z[0] = z[2] - 0.013
+    z[1] = z[2] + 0.011
+    o = panel("Lap wrap", np.stack((x, y, z), 2), np.stack((u * 14, 7 * v), 2), m)
+    o.shape_key_add(name="Basis")
+    rest = o.shape_key_add(name="Flat cotton", from_mix=False)
+    rest.value = 0.0
+    flat = np.stack((1.58 * u, np.zeros_like(u), -0.72 * v), 2)
+    rest.data.foreach_set("co", flat.astype("f").ravel())
+    return o
+
+
+def skirt(m, sit):
+    if not sit:
+        return standing(m)
+    v, u = np.mgrid[0:1:39j, 0:1:85j]
+    a = (u - 0.5) * 2 * np.pi
+    fold = (
+        0.012 * np.sin(15 * a + 2 * v)
+        + 0.007 * np.sin(29 * a - 2 * v)
+        + 0.005 * np.sin(9 * a + 5 * v)
+    ) * (0.4 + 0.6 * v)
+    # A ring turns over the knees, then falls in front of the shins.
+    t = [0, 0.09, 0.22, 0.40, 0.53, 0.62, 0.74, 0.9, 1]
+    interp = lambda values: np.interp(v, t, values)
+    radius = interp([0.176, 0.213, 0.248, 0.291, 0.323, 0.333, 0.344, 0.350, 0.353])
+    centre = interp(
+        [-0.022, -0.032, -0.095, -0.227, -0.35, -0.421, -0.43, -0.432, -0.434]
+    )
+    height = interp([0.609, 0.542, 0.493, 0.468, 0.463, 0.452, 0.378, 0.246, 0.165])
+    angle = interp([0, 0.58, 1.25, 1.57, 1.57, 1.04, 0.14, 0, 0])
+    depth = interp([0.169, 0.184, 0.187, 0.174, 0.162, 0.157, 0.151, 0.143, 0.148])
+    dip = (
+        0.141
+        * np.exp(-((np.sin(a) / 0.37) ** 2))
+        * np.sin(v * np.pi)
+        * np.maximum(np.cos(a), 0)
+    )
+    x = (radius + fold) * np.sin(a)
+    y = centre - (depth + fold) * np.cos(a) * np.cos(angle)
+    z = (
+        height
+        + (depth + fold) * np.cos(a) * np.sin(angle)
+        + 0.016 * v * np.sin(5 * a + v)
+        - dip
+    )
+    front = np.maximum(np.cos(a), 0)
+    sag = np.exp(-((x / 0.137) ** 2)) * front * smooth(0.53, 0.8, v)
+    y += sag * (0.107 + 0.022 * np.sin(38 * v + 2.8 * np.cos(8 * a)))
+    z -= sag * (0.042 + 0.028 * np.sin(7 * a))
+    z -= 0.077 * np.sin(a) * v**3
+    y += (
+        front
+        * np.exp(-((x / 0.184) ** 2))
+        * (
+            0.024 * np.cos(36 * v + 7 * np.abs(np.sin(a)))
+            + 0.013 * np.cos(17 * v + 8 * a)
+        )
+    )
+    z += front * 0.016 * np.sin(21 * v + 11 * a) * smooth(0.3, 0.8, v)
+    x += 0.014 * np.sin(15 * v + 2 * a) * smooth(0.4, 0.88, v)
+    return panel("Lap wrap", np.stack((x, y, z), 2), np.stack((u * 14, 8 * v), 2), m)
+
+
+def paddle(out):
+    m = simple("Pale adzed wood", (0.47, 0.266, 0.11), 0.68)
+    rng = np.random.default_rng(231)
+    y, x = np.mgrid[0:256, 0:1024]
+    rings = (
+        y
+        + 0.66 * np.sin(0.042 * x)
+        + 4 * np.cos(0.006 * x + 0.018 * y)
+        + 0.15 * rng.normal(size=x.shape)
+    )
+    fibres = (
+        0.82
+        + 0.045 * np.sin(rings * 3.2)
+        + 0.04 * np.cos(rings * 1.41)
+        + 0.09 * np.sin(rings * 0.26)
+        + rng.normal(0, 0.035, x.shape)
+    )
+    fibres *= 0.64 + 0.36 * smooth(320, 685, x)
+    rgb = fibres[:, :, None] * [0.869, 0.702, 0.51]
+    tex = bpy.data.images.new("Split wood", 1024, 256, alpha=False)
+    tex.pixels.foreach_set(np.dstack((rgb, np.ones_like(x))).astype("f").ravel())
+    tex.filepath_raw = str(out / "wood.png")
+    tex.file_format = "PNG"
+    tex.save()
+    t = m.node_tree
+    image = t.nodes.new("ShaderNodeTexImage")
+    image.image = tex
+    t.links.new(image.outputs[0], t.nodes["Principled BSDF"].inputs["Base Color"])
+    t, a = np.mgrid[0:1:51j, 0:6.2831853:13j]
+    width = np.interp(
+        t,
+        [0, 0.02, 0.05, 0.48, 0.61, 0.76, 0.9, 0.97, 1],
+        [0.002, 0.021, 0.016, 0.018, 0.048, 0.091, 0.084, 0.051, 0.001],
+    )
+    width[1:-1] = (width[:-2] + 2 * width[1:-1] + width[2:]) * 0.25
+    axis = norm(np.array([1, 0.018, 0.225]))
+    side = norm(np.cross(axis, [0, -1, 0.45]))
+    normal = np.cross(axis, side)
+    points = (
+        [-0.745, -0.488, 0.452]
+        + 1.127 * t[:, :, None] * axis
+        + (width * np.cos(a))[:, :, None] * side
+        + (0.014 * np.sin(a))[:, :, None] * normal
+    )
+    points[:, :, 1] += (
+        0.0025 * np.exp(-(((t - 0.69) / 0.045) ** 2)) * np.sin(127 * t + 3 * a)
+    )
+    return panel("Paddle", points, np.stack((t, a / (2 * np.pi)), 2), m)
+
+
+def knife():
+    # Short carving knife. Mark the cutting edge with fresh, pale chips.
+    steel = simple("Forged steel", (0.08, 0.079, 0.073), 0.4)
+    wood = simple("Worn handle", (0.104, 0.038, 0.012), 0.61)
+    t, a = np.mgrid[0:1:9j, 0:6.2831853:11j]
+    for name, m, p, q, w, h in [
+        ("Handle", wood, [-0.15, -0.482, 0.706], [-0.031, -0.485, 0.665], 0.014, 0.014),
+        ("Knife", steel, [-0.034, -0.485, 0.663], [0.039, -0.482, 0.633], 0.003, 0.013),
+    ]:
+        points = (
+            p
+            + t[:, :, None] * (np.array(q) - p)
+            + np.stack((0.003 * np.sin(a), w * np.cos(a), h * np.sin(a)), 2)
+        )
+        yield panel(name, points, np.stack((t, a), 2), m)
+    m = simple("Shaving", (0.61, 0.348, 0.15), 0.74)
+    for i in range(3):
+        t, a = np.mgrid[0:1:12j, -1:1:2j]
+        x = 0.034 + 0.006 * i + 0.011 * t + 0.004 * np.sin(6 * t)
+        y = -0.489 - 0.013 * t + 0.002 * i + 0.003 * a
+        z = 0.638 + 0.008 * np.sin(t * 5) + 0.002 * i + 0.012 * t
+        yield panel("Shaving", np.stack((x, y, z), 2), np.stack((t, a), 2), m)
+
+
+def settle(sc, arm, o, skirt, sash, offset, joints, indices, weights, sitting):
+    """Run the cotton against the full posed thighs before removing any hidden skin."""
+    import time
+
+    import bake
+    import bmesh
+    import rig
+
+    start = time.monotonic()
+    collision = o.copy()
+    collision.data = o.data.copy()
+    sc.collection.objects.link(collision)
+    bm = bmesh.new()
+    bm.from_mesh(collision.data)
+    bmesh.ops.delete(
+        bm,
+        geom=[v for v in bm.verts if v.co.z > 1.54 or abs(v.co.x) > 0.37],
+        context="VERTS",
+    )
+    bm.to_mesh(collision.data)
+    bm.free()
+    rig.attach(
+        collision,
+        arm,
+        rig.skin_weights(
+            collision,
+            bake.source_indices(collision.data),
+            offset,
+            joints,
+            indices,
+            weights,
+        ),
+    )
+    bpy.context.view_layer.objects.active = collision
+    bpy.ops.object.modifier_apply(modifier="Skeleton")
+    collision.parent = None
+    collision.modifiers.new("Knees", "COLLISION")
+    collision.collision.thickness_outer = 0.008
+    collision.collision.cloth_friction = 3
+    bpy.context.view_layer.objects.active = sash
+    bpy.ops.object.modifier_apply(modifier="Skeleton")
+    sash.parent = None
+    sash.vertex_groups.clear()
+    tuck = sash.vertex_groups.new(name="Tucked ends")
+    for row in range(53):
+        locked = row in (0, 1, 29, 30, 51, 52)
+        tuck.add(
+            list(range(49 * row, 49 * (row + 1))), 1.0 if locked else 0.58, "REPLACE"
+        )
+    tuck.add(
+        [i * 49 + j for i in range(17, 35) for j in range(46, 49)], 0.97, "REPLACE"
+    )
+    shoulder = sash.modifiers.new("Settle shoulder", "CLOTH")
+    shoulder.settings.quality = 6
+    shoulder.settings.mass = 0.18
+    shoulder.settings.vertex_group_mass = tuck.name
+    shoulder.settings.bending_stiffness = 1.6
+    shoulder.settings.compression_stiffness = 37
+    shoulder.settings.shear_stiffness = 24
+    shoulder.collision_settings.use_self_collision = True
+    shoulder.collision_settings.self_distance_min = 0.005
+    shoulder.collision_settings.distance_min = 0.005
+    shoulder.collision_settings.collision_quality = 4
+    shoulder.point_cache.frame_start = 1
+    shoulder.point_cache.frame_end = 13
+    pin = skirt.vertex_groups.new(name="Tucked at waist")
+    pin.add(list(range(85 * 2)), 1.0, "REPLACE")
+    pin.add(list(range(85 * 2, 85 * 4)), 0.68, "REPLACE")
+    if sitting:
+        bm = bmesh.new()
+        bm.from_mesh(skirt.data)
+        bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=0.0001)
+        bm.to_mesh(skirt.data)
+        bm.free()
+    sim = skirt.modifiers.new("Settle", "CLOTH")
+    if not sitting:
+        sim.settings.rest_shape_key = skirt.data.shape_keys.key_blocks["Flat cotton"]
+    sim.settings.quality = 5
+    sim.settings.mass = 0.23
+    sim.settings.bending_stiffness = 0.42
+    sim.settings.tension_stiffness = 24
+    sim.settings.compression_stiffness = 15
+    sim.settings.shear_stiffness = 9
+    sim.settings.vertex_group_mass = pin.name
+    sim.collision_settings.distance_min = 0.005
+    sim.collision_settings.collision_quality = 3
+    sim.collision_settings.use_self_collision = True
+    sim.collision_settings.self_distance_min = 0.004
+    sim.point_cache.frame_start = 1
+    last = 28 if sitting else 19
+    sim.point_cache.frame_end = last
+    bpy.context.view_layer.objects.active = skirt
+    for frame in range(1, last + 1):
+        sc.frame_set(frame)
+        bpy.context.view_layer.update()
+        if frame % 7 == 0:
+            print("Drape frame", frame, round(time.monotonic() - start, 2), flush=True)
+    if sitting:
+        bpy.ops.object.modifier_apply(modifier=sim.name)
+    else:
+        # Freeze the evaluated drape and discard the unwrapped rest key.
+        deps = bpy.context.evaluated_depsgraph_get()
+        cloth_mesh = bpy.data.meshes.new_from_object(skirt.evaluated_get(deps))
+        skirt.modifiers.clear()
+        skirt.data.name = "Pattern"
+        skirt.data = cloth_mesh
+        skirt.data.name = "Lap wrap"
+        skirt.vertex_groups.clear()
+        # Ease the rear panel for push-off and the turn. At the change of
+        # lead both feet can be level while one calf is still raised.
+        p = np.array([v.co for v in skirt.data.vertices])
+        x, y, z = p.T
+        ease = 0.043 * smooth(0.039, 0.121, y) * smooth(0.682, 0.497, z)
+        p[:, 1] += ease
+        p[:, 0] += 0.38 * ease * np.tanh(x / 0.12)
+        skirt.data.vertices.foreach_set("co", p.astype("f").ravel())
+        skirt.data.update()
+    bpy.context.view_layer.objects.active = sash
+    bpy.ops.object.modifier_apply(modifier=shoulder.name)
+    clearance(sash, collision, sitting)
+    bpy.data.objects.remove(collision, do_unlink=True)
+    sc.frame_set(0)
+
+
+def clearance(o, body, sitting):
+    """Fair the simulated folds and keep the top surface clear of the posed chest."""
+    from game import reduce
+
+    bpy.context.view_layer.objects.active = o
+    tree = BVHTree.FromObject(body, bpy.context.evaluated_depsgraph_get())
+    sub = o.modifiers.new("Round the folds", "SUBSURF")
+    sub.levels = 1
+    bpy.ops.object.modifier_apply(modifier=sub.name)
+    fair = o.modifiers.new("Ease the selvedge", "SMOOTH")
+    fair.factor = 0.68
+    fair.iterations = 9
+    bpy.ops.object.modifier_apply(modifier=fair.name)
+    reduce(o, 8100 if sitting else 5900)
+    for vertex in o.data.vertices:
+        hit, n, _, _dist = tree.find_nearest(vertex.co, 0.066)
+        if hit is None:
+            continue
+        distance = (vertex.co - hit).dot(n)
+        if distance < 0.006:
+            vertex.co = hit + n * 0.006
+        elif not sitting:
+            pull = 0.92 * smooth(1.43, 1.32, vertex.co.z)
+            vertex.co = vertex.co.lerp(hit + n * 0.007, pull)
+        elif 0.68 < vertex.co.z < 0.98:
+            # Let the free edge fall against the upper arm.
+            fall = (
+                smooth(0.066, 0.159, vertex.co.x)
+                * smooth(0.98, 0.91, vertex.co.z)
+                * smooth(0.68, 0.8, vertex.co.z)
+            )
+            vertex.co = vertex.co.lerp(hit + n * 0.007, fall * 0.86)
+    o.data.update()
+
+
+def finish(o, fringe):
+    """Return the cut edge under the cloth and break the hem with loose yarn."""
+    import bmesh
+    from mathutils import Vector
+
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    bm.normal_update()
+    uv = bm.loops.layers.uv.active
+    rng = np.random.default_rng(608)
+    rim = {}
+    roll = {}
+    for edge in [e for e in bm.edges if e.is_boundary]:
+        loop = edge.link_loops[0]
+        other = loop.link_loop_next
+        a, b = loop.vert, other.vert
+        for v in (a, b):
+            if v not in rim:
+                outward = (b.co - a.co).cross(v.normal).normalized()
+                roll[v] = bm.verts.new(v.co - 0.0012 * v.normal + 0.0013 * outward)
+                rim[v] = bm.verts.new(v.co - 0.0026 * v.normal)
+        for ring in [(b, a, roll[a], roll[b]), (roll[b], roll[a], rim[a], rim[b])]:
+            face = bm.faces.new(ring)
+            face.smooth = True
+            for corner, source in zip(face.loops, [other, loop, loop, other]):
+                corner[uv].uv = source[uv].uv
+        if fringe and a.co.z < 0.44:
+            for _ in range(int(rng.integers(1, 5))):
+                u = rng.uniform(0.03, 0.96)
+                root = a.co.lerp(b.co, u)
+                tip = root + Vector(
+                    (
+                        rng.normal(0, 0.0017),
+                        rng.normal(0, 0.0016),
+                        -rng.uniform(0.002, 0.011),
+                    )
+                )
+                width = (b.co - a.co).normalized() * 0.00046
+                strand = bm.faces.new(
+                    [bm.verts.new(point) for point in (root - width, root + width, tip)]
+                )
+                for corner in strand.loops:
+                    corner[uv].uv = loop[uv].uv.lerp(other[uv].uv, u)
+    bm.to_mesh(o.data)
+    bm.free()
+
+
+def swing(skirt, strides):
+    """A damped hem with a little lag behind the advancing leg, sampled at 30 Hz."""
+    skirt.shape_key_add(name="Basis")
+    p = np.array([v.co for v in skirt.data.vertices])
+    x, y, z = p.T
+    fall = smooth(0.77, 0.32, z)
+    bias = np.tanh(x / 0.115)
+    forward = np.tanh((0.028 - y) / 0.095)
+    drift = (
+        np.column_stack((0.012 * forward, -0.050 * bias, 0.031 * forward * bias))
+        * fall[:, None]
+    )
+    flare = (
+        np.column_stack((0.036 * bias, -0.048 * forward, 0.033 * forward**2))
+        * fall[:, None]
+    )
+    # A trailing calf pushes on the rear half even before the two feet
+    # are furthest apart. Leave room for the roll from heel onto toe.
+    back = smooth(0.02, 0.126, y) * smooth(0.57, 0.35, z)
+    flare[:, 1] += 0.066 * back
+    for name, change in [("Lead left", drift), ("Lead right", -drift), ("Bell", flare)]:
+        block = skirt.shape_key_add(name=name, from_mix=False)
+        block.value = 0.0
+        block.data.foreach_set("co", (p + change).astype("f").ravel())
+    values = []
+    lag = speed = bell = 0.0
+    for stride in strides:
+        speed = 0.73 * speed + 0.11 * (stride - lag)
+        lag += speed
+        bell = 0.79 * bell + 0.21 * abs(stride)
+        offset = np.clip(lag - stride, -1, 1)
+        values.append(
+            [max(0, offset), max(0, -offset), min(1, 0.56 * abs(stride) + 0.44 * bell)]
+        )
+    return values

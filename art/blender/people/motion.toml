@@ -1,0 +1,6 @@
+path = "motion-study/models/walk.blend"
+author = "Deshmukh, Tung, Li, Bhardwaj, Adeniji, Liu, Cho and Duan"
+url = "https://huggingface.co/datasets/BitRobot/robomocap"
+sha256 = "abab9344a5a59531acbaed1593a525544c67e5a9330d68b866fac1e4ef6effa2"
+licence = "CC-BY-4.0"
+credit = "RoboMoCap by Deshmukh, Tung, Li, Bhardwaj, Adeniji, Liu, Cho and Duan, https://arxiv.org/abs/2611.10994, https://creativecommons.org/licenses/by/4.0/. Cropped, cleaned and retargeted by the motion study. Only the armature and action are used."

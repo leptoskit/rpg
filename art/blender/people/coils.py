@@ -303,7 +303,15 @@ def groom(
 
 
 def build(
-    skin_object, landmarks, folder, level, beard=False, *, close=False, growth=None
+    skin_object,
+    landmarks,
+    folder,
+    level,
+    beard=False,
+    *,
+    close=False,
+    growth=None,
+    brow_width=1.0,
 ):
     """Return one game mesh in rest space. The input carries scalp and beard masks."""
     rng = np.random.default_rng(231)
@@ -485,7 +493,7 @@ def build(
                 "hair_brows",
                 905 if close else (380, 120)[level],
                 4 if close else 2,
-                0.00032 if close else 0.00045,
+                (0.00032 if close else 0.00045) * brow_width,
             ),
             (
                 "hair_lashes",
