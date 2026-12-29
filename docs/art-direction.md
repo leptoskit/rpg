@@ -318,7 +318,7 @@ Marks on people stay until they wash, it rains, or a day passes. Marks on the gr
 
 ## The Nigerian coast
 
-The owner has decided that the village stands on the Nigerian coast. The people it belongs to are still being chosen, so this section says what is settled and what will change.
+The owner has decided that the hero's village stands on the Nigerian coast. This section covers it and its landscape. [The other peoples](#telling-the-peoples-apart) come after it.
 
 ### What is settled
 
@@ -343,19 +343,26 @@ The Niger Delta's zones run in this order, from lowland rainforest through fresh
 
 ### Never on this coast
 
-| Wrong | Why |
+These break the look of the home village and its coast. Further inland, drier country may allow the first two rows.
+
+| Wrong here | Why |
 | --- | --- |
-| Baobabs, dry grassland, acacias, dust plains | That is savanna |
-| Lions, giraffes, zebras | Animals of open grassland. The danger here comes from forest and water: think leopard, crocodile, python. |
+| Baobabs, acacias, dry grassland, dust plains, lions, giraffes, zebras | That is savanna. The danger here comes from forest and water: think leopard, crocodile, python. |
 | Sahelian mud-brick, projecting beams, flat roofs | Built for a dry climate |
-| Coconut palms, before contact | Europeans brought them to Africa's Atlantic coast ([Gunn et al., 2011](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0021143)) |
-| Nypa palm | Planted at Calabar in 1906; now common there, so photographs of creeks will show it ([IUCN](https://iucngisd.org/gisd/pdf.php?sc=1838) confirms it was introduced) |
-| Water hyacinth | From South America |
-| Maize, cassava, tomato, chilli, tobacco | American crops |
-| Wax print, bright modern kente | Wax print spread from the late 19th century (V&A, above); kente is Ghanaian |
-| Zinc roofs, painted cement, plastic | Most reference photographs have them |
+| Zinc roofs, painted cement, plastic | Modern. Most reference photographs have them. |
 
 Use oil palm, raffia, mangrove, silk-cotton, iroko, yam, plantain and kola. Have the asset research confirm each species.
+
+### Out of period, by default
+
+Leave these out unless one makes the game better; then say why.
+
+| Out of period | Why |
+| --- | --- |
+| Coconut palms | Europeans brought them to Africa's Atlantic coast ([Gunn et al., 2011](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0021143)) |
+| Maize, cassava, tomato, chilli, tobacco | American crops |
+| Nypa palm, water hyacinth | Nypa was [introduced](https://iucngisd.org/gisd/pdf.php?sc=1838), at Calabar in 1906; hyacinth is South American. Photographs show both. |
+| Wax print, bright modern kente | Wax print spread from the late 19th century (V&A, above); kente is Ghanaian |
 
 ### The seasons
 
@@ -376,30 +383,58 @@ Lagos averages about 3 hours of sun a day in July and 5.5 to 6 in January and Fe
 
 West Africa's surf beaches often forced large ships to anchor one to five miles out, with canoes crossing the surf ([African History Extra](https://www.africanhistoryextra.com/p/seafaring-trade-and-travel-in-the)). So the boy should see masts beyond the breakers and a boat on the sand. That is a better picture than a hull on a beach, and it makes getting aboard an adventure. The story research should confirm it.
 
-### What will change when the people are chosen
+## Telling the peoples apart
 
-Build these last, or keep them in separate parts, and mark them **provisional** in the asset manifest:
+Three to five invented peoples live on and behind this coast and deal with each other. Letters stand in until the story research names them. **All of them build with the band, each in its own way.**
 
-- House plan and how courts join; door, post and lintel carving
-- Stripe order and width in cloth, wrapping styles, and who wears what
-- Hair, beads, body marks, and anything that shows rank or title
-- Pot shapes and pot patterns
-- Canoe shape, paddles, fishing gear
-- Names, signs and anything religious
+| | A: the hero's village | B | C | D | E, if needed |
+| --- | --- | --- | --- | --- | --- |
+| Home | The red bank | The creek | The rainforest | Drier country inland | The barrier beach |
+| **Buildings** | **Stacked:** low, wide, heavy roof | **Lifted:** on legs, daylight beneath | **Pointed:** roof taller than it is wide | **Ringed:** round houses facing inward | **Swept:** one long ridge, high at both ends |
+| **Person** | Cloth to the calf, load on the head | Cloth to the knee, wide hat, paddle | Narrow; hair or cap piled high, bow | Wide cloak, staff | Thick rolled waist, net on one shoulder |
+| **Main cloth** | Blue and cream stripes | Cream `#E4D8BE` | Yellow `#D9A02E` | Charcoal `#33302E`, cream edge | Leaf green `#7E9A5B` |
+| **Pattern** | Straight stripes | Diagonals | Zigzags | Rings and dots | Waves |
+| **Daylight** | One shaft in a dim court | Ripples of light under the roofs | Green shade, small bright patches | Open sky, long shadows | Glare off pale sand |
+| **Fires at night** | A glow inside courts | A row, doubled in the water | A few, veiled in smoke | One large, in the middle | One, high up |
 
-| Stretch of coast | Peoples | What it would add | What we found |
+All starting values. Square grids stay in Lisbon, and deep red stays with blood.
+
+- **Outline first, then cloth, then pattern.** At 1440p a 5 m house is 39 pixels high from 200 m, a person 26 from 100 m, and a 10 cm strip of cloth 8 wide from 20 m. Halve these at 720p. Heavy rain leaves 7% of the contrast at 200 m (**computed**), so outline and fires must be enough alone.
+- **Start with three or four.** Their main cloths stay at least ΔE 33 apart, even in a simple simulation of red-green colour blindness. Green lowers that to 27 (**computed**), so a fifth people must lean on its outline.
+- **It is one world.** Light tables, seasons, thatch, swept earth, rounded edges and proportions are the same for all.
+- **Never separate peoples by skin tone, face or build,** and make none of them the sinister one.
+- **Nobody wears a uniform.** About half of any group wears the main cloth, and border towns mix two outlines.
+
+**Check it** with the settlements side by side, 160 pixels wide, in solid black and then with only their fires. Someone new should be able to sort them both ways. In full colour, they should still look like one game.
+
+### Sharing models and textures
+
+**What is traded is shared; what is made at home is different.** Pots, baskets, mats and canoes are the same models everywhere, which also shows the trade.
+
+- **Shared by all:** ground, plants and building materials; walls, posts, doors and floors; skeleton, bodies, faces and animation; one 2K cloth sheet with a row of patterns for each people.
+- **Each people adds at most** 3 roofs, 2 wall or base pieces, 1 landmark, 2 garment cuts, 3 hair or hat shapes and one 1K trim sheet.
+- **Tint before adding a texture.** Static copies of one mesh can each have their own tint and still draw together (**read** in the engine's `renderer.rs`). A skinned person is one draw each, whatever they wear.
+- **Limit for each extra people:** one material, no new pipeline, 8 MB of memory and 4 MB of download on desktop, 4 and 2 on phones. Load it on the way there. A trim sheet's three maps take 4.0 MB in BC7 or 1.8 in ASTC 6×6 (**computed**).
+- Distant fires are bright cards without shadows, so they work on WebGL2 too.
+
+### Real cultures to draw from
+
+Each people is invented and may blend several real cultures. An interesting game matters more than strict accuracy. **What must not happen is all of them blurring into one look.** Record what each took, and from where.
+
+| Where | Cultures | Worth borrowing | What we found |
 | --- | --- | --- | --- |
 | Western lagoons | Ijebu, Awori, Ilaje and other Yoruba | Rain courts, carved posts, cloth trade, lagoon canoes | Good sources on courts and cloth |
 | Benin and Forcados rivers | Edo, Itsekiri | Smooth red walls, joined blue-and-white cloth, brass | The best sources, but mostly about the court and city |
 | Central and eastern delta | Ijaw and neighbours | Houses on stilts, mangrove poles, great canoes | Only general websites. Needs proper study. |
 | Cross River and Calabar | Efik, Ibibio and neighbours | Decorated pottery with circles, spirals and lozenges | A [dissertation](https://drum.lib.umd.edu/bitstreams/047fa2d5-3911-4f17-a3e8-c13930320425/download) on Calabar terracottas of the 5th to 15th centuries |
+| Inland | Tiv; Bamileke | Round huts in a ring; square houses under high conical roofs | Summaries only: [Tiv](https://www.encyclopedia.com/humanities/encyclopedias-almanacs-transcripts-and-maps/tiv), [Bamileke](https://macrothink.org/journal/index.php/ijch/article/view/24045) |
 
-**Do not mix them.** A Benin wall with an Ijaw canoe and Calabar pots is the generic Africa we are trying to avoid. Until the choice is made, use plain walls, plain pots, and simple blue-and-white stripes.
+The swept roof has no source yet. Until the peoples are named, keep carving, cloth patterns, hair, beads, body marks, pots, canoes and signs in separate parts, marked **provisional** in the manifest.
 
 - **Grooved walls mean rank.** In Benin, only the ruler and favoured chiefs may score their walls with horizontal grooves ([Bright Continent](https://access.thebrightcontinent.org/items/show/2)). Ordinary houses show their courses, not grooves.
 - **Sacred things are never set dressing.** Healers, diviners and the old religions are a pillar of the game, so masks, shrines and medicines appear only with their real name, purpose and owner, after review. No skulls, bones or face paint to mean "Africa".
-- Before final models are made, someone from the chosen people should review the work and be paid for it.
-- Written and drawn evidence of ordinary houses before the 19th century is thin across West Africa ([Leeds African Studies](https://lucas.leeds.ac.uk/review/portuguese-style-and-luso-african-identity-precolonial-senegambia-sixteenth-nineteenth-centuries/)). We are inventing with care, and should say so.
+- Before final models are made, pay someone from each culture used to review the work.
+- Evidence of ordinary houses before the 19th century is thin across West Africa ([Leeds African Studies](https://lucas.leeds.ac.uk/review/portuguese-style-and-luso-african-identity-precolonial-senegambia-sixteenth-nineteenth-centuries/)). We invent with care, and say so.
 
 ## Rules to check against a screenshot
 
@@ -444,7 +479,9 @@ A frame that breaks a rule on purpose can still be right. Say which rule and why
 
 ## Open for the owner
 
-1. Which people of the Nigerian coast the village belongs to. The story research is working on this; [this list](#what-will-change-when-the-people-are-chosen) says what waits for it.
-2. Whether the band and the grid is the idea to build on.
-3. The five sentences above, once there is a first render to judge them by.
-4. The limits on violence that are not yet in the brief: the second, third and fourth.
+1. Is the band and the grid the idea to build on?
+2. Do the five sentences above hold in a first render?
+3. Three [limits on violence](#limits-we-recommend) are not in the brief yet. Yes or no to each:
+   - Show the suffering of enslaved people only through faces, sound and aftermath, never gore?
+   - Ban comic ragdolls and trophies taken from the dead?
+   - Let players choose full, reduced or no gore, and switch off camera shake?

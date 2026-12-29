@@ -9,7 +9,7 @@ Shapes, colours and proportions come from [docs/art-direction.md](../../../docs/
 
 ## Before you model
 
-1. **Collect real references** for this place and object, with sources. At least five. "African village" is not a reference. The village is on the Nigerian coast; its exact people are still being chosen, so keep patterns, carving, hair and dress plain or in separate parts, and mark them provisional. Read [what is settled and what will change](../../../docs/art-direction.md#the-nigerian-coast).
+1. **Collect real references** for this place and object, with sources. At least five. "African village" is not a reference. The home village is on the Nigerian coast. Each people is invented and may blend several real cultures, but they must not blur into one look. Keep patterns, carving, hair and dress in separate parts, and mark them provisional until the peoples are named. Read [how they are told apart](../../../docs/art-direction.md#telling-the-peoples-apart).
 2. **Say what it is for.** Seen from 2 m or 50 m? Moving? One copy or two hundred?
 3. **Block it out in grey at true scale** beside a 1.7 m adult and the boy. Look at it from the game camera. Go on only when the silhouette is right.
 
@@ -95,6 +95,6 @@ Do this from the first character, even before fighting exists. It is cheap now a
 - [ ] LODs change without a visible jump.
 - [ ] Bending joints were tested in the four poses.
 - [ ] Characters have the second UV set and the cut loops.
-- [ ] Period and place were checked against [the "never" list](../../../docs/art-direction.md#never-on-this-coast): no baobab, nypa, coconut, maize, cassava or wax print in the village before contact, and no wave-pattern pavement in Lisbon.
+- [ ] Period and place were checked against [the "never" list](../../../docs/art-direction.md#never-on-this-coast): no savanna, zinc or plastic in the home village, and no wave-pattern pavement in Lisbon. Anything [out of period](../../../docs/art-direction.md#out-of-period-by-default) is there on purpose, and you said why.
 - [ ] Source, licence, author and hash are in the manifest.
 - [ ] You said what is still wrong with it.
