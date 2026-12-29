@@ -14,7 +14,7 @@ from glb import RATE, dress, write
 from hands import grips, held, stoop, touch
 from measure import RODS, gaps
 from measure import clip as measured
-from resting import Pose, fidget, rested
+from resting import Pose, armed, fidget, rested
 from retarget import (
     Source,
     Standing,
@@ -184,8 +184,9 @@ def performed(spec, people, whole):
     return piece, first, last
 
 
-def build(spec, body, people, seat, rest=None):
-    """One clip. `rest` is the pose it starts and ends in, if that is another clip's."""
+def build(spec, body, people, seat, pose=None):
+    """One clip. `pose` is the last one of the clip it names in `rest`, `leaves` or `joins`."""
+    rest = pose if "rest" in spec else None
     who = people[spec["who"]]
     leg = sum(
         np.linalg.norm(body.at(a) - body.at(b))
@@ -240,8 +241,8 @@ def build(spec, body, people, seat, rest=None):
             middle[:, 1] -= hold["sink"] * stoop(body, turns, hold, clock)
     if "lean" in spec.get("base", {}):
         # Come down to the seat of this world, not to that of the room.
-        pose = last_pose(spec["base"], people)
-        low = (pose["LeftUpLeg"] + pose["RightUpLeg"])[0, 1] / 2
+        seated = last_pose(spec["base"], people)
+        low = (seated["LeftUpLeg"] + seated["RightUpLeg"])[0, 1] / 2
         now = (piece["LeftUpLeg"] + piece["RightUpLeg"])[:, 1] / 2
         down = np.clip((who.standing.hip - now) / (who.standing.hip - low), 0, 1)
         flesh = RODS[0][2] * body.at("pelvis")[1]
@@ -277,6 +278,8 @@ def build(spec, body, people, seat, rest=None):
     keep = slice(first, last + 1, FINE)
     turns = {k: v[keep] for k, v in turns.items()}
     times = np.arange(stored + 1) * step
+    if pose and not rest:
+        turns = armed(pose, body, turns, times, "leaves" in spec, "joins" in spec)
     holds = spec.get("hold", [])
     bend = grips(holds, times, spec.get("curl", 0.38))
     resting = np.zeros((len(times), 2), bool)
@@ -354,7 +357,7 @@ def main():
     people = {k: Performer(plan["who"][k], raw) for k in people}
     clips, rests = [], {}
     for c in specs:
-        name = c.get("rest")
+        name = c.get("rest") or c.get("leaves") or c.get("joins")
         if name and name not in rests:
             who = plan["who"][named[name]["who"]]
             other = {named[name]["who"]: Performer(who, raw)}

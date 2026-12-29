@@ -11,6 +11,7 @@ from scipy.spatial.transform import Rotation
 from skeleton import SIDES, smooth
 
 EASE = 0.8  # seconds to go over from the shared pose, and back to it
+ARMS = 0.6  # the same for arms alone, in a clip that is no idle
 
 
 class Pose:
@@ -57,6 +58,26 @@ def rested(pose, body, turns, middle, feet, knees, clock, seconds, own):
             feet[s][key] = np.repeat(one[None], count, 0)
         feet[s]["heel_on"] = feet[s]["ball_on"] = np.ones(count, bool)
     return middle
+
+
+def armed(pose, body, turns, times, leaves, joins):
+    """Arms that come out of `pose`, go back to it, or both.
+
+    Two people hold their arms in two ways, and a blend between their clips
+    would show it as a shrug. Everything is taken against the chest.
+    """
+    share = np.ones(len(times))
+    if leaves:
+        share *= smooth(times / ARMS)
+    if joins:
+        share *= smooth((times[-1] - times) / ARMS)
+    rest = body.rot("spine_03").T
+    chest, still = turns["spine_03"] @ rest, pose.turn["spine_03"] @ rest
+    for s in SIDES:
+        for bone in ("clavicle_", "upperarm_", "lowerarm_", "hand_"):
+            name = bone + s
+            turns[name] = mix(chest @ still.T @ pose.turn[name], turns[name], share)
+    return turns
 
 
 def fidget(feet, moves, clock):

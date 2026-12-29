@@ -76,6 +76,36 @@ offset = 516234
 packed = 47821
 sha256 = "f0e269e53fb931394f915b4c555f0695bc708aada4aebfb7794181b250f9490f"
 
+[[source.file]]
+path = "accad/Male1/Male1_A2_Sway.bvh"
+offset = 198465
+packed = 72725
+sha256 = "621e81232f23337b7f5942126b3d00801b1f1cbd1dc9c3cd7b86cf1b93295df1"
+
+[[source.file]]
+path = "accad/Male1/Male1_A4_LookAround.bvh"
+offset = 316581
+packed = 121947
+sha256 = "0b758b20f06f9fe34e285edfb7f631913e1131941ced51e577e21a1cfc7b2d0f"
+
+[[source.file]]
+path = "accad/Male1/Male1_B1_StandToWalk.bvh"
+offset = 1051610
+packed = 74839
+sha256 = "6841f6e6182068dda2df766998fbeecd6fdc441fa997531455ac8f9f3ec5e9a4"
+
+[[source.file]]
+path = "accad/Male1/Male1_B2_WalkToStand.bvh"
+offset = 1126503
+packed = 60244
+sha256 = "8a96ee08904cb1c97da4054d0bc08aabfd70d1cb3d4c52710241f49ef4cc84e6"
+
+[[source.file]]
+path = "accad/Male1/Male1_B3_Walk.bvh"
+offset = 1186801
+packed = 49108
+sha256 = "5acbd06ab7f5f0dcaa5b70c1caeba3e972e1472050ab92f9b8846ac1c8cd034e"
+
 [[source]]
 name = "Open Motion Data, Female 1"
 page = "https://accad.osu.edu/research/motion-lab/system-data"
@@ -133,6 +163,12 @@ path = "notredame/AB01/object_pickup_1.c3d"
 offset = 33174519
 packed = 728060
 sha256 = "00678ff886bf8b856759f9831121c65638c17f5f136ee6e03c0223152eb6b549"
+
+[[source.file]]
+path = "notredame/AB01/turn_1.c3d"
+offset = 92405294
+packed = 1499178
+sha256 = "82abb93544fb920af9c458999a455dc12aa7a798e864257d337325f682cfbc96"
 
 [[source]]
 name = "Whole-body optical marker and ground reaction force data of healthy humans performing non-cyclic activities, AB04"
