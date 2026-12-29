@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from place import audit, surface
-from props import MOVABLE, PROPS, SEEDS
+from props import FURNITURE, MOVABLE, PROPS, SEEDS
 from woodland import texels
 
 
@@ -33,6 +33,16 @@ def check_nodes(document, nodes, meshes):
         mat = document["materials"][prim["material"]]
         if image_name(mat["occlusionTexture"]) != "ceiba_arm":
             raise ValueError(f"Wrong bark occlusion on {name}")
+    for name, colour, normal, roughness in [
+        ("family_posts", "carving_colour", "carving_normal", "carving_surface"),
+        ("drum", "sapwood", "sapwood_normal", "rough_wood_arm_2k"),
+    ]:
+        prim = meshes[nodes[name]["mesh"]]["primitives"][0]
+        mat = document["materials"][prim["material"]]
+        pbr = mat["pbrMetallicRoughness"]
+        maps = (pbr["baseColorTexture"], mat["normalTexture"], pbr["metallicRoughnessTexture"])
+        if tuple(map(image_name, maps)) != (colour, normal, roughness):
+            raise ValueError(f"Wrong timber maps on {name}")
     lo, hi = bounds("roof_frame")
     if math.dist((hi[0] - lo[0], hi[2] - lo[2], hi[1]), (12.6, 7.8, 8.35)) > 0.001:
         raise ValueError("Shed frame outside the survey")
@@ -59,18 +69,28 @@ def check_nodes(document, nodes, meshes):
     if any(abs(a - b) > 0.007 for a, b in zip(size, [0.69, 0.07, 0.19], strict=True)):
         raise ValueError(f"Wrong board dimensions {size}")
     anchors = {
-        "board": (-5.25, 0.10, 0.78),
-        "lie_boy": (-5.23, 0.10, -0.14),
-        "seat_etebom": (-5.87, 0.10, 0.88),
-        "seat_nkoyo": (-4.63, 0.10, 0.84),
-        "step_top": (-5.9, 0.10, 1.9),
-        "drum_strike": (-1.75, 1.30, -0.72),
+        "board": (-5.25, 0.30, 0.78),
+        "lie_boy": (-5.23, 0.30, -0.14),
+        "seat_etebom": (-5.87, 0.30, 0.88),
+        "seat_nkoyo": (-4.63, 0.30, 0.84),
+        "step_top": (-5.9, 0.30, 1.9),
+        "drum": (-1.75, 0.30, -0.72),
+        "drum_strike": (-1.75, 1.42, -0.72),
         "silk_cotton": (0, 0, 24),
     }
     for name, pivot in anchors.items():
         if math.dist(nodes[name].get("translation", [0, 0, 0]), pivot) > 1e-5:
             raise ValueError(f"Wrong origin on {name}")
-    for name, yaw, height in [("lie_boy", 0, None), ("seat_etebom", 90, 0.27), ("seat_nkoyo", 270, 0.31)]:
+    for name in FURNITURE - {"basket_4"}:
+        if abs(nodes[name]["translation"][1] - 0.30) > 1e-5:
+            raise ValueError(f"{name} must rest on the platform")
+    for name, yaw, height in [
+        ("lie_boy", 0, None),
+        ("seat_etebom", 90, 0.27),
+        ("seat_nkoyo", 270, 0.31),
+        ("drum", 38, None),
+        ("drum_strike", 117, None),
+    ]:
         node = nodes[name]
         x, y, z, w = node.get("rotation", [0, 0, 0, 1])
         aim = (2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y))

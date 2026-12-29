@@ -11,7 +11,9 @@ from noon import FORWARD, RIGHT, along
 from place.geometry import Batch, link, unit
 from place.materials import WOOD, material
 from place.palm import basket, wrap
-from plan import UP, ground
+from plan import FLOOR, UP, ground
+
+DRUM_TURN = 27
 
 
 def stand(xy):
@@ -132,28 +134,45 @@ def drum(wood, level):
     def ring(x, r, a):
         return centre + axis * x + r * np.stack((a * 0, np.cos(a), np.sin(a)), axis=-1)
 
-    def wall(x, r, a, colour):
-        p = np.stack([ring(t, s, a) for t, s in zip(x, r)])
-        b.grid(p, colour, np.stack(np.meshgrid(a * 0.37, np.array(x) * 0.67), -1))
+    def wall(x, r, angles, colour):
+        # Repeat the left strip of lengthwise grain across the barrel.
+        for section in np.array_split(np.arange(len(angles) - 1), 4 if len(angles) > 5 else 1):
+            a = angles[section[0] : section[-1] + 2]
+            p = np.stack([ring(t, s, a) for t, s in zip(x, r, strict=True)])
+            u = 0.018 + (a - a[0]) * 0.24
+            b.grid(p, colour, np.stack(np.meshgrid(u, np.array(x) * 0.67), -1))
 
-    for start, stop in [(high, low + math.tau), (low, high)]:
-        a = np.linspace(start, stop, [57, 34, 20, 11][level] if start == high else 5)
+    shell = np.linspace(high, low + math.tau, [57, 33, 21, 13][level])
+    slit = np.linspace(low, high, 5)
+    for a in (shell, slit):
         wall([-1.85, -1.81, -1.13], [0.54, 0.573, 0.59], a, [1.0, 0.78, 0.54])
         wall([1.14, 1.81, 1.85], [0.567, 0.548, 0.52], a, [0.98, 0.74, 0.47])
-        if start == high:
-            wall([-1.13, 0.03, 1.14], [0.59, 0.58, 0.567], a, [0.98, 0.75, 0.46])
-            wall([1.14, -1.13], [0.411, 0.43], a, 0.24)
-            for angle in (low, high):
-                edge = ring(0, 1, np.array([angle]))[0] - centre
-                b.grid([[centre + axis * x + edge * r for x in [-1.13, 1.14]] for r in [0.42, 0.58]], 0.46)
-    for sign in (-1, 1):
-        angle = np.linspace(0, math.tau, [53, 36, 23, 14][level])
-        centre_x = 1.85 * sign
-        p = np.stack([ring(centre_x, r, angle) for r in np.linspace(0.004, 0.54, 8)])
-        b.grid(p, [1.0, 0.85, 0.65], p[..., 1:] * 0.84)
-        b.tube([[0.0 + sign * 1.21, y, 0.102] for y in [-0.47, 0.47]], 0.135, [0.73, 0.52, 0.32], 8)
+    wall([-1.13, 0.03, 1.14], [0.59, 0.58, 0.567], shell, [0.98, 0.75, 0.46])
+    wall([1.14, -1.13], [0.411, 0.43], shell, 0.24)
+    for angle in (low, high):
+        edge = ring(0, 1, np.array([angle]))[0] - centre
+        lip = [[centre + axis * x + edge * r for x in [-1.13, 1.14]] for r in [0.42, 0.58]]
+        b.grid(lip, 0.46, np.array([[[0.11, 0], [0.11, 1]], [[0.24, 0], [0.24, 1]]]))
+    for sign, radius in [(-1, 0.54), (1, 0.52)]:
+        angle = np.r_[shell, slit[1:] + math.tau]
+        if sign > 0:
+            angle = angle[::-1]
+        end = centre + 1.85 * sign * axis
+        face = ring(1.85 * sign, radius, angle)
+        tile = np.array([0.75, 0.5 - 0.25 * sign])
+        first = len(b.v)
+        b.v.extend(face)
+        b.uv.extend(tile + (face - end)[:, 1:] * (0.243 / radius))
+        b.c.extend([[0.79, 0.74, 0.69]] * len(face))
+        hub = len(b.v)
+        b.v.append(end)
+        b.uv.append(tile)
+        b.c.append([0.71, 0.66, 0.61])
+        b.f.extend((i + 1, i, hub) for i in range(first, hub - 1))
+        b.tube([[sign * 1.21, y, 0.102] for y in [-0.47, 0.47]], 0.135, [0.73, 0.52, 0.32], 8, scale=0.48)
     x, y, turn = shed.DRUM
-    place(b.make("drum", wood), (x, y, shed.FLOOR), turn)
+    turn += DRUM_TURN
+    place(b.make("drum", wood), (x, y, FLOOR), turn)
     b = Batch()
     b.tube(
         [[x, 0, 0] for x in [-0.14, -0.12, 0.06, 0.46, 0.49, 0.58, 0.62]],
@@ -161,7 +180,10 @@ def drum(wood, level):
         0.81,
         11 - level * 2,
     )
-    place(b.make("drum_beater", wood), (-2.31, -0.12, 0.239), -16)
+    # Keep the loose beater on the floor beside the west rest.
+    heading = math.radians(turn)
+    grip = [x, y, FLOOR + 0.059] - 0.71 * unit(heading) - 0.72 * unit(heading + math.pi / 2)
+    place(b.make("drum_beater", wood), grip, turn - 27)
 
 
 def broom(wood, level, rng):
@@ -192,18 +214,22 @@ def build(out, level):
     for name, (x, y, z, angle) in shed.NODES.items():
         seat = name.startswith("seat_")
         person = seat or name == "lie_boy"
-        node = place(link(name, None), (x, y, shed.STEP if seat else z), angle + 90 * person)
+        anchor = FLOOR
+        if name == "drum_strike":
+            anchor += z - shed.FLOOR
+            angle += DRUM_TURN
+        node = place(link(name, None), (x, y, anchor), angle + 90 * person)
         if seat:
             node["seat_height_m"] = z - shed.STEP
             stool(wood, name.replace("seat", "stool"), node.location, z - shed.STEP, near, angle + 11)
         if name == "board":
             seeds(wood, node, level)
-    stool(wood, "stool_guest", (-5.53, 1.09, 0.10), 0.49, near, 29)
-    stool(wood, "stool_low", (-4.71, 1.75, 0.10), 0.37, near, -15)
+    stool(wood, "stool_guest", (-5.53, 1.09, FLOOR), 0.49, near, 29)
+    stool(wood, "stool_low", (-4.71, 1.75, FLOOR), 0.37, near, -15)
     drum(bpy.data.materials["peeled timber"], near)
     broom(wood, level, rng)
     for i, at in enumerate(
-        [(-1.18, -2.97, 0.18), (-2.48, -2.91, 0.18), (-5.84, 0.71, 0.1), stand(along(59, 1151)) + 1.75 * UP]
+        [(-1.18, -2.97, FLOOR), (-2.48, -2.91, FLOOR), (-5.84, 0.71, FLOOR), stand(along(59, 1151)) + 1.75 * UP]
     ):
         b = Batch()
         basket(b, np.zeros(3), 0.26, 0.32, near if i < 3 else level, rng)
@@ -229,7 +255,7 @@ def build(out, level):
         place(obj, point + 0.022 * UP)
         obj.rotation_euler = (0.48, 1.34, angle)
     pot = material("fired clay", rough=0.62)
-    for i, at in enumerate([(-3.76, 2.07, 0.18), (-3.15, 2.19, 0.18), (1.07, -2.82, 0.18)]):
+    for i, at in enumerate([(-3.76, 2.07, FLOOR), (-3.15, 2.19, FLOOR), (1.07, -2.82, FLOOR)]):
         b = Batch()
         b.tube(
             [UP * z for z in [0, 0.015, 0.13, 0.26, 0.32, 0.36, 0.376, 0.38, 0.36, 0.32, 0.26, 0.13, 0.04]],

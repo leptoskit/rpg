@@ -3,6 +3,7 @@
 import math
 
 import bpy
+import carving
 import craft
 import numpy as np
 import OpenImageIO as oiio
@@ -10,23 +11,33 @@ import shed
 import village
 from kit import noise, smoothstep
 from mathutils import Matrix, Vector
-from place import blades, materials
+from place import blades, materials, timber
 from place.earth import png
 from place.geometry import Batch, link
 from place.materials import CLAY, WOOD, material
 from place.palm import folded_end, mat_of_leaves, wrap
-from plan import UP, ridge, roof, roof_base
+from plan import FLOOR, SOUTH, UP, ridge, roof, roof_base
 
 
 def sapwood(out):
     # The peeled drum and the cuts in the posts expose the lighter sapwood.
     wood = material("peeled timber", out, WOOD)
-    source = oiio.ImageBuf(str(materials.path(out, WOOD, "diff"))).get_pixels(oiio.FLOAT)[:, :, :3]
-    sample = source.reshape(1024, 2, 1024, 2, 3).mean(axis=(1, 3))
-    file = out / "sapwood.png"
-    png(file, sample * [1.48, 1.33, 1.19] + [0.077, 0.047, 0.015])
-    tex = next(n for n in wood.node_tree.nodes if n.type == "TEX_IMAGE")
-    tex.image = bpy.data.images.load(str(file), check_existing=True)
+    maps = [n for n in wood.node_tree.nodes if n.type == "TEX_IMAGE"]
+    # Keep the drum a single draw. The two ends share the right half.
+    ends = [timber.cut(seed) for seed in (419, 123)]
+    for i, (kind, name, size) in enumerate([("diff", "sapwood", 1024), ("nor_gl", "sapwood_normal", 512)]):
+        source = oiio.ImageBuf(str(materials.path(out, WOOD, kind))).get_pixels(oiio.FLOAT)[:, :, :3]
+        step = 2048 // size
+        pixels = source.reshape(size, step, size, step, 3).mean(axis=(1, 3))
+        if i == 0:
+            pixels = pixels * [1.48, 1.33, 1.19] + [0.077, 0.047, 0.015]
+        cuts = np.concatenate([end[i] for end in ends])
+        pixels[:, size // 2 :] = cuts.reshape(size, step, size // 2, step, 3).mean(axis=(1, 3))
+        path = out / f"{name}.png"
+        png(path, pixels)
+        maps[i].image = bpy.data.images.load(str(path), check_existing=True)
+        if i:
+            maps[i].image.colorspace_settings.name = "Non-Color"
     return wood
 
 
@@ -40,25 +51,30 @@ def dais(b, level, xy, half, radius, height):
     rough[-1] = rough[0]
     rows = []
     for d, h in [
-        (-0.062, -0.143),
-        (-0.057, 0.017),
-        (-0.04, height - 0.065),
-        (-0.014, height - 0.019),
-        (0.043, height),
-        (0.098, height),
+        (-0.029, -0.143),
+        (-0.026, 0.017),
+        (-0.023, height - 0.051),
+        (-0.021, height - 0.032),
+        (0.001, height - 0.008),
+        (0.037, height),
         (0.16, height),
     ]:
         p = np.column_stack((ring + (d + rough[:, None]) * inside, np.full(len(ring), h)))
         chip = noise(p, 9, 4)
         p[:, :2] += inside * chip[:, None] * 0.014
-        p[:, 2] += 0.011 * chip + 0.004 * np.sin(5 * ring[:, 0])
+        nick = smoothstep(0.56, 0.83, chip) * smoothstep(height - 0.07, height, h)
+        p[:, :2] += inside * nick[:, None] * 0.028
+        p[:, 2] += -0.025 * nick + 0.011 * chip + 0.004 * np.sin(5 * ring[:, 0])
         rows.append(p)
     p = np.array(rows)
     uv = np.stack(np.meshgrid(distance, np.linspace(0, height + 0.36, len(rows))), -1) * 0.64
     dirt = smoothstep(-0.02, height - 0.03, p[..., 2])
-    stain = 0.22 + 0.51 * dirt + 0.26 * noise(p.reshape(-1, 3), 3, 84).reshape(dirt.shape)
-    b.grid(p, np.array([0.27, 0.148, 0.091]) * stain.clip(0.15, 1)[..., None], uv)
-    for t in np.linspace(0.94, 0, [23, 14, 7, 3][level]):
+    stain = 0.29 + 0.43 * dirt + 0.32 * noise(p.reshape(-1, 3), 3, 84).reshape(dirt.shape)
+    tint = np.array([0.235, 0.176, 0.139]) * stain.clip(0.15, 1)[..., None]
+    lip = smoothstep(height - 0.031, height, p[..., 2])
+    tint += lip[..., None] * ([0.59, 0.37, 0.29] - tint)
+    b.grid(p, tint, uv)
+    for t in np.linspace(0.956, 0, [23, 14, 7, 3][level]):
         inner = rows[-1].copy()
         inner[:, :2] = xy + (rows[-1][:, :2] - xy) * t
         inner[:, 2] = height + 0.004 * noise(inner, 3, 18)
@@ -89,7 +105,7 @@ def bench(b, level):
     ]
     rows = []
     for i, (width, h) in enumerate(profile):
-        z = h + village.FLOOR + 0.022 * np.sin(3 * arc) + 0.017 * np.sin(1.53 * arc)
+        z = h + FLOOR + 0.022 * np.sin(3 * arc) + 0.017 * np.sin(1.53 * arc)
         if 8 <= i <= 12:
             z -= worn * (0.078 if 9 <= i <= 11 else 0.032)
         p = np.column_stack((path + inward * width, z))
@@ -105,63 +121,43 @@ def bench(b, level):
 
 
 def posts(b, level):
-    # Reuse the family's actual cuts. Sample the knife in metres and displace
-    # the timber so a mark catches light at the edge of a silhouette too.
-    steps = [37, 18, 13, 7][level]
-    sides = [81, 41, 29, 15][level]
+    # Only the bands cut into the silhouette. Keep the individual strokes
+    # in the normal map so they stay sharp at the distance of the west step.
     for index, (family, x, y) in enumerate([*shed.POSTS, (-1, *shed.TALL)]):
         tall = family < 0
-        rad = 0.215 if tall else 0.178 + 0.007 * math.sin(index * 76)
-        foot = 0.46 if tall else 0.62
-        marks = range(9) if tall else (family,)
+        rad = 0.232 if tall else 0.202 + 0.009 * math.sin(index * 76)
+        foot = 0.58 if tall else 0.75
+        spacing = craft.REGISTER if tall else 0.72
         top = float(ridge(0.283)) - 0.05 if tall else 3.10
-        h = np.array([0.147, 0.18, 0.25, 0.33, foot])
-        for k in range(len(marks)):
-            h = np.r_[h, foot + craft.REGISTER * (k + np.arange(1, steps + 1) / steps)]
-        h = np.r_[h, np.linspace(h[-1] + 0.09, top, 12)]
-        a, z = np.meshgrid(np.linspace(0, math.tau, sides), h)
-        cut = np.zeros_like(a)
-        width = craft.STRIPS["carved"].metres
-        for j, mark in enumerate(marks):
-            local = (a / (math.tau) * width).T
-            vertical = (z - foot - j * craft.REGISTER).T
-            shape = vertical.shape
-            knife = craft.Carver(vertical, local, np.zeros(shape), np.ones((*shape, 3)), np.full(shape, 0.55))
-            for side in (-width / 4, width / 4):
-                craft.mark(knife, mark, 0, side)
-            for ring in (0.024, 0.055):
-                knife.cut([(-width / 2, ring), (0, ring + 0.004), (width / 2, ring)], 0.018)
-            cut += knife.height.T
-        r = (
-            rad
-            * (
-                1.03
-                - 0.032 * z
-                + 0.055 * np.cos(a * 6 + z)
-                + 0.016 * np.sin(a * 19 + z * 1.4)
-                + 0.009 * np.cos(31 * a + 2.38 * z + index)
-                + 0.018 * np.sin(10 * z + index)
+        marks = range(craft.MARKS) if tall else (family,)
+        bands = [(FLOOR - 0.045, foot, carving.DIVIDE, carving.DIVIDE + 112)]
+        for k, mark in enumerate(marks):
+            low = foot + k * spacing
+            bands.append((low, low + spacing, mark * carving.ROWS, (mark + 1) * carving.ROWS))
+        bands.append((bands[-1][1], top, carving.DIVIDE, carving.HEIGHT))
+        for low, high, start, end in bands:
+            height = high - low
+            profile = np.linspace(0, height, max(3, round(height * [9, 6, 4, 2][level])))
+            if level < 2:
+                profile = np.unique(np.r_[0, 0.012, 0.025, 0.042, profile[1:]])
+            a, z = np.meshgrid(np.linspace(0, math.tau, [45, 29, 21, 15][level]), profile + low)
+            cut = 0.012 * smoothstep(0.014, 0.001, abs(z - low - 0.025))
+            r = rad * (1.04 - 0.034 * z + 0.049 * np.cos(a * 6 + z) + 0.014 * np.sin(13 * a + 2.4 * z + index)) - cut
+            angle = a - 0.46
+            p = np.stack(
+                (
+                    x + r * np.cos(angle) + 0.012 * np.sin(z * 3),
+                    y + r * np.sin(angle) + 0.018 * np.cos(z * 3.46 + index),
+                    z,
+                ),
+                axis=-1,
             )
-            + 1.36 * cut
-        )
-        angle = a - 0.46
-        p = np.stack(
-            (
-                x + r * np.cos(angle) + 0.012 * np.sin(z * 3),
-                y + r * np.sin(angle) + 0.018 * np.cos(z * 3.46 + index),
-                z,
-            ),
-            axis=-1,
-        )
-        tone = (
-            (0.33 + 0.67 * smoothstep(0.19, 0.55, z))
-            * np.maximum(0.12, 1 + cut * 67)
-            * (0.91 + 0.08 * np.sin(6 * a + index))
-        )
-        # The stain follows the grain. The oiled cuts darken more than the face.
-        tone *= 0.91 + 0.137 * np.sin(23 * a + z * 2.1 + 0.8 * index) + 0.088 * np.cos(53 * a + z)
-        uv = np.stack((a * rad * 1.23 + 0.18 * index, z * 0.87), -1)
-        b.grid(p, tone[..., None] * [0.47, 0.69, 0.87], uv)
+            tone = (0.49 + 0.51 * smoothstep(FLOOR, FLOOR + 0.44, z)) * (1 - 42 * cut)
+            tone *= 0.99 + 0.095 * np.sin(13 * a + z * 2.1 + 0.8 * index) + 0.08 * np.cos(7 * a + z)
+            uv = np.stack(
+                (a / math.pi - 0.065, (start + 1 + (end - start - 2) * (z - low) / height) / carving.HEIGHT), axis=-1
+            )
+            b.grid(p, tone[..., None] * [0.419, 0.474, 0.501], uv)
 
 
 def straw_mesh(batch, name, material):
@@ -207,7 +203,43 @@ def fringe(lining, rng, level):
     lining.c[first:] = np.asarray(lining.c[first:]) * [0.64, 0.74, 1.04]
 
 
-def thatch(level, straw, frame):
+def gable(frame, lining, side, level):
+    """Three rafters carry the thinner, springy battens at the open end."""
+    for u in (0.002, 0.083, 0.181):
+        frame.tube(
+            [roof(u, t, side) - UP * 0.151 for t in np.linspace(0, 1, 12)],
+            0.071,
+            [1.0, 0.71, 0.47],
+            8,
+            rough=0.027,
+        )
+    for row, t in enumerate([0.083, 0.158, 0.256, 0.341, 0.461, 0.56, 0.679, 0.746, 0.863, 0.963]):
+        path = []
+        for u in np.linspace(0, 0.74, 28 - 5 * level):
+            sag = 0.041 * math.sin(36 * u) ** 2
+            drift = 0.008 * math.sin(13 * u + row) + 0.004 * math.sin(row * 8 + 38 * u)
+            path.append(roof(u, t + drift, side) - UP * (0.065 + sag))
+        frame.tube(path, 0.029 + 0.006 * math.sin(4 * row), [1.0, 0.68, 0.42], 6 - level, rough=0.042)
+
+        # The cut ends that slip past a batten hang down into the hall.
+        rng = np.random.default_rng([406 + side, row])
+        for k in range([46, 27, 12, 5][level]):
+            u = rng.uniform(0, 0.23)
+            run = rng.uniform(0.02, 0.067)
+            width = rng.uniform(0.009, 0.031) * np.array([1, 0, 0])
+            bend = rng.uniform(-0.029, 0.026)
+            end = rng.uniform(0.054, 0.158)
+            strands = []
+            for f in (0, 0.55, 1):
+                p = roof(u, min(1, t + f * run), side)
+                p += [bend * f, -side * 0.014 * f, -0.009 - end * f * f]
+                w = width * (1 - 0.78 * f**3)
+                strands.append([p - w, p + w])
+            tint = np.array([0.55, 0.295, 0.12]) * rng.uniform(0.61, 1.36)
+            lining.grid(strands, tint, blades.straw_uv(strands, k))
+
+
+def thatch(level, straw, frame, lining):
     rng = np.random.default_rng(75)
     proto = []
     vertices = {}
@@ -279,7 +311,7 @@ def thatch(level, straw, frame):
                             cord = centre + np.outer(np.cos(arc), UP) * 0.043 + np.outer(np.sin(arc), cross) * 0.043
                             cord += np.outer(hand * (arc - math.pi) * 0.012, axis)
                             frame.tube(cord, 0.015, [0.78, 0.63, 0.42], 4 - level, caps=False)
-        for u in np.linspace(0.02, 0.98, [16, 14, 11, 7][level]):
+        for u in np.linspace(0.239, 0.98, [13, 11, 9, 6][level]):
             path = [roof(u, t, side) - UP * 0.09 for t in np.linspace(0, 0.98, 10)]
             frame.tube(path, 0.058, [0.82, 0.65, 0.46], 7 - level, rough=0.034)
         # Eaves pole at 2.9 m. Forks above each post carry the taller west rake.
@@ -293,19 +325,7 @@ def thatch(level, straw, frame):
         for u in [0.018, 0.24, 0.47, 0.73, 0.976]:
             start = roof(u, 0, side)
             frame.tube([start + [0, side * 0.51, -0.4], start - [0.077, side * 0.31, -0.46]], 0.056, 0.82, 8)
-        # Open gable. Full length rafters and cross ties show under each mat.
-        for u in [0.0, 0.059, 0.123, 0.181]:
-            frame.tube(
-                [roof(u, t, side) - UP * 0.14 for t in np.linspace(0, 1, 12)], 0.076, [1.0, 0.71, 0.47], 8, rough=0.016
-            )
-        for t in np.linspace(0.09, 0.97, 12 - level * 2):
-            frame.tube(
-                [roof(u, t, side) - UP * 0.132 for u in np.linspace(0, 0.74, 12)],
-                0.052,
-                [1.0, 0.68, 0.42],
-                7,
-                rough=0.021,
-            )
+        gable(frame, lining, side, level)
     for u in np.linspace(0, 1, 13):
         root = roof(u, 0, -1)
         for sign in (-1, 1):
@@ -319,11 +339,11 @@ def thatch(level, straw, frame):
 
 def build(out, level):
     earth, wood, frame, lining = Batch(), Batch(), Batch(), Batch()
-    dais(earth, level, (0.16, 0), (4.52, 3.21), 0.48, village.FLOOR)
-    dais(earth, level, (-5.24, -0.15), (1.06, 2.2), 0.27, shed.STEP)
+    dais(earth, level, (-0.83, -0.08), (5.59, -SOUTH - 0.08), 0.73, FLOOR)
+    dais(earth, level, (-5.32, SOUTH - 0.21), (0.85, 0.32), 0.25, FLOOR / 2)
     bench(earth, level)
     earth.tube(
-        [[*shed.TALL, h] for h in [0.14, 0.22, 0.42, 0.53, 0.55]],
+        [[*shed.TALL, h + FLOOR - village.FLOOR] for h in [0.14, 0.22, 0.42, 0.53, 0.55]],
         [0.44, 0.43, 0.37, 0.32, 0.24],
         [0.84, 0.6, 0.51],
         25,
@@ -331,12 +351,12 @@ def build(out, level):
     )
     earth.make("clay_hall", material("polished earth", out, CLAY))
     posts(wood, level)
-    wood.make("family_posts", sapwood(out))
+    wood.make("family_posts", carving.timber(out, sapwood(out)))
     roof_base(lining, level)
     fringe(lining, np.random.default_rng(741), level)
     straw = blades.material(out, "dried palm", 0.77, straw_only=True)
+    thatch(level, straw, frame, lining)
     straw_mesh(lining, "palm_underlay", straw)
-    thatch(level, straw, frame)
     for x in (-0.3, 1.42):
         frame.tube(
             [[x, 0.02, 0.14], [x + 0.027, 0, 3.19], [x, 0, ridge((x + 7) / 10.65)]],

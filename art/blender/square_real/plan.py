@@ -10,6 +10,8 @@ from place.geometry import Batch, unit
 
 TREE = np.array([0.0, -24.0, 0.0])
 UP = np.array([0.0, 0.0, 1.0])
+FLOOR = 0.30
+SOUTH = -3.52
 # Bearing in the XY plane, run, height where the root leaves the bole, sideways drift.
 ROOTS = [
     (9, 4.5, 4.2, 0.28),
@@ -32,7 +34,7 @@ def ground(x, y):
     x, y = np.broadcast_arrays(x, y)
     p = np.column_stack((x.ravel(), y.ravel(), np.zeros(x.size)))
     # Feet have worn a shallow trough along the outer lip of the dais.
-    hollow = 0.077 * np.exp(-(((y + 3.32) / 0.56) ** 2)) * smoothstep(5.2, 4.06, abs(x - 0.16))
+    hollow = 0.047 * np.exp(-(((y - SOUTH + 0.05) / 0.56) ** 2)) * smoothstep(4.0, 1.4, abs(x + 2.4))
     return (
         grade(x, y)
         - hollow
@@ -147,15 +149,15 @@ def figures():
         x, y = noon.along(d, col)
         base = np.array([x, y, float(ground(x, y))])
         if sitting:
-            base[1] = -3.25
-            base[2] = ground(*base[:2]) + 0.02
+            base[1] = SOUTH + 0.12
+            base[2] = max(ground(*base[:2]) + 0.02, FLOOR - 0.31 * size)
 
         def joint(u, h, w=0, base=base, size=size):
             return base + (noon.RIGHT * u + UP * h + noon.FORWARD * w) * size
 
-        hip = 0.24 if sitting else 0.53
+        hip = (FLOOR - base[2]) / size + 0.06 if sitting else 0.53
         for side in [-1, 1]:
-            knee = joint(side * 0.052, 0.21 if sitting else 0.275, -0.19 if sitting else 0)
+            knee = joint(side * 0.052, hip - 0.045 if sitting else 0.275, -0.19 if sitting else 0)
             foot = joint(side * 0.062, 0.02, -0.24 if sitting else 0.05 * side)
             b.tube([foot, knee, joint(side * 0.05, hip)], np.array([0.022, 0.037, 0.064]) * size, 1, 12)
             b.tube([foot, foot - 0.084 * size * noon.FORWARD], size * 0.023, 1, 9)
@@ -199,8 +201,8 @@ def grey():
         b.tube([[x, y, 0], [x, y, 3.31]], 0.162, 1)
     b.tube([[*shed.TALL, 0], [*shed.TALL, 6.92]], 0.19, 1)
     for x0, x1, y0, y1, h in [
-        (-4.4, 4.76, -3.36, 3.36, 0.18),
-        (-6.36, -4.28, -2.38, 2.54, 0.1),
+        (-6.42, 4.76, SOUTH, 3.36, FLOOR),
+        (-6.17, -4.47, SOUTH - 0.5, SOUTH, FLOOR / 2),
         (-3, 3.7, 1.94, 2.55, 0.98),
     ]:
         rim = np.array([[x0, y0, 0], [x1, y0, 0], [x1, y1, 0], [x0, y1, 0], [x0, y0, 0]])

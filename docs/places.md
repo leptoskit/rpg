@@ -13,8 +13,9 @@ The map uses metres east, north and up. The Shed is at (100, 124) and the Landin
 - It is 12.6 by 7.8 over the roof and its step, and 8.35 to the tip of the ridge. The hall is 5.0 wide between the low walls. Eaves poles are at 2.9.
 - The west end is open from step to ridge and leans out. The ridge climbs toward it. The east end is round. This outline has to read in solid black from across the Square.
 - Nine posts: eight round the hall, each with one family's mark, and the tall one at (-4.05, 0.16) with all nine, in order. The boy's family's post is the one beside the game. Nine worn hollows in the bench.
-- The board is at (-5.25, -0.78), 0.69 by 0.19 by 0.07, on the 10 cm step. Its pits are 7.8 cm apart, and its seeds stand at the position `POSITION` in `board.py`, reached by legal play.
-- From where the boy lies, (-5.34, -0.13) at 0.42 up, the whole board, both stools and the great tree 24 m south are in one frame. Nothing may stand between them.
+- A 15 cm step leads to the 30 cm platform. One level floor runs under the game, the drum and the people sitting on the front edge.
+- The board is at (-5.25, -0.78), 0.69 by 0.19 by 0.07, on the west end of the platform. Its pits are 7.8 cm apart, and its seeds stand at the position `POSITION` in `board.py`, reached by legal play.
+- From where the boy lies, (-5.34, -0.13) at 0.62 up, the whole board, both stools and the great tree 24 m south are in one frame. Nothing may stand between them.
 
 **The Landing**
 
@@ -65,12 +66,12 @@ Use [the Square build](../art/readme.md#the-square). Put its origin at the Shed,
 
 | Node | Action | Pivot and rest |
 | --- | --- | --- |
-| `board` | Carry the game, pits and all | Under the board at (−5.25, 0.10, 0.78). The long axis points south. |
+| `board` | Carry the game, pits and all | Under the board at (−5.25, 0.30, 0.78). The long axis points south. |
 | `pit_01` to `pit_12`, `store_etebom`, `store_nkoyo` | Sow or take seeds | Local to the board, at the rim of each hollow. |
 | `seed_01` to `seed_48` | Pick up one seed | Each turns about its centre and starts inside its pit or store. Number 12 is `the_seed`, the banded sea bean in pit 2. |
-| `stool_etebom`, `stool_nkoyo` | Sit, drag or tip | At the feet, below the matching `seat_` node. Seat heights are 0.27 and 0.31 m above the step. |
-| `stool_guest`, `stool_low` | Lift or sit | At the feet on the north side of the step. |
-| `drum`, `drum_beater` | Strike the lip or carry the beater | The log and its rests turn together under the centre. Aim at `drum_strike`. The loose beater turns in the hand. |
+| `stool_etebom`, `stool_nkoyo` | Sit, drag or tip | At the feet on the platform. The `seat_etebom` and `seat_nkoyo` anchors are at 0.30 m. Their seats rise 0.27 and 0.31 m above that. |
+| `stool_guest`, `stool_low` | Lift or sit | At the feet on the north side of the game. |
+| `drum`, `drum_beater` | Strike the lip or carry the beater | The log and its rests turn together at (−1.75, 0.30, −0.72). The log points 38° north of east. Aim at `drum_strike`. The loose beater lies by the west rest and turns in the hand. |
 | `basket_1` to `basket_4` | Carry, fill or tip | Centre of each woven base. The fourth rides on the head of the walker. |
 | `broom` | Sweep a fan through the dust | Lower grip. Move the ends of the ribs along the ground. |
 | `pot_1` to `pot_3` | Lift or roll | Base of each pot. |
@@ -82,7 +83,7 @@ Use [the Square build](../art/readme.md#the-square). Put its origin at the Shed,
 
 Leave the 86 mesh nodes in `look.json` under `movable_nodes` out of the static sky calculation. Their second UV samples a linear ramp in `occlusionTexture`. Red gives the share of light that gets past the object itself. Each mesh was traced alone, including the inside of the drum and pots. The ground keeps no trace of where a basket stood.
 
-Use `step_top` to enter. The `opening` camera is the boy's eye at (−5.34, 0.42, 0.13). The body anchor `lie_boy` stays at (−5.23, 0.10, −0.14). The wide view keeps the seated figures in the positions in the picture. The game itself stays on the west step.
+Use `step_top` at (−5.90, 0.30, 1.90) to enter. The `opening` camera is the boy's eye at (−5.34, 0.62, 0.13). His body anchor `lie_boy` is at (−5.23, 0.30, −0.14). The drum rests at 0.30 m and `drum_strike` is at 1.42 m. The wide view keeps the seated figures at the front. The game stays at the west end.
 
 ### Matching the Square's light
 
