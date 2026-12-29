@@ -36,16 +36,16 @@ def spray(batch, base, angle, size, lod, rng, *, count=None, veined=False):
         tint = srgb(rng.choice(["435b21", "657d2e", "33441f", "576f25", "88983f"])) * rng.uniform(0.81, 1.55)
         rows = []
         for t in ([0, 0.22, 0.56, 0.81, 1], [0, 0.32, 0.7, 1], [0, 0.57, 1], [0, 0.57, 1])[lod]:
+            side = across
             p = start * (1 - t) + end * t + UP * (t * (1 - t) * 0.56 * length)
             width = (0.006 + (0.213 + 0.045 * t) * math.sin(t * math.pi) ** 0.61) * length
             if veined:
-                p += across * 0.061 * length * math.sin(math.pi * t) * math.cos(a)
-                p -= UP * length * 0.085 * t**3
+                p += across * 0.112 * length * math.sin(math.pi * t) * math.cos(a)
+                p -= UP * length * 0.134 * t**3
+                side = across + UP * (0.39 * (t - 0.35) * math.sin(a))
             rim = UP * width * (0.11 if veined else 0.27)
             rows.append(
-                [p - across * width + rim, p, p + across * width + rim]
-                if lod < 2
-                else [p - across * width, p + across * width]
+                [p - side * width + rim, p, p + side * width + rim] if lod < 2 else [p - side * width, p + side * width]
             )
         # Face the upper lamina toward the sky and catch a narrow highlight
         # along its raised midrib. The distant pairs keep the same tips.
@@ -54,7 +54,8 @@ def spray(batch, base, angle, size, lod, rng, *, count=None, veined=False):
         if veined:
             # A waxy underside goes pale at the midrib. Let the turned
             # edge catch light without folding each half into a flat panel.
-            tones = tint * np.linspace(0.84, 1.58, len(blade))[:, None, None]
+            halves = [0.79, 1.19, 0.99] if lod < 2 else [0.84, 1.04]
+            tones = tint * np.linspace(0.83, 1.41, len(blade))[:, None, None] * np.array(halves)[None, :, None]
             batch.grid(blade, tones, blades.veins(blade, i, np.linspace(-1, 1, blade.shape[1])))
         else:
             batch.grid(blade, tones)
@@ -78,6 +79,8 @@ def tree(seed, lod, close=False, *, distant=False):
             np.linspace(0.114, 0.026, len(t)),
             bark * (0.35 + 0.65 * np.clip(root[:, 2:3, None] * 1.9, 0, 1)),
             [7, 5, 4, 3][lod],
+            # At distance the ends are buried in the bed and the trunk.
+            caps=lod < 3,
         )
         if lod < 2 and i % 3 == 0:
             anchor = root[len(t) // 3]
@@ -95,7 +98,7 @@ def tree(seed, lod, close=False, *, distant=False):
                     4,
                 )
     stem = np.array([[0, 0, 1.08], FORK, [0.15, 0.12, 2.4], [0.13, 0.04, 3.6], [0, 0.15, 4.53]])
-    b.tube(stem, [0.12, 0.235, 0.21, 0.147, 0.06], bark, 5 if distant else 9, rough=0.06)
+    b.tube(stem, [0.12, 0.235, 0.21, 0.147, 0.06], bark, 5 if distant else 9, rough=0.06, caps=lod < 3)
     # Fewer roots and leaves must not move the scaffold of the crown.
     branches = np.random.default_rng(seed + 181)
     for i in range([12, 10, 8, 7][lod]):
@@ -145,7 +148,37 @@ def palm(seed, lod):
     return b, f
 
 
-def forest(out, level):
+def seedlings(bark, green, level, land):
+    """A clutch of young mangroves just inside the first painter."""
+    stems, leaves = Batch(), Batch()
+    for i, (x, y, height) in enumerate(
+        [
+            (2.85, 5.49, 0.19),
+            (2.98, 5.58, 0.26),
+            (3.07, 5.51, 0.22),
+            (3.18, 5.63, 0.41),
+            (3.23, 5.50, 0.32),
+            (3.30, 5.37, 0.21),
+            (3.42, 5.53, 0.34),
+            (2.86, 5.38, 0.13),
+        ]
+    ):
+        rng = np.random.default_rng([625, i])
+        angle = i * 2.4
+        base = np.array([x, y, land(x, y)])
+        tip = base + UP * height + unit(angle) * 0.055
+        bend = base * 0.54 + tip * 0.46 - unit(angle + 1.1) * 0.021
+        stems.tube([base - UP * 0.03, bend, tip], [0.011, 0.006, 0.003], [0.58, 0.38, 0.14], 4, caps=False)
+        spray(leaves, tip, angle, 0.62, level, rng, count=6, veined=True)
+        if height > 0.16 and level < 2:
+            shoot = bend + unit(angle - 1.67) * 0.062 + UP * 0.039
+            stems.tube([bend, shoot], [0.004, 0.002], [0.42, 0.36, 0.19], 3, caps=False)
+            spray(leaves, shoot, angle + 1.1, 0.53, level, rng, count=4, veined=True)
+    stems.make("young mangroves", bark)
+    leaves.make("young mangrove leaves", green)
+
+
+def forest(out, level, land):
     rng = np.random.default_rng(270)
     bark = material("tidal bark", out, BARK)
     green = material("wax leaf", rough=0.29)
@@ -172,7 +205,9 @@ def forest(out, level):
             o.scale = size
         return np.array(o.location) + np.array(o.rotation_euler.to_matrix()) @ (FORK * size)
 
-    near_sprays(bark, blades.material(out, "gable leaves", 0.37), level)
+    living = blades.material(out, "gable leaves", 0.37)
+    near_sprays(bark, living, level)
+    seedlings(bark, living, level, land)
     for i in range(10):
         y = 5.84 + i * 3.09
         plant(

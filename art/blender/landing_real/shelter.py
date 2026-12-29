@@ -6,10 +6,22 @@ import bpy
 import numpy as np
 from kit import srgb
 from layout import FRONT
-from place import blades
+from place import blades, litter
 from place.geometry import Batch, link, unit
 from place.materials import BARK, material
 from place.palm import folded_end, mat_of_leaves, pole, wrap
+
+
+def weathered(batch):
+    """Salt and sun bleach the exposed fibres, leaving darker ribs."""
+    # Desaturate towards the fibre's own brightness. Keep the variation
+    # along a strip, including after the texture has lost its finest grain.
+    colour = np.asarray(batch.c)
+    fade = colour @ [0.32, 0.57, 0.11]
+    length = np.asarray(batch.uv)[:, 1]
+    tint = 0.42 * colour + fade[:, None] * [2.01, 2.96, 3.48]
+    batch.c = np.clip(tint * (0.77 + 0.43 * length[:, None]), 0, 1)
+    return batch
 
 
 def roof(out, level):
@@ -30,7 +42,7 @@ def roof(out, level):
         pole(timber, (x, 5.77, z), (x - 0.026, 9.96, z - 0.04), 0.047, rng, 0)
     fiber = material("twisted raffia", rough=0.79)
     straw = blades.material(out, "dried palm", rough=0.77)
-    sources = [mat_of_leaves(rng, level, i).make(f"leaflets_{i}", straw) for i in range(24)]
+    sources = [weathered(mat_of_leaves(rng, level, i)).make(f"leaflets_{i}", straw) for i in range(24)]
     # The number of vertices per pole or leaflet must never move a bundle.
     placement = np.random.default_rng(1575)
     lining = Batch()
@@ -117,7 +129,7 @@ def roof(out, level):
             x = -1.23 + side * reach * t - 0.49 * (y - 6.16)
             z = 3.53 - 1.57 * t + rng.uniform(-0.043, 0.036)
             folded_end(verge, rng, level, t, side, (x, y, z))
-    verge.make("palm verge", straw)
+    weathered(verge).make("palm verge", straw)
     # A last course hangs loose of the final batten. The cut ends turn
     # down, exposing their pale backs to the low sun.
     for side, reach in [(-1, 2.65), (1, 1.37)]:
@@ -143,45 +155,47 @@ def roof(out, level):
         xyz = np.asarray(b.v)
         xyz[:, 0] -= 0.49 * (xyz[:, 1] - 6.16)
         b.v = xyz
-    lining.make("palm undersides", straw)
+    weathered(lining).make("palm undersides", straw)
     timber.make("shelter", material("pole bark", out, BARK))
     ropes.make("lashings", fiber)
 
 
-def sweepings(bank):
+def sweepings(bank, level):
     rng = np.random.default_rng(471)
     chips = Batch()
-    n = 108
-    a = rng.uniform(-2.45, -0.25, n)
-    r = rng.uniform(0.11, 1.29, n)
-    xy = np.column_stack([-1.52 + r * np.cos(a), 5.57 + r * np.sin(a)])
-    z = bank.surface(xy)[0]
-    for (x, y), h in zip(xy, z):
+    # The adze throws most chips between the carver's feet. A few are
+    # kicked towards the post or dragged out across the swept clay.
+    piles = [
+        rng.normal((-1.43, 5.11), (0.17, 0.09), (52, 2)),
+        rng.normal((-1.79, 5.03), (0.12, 0.15), (24, 2)),
+        rng.normal((-1.16, 4.77), (0.17, 0.09), (14, 2)),
+        rng.uniform([-2.32, 4.43], [-0.49, 5.55], (18, 2)),
+    ]
+    for i, (x, y) in enumerate(np.concatenate(piles)):
         a = rng.uniform(0, 6.28)
-        u = unit(a) * rng.uniform(0.045, 0.153)
-        v = unit(a + 1.57) * rng.uniform(0.006, 0.017)
-        root = np.array([x, y, h + 0.003])
-        curl = rng.uniform(0.006, 0.019)
+        length = rng.choice([0.039, 0.086, 0.143], p=[0.36, 0.47, 0.17]) * rng.uniform(0.78, 1.16)
+        u = unit(a) * length
+        v = unit(a + math.pi / 2) * rng.uniform(0.006, 0.015)
+        pressed = i % 3 == 0
+        curl = length * (0.013 if pressed else rng.uniform(0.08, 0.18))
         rows = []
-        for q in np.linspace(0, 1, 10):
-            bend = max(0, q - 0.65) * 13
-            center = root + u * (min(q, 0.65) - 0.5 + 0.09 * math.sin(bend)) + [0, 0, curl * (1 - math.cos(bend))]
-            rows.append(center + np.outer([-0.78, 1], v) * (1 - 0.63 * q))
-        chips.grid(rows, srgb("dbb784") * rng.uniform(0.58, 1.36))
-    chips.make("adze curls", material("new fibres"))
+        for q in np.linspace(0, 1, 3 if pressed else [7, 5, 4, 3][level]):
+            bend = max(0, q - 0.65) * 12
+            along = q if pressed else min(q, 0.65) + 0.09 * math.sin(bend)
+            center = [x, y, curl * (1 - math.cos(bend))] + u * (along - 0.35)
+            rows.append(center + np.outer([-0.78, 1], v) * (1 - 0.53 * q))
+        points = np.asarray(rows)
+        # Loose shavings bridge small hollows. The ones stepped on have
+        # their flat end just below the local grade.
+        rest = max(bank.land(px, py) - z for px, py, z in points.reshape(-1, 3))
+        points[:, :, 2] += bank.land(x, y) - 0.0003 if pressed else rest + 0.0008
+        tint = np.array([0.45, 0.33, 0.21]) * rng.uniform(0.76, 1.13)
+        chips.grid(points, tint * ([0.39, 0.31, 0.23] if pressed else 1))
+    chips.make("adze curls", material("new fibres", rough=0.85))
+    rng = np.random.default_rng(186)
     leaves = Batch()
-    xy = rng.uniform([-3.7, 2.55], [1.9, 7.25], (48, 2))
-    z = bank.surface(xy)[0]
-    for (x, y), h in zip(xy, z):
-        a = rng.uniform(0, 6.28)
-        root = np.array([x, y, h + 0.002])
-        u = unit(a) * rng.uniform(0.078, 0.174)
-        v = unit(a + 1.57) * np.linalg.norm(u) * 0.23
-        curl = rng.uniform(0.003, 0.011)
-        p = []
-        for t in np.linspace(0, 1, 7):
-            center = root + u * (t - 0.5) + [0, 0, curl * (2 * t - 1) ** 2]
-            side = v * (math.sin(t * math.pi) ** 0.7 + 0.02)
-            p.append([center - side + [0, 0, 0.009], center, center + side + [0, 0, 0.014]])
-        leaves.grid(p, srgb(rng.choice(["9f6724", "ba8d21", "705023", "cfab4c"])) * rng.uniform(0.48, 1.16))
+    loose = rng.uniform([-3.7, 2.55], [1.9, 7.25], (32, 2))
+    swept = litter.drift(578, 46, 0.16, [(-3.16, 4.26), (-2.22, 3.94), (-1.81, 3.88), (-1.14, 2.67)])
+    for xy in np.concatenate((loose, swept)):
+        litter.blade(leaves, rng, level, xy, bank.land)
     leaves.make("fallen leaves", material("dry litter"))
