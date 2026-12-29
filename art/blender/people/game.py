@@ -32,7 +32,7 @@ def triangles(o):
     return sum(len(p.vertices) - 2 for p in o.data.polygons)
 
 
-def reduce(o, count):
+def reduce(o, count, protected=()):
     before = triangles(o)
     if count >= before:
         return
@@ -40,23 +40,24 @@ def reduce(o, count):
     bpy.context.view_layer.objects.active = o
     mod = o.modifiers.new("Budget", "DECIMATE")
     mod.ratio = count / before
+    protected = set(protected)
     if o.name == "Skin":
         # A collapsed atlas boundary interpolates across empty texels.
         # Preserve the bridge when shrinking the head.
-        group = o.vertex_groups.new(name="Atlas borders")
         ids = bake.source_indices(o.data)
-        protected = set()
         for poly in o.data.polygons:
             if len({ids[i] < 14062 for i in poly.vertices}) > 1:
                 protected.update(poly.vertices)
+    if protected:
+        group = o.vertex_groups.new(name="Preserve borders and folds")
         group.add(sorted(protected), 1.0, "REPLACE")
         mod.vertex_group = group.name
         mod.invert_vertex_group = True
         mod.vertex_group_factor = 10
     mod.use_collapse_triangulate = True
     bpy.ops.object.modifier_apply(modifier=mod.name)
-    if o.name == "Skin":
-        o.vertex_groups.remove(o.vertex_groups["Atlas borders"])
+    if protected:
+        o.vertex_groups.remove(o.vertex_groups["Preserve borders and folds"])
 
 
 def index(points):
@@ -67,7 +68,102 @@ def index(points):
     return tree
 
 
-def keys(o, deltas, source):
+def longest(points, faces):
+    triangles = points[faces]
+    return np.linalg.norm(triangles - np.roll(triangles, 1, axis=1), axis=2).max(axis=1)
+
+
+def triangle_lengths(mesh, points, *, both_diagonals=False):
+    mesh.calc_loop_triangles()
+    faces = np.empty((len(mesh.loop_triangles), 3), dtype=np.int32)
+    mesh.loop_triangles.foreach_get("vertices", faces.ravel())
+    if both_diagonals:
+        # The collapse modifier may choose the opposite diagonal of a quad.
+        # Test both ways of opening the same fold before reducing the mesh.
+        quads = np.array(
+            [q.vertices[:] for q in mesh.polygons if len(q.vertices) == 4],
+            dtype=np.int32,
+        )
+        if quads.size:
+            faces = np.vstack(
+                (
+                    faces,
+                    quads[:, [0, 1, 2]],
+                    quads[:, [0, 2, 3]],
+                    quads[:, [0, 1, 3]],
+                    quads[:, [1, 2, 3]],
+                )
+            )
+    return faces, longest(points, faces)
+
+
+def check_motion(name, points, faces, rest, motion, folds):
+    """A compressed mouth corner may only stretch as far as its source fold."""
+    posed = longest(points + motion, faces)
+    for i in np.flatnonzero(posed > 4 * rest + 1e-7):
+        centre = points[faces[i]].mean(axis=0)
+        limit = 4
+        if folds:
+            # The source and reduced triangles can meet at a corner.
+            # Search at most one edge length on each side of that corner.
+            tree, growth = folds
+            for _, j, _ in tree.find_range(centre, 2 * rest[i]):
+                limit = max(limit, growth[j])
+        if posed[i] > rest[i] * limit + 1e-6:
+            raise ValueError(
+                f"{name} stretches triangle {faces[i].tolist()} "
+                f"from {rest[i] * 1000:.2f} to {posed[i] * 1000:.2f} mm "
+                f"(source limit {limit:.2f}x at {centre})"
+            )
+
+
+def reduce_shapes(o, count, deltas, source, *, neck=False):
+    """Carry motion along collapsed edges. Closed lips touch across different jaws."""
+    if not deltas:
+        reduce(o, count)
+        return {}
+    rest = np.array([v.co[:] for v in o.data.vertices])
+    moving = source >= 0
+    if neck:
+        # Ease the jaw motion to zero before the stationary body seam.
+        bottom = rest[moving, 2].min()
+        moving = moving * smooth(bottom, bottom + 0.034, rest[:, 2])
+    faces, lengths = triangle_lengths(o.data, rest, both_diagonals=True)
+    protected = np.zeros(len(rest), dtype=bool)
+    folds = {}
+    for name, delta in deltas.items():
+        displacement = (delta[source] * moving[:, None]).astype("f")
+        displacement[np.linalg.norm(displacement, axis=1) < 0.00006] = 0
+        attr = o.data.attributes.new("motion_" + name, "FLOAT_VECTOR", "POINT")
+        attr.data.foreach_set("vector", displacement.ravel())
+        if name.startswith(("jaw", "mouth", "tongue")):
+            growth = longest(rest + displacement, faces) / np.maximum(lengths, 1e-7)
+            stretched = growth > 4
+            folds[name] = None
+            if stretched.any():
+                patch = faces[stretched]
+                # Preserve the transition into this fold, including the
+                # adjacent ring, so reduction cannot shorten its rest edges.
+                protected[faces[growth > 2]] = True
+                folds[name] = index(rest[patch].mean(axis=1)), growth[stretched]
+    ring = faces[protected[faces].any(axis=1)]
+    reduce(o, count, ring.ravel().tolist())
+    base = np.array([v.co[:] for v in o.data.vertices])
+    faces, lengths = triangle_lengths(o.data, base)
+    motions = {}
+    for name in deltas:
+        attr = o.data.attributes["motion_" + name]
+        d = np.empty((len(base), 3), dtype="f")
+        attr.data.foreach_get("vector", d.ravel())
+        o.data.attributes.remove(attr)
+        d[np.linalg.norm(d, axis=1) < 0.00006] = 0
+        if name in folds:
+            check_motion(f"{o.name} {name}", base, faces, lengths, d, folds[name])
+        motions[name] = d
+    return motions
+
+
+def keys(o, deltas, source=slice(None)):
     base = np.array([v.co for v in o.data.vertices])
     o.shape_key_add(name="Basis")
     for name, delta in deltas.items():
@@ -76,7 +172,7 @@ def keys(o, deltas, source):
             continue
         if o.data.name in {"Gums and tongue", "Teeth"} and name.startswith("eye"):
             continue
-        displacement = delta[source] * (source >= 0)[:, None]
+        displacement = delta[source]
         displacement[np.linalg.norm(displacement, axis=1) < 0.00006] = 0
         if not np.any(displacement):
             continue
@@ -112,7 +208,7 @@ def split_face(o, ids):
         part.data.attributes.remove(part.data.attributes["before"])
         part.data.normals_split_custom_set_from_vertices(normals[row].tolist())
         if part == o:
-            source = np.where(ids[row] < 14062, ids[row], -1)
+            source = row
     return body, source
 
 
@@ -303,8 +399,7 @@ def oral_parts(o, H, f, profile, level):
         [(2250, 650), (4800, 1700)],
     ):
         obj.data.materials[0] = studio.simple(obj.name, tint, 0.28)
-        reduce(obj, budget[level])
-    parts[1]["start"] = 17039
+        obj["budget"] = budget[level]
     parts[1].name = parts[1].data.name = "Teeth"
     return parts
 
@@ -748,17 +843,20 @@ def build(
         if level == 0 and obj.name.startswith("Eye "):
             pupil_target(obj)
     for obj in parts:
+        ids = (
+            bake.source_indices(obj.data)
+            if "source" in obj.data.attributes
+            else np.arange(len(obj.data.vertices)) + obj["start"]
+        )
+        motion = reduce_shapes(obj, obj["budget"], delta, ids)
         rig.attach(obj, arm, "Head")
-        start = obj["start"]
-        tree = index(H[start : start + (2977 if start == 14062 else 4412)])
-        ids = np.array([start + tree.find(v.co)[1] for v in obj.data.vertices])
-        keys(obj, delta, ids)
+        keys(obj, motion)
         objects.append(obj)
     original = index([v.co[:] for v in o.data.vertices])
     ids = bake.source_indices(o.data)
     room = BUDGETS[level] - sum(triangles(item) for item in objects[1:])
     print("Skin target", room, "available", triangles(o), flush=True)
-    reduce(o, room)
+    motion = reduce_shapes(o, room, delta, np.where(ids < offset, ids, -1), neck=True)
     ids = np.array([ids[original.find(v.co)[1]] for v in o.data.vertices])
     weights_by_vertex = rig.skin_weights(
         o, ids, offset, joints, indices, weights, profile
@@ -773,14 +871,14 @@ def build(
                 mix["jaw"] = mix["Head"] * jaw
                 mix["Head"] -= mix["jaw"]
     rig.attach(o, arm, weights_by_vertex)
-    body, source = split_face(o, ids)
+    body, rows = split_face(o, ids)
     objects.append(body)
     if plates:
         objects = [item for item in objects if item not in plates]
         join_parts(body, plates)
     mouth_shadows(o, parts, pack=level > 0)
     if names:
-        keys(o, delta, source)
+        keys(o, motion, rows)
     if level:
         left, right = [item for item in objects if item.name.startswith("Eye ")]
         objects.remove(right)
