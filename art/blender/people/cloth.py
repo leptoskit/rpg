@@ -7,7 +7,6 @@ from time import monotonic
 
 import bpy
 import numpy as np
-from model import mesh
 
 
 @dataclass(frozen=True)
@@ -61,6 +60,8 @@ def settle(sc, collision, material, pattern):
         raise ValueError("Invalid cloth grid, pin targets or weights")
     i = np.arange(w * (h - 1)).reshape(-1, w)[:, :-1].ravel()
     faces = np.stack((i, i + 1, i + w + 1, i + w), 1)
+    from model import mesh
+
     obj = mesh(pattern.name, start.reshape(-1, 3), faces.tolist(), material, 0)
     uv = np.stack((u, v), 2).reshape(-1, 2)
     obj.data.uv_layers.new().data.foreach_set("uv", uv[faces].astype("f").ravel())
@@ -176,3 +177,79 @@ def settle(sc, collision, material, pattern):
         collision.modifiers.remove(collider)
         sc.frame_set(previous)
     return obj
+
+
+def bridge(co, leg, left, shin, *, scale=1.0):
+    """Carry a wrapper over both calves, with a soft transition to either side.
+
+    Pass the bind position in metres (X left, Y back, Z up) and the usual
+    three fractions for lower-body, left-side and calf influence. Use the
+    hem's X and Y along a whole warp when the cut preserves its columns.
+    """
+    from sculpt import smooth
+
+    x, y, z = (v / scale for v in co)
+    # At the overlap one end lies across the other leg. Soften the
+    # influence of the nearer knee there to keep the fold together.
+    front = smooth(0.04, -0.075, y)
+    left = left + (0.5 - left) * 0.48 * front * smooth(0.21, 0.08, abs(x))
+    leg = leg * (1 - 0.06 * front)
+
+    # Treat the back as one panel. Spread the support of both shins all
+    # the way across it. Above that, either thigh can tilt the panel,
+    # but bending both knees must not pull a pocket under the seat.
+    rear = smooth(0.015, 0.121, y)
+    side = smooth(-0.45, 0.45, x)
+    fall = np.clip((0.935 - z) / 0.665, 0, 1) ** 1.95
+    tilt = 0.74 * 0.80 * (1 - fall) * smooth(1.01, 0.85, z) * (2 * side - 1)
+    thigh = (1 - rear) * leg * (1 - shin)
+    calf = (1 - rear) * leg * shin
+    result = {
+        "thigh_l": thigh * left + rear * np.maximum(tilt, 0),
+        "thigh_r": thigh * (1 - left) + rear * np.maximum(-tilt, 0),
+        "calf_l": calf * left + rear * 0.80 * fall * side,
+        "calf_r": calf * (1 - left) + rear * 0.80 * fall * (1 - side),
+    }
+    result["pelvis"] = 1 - sum(result.values())
+    return result
+
+
+HEM_SHAPES = ("Passing left", "Passing right", "Reaching left", "Reaching right")
+
+
+def foot_weights(left, right, *, scale=1.0):
+    """Open the overlap from the two ankle centres, with no clock or clip state.
+
+    Use positions relative to the pelvis in its bind axes. X is left, Y back
+    and Z up in metres. Scale is the wearer's leg length relative to Dad's.
+    The residual weight stays on the closed, standing cut.
+    """
+    from sculpt import smooth
+
+    lx, ly, lz = np.asarray(left) / scale
+    rx, ry, rz = np.asarray(right) / scale
+    apart = ry - ly
+    high = max(lz, rz)
+    # During a turn the ankles can be far apart without a long step.
+    # The passing shapes have more width, the reaching pair more depth.
+    spread = smooth(0.31, 0.46, lx - rx)
+    clearance = max(
+        spread,
+        smooth(0.06, 0.18, abs(apart)),
+        smooth(-0.85, -0.798, high),
+        smooth(0.035, -0.065, min(ly, ry)),
+    )
+    # Leave space for the inside end to slide under the other end.
+    # The free edge opens farther for the foot on the outside of the lap.
+    side = smooth(-0.20, 0.20, apart)
+    reach = smooth(0.235, 0.524 + 0.066 * side, abs(apart)) * (1 - 0.12 * side)
+    lift = (1 - spread) * max(reach, smooth(-0.64, -0.54, high))
+    leading = np.clip(0.5 + 0.31 * apart, 0, 1)
+    weights = np.outer([1 - lift, lift], [leading, 1 - leading]).ravel() * clearance
+    # Drop tiny contributions while preserving the standing share. A
+    # fourth active shape needs a separate pass in the game.
+    weights[weights < 0.01] = 0
+    total = weights.sum()
+    if total:
+        weights *= clearance / total
+    return weights.tolist()
