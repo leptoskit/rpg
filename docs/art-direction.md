@@ -45,7 +45,7 @@ Work starts from a picture of the finished result, not from a list of parts. The
 
 ## Where surfaces come from
 
-**Scanned materials and models come first**, under CC0 or CC BY, for ground, bark, wood, mud, sand, stone, leaves and plaster. [Poly Haven](https://polyhaven.com) and [ambientCG](https://ambientcg.com) are the first places to look. The [asset-sourcing skill](../.agents/skills/asset-sourcing/SKILL.md) has the rules.
+**Scanned materials and models come first**, under an open licence, for ground, bark, wood, mud, sand, stone, leaves and plaster. [Poly Haven](https://polyhaven.com) and [ambientCG](https://ambientcg.com) are the first places to look. CC0 and CC BY are allowed for anything, and MIT, Apache-2.0 and BSD for models, rigs and data. The [asset-sourcing skill](../.agents/skills/asset-sourcing/SKILL.md) has the rules, and says where the notices live.
 
 **Work by hand goes on top**, for what belongs only here: wall courses and the marks of the hands that smoothed them, stitched raffia, carved doors, cloth, painted walls, hair and faces. We found no open scans of those.
 

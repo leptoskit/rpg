@@ -7,14 +7,14 @@ How to make photoreal people for this game, what we may ship, and what the engin
 **Build every person on two open scan models, and make the skin, eyes, hair and cloth ourselves in Blender.**
 
 1. **Head: [ICT-FaceKit](https://github.com/USC-ICT/ICT-FaceKit)** (MIT). It holds 100 ways a real scanned head can vary, with 57 face shapes, 32 separate teeth, gums, tongue, eyeballs and lashes.
-2. **Body: [Meta MHR](https://github.com/facebookresearch/MHR)** (Apache-2.0). It is built from 7,110 body scans, with 7 levels of detail, 127 joints and twist bones.
+2. **Body: [Meta MHR](https://github.com/facebookresearch/MHR)** (Apache-2.0). It is built from 7,110 body scans, with 7 levels of detail and twist bones. It must be bound to [our one skeleton](motion.md#the-skeleton) in place of its own 127 joints, which is not done yet.
 3. **One mesh.** We solve the face for published averages of [Nigerian men aged 25 to 50](https://discovery.dundee.ac.uk/ws/files/76389159/Facial_Anthropometry_Measurements_Using_3D_Stereophotogrammetry_Analysis_Among_Nigerians.pdf), vary it at random, and join it to the body. A new adult face takes seconds and is nobody's likeness.
 4. **Children are sculpted by hand on the same mesh**, so they keep its rig and face shapes. No option here gives us the boy. [MakeHuman](https://github.com/makehumancommunity/mpfb2) or [Anny](https://github.com/naver/anny) can set a child's body proportions, but not the face.
 
-**Two decisions for the owner:**
+**Decided on 29 December 2026:**
 
-- **Allow MIT and Apache-2.0 for these two models.** The repository rule says CC0 or CC BY only. Both licences let us ship and change the files if we keep their notices.
-- **Is MetaHuman worth a trial for adults?** It is the strongest rival, and free below $1 million a year in revenue. It needs an Epic account and an Unreal 5.6 or later install. We would expect a better face rig and skin on day one. It has no child, so the family would be built in two different ways. I would not start there.
+- **MIT, Apache-2.0 and BSD are allowed** for models, rigs and data, as well as CC0 and CC BY. We keep each licence text and notice in `assets/notices/<catalogue id>.txt`, and they ship with the game.
+- **MetaHuman: considered and declined for now.** It is the strongest rival for adults. But it has no child, so one family would be made in two different ways. It also needs an Epic account and an Unreal install.
 
 ## The proof: Dad
 
@@ -51,7 +51,7 @@ One man, head and bare torso, built only from the parts above and rendered in Bl
 | **Meta MHR** | Best open body. Generic face. | No one under age in the scans. One closed skin: no eyes, teeth or mouth. | **Yes, yes.** Apache-2.0 | **Bodies** |
 | [MakeHuman, MPFB](https://github.com/makehumancommunity/mpfb2/blob/master/LICENSE.md) | Hand-made. Its "African" face is a caricature. Skins are about 2.8 texels/mm with light baked in. | All ages. Simple adult teeth. | **Yes, yes.** Output and core assets CC0 | Proportions only |
 | [Anny](https://github.com/naver/anny) | MakeHuman's shapes, and its authors say they carry its stereotypes | Infant to elder | **Yes, yes.** Apache-2.0 code, CC0 data; avoid its SMPL-X option | Proportions only |
-| [MetaHuman](https://www.metahuman.com/license) | Best ready-made face | No child found; a [third party sells one](https://athiangames.com/docs/metahuman-children). Teeth not tested. | **Yes** in any engine. Web is **probably** fine; ask Epic. | Rival, adults |
+| [MetaHuman](https://www.metahuman.com/license) | Best ready-made face | No child found; a [third party sells one](https://athiangames.com/docs/metahuman-children). Teeth not tested. | **Yes** in any engine. Web is **probably** fine; ask Epic. | Declined for now |
 | [3D Scan Store](https://www.3dscanstore.com/terms-and-conditions-licensing) | Real people at up to 16K, dark skin included | Adults | **Yes** for one game. Bars release under open-source licences. Web unclear. | Skin reference, if bought |
 | [HumanScanRepository](https://humanscanrepository.com/licensing-guide/) | Real scans with expressions, €19.25 each on sale | Not checked | **No web.** | Rejected |
 | [Character Creator](https://www.reallusion.com/license/content.html) | Good, artist-made | Not tested | **Yes** for exportable content. Its page contradicts itself on how many. | Not needed |
@@ -101,15 +101,17 @@ LeptosKit was read at `18aa26937`, not run. It already accepts 64 face shapes, 2
 
 **Our starting budgets**, not measured. The [realism plan](realism.md#6-new-budgets) uses them.
 
-| Level | Used at | Triangles, with hair and clothes | Joints | Face shapes | Desktop | Phone |
+| Level | Used at | Triangles, with hair and clothes | Clip bones + helpers | Face shapes | Desktop | Phone |
 | --- | --- | --- | --- | --- | --- | --- |
-| 0 | Talking, under 2 m | 80,000 | 130 | 57, plus correctives | 2 | 0 |
-| 1 | Under 6 m | 25,000 | 90 | 25 | 6 | 1 |
-| 2 | Under 20 m | 8,000 | 55 | 0, jaw bone | 24 | 4 |
-| 3 | Under 60 m | 2,500 | 30 | 0 | 60 | 12 |
-| 4 | Beyond | 600 | 15 | 0 | 100 | 24 |
+| 0 | Talking, under 2 m | 80,000 | 53 + 77 | 57, plus correctives | 2 | 0 |
+| 1 | Under 6 m | 25,000 | 53 + 37 | 25 | 6 | 1 |
+| 2 | Under 20 m | 8,000 | 53 + 1 | 0, jaw bone | 24 | 4 |
+| 3 | Under 60 m | 2,500 | 23 + 0 | 0 | 60 | 12 |
+| 4 | Beyond | 600 | 15 + 0 | 0 | 100 | 24 |
 
 That is about 712,000 triangles on desktop and 101,000 on phones before shadows, which should use level 2 or lower.
+
+**One skeleton for everyone.** No clip may contain a bone outside the [64 in motion.md](motion.md#the-skeleton). Eleven of those 64 are helpers, so clips store the other 53. **Helpers** are the twist, corrective and face joints. The engine or the face drives them on top of the clip, and lower levels drop them. The helper numbers are ceilings. Level 2 keeps the jaw. Level 3 also drops the 30 finger bones, and level 4 merges more.
 
 **Textures:** a 2K face map is enough. It gives about 4,500 texels per metre, and a face 1 m away at 1440p needs 1,544. Finer detail comes from a small tiling pore map. A full set of four 2K maps for the head and four for the body takes about 42 MB in BC7, so only the nearest few people can hold one.
 

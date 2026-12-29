@@ -5,7 +5,8 @@
 # Nothing here has been downloaded into the game yet. This is a shopping list, not
 # the shipping manifest, so there are no file hashes.
 #
-# licence           SPDX identifier. Only CC0 and CC BY are allowed.
+# licence           SPDX identifier. CC0 and CC BY for anything. MIT, Apache-2.0 and BSD for
+#                   models, rigs and data, with the notices in assets/notices/<id>.txt.
 # licence_evidence  Where the licence was read:
 #                     asset-page     on the page at source_url
 #                     source-record  in the host's own API record for that asset (Sketchfab, Wikimedia)
