@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use rpg_core::autoplay::{Player, Style};
-use rpg_core::{Action, Condition, Content, Event, Scenario, ticks};
+use rpg_core::{Action, Condition, Content, Event, HERO, History, Scenario, Vec3, ticks};
 
 /// The content folder of the repository.
 pub(crate) fn folder() -> PathBuf {
@@ -133,4 +133,54 @@ pub(crate) fn lines(game: &Scenario) -> Vec<&str> {
             _ => None,
         })
         .collect()
+}
+
+/// Puts somebody down somewhere, with nothing on their mind.
+pub(crate) fn put(game: &mut Scenario, who: &str, x: f64, y: f64) {
+    let person = game.state.cast.get_mut(who).expect(who);
+
+    person.at = Vec3::new(x, y, 0.0);
+    person.going = None;
+    person.sits_on = None;
+}
+
+/// Looks at something and does it, for as long as it takes.
+pub(crate) fn touch(game: &mut Scenario, content: &Content, verb: &str, on: &str) -> Vec<Event> {
+    act(game, content, &format!("look at {on}"));
+
+    let prompts = game.state.prompts(content);
+    let prompt = prompts.iter().find(|prompt| prompt.verb == verb);
+    let hold = prompt.unwrap_or_else(|| panic!("nobody offers to {verb} {on}: {prompts:?}")).hold_ticks;
+
+    if hold == 0 {
+        return act(game, content, &format!("use {verb}"));
+    }
+
+    let before = game.history.events.len();
+    act(game, content, &format!("hold {verb}"));
+
+    for _ in 0..hold {
+        game.step(content, None);
+    }
+
+    game.history.events[before..].iter().map(|happened| happened.event.clone()).collect()
+}
+
+/// Whether anybody has done this to this.
+pub(crate) fn has_done(game: &Scenario, by: &str, verb: &str, thing: &str) -> bool {
+    game.history.events.iter().any(|happened| {
+        matches!(&happened.event, Event::Did { who, verb: word, on, .. } if who == by && word == verb && on == thing)
+    })
+}
+
+/// On the way to the Landing with the parcel, and Uyai three steps behind.
+pub(crate) fn on_the_way(content: &Content, x: f64, y: f64) -> Scenario {
+    let mut game = scenario("quest2-palm", content);
+    play_until(&mut game, content, &player(Style::Careful, &[]), "done q2_the_parcel");
+    act(&mut game, content, "stop");
+    game.history = History::default();
+    put(&mut game, HERO, x, y);
+    put(&mut game, "uyai", x + 1.6, y);
+
+    game
 }

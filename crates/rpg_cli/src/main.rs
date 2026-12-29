@@ -6,6 +6,7 @@
 mod commands;
 mod files;
 mod map;
+mod models;
 mod words;
 
 use std::io::Write;

@@ -57,10 +57,12 @@ A scene is a `[[scene]]` in a quest's file. It starts when everything in `when` 
 | `{ order = "goat", route = [ … ], doing = "…", why = "…" }` | Somebody has something to do. `pace` is `walk`, `trot` or `run`, `look` is what they look at when they get there, `follow` is whom they stay close to, and `enters` is where they come in if a scenario left them out |
 | `{ becomes = "wet", on = "wall_clay" }` | A thing is different now. With `at = [26, 80.6]` it is somewhere else, too |
 | `{ startle = "leaf_patch" }` | Something has frightened the shy leaves, or the one in his hands. If there is none, nothing happens |
+| `{ ripple = "open_water", radius = 0.2, speed = -5 }` | The water is touched there, this wide and this fast: see [below](#say-how-it-looks-and-what-it-does-to-the-water) |
 | `{ hear = "goat", sound = "a bleat" }` · `{ see = "mangrove_edge", sight = "birds" }` · `{ light = "night" }` | A sound, and where it comes from · something to see, and where · the light turns |
 
 - **A scene waits for the world, never for a button.** Holding, turning round, looking up and standing still are all one `wait`. What the player did to make it true is up to them.
 - **There is no `if`.** Write another scene with `done <scene>` and `flag` or `not flag` in its `when`. The first in the file whose time has come goes first.
+- **Ask for the person who has to be there, not only for the boy.** `near hero dad 8` and `near hero landing 16` can never both be true once Dad has gone home, and the automatic player walks from one to the other for ever. `near dad landing 16` is what was meant.
 - **Never let the player miss a moment by being quick.** Put people where they need to be with an earlier order. Skipping a line only makes time pass faster while somebody has his attention, so they still arrive.
 - **Give everything he has to hear something to see as well.** Somebody may be playing with the sound off.
 
@@ -75,6 +77,9 @@ name = "Mum's stool"
 at = [58.8, 124.6, 0.3]
 state = "upright"             # one word, if that can change
 loose = true                  # if it can be moved
+# node = "stool"              # which part of its place's model it is, if it has one
+# shows.tipping = [{ turned = [0, 20, 0] }]
+shows."on its side" = [{ turned = [0, 90, 0] }]
 
 [[verb]]
 id = "tip_the_stool"
@@ -106,7 +111,7 @@ becomes = "upright"
 ```
 
 - **Say what the hands do.** Somebody will animate it from `hands` and nothing else: which hand, how fast, where he is looking. `rpg verbs` lists them all.
-- **One entry can be for several things**: `on = ["brown_hen", "grey_hen"]`. In `when`, the word `it` is whichever one he is at.
+- **One entry can be for several things**: `on = ["brown_hen", "grey_hen"]`. In `when`, and in the beats of a `then`, the word `it` is whichever one he is at.
 - **Make sure somebody notices.** Whatever he does has to leave something behind and come up again: somebody mentions it, time or the tide changes it, or it makes something else possible. `rpg check` names a verb that nothing ever asks about. The world counts what he does, so `did hero kick_a_pod 2` can start a scene.
 - **Uyai copies him** from the moment she follows him in Quest 2, if the verb has `copied`. She watches for two seconds, waits until nobody is speaking, goes to where he stood and does it her way. Nothing else in the content needs to know. She can't move a quest on.
 - **None of it may stop the story.** Give a scene that answers him no `holds`, and let nothing in a quest wait for it.
@@ -117,10 +122,35 @@ becomes = "upright"
 
 Put verbs that are always there in the map's file, and verbs that belong to a quest in the quest's.
 
+### Say how it looks, and what it does to the water
+
+**`shows` has one entry for every state a thing can be in**, except the first, which is how its model rests. `rpg check` names any that are missing. Each entry is a list of what to do to a model, so whoever draws the game needs no rule about any one thing. An empty list means that nothing shows:
+
+| Field | What it does |
+| --- | --- |
+| `moved = [0, 0, -0.1]` | Metres east, north and up, on top of where the thing is by now |
+| `turned = [0, 90, 0]` | One turn. The three numbers are its axis, east, north and up, and it is as long as the degrees. `[0, 0, 90]` turns from east to north |
+| `hidden = true` · `wet = true` | Out of sight · wet, or the ground there is |
+| `mark = { what = "heel_curve", size = 0.7, from = [0, 0.2, 0] }` | A picture on the ground or on the thing, this many metres across. `from` is how far from the thing |
+| `node = "spear_net"` | Another part of the model, if it isn't the thing itself that changes |
+
+If the thing is in a model, give it that `node`. The names and places are in the table in [docs/places.md](../../../docs/places.md#what-moves-at-the-landing), and `rpg check` fails if the name isn't there or the thing is more than half a metre from it. Move the thing, not the table.
+
+**A verb that touches water says so**, with a `ripple` in its `then` for each time it does. It is in metres and metres a second, and never changes the state:
+
+```toml
+then = [
+  { ripple = "it", radius = 0.1, speed = -1.6, away = 3, short = 3.6, after = 0.5 },  # it skips
+  { ripple = "it", radius = 0.12, speed = -0.8, after = 1.1 },                        # and goes in
+]
+```
+
+`speed` is up, so whatever goes in is less than 0. `away` drags the water away from the boy, `short` is how far before the place it happens, on his side, and `after` is how long it takes to get there. `rpg verbs` lists them, and the event is `rippled`.
+
 ## Prove a quest still works
 
 ```sh
-rpg check            # every line, place, person and scenario makes sense, and he is never bored
+rpg check            # every line, place, person, model and scenario makes sense, and he is never bored
 rpg autoplay --all   # every option is picked, in three styles, and every line is said by somebody
 ```
 

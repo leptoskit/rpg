@@ -1,7 +1,7 @@
 //! Scenes: who says what, what the player picks, and what changes.
 
 use crate::condition::Condition;
-use crate::{Carried, Character, Content, Event, HERO, Order, Playing, Prompt, State, TimeOfDay, Vec3};
+use crate::{Carried, Character, Content, Event, HERO, Order, Playing, Prompt, Ripple, State, TimeOfDay, Vec3};
 
 /// How much further than earshot he has to go before they stop talking, in
 /// metres. Without it, somebody on the edge would stop and start them.
@@ -68,6 +68,8 @@ pub(crate) enum Beat {
         at: String,
         sight: String,
     },
+    /// Something has touched the water.
+    Ripple(Ripple),
     /// Something has frightened these shy leaves, in the ground or in his hands.
     Startle(String),
     /// From here on he can go this far.
@@ -158,12 +160,32 @@ impl Choice {
 }
 
 impl Beat {
+    /// The same beat, for one of the things an entry is for. The writer calls it
+    /// `it`, as in a condition.
+    pub(crate) fn about(mut self, it: &str) -> Self {
+        if let Self::Becomes { on: what, .. }
+        | Self::Hear { from: what, .. }
+        | Self::See { at: what, .. }
+        | Self::Ripple(Ripple { at: what, .. }) = &mut self
+            && what == "it"
+        {
+            it.clone_into(what);
+        }
+
+        self
+    }
+
     /// The ids of options that are only words. Those to look at are the map's.
     pub(crate) fn options_in_words(&self) -> Vec<&str> {
         match self {
             Self::Choice(choice) if choice.is_a_list() => choice.ids().collect(),
             _ => Vec::new(),
         }
+    }
+
+    /// How it disturbs the water, if it does.
+    pub(crate) fn ripple(&self) -> Option<&Ripple> {
+        if let Self::Ripple(ripple) = self { Some(ripple) } else { None }
     }
 
     /// The id, for beats that take time.
@@ -477,6 +499,7 @@ impl State {
             Beat::Startle(plant) => self.startle(plant, events),
             Beat::Hear { from, sound } => events.push(Event::Heard { from: from.clone(), sound: sound.clone() }),
             Beat::See { at, sight } => events.push(Event::Seen { at: at.clone(), sight: sight.clone() }),
+            Beat::Ripple(ripple) => events.extend(self.ripple(content, ripple)),
             Beat::Light(time) => {
                 self.time_of_day = *time;
                 events.push(Event::LightChanged { to: *time });

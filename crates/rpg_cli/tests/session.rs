@@ -113,40 +113,119 @@ fn a_person_can_carry_a_stone_and_throw_it() {
     assert!(thrown.contains("Uyai DOES IT TOO: throw, the open water."), "{thrown}");
 }
 
+/// A copy of the content and of the page about its models, with some mistakes.
+fn content_with(desk: &Path, mistakes: &[(&str, &str, &str)]) -> PathBuf {
+    let from = content().join("..");
+
+    for folder in ["content/places", "content/quests", "content/scenarios", "docs"] {
+        std::fs::create_dir_all(desk.join(folder)).expect("a folder");
+    }
+
+    for path in [
+        "content/cast.toml",
+        "content/items.toml",
+        "content/places/village.toml",
+        "content/quests/q1_the_shy_leaf.toml",
+        "content/quests/q2_the_goat_on_the_roof.toml",
+        "content/scenarios/quest1-start.json",
+        "docs/places.md",
+    ] {
+        let mut text = std::fs::read_to_string(from.join(path)).expect(path);
+
+        for (_, right, wrong) in mistakes.iter().filter(|(file, ..)| *file == path) {
+            assert!(text.contains(right), "{path} has no {right:?} to break");
+            text = text.replacen(right, wrong, 1);
+        }
+
+        std::fs::write(desk.join(path), text).expect(path);
+    }
+
+    desk.join("content")
+}
+
 /// Every name in it is right, and it is still not good enough.
 #[test]
 fn check_finds_a_dull_stretch_and_a_deed_that_nobody_notices() {
     let desk = desk("dull");
-    let village = std::fs::read_to_string(content().join("places/village.toml")).expect("the village");
-    let first = std::fs::read_to_string(content().join("quests/q1_the_shy_leaf.toml")).expect("the first quest");
-    let second = std::fs::read_to_string(content().join("quests/q2_the_goat_on_the_roof.toml")).expect("the second");
     // The swept clay is nowhere near the path, and Mum has stopped listening.
-    let files = [
-        ("places/village.toml", village.replace("at = [112, 137.4]", "at = [4, 4]")),
-        ("quests/q1_the_shy_leaf.toml", first),
-        ("quests/q2_the_goat_on_the_roof.toml", second.replace(r#""did hero pull_a_face 1", "#, "")),
-    ];
+    let content = content_with(
+        &desk,
+        &[
+            (MAP, "at = [112, 137.4]", "at = [4, 4]"),
+            ("content/quests/q2_the_goat_on_the_roof.toml", r#""did hero pull_a_face 1", "#, ""),
+        ],
+    );
 
-    for folder in ["places", "quests", "scenarios"] {
-        std::fs::create_dir_all(desk.join(folder)).expect("a folder");
-    }
-
-    for (path, text) in files {
-        std::fs::write(desk.join(path), text).expect(path);
-    }
-
-    for path in ["cast.toml", "items.toml", "scenarios/quest1-start.json"] {
-        std::fs::copy(content().join(path), desk.join(path)).expect(path);
-    }
-
-    let checked = rpg_with(&desk, &desk, &["check"]);
+    let checked = rpg_with(&content, &desk, &["check"]);
     let said = String::from_utf8_lossy(&checked.stdout);
 
     assert_eq!(checked.status.code(), Some(1), "{said}");
     assert!(said.contains("a careful player has nothing in reach for "), "{said}");
     assert!(said.contains("nothing ever notices pull_a_face."), "{said}");
     // It is about the whole story, so it isn't in the way of one scenario.
-    assert_eq!(rpg_with(&desk, &desk, &["check", "quest1-start"]).status.code(), Some(0));
+    assert_eq!(rpg_with(&content, &desk, &["check", "quest1-start"]).status.code(), Some(0));
+}
+
+const MAP: &str = "content/places/village.toml";
+const PAGE: &str = "docs/places.md";
+
+/// The models are not in the repository. The table of what is in them is.
+#[test]
+fn check_holds_the_things_to_the_table_of_models() {
+    let desk = desk("models");
+    let content = content_with(
+        &desk,
+        &[
+            // Two names that are not in the table.
+            (MAP, "node = \"spear\"\n", "node = \"speer\"\n"),
+            (MAP, r#"node = "canoe_long""#, r#"node = "canoe_lung""#),
+            // One thing has moved on the map, and one in the model.
+            (MAP, "at = [42.49, 93.58, 0.17]", "at = [42.49, 94.28, 0.17]"),
+            (PAGE, "(−0.780, −0.254, −9.700)", "(−0.780, −0.254, −10.900)"),
+            // One is nowhere in particular, and nobody knows what another looks like.
+            (PAGE, "Scene. Middle (−3.180, 1.000, −4.700)", "Scene"),
+            (MAP, "shows.polished = ", "shows.dusty = "),
+        ],
+    );
+
+    let checked = rpg_with(&content, &desk, &["check"]);
+    let said = String::from_utf8_lossy(&checked.stdout);
+    assert_eq!(checked.status.code(), Some(1), "{said}");
+
+    for expected in [
+        r#"gift: the table in docs/places.md has no "speer""#,
+        r#"long_rope: the table in docs/places.md has no "canoe_lung""#,
+        r#"loose_log is 0.70 m from its model, "loose_log", which is at [42.49, 93.58]. 0.5 m is the most"#,
+        r#"crab_basket is 1.20 m from its model, "basket_creek""#,
+        r#"hanging_net: the table in docs/places.md doesn't say where "rack_a_nets" is"#,
+        r#"nobody can draw mended_canoe when it is "polished". Say what that looks like under its `shows`"#,
+    ] {
+        assert!(said.contains(expected), "expected {expected:?}, but it said:\n{said}");
+    }
+}
+
+/// It can't tell, and that is not the same as all being well.
+#[test]
+fn check_needs_the_table() {
+    let desk = desk("no_table");
+    let content = content_with(&desk, &[(PAGE, "### What moves at the Landing", "### What is left of it")]);
+    let checked = rpg_with(&content, &desk, &["check"]);
+    let said = String::from_utf8_lossy(&checked.stdout);
+
+    assert_eq!(checked.status.code(), Some(1), "{said}");
+    assert!(said.contains("docs/places.md has no \"### What moves at the Landing\""), "{said}");
+}
+
+#[test]
+fn check_needs_the_page_that_the_table_is_on() {
+    let desk = desk("no_page");
+    let content = content_with(&desk, &[]);
+    std::fs::remove_file(desk.join(PAGE)).expect("our own copy");
+    let checked = rpg_with(&content, &desk, &["check"]);
+    let said = String::from_utf8_lossy(&checked.stdout);
+
+    assert_eq!(checked.status.code(), Some(1), "{said}");
+    assert!(said.contains("places.md"), "{said}");
 }
 
 #[test]

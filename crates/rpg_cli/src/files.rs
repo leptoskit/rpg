@@ -11,7 +11,7 @@ const SCENARIOS: &str = "scenarios";
 
 /// The content folder, and what is in it.
 pub(crate) struct Library {
-    folder: PathBuf,
+    pub(crate) folder: PathBuf,
     pub(crate) content: Content,
 }
 

@@ -7,14 +7,14 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-use super::{Obstacle, Patch, Place, Problem, Report, Spot, Step, Thing};
+use super::{Model, Obstacle, Patch, Place, Problem, Report, Spot, Step, Thing};
 use crate::change::Change;
 use crate::condition::Condition;
 use crate::copy::Copied;
 use crate::geometry::Shape;
 use crate::scene::{Beat, Choice, Hold, Line, Nudge, Pick, Wait};
 use crate::verb::{REACH, Verb};
-use crate::{Order, Pace, TimeOfDay, Vec3, ticks};
+use crate::{Order, Pace, Ripple, TimeOfDay, Vec3, ticks};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -23,6 +23,8 @@ pub(super) struct PlaceFile {
     size: [f64; 2],
     #[serde(default)]
     tide: BTreeMap<TimeOfDay, String>,
+    #[serde(default, rename = "model")]
+    models: BTreeMap<String, Model>,
     #[serde(default, rename = "landmark")]
     landmarks: Vec<Spot>,
     #[serde(default, rename = "spot")]
@@ -141,6 +143,7 @@ struct ObstacleEntry {
     #[serde(rename = "box")]
     rectangle: Option<[f64; 4]>,
     circle: Option<[f64; 3]>,
+    outline: Option<Vec<[f64; 2]>>,
     #[serde(default)]
     water: bool,
 }
@@ -226,6 +229,7 @@ pub(super) struct BeatEntry {
     hear: Option<String>,
     see: Option<String>,
     startle: Option<String>,
+    ripple: Option<String>,
     light: Option<TimeOfDay>,
     holds: Option<HoldEntry>,
 
@@ -250,6 +254,11 @@ pub(super) struct BeatEntry {
     follow: Option<String>,
     doing: Option<String>,
     why: Option<String>,
+    radius: f64,
+    speed: f64,
+    away: f64,
+    short: f64,
+    after: f64,
 }
 
 /// What happens while a wait goes on: see [`Nudge`].
@@ -323,6 +332,11 @@ fn read_conditions_about(it: &str, at: &str, when: &[String], report: &mut Repor
     read_conditions(at, &when.iter().map(named).collect::<Vec<_>>(), report)
 }
 
+/// The beats of an entry, for one of the things it is for.
+fn about(it: &str, then: &[Beat]) -> Vec<Beat> {
+    then.iter().cloned().map(|beat| beat.about(it)).collect()
+}
+
 /// The map, whatever can be done to the things on it, and what time does to them.
 pub(super) fn read_place(entry: PlaceFile, report: &mut Report<'_>) -> (Place, Vec<VerbEntry>, Vec<ChangeEntry>) {
     let mut spots = BTreeMap::new();
@@ -356,15 +370,17 @@ pub(super) fn read_place(entry: PlaceFile, report: &mut Report<'_>) -> (Place, V
     }
 
     for obstacle in entry.obstacles {
-        let shape = match (obstacle.rectangle, obstacle.circle) {
-            (Some([west, south, east, north]), None) if west < east && south < north => {
+        let shape = match (obstacle.rectangle, obstacle.circle, obstacle.outline) {
+            (Some([west, south, east, north]), None, None) if west < east && south < north => {
                 Shape::Box { min: [west, south], max: [east, north] }
             }
-            (None, Some([x, y, radius])) if radius > 0.0 => Shape::Circle { centre: [x, y], radius },
+            (None, Some([x, y, radius]), None) if radius > 0.0 => Shape::Circle { centre: [x, y], radius },
+            (None, None, Some(corners)) if corners.len() > 2 => Shape::outline(corners),
             _ => {
                 report.add(
                     &obstacle.name,
-                    "needs either box = [west, south, east, north] or circle = [x, y, radius], with a size",
+                    "needs either box = [west, south, east, north], circle = [x, y, radius] or outline = [[x, y], …], \
+                     with a size",
                 );
                 continue;
             }
@@ -375,8 +391,17 @@ pub(super) fn read_place(entry: PlaceFile, report: &mut Report<'_>) -> (Place, V
 
     let paths = entry.paths.into_iter().map(|path| (path.id, path.spots)).collect();
 
-    let place =
-        Place { name: entry.name, size: entry.size, tide: entry.tide, spots, paths, things, patches, obstacles };
+    let place = Place {
+        name: entry.name,
+        size: entry.size,
+        tide: entry.tide,
+        models: entry.models,
+        spots,
+        paths,
+        things,
+        patches,
+        obstacles,
+    };
 
     (place, entry.verbs, entry.changes)
 }
@@ -413,6 +438,8 @@ pub(super) fn read_verbs(entries: Vec<VerbEntry>, report: &mut Report<'_>) -> Ve
                 file: report.file.to_owned(),
                 nth,
                 when: read_conditions_about(&on, &entry.id, &entry.when, report),
+                then: about(&on, &then),
+                copied: copied.clone().map(|copied| Copied { then: about(&on, &copied.then), ..copied }),
                 on,
                 verb: entry.verb.clone(),
                 prompt: entry.prompt.clone(),
@@ -423,8 +450,6 @@ pub(super) fn read_verbs(entries: Vec<VerbEntry>, report: &mut Report<'_>) -> Ve
                 becomes: entry.becomes.clone(),
                 even_held: entry.even_held,
                 sends: entry.sends,
-                then: then.clone(),
-                copied: copied.clone(),
             });
         }
     }
@@ -467,10 +492,10 @@ pub(super) fn read_changes(entries: Vec<ChangeEntry>, report: &mut Report<'_>) -
                 from: from.clone(),
                 ticks: ticks(entry.after),
                 when: read_conditions_about(&on, &on, &entry.when, report),
+                then: about(&on, &then),
                 on,
                 becomes: entry.becomes.clone(),
                 at: entry.at,
-                then: then.clone(),
             });
         }
     }
@@ -618,13 +643,16 @@ impl BeatEntry {
             &self.hear,
             &self.see,
             &self.startle,
+            &self.ripple,
         ];
         let others = [self.light.is_some(), self.holds.is_some()];
 
         if kinds.into_iter().flatten().count() + others.into_iter().filter(|is_it| *is_it).count() != 1 {
-            let kinds = "line, choice, wait, quest, set, give, take, order, becomes, hear, see, startle, light, holds";
-
-            return Err(format!("a beat is exactly one of: {kinds}"));
+            return Err(
+                "a beat is exactly one of: line, choice, wait, quest, set, give, take, order, becomes, hear, see, \
+                        startle, ripple, light, holds"
+                    .to_owned(),
+            );
         }
 
         if self.seconds.is_some_and(|seconds| !(0.0..=600.0).contains(&seconds)) {
@@ -676,6 +704,25 @@ impl BeatEntry {
 
         if let Some(at) = self.see {
             return Ok(Beat::See { at, sight: need(self.sight, "sight")? });
+        }
+
+        if let Some(at) = self.ripple {
+            let Self { radius, speed, away, short, after, .. } = self;
+
+            // Wider than a canoe is long, or faster than a stone falls, is a slip.
+            if !(0.02..=5.0).contains(&radius) || (speed == 0.0 && away == 0.0) || speed.abs().max(away.abs()) > 15.0 {
+                return Err(
+                    "a ripple needs a `radius` from 0.02 to 5 metres, and a `speed` or `away` up to 15 metres \
+                            a second"
+                        .to_owned(),
+                );
+            }
+
+            if !(0.0..=50.0).contains(&short) || !(0.0..=30.0).contains(&after) {
+                return Err("`short` is from 0 to 50 metres, and `after` from 0 to 30 seconds".to_owned());
+            }
+
+            return Ok(Beat::Ripple(Ripple { at, radius, speed, away, short, after }));
         }
 
         if let Some(holds) = self.holds {

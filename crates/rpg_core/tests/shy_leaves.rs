@@ -205,7 +205,7 @@ fn nobody_walks_through_a_wall() {
     let content = content();
     let mut game = alone_at_the_spring(&content);
     let shed = &content.places["village"].obstacles.iter().find(|wall| wall.name == "the Meeting Shed");
-    let shed = shed.expect("the Shed").shape;
+    let shed = &shed.expect("the Shed").shape;
     act(&mut game, &content, "run to by_the_board");
 
     for _ in 0..3600 {

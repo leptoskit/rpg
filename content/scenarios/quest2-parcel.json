@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "title": "Handing Dad the parcel",
   "about": "He has said it is only a net. Give him the parcel, or look closer first. The choice is how to carry the message.",
   "state": {
@@ -9,7 +9,7 @@
     "seed": 1612,
     "cast": {
       "hero": {
-        "at": [35.2, 92.6, 0],
+        "at": [39.1, 93.85, 0],
         "look": "dad",
         "carrying": [{ "item": "board_seed" }, { "item": "parcel" }]
       },

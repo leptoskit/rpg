@@ -1,6 +1,8 @@
 //! The same answers, in words.
 
-use rpg_core::{Content, Event, HERO, Happened, Near, Pace, PersonView, State, TICKS_PER_SECOND, TimeOfDay, Vec3};
+use rpg_core::{
+    Content, Event, HERO, Happened, Near, Pace, PersonView, Ripple, State, TICKS_PER_SECOND, TimeOfDay, Vec3,
+};
 
 /// How far off a thing can be and still be worth a mention, in metres.
 const NEARBY: f64 = 12.0;
@@ -61,7 +63,9 @@ fn event(content: &Content, event: &Event) -> Option<String> {
         Event::SceneBroken { .. } => "He is too far off. They will wait for him.".to_owned(),
         Event::SceneResumed { .. } => "He is back, and they go on.".to_owned(),
         Event::Refused { action, why } => format!("Cannot \"{action}\": {why}"),
-        Event::Arrived { .. } | Event::SceneStarted { .. } | Event::SceneEnded { .. } => return None,
+        Event::Arrived { .. } | Event::SceneStarted { .. } | Event::SceneEnded { .. } | Event::Rippled { .. } => {
+            return None;
+        }
     })
 }
 
@@ -175,10 +179,15 @@ pub(crate) fn doings(content: &Content) -> String {
         let things: Vec<&str> = doing.on.iter().map(|on| content.name(on)).collect();
         let held =
             if doing.hold_seconds > 0.0 { format!(", held for {:.1} s", doing.hold_seconds) } else { String::new() };
+        let water = if doing.ripples.is_empty() {
+            String::new()
+        } else {
+            format!("\n    water    {}", doing.ripples.iter().map(|touch| ripple(touch)).collect::<Vec<_>>().join("; "))
+        };
         let hers = doing.copied.map(|hands| format!("\n    copied   {hands}")).unwrap_or_default();
 
         format!(
-            "{} ({}{held})\n    button   {}\n    on       {}\n    hands    {}{hers}",
+            "{} ({}{held})\n    button   {}\n    on       {}\n    hands    {}{water}{hers}",
             doing.id,
             doing.verb,
             doing.prompt,
@@ -188,6 +197,30 @@ pub(crate) fn doings(content: &Content) -> String {
     });
 
     entries.collect::<Vec<_>>().join("\n\n")
+}
+
+/// One touch on the water.
+fn ripple(ripple: &Ripple) -> String {
+    let Ripple { radius, speed, away, short, after, .. } = ripple;
+    let mut parts = vec![format!("{radius} m")];
+
+    if *speed != 0.0 {
+        parts.push(format!("{} at {} m/s", if *speed > 0.0 { "up" } else { "down" }, speed.abs()));
+    }
+
+    if *away != 0.0 {
+        parts.push(format!("{} him at {} m/s", if *away > 0.0 { "away from" } else { "towards" }, away.abs()));
+    }
+
+    if *short > 0.0 {
+        parts.push(format!("{short} m short"));
+    }
+
+    if *after > 0.0 {
+        parts.push(format!("after {after} s"));
+    }
+
+    parts.join(", ")
 }
 
 /// Everything about one person.
