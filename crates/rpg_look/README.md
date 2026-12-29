@@ -60,9 +60,12 @@ To stand other models in the scene, list them. `at` is a node of the scene's mod
 
 ```json
 "figures": [
-  { "model": "../dad-real/dad_seated_L0.glb", "at": "dad_carve", "turn_degrees": 90, "offset": [0, -0.41, 0] }
+  { "model": "../dad-real/dad_seated_L0.glb", "at": "dad_carve", "turn_degrees": 90, "offset": [0, -0.41, 0],
+    "hold": { "clip": "Carve", "seconds": 0.8 } }
 ]
 ```
+
+`hold` poses the figure as its clip has it at that moment, and keeps it there. Without it, the figure rests as its file says.
 
 The Landing's seat nodes face along +X at the height of the seat. A person exported with their feet at the origin, facing +Z, needs the turn and the drop above.
 

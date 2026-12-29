@@ -130,6 +130,7 @@ fn scene(gpu: &Gpu, look: &Look, models: &[Placed], camera: &Camera) -> Result<R
         world.asset_loaded(asset, Ok(Arc::clone(&model.asset)));
         let transform = GlobalTransform(model.place.to_matrix()).to_3d_transform();
         world.apply([Op::Spawn { node, asset: Some(asset), parent: None }, Op::SetTransform { node, transform }]);
+        world.apply(model.pose.clone().map(|play| Op::Play { node, play }));
     }
 
     let (sun, (place, lens)) = (stage::sun(look), stage::eye(camera));
@@ -625,6 +626,7 @@ mod tests {
         let block = |place| Placed {
             asset: Arc::new(Asset::box_mesh([1.0, 0.8, 1.2], ProceduralMaterial::new().roughness(0.4))),
             place,
+            pose: None,
         };
         let models = [block(Transform3d::IDENTITY), block(Transform3d::from_xyz(0.3, 0.9, 0.1))];
         let mut timed = scene(&gpu, &look, &models, &camera).expect("it loads");
