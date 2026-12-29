@@ -199,13 +199,61 @@ def cut_ends(log, centres, along, sides):
         log.f.extend((first + i, first + i + 1, hub) for i in range(sides))
 
 
+def block(base, level):
+    """Rolled bark lip and an adze-dished face with a separate planar UV island."""
+    log = Batch()
+    sides = (72, 52, 32, 20)[level]
+    a = np.linspace(0, math.tau, sides + 1)
+    axis = np.column_stack([np.cos(a), np.sin(a), np.zeros_like(a)])
+    flare = 0.018 * np.cos(4 * a + 0.46) + 0.012 * np.sin(7 * a - 1)
+    r = 0.186 + 0.005 * np.sin(3 * a) + 0.002 * np.cos(8 * a) + 0.0017 * np.sin(16 * a)
+    chips = np.zeros_like(a)
+    for angle, width, depth in ((0.34, 0.14, 0.013), (2.6, 0.21, 0.007), (4.2, 0.12, 0.014), (5.76, 0.18, 0.009)):
+        chips += depth * np.maximum(0, 1 - np.abs(a - angle) / width)
+    lip = 0.41 + 0.003 * np.cos(a - 0.7) + 0.0017 * np.cos(6 * a) - chips
+    rows = []
+    for radius, height in (
+        (r + 0.041 + flare, -0.05),
+        (r + 0.033 + flare * 0.9, 0.037 + 0.012 * np.sin(a * 5)),
+        (r + 0.017 + flare * 0.48, 0.12),
+        (r + 0.005 + flare * 0.19, 0.267),
+        (r - 0.4 * chips, lip - 0.023),
+        (r - 0.002 - chips, lip - 0.008),
+        (r - 0.008 - chips, lip - 0.002),
+    ):
+        rows.append(base + radius[:, None] * axis + np.outer(np.broadcast_to(height, a.shape), UP))
+    bark = np.asarray(rows)
+    uv = np.stack(
+        np.meshgrid(0.008 + np.abs(a - math.pi) * 0.147, [0.01, 0.15, 0.29, 0.55, 0.77, 0.797, 0.812]), axis=-1
+    )
+    tint = np.array([0.18, 0.38, 0.66, 0.76, 0.81, 1.04, 1.22])[:, None, None] * [1, 0.81, 0.66]
+    log.grid(bark, tint, uv)
+
+    face = [bark[-1]]
+    for scale in (0.92, 0.85, 0.71, 0.52, 0.28):
+        radius = (r - 0.003 - chips * scale) * scale
+        height = 0.402 + (lip - 0.402) * scale**3
+        face.append(base + radius[:, None] * axis + np.outer(height, UP))
+    xy = np.asarray(face)[..., :2] - base[:2]
+    # The bottom-right quarter spans 50 cm. Never interpolate across the bark seam.
+    tile = np.array([0.75, 0.25])
+    wood = np.array([0.32, 0.97, 0.86, 0.81, 0.73, 0.69])[:, None, None]
+    log.grid(face, wood * [1, 0.91, 0.77], tile + xy)
+    hub = len(log.v)
+    log.v.append(base + UP * 0.402)
+    log.uv.append(tile)
+    log.c.append([0.67, 0.59, 0.52])
+    log.f.extend((i, i + 1, hub) for i in range(hub - sides - 1, hub - 1))
+    return log
+
+
 def build(out, level):
     rng = np.random.default_rng(292)
     nets(out, level, rng)
     trap(out, level, rng)
     brown = material("hewn wood", out, WOOD)
     worn = timber.working_wood(out)
-    work, stool, log = Batch(), Batch(), Batch()
+    stool, log = Batch(), Batch()
 
     def floor(x, y):
         return np.array([x, y, float(plan.ground(x, y))])
@@ -231,20 +279,23 @@ def build(out, level):
         )
     stool.make("stool", brown, p)
     p = floor(*plan.DAD)
-    work.tube([p - UP * 0.04, p + UP * 0.21, p + UP * 0.41], [0.227, 0.195, 0.186], [0.73, 0.53, 0.42], 19, rough=0.07)
-    work.uv = np.array(work.uv) * [0.36, 1] + 0.004
-    work.make("trunk", worn, p)
+    block(p, level).make("trunk", worn, p)
     loose = Batch()
     p = floor(-2.23, 4.77) + UP * 0.136
+    along = unit(0.72)
+    centres = [p + along * d for d in [-0.37, -0.17, 0.12, 0.48]]
+    sides = (40, 32, 24, 16)[level]
     loose.tube(
-        [p + unit(0.72) * d for d in [-0.37, -0.17, 0.12, 0.48]],
+        centres,
         [0.135, 0.156, 0.159, 0.16],
         [1.2, 0.91, 0.69],
-        19,
+        sides,
+        caps=False,
         rough=0.072,
     )
     centre = p + unit(0.72) * 0.055
-    loose.uv = np.array(loose.uv) * [0.46, 1] + 0.004
+    loose.uv = list(np.array(loose.uv) * [0.46, 1] + 0.004)
+    cut_ends(loose, centres, along, sides)
     loose.make("loose_log", worn, floor(*centre[:2]))
     p = floor(*plan.LOG[:2]) + UP * 0.205
     along = unit(math.radians(plan.LOG[2]))

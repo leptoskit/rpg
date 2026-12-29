@@ -16,7 +16,12 @@ from place.geometry import Batch, unit
 
 def steps():
     rng = np.random.default_rng(117)
-    for start, angle, count, stride in [((0.401, 2.93), 1.467, 9, 0.366), ((3.41, 6.88), 2.21, 5, 0.35)]:
+    for start, angle, count, stride in [
+        ((0.401, 2.93), 1.467, 9, 0.366),
+        ((3.41, 6.88), 2.21, 5, 0.35),
+        ((3.52, 1.52), -0.24, 5, 0.37),
+        ((-1.47, 1.57), -1.46, 7, 0.354),
+    ]:
         for i in range(count):
             side = (-1) ** i
             p = np.array(start) + unit(angle)[:2] * (stride * i + rng.normal(0, 0.028))
@@ -42,6 +47,27 @@ HOLLOWS = [
 ]
 
 
+def footings():
+    sites = [
+        (x - plan.SKEW * (y - plan.FRONT[1]), y, r * 1.1, r * 1.1, None, 0.034)
+        for y in plan.GABLES
+        for x, _, r in plan.POSTS
+    ]
+    sites.extend(
+        [
+            (*plan.DAD, 0.22, 0.22, 0, 0.026),
+            (-3.1, 6.99, 0.24, 0.24, 0, 0.014),
+            (-2.62, 5.06, 0.19, 0.19, 0, 0.012),
+            (-2.19, 4.81, 0.42, 0.086, 0.72, 0.018),
+            (*plan.LOG[:2], 1.28, 0.108, math.radians(plan.LOG[2]), 0.019),
+        ]
+    )
+    return sites
+
+
+FOOTINGS = footings()
+
+
 def layout(level):
     # A dyadic lattice. Split cells with a single finer neighbour into a fan
     # so even the boundaries of the footprint patches have shared vertices.
@@ -64,13 +90,21 @@ def layout(level):
             inside = (abs(x - x0) < rx + ry + size * 2) & (abs(y - y0) < ry + size * 2)
             step = np.where(inside, 0.015625, step)
         step = np.where((dist > 10) & (detail > size * 2), 0.25, step)
+        for px, py, rx, _, angle, _ in FOOTINGS:
+            # At L1 only the narrow post holes need the extra subdivision.
+            # The existing 12.5 cm grid resolves the larger block and baskets.
+            if rx < 0.3 and (level != 2 or angle is None):
+                close = np.hypot(x - px, y - py) < rx + 0.135 + size
+                step = np.where(close, np.minimum(step, 0.015625), step)
+        track = (abs(x + 1.86) < 0.46 + size) & (y < 2.0) & (y > -4.9)
+        step = np.where(track, 0.015625, step)
         for px, py, angle, *_ in PRINTS:
             ca, sa = math.cos(angle), math.sin(angle)
             u = (x - px) * ca + (y - py) * sa
             v = (y - py) * ca - (x - px) * sa
             step = np.where(
                 (abs(u) < 0.128 + 2 * size) & (abs(v) < 0.066 + 2 * size),
-                (0.001953125 if py > 23 else 0.00390625),
+                (0.001953125 if py > 23 else 0.0078125 if py < 2 else 0.00390625),
                 step,
             )
         if level >= 3:
@@ -260,6 +294,18 @@ class Bank:
             damp = np.clip(0.45 + 12 * hollow - 0.16 * clumps, 0.31, 0.63)
             wet = np.maximum(wet, film * (damp + (1 - damp) * pools))
             mud = drift
+        # Intermittent rainwater in the groove down the middle of the track.
+        # Small ridges separate reflective pockets instead of one long ribbon.
+        furrow = abs(x + 1.88 + 0.155 * np.sin(y * 1.6) + 0.17 * meander + 0.49 * ragged)
+        path = smoothstep(-4.98, -3.88, y) * smoothstep(2.34, 1.5, y)
+        rut = smoothstep(0.171, 0.034, furrow) * path
+        water = rut * smoothstep(-0.39, 0.22, clumps + 0.32 * meander)
+        z -= 0.018 * rut + 0.011 * water
+        wet = np.maximum(wet, np.clip(0.3 * path * smoothstep(0.62, 0.09, furrow) + 0.89 * water, 0, 1))
+        # Seepage settles below the lip of the prints and in the broken rut.
+        wet = np.maximum(wet, path * smoothstep(0.0002, 0.007, depth))
+        pockets = smoothstep(-0.11, 0.26, 0.17 * np.sin(6.8 * y) + 0.19 * np.sin(3.1 * y) + meander)
+        depth = np.maximum(depth, 0.016 * pockets * water**2)
         return z, uv, wet, mud, depth
 
     def build(self, out, level):
@@ -291,12 +337,17 @@ class Bank:
         mat = materials.material(
             "laterite and mud", out, materials.CLAY, lift_bounce=True, mud_key=self.mud_key, damp_key=damp
         )
+        bedding(xy, z, tint)
         points = np.column_stack([xy, z])
         wetness = np.column_stack([wet, mud, worn])
         tiles_mesh(points, faces, uv, tint, wetness, mat, tile_name, (-18, -5), (8, 10))
+        self.points = points
         self.land = litter.ground_height(points, faces)
         print("bank", len(faces), "triangles", flush=True)
         pools = Batch()
+        x, y = np.meshgrid(np.linspace(-2.36, -1.4, 65), np.linspace(-4.98, 2.34, 390))
+        floor, _, _, _, depth = self.surface(np.column_stack([x.ravel(), y.ravel()]), prints=False)
+        pools.grid(np.dstack([x, y, (floor + depth - 0.007).reshape(x.shape)]), 1)
         for px, py, a, _, scale, force in PRINTS:
             if force < 0.61:
                 continue
@@ -418,12 +469,44 @@ class Bank:
             points = litter.drift([812, i], 165, 0.21, path)
             for x, y in points[: len(points) // (level + 1)]:
                 litter.crumb(batch, rng, x, y, self.land(x, y))
+        footing_crumbs(batch, level, self.land)
         batch.make("crumbs", materials.material("clods", rough=0.71))
 
 
-def broken_clay(batch, level, land):
+def bedding(xy, z, tint):
+    """Raise the actual bank around each post. The last 13 cm blend into undisturbed clay."""
+    for x, y, rx, ry, angle, height in FOOTINGS:
+        near = np.max(abs(xy - [x, y]), axis=1) < rx + 0.2
+        dx, dy = (xy[near] - [x, y]).T
+        if angle is None:
+            u, v = dx + plan.SKEW * dy, dy
+        else:
+            u = dx * math.cos(angle) + dy * math.sin(angle)
+            v = dy * math.cos(angle) - dx * math.sin(angle)
+        # Rounded oblongs beneath the two logs, circular under the posts.
+        gap = np.hypot(np.maximum(abs(u) - (rx - ry), 0), v) - ry
+        ragged = 0.014 * np.sin(62 * dx + x) + 0.012 * np.sin(81 * dy + y)
+        fade = smoothstep(0.137, 0, gap + ragged) * smoothstep(-0.082, -0.012, gap)
+        z[near] += height * fade * (0.89 + ragged * 8)
+        tint[near] *= 1 - fade[:, None] * [0.52, 0.54, 0.48]
+
+
+def footing_crumbs(batch, level, land):
+    rng = np.random.default_rng(1228)
+    for x, y, rx, ry, angle, _ in FOOTINGS:
+        for a in rng.uniform(0, math.tau, (28, 16, 9, 4)[level]):
+            spread = rng.uniform(0.005, 0.119)
+            u, v = math.cos(a) * (rx + spread), math.sin(a) * (ry + spread)
+            if angle is None:
+                px, py = x + u - plan.SKEW * v, y + v
+            else:
+                px, py = x + u * math.cos(angle) - v * math.sin(angle), y + u * math.sin(angle) + v * math.cos(angle)
+            litter.crumb(batch, rng, px, py, land(px, py))
+
+
+def broken_clay(batch, level, land, runs=None):
     """Skewed plates split along the haul track and slump into small piles."""
-    runs = [
+    runs = runs or [
         (73, 0.128, [(1.24, 3.11), (1.51, 4.08), (1.33, 5.29), (1.55, 6.55)]),
         (92, 0.19, [(2.44, 3.79), (2.09, 4.47), (2.36, 5.19), (2.13, 6.58)]),
         (48, 0.071, [(-1.22, 23.58), (-1.39, 24.01), (-1.28, 24.56), (-1.51, 24.84)]),

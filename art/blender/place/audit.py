@@ -11,7 +11,18 @@ from . import surface
 ENGINE_FILE_LIMIT = 128 * 1024 * 1024
 
 
-def inspect(path, place, tile_count, eyes, check_nodes, *, limits=None):
+def inspect(
+    path,
+    place,
+    tile_count,
+    eyes,
+    check_nodes,
+    *,
+    limits=None,
+    extension_limit=0,
+    original_ground=None,
+    view_counts=None,
+):
     with path.open("rb") as f:
         magic, version, size, length, kind = struct.unpack("<4sIIII", f.read(20))
         if (magic, version, size, kind) != (b"glTF", 2, path.stat().st_size, 0x4E4F534A):
@@ -29,6 +40,14 @@ def inspect(path, place, tile_count, eyes, check_nodes, *, limits=None):
     if surface.SPECULAR_EXTENSION not in document.get("extensionsUsed", []):
         raise ValueError("Missing specular material extension")
     for mat in document["materials"]:
+        name = mat["name"].removesuffix(" PBR")
+        if name in surface.LEAVES:
+            leaf = mat.get("extensions", {}).get(surface.DIFFUSE_TRANSMISSION, {})
+            pigment = mat.get("pbrMetallicRoughness", {}).get("baseColorTexture")
+            if not math.isclose(leaf.get("diffuseTransmissionFactor", 0), surface.TRANSLUCENCY[name], abs_tol=1e-6) or (
+                leaf.get("diffuseTransmissionColorTexture") != pigment
+            ):
+                raise ValueError(f"Wrong leaf transmission on {name}")
         extension = mat.get("extensions", {}).get(surface.SPECULAR_EXTENSION, {})
         if not math.isclose(extension.get("specularFactor", 1), surface.specular_factor(mat), abs_tol=1e-6):
             raise ValueError(f"Wrong specular strength on {mat['name']}")
@@ -65,21 +84,38 @@ def inspect(path, place, tile_count, eyes, check_nodes, *, limits=None):
         raise ValueError(f"Bank has {bank} triangles")
     # Include every placement, even behind the camera. The distant shelf is
     # authored in world space, the linked trees have local origins at the roots.
+    extension = sum(
+        triangles(meshes[n["mesh"]]) for n in nodes.values() if "mesh" in n and n.get("extras", {}).get("extension")
+    )
+    # The new prints are part of the same continuous mesh as the old bank.
+    # Charge only the increase to the extension, and keep the total tile cap.
+    extra_ground = max(0, bank - original_ground[level]) if original_ground else 0
+    extension += extra_ground
+    if extension > extension_limit:
+        raise ValueError(f"Extension has {extension:,} triangles, limit {extension_limit:,}")
     views = {}
     for name, eye in eyes.items():
-        near = far = 0
+        near = far = added_far = 0
+        added_near = extra_ground
         for node in nodes.values():
             if "mesh" not in node:
                 continue
             m = meshes[node["mesh"]]
             distance = math.dist(eye, node.get("translation", [0, 0, 0]))
+            added = node.get("extras", {}).get("extension", False)
             if distance > 60 or m["name"] == "far mud bank":
                 far += triangles(m)
+                if added:
+                    added_far += triangles(m)
             else:
                 near += triangles(m)
+                if added:
+                    added_near += triangles(m)
         views[name] = {"near": near, "far": far}
         scale = 1 if level == 0 else 2
-        if near * scale > 1200000 or far * scale > 600000 or bank * scale > 250000:
+        if extension_limit:
+            views[name].update(extension_near=added_near, extension_far=added_far)
+        if (near - added_near) * scale > 1200000 or (far - added_far) * scale > 600000 or bank * scale > 250000:
             raise ValueError(f"Over budget at {name}: {near} near, {far} far, {bank} ground")
     report = {
         "file": path.name,
@@ -105,6 +141,8 @@ def inspect(path, place, tile_count, eyes, check_nodes, *, limits=None):
             if k.startswith(("leaflets_", "palm verge", "palm undersides", "split_palm_", "palm_underlay"))
         ),
     }
+    if view_counts and level == 0:
+        report["frustums"] = view_counts(document)
     if limits and level in limits and report["placed_triangles"] > limits[level]:
         raise ValueError(f"{path.name} exceeds {limits[level]:,} placed triangles")
     path.with_suffix(".json").write_text(json.dumps({**report, "parts": numbers}, indent=2) + "\n")

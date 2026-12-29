@@ -58,8 +58,13 @@ def separate(source, dest, store_image):
         if mat.get("alphaMode") == "MASK":
             # gltfpack cannot see cutout alpha through the KTX2 container.
             mat["pbrMetallicRoughness"]["baseColorFactor"] = [1, 1, 1, 0.999]
-        if "ground" in mat.get("extras", {}):
-            mat["pbrMetallicRoughness"]["metallicFactor"] = 0
+        pbr = mat.get("pbrMetallicRoughness", {})
+        orm = pbr.get("metallicRoughnessTexture")
+        if orm:
+            image = doc["textures"][orm["index"]]["extensions"]["KHR_texture_basisu"]["source"]
+            # The dry surface carries soak in B even beyond the wetness tiles.
+            if "ground" in mat.get("extras", {}) or doc["images"][image]["uri"] == "dry_clay_surface.ktx2":
+                pbr["metallicFactor"] = 0
     gpu_textures.write(dest, doc, bytes(packed))
 
 

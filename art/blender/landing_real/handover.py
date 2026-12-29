@@ -2,7 +2,10 @@
 
 import json
 import math
+import struct
 from pathlib import Path
+
+import turn
 
 
 def gltf(v):
@@ -32,12 +35,22 @@ CLAY_TINT = [0.623, 0.476, 0.396]
 
 def write(out):
     model = "landing_lod0.glb"
+    with (out / model).open("rb") as f:
+        f.seek(12)
+        (size,) = struct.unpack("<I", f.read(4))
+        f.seek(20)
+        doc = json.loads(f.read(size))
+    stool = next(n["translation"] for n in doc["nodes"] if n["name"] == "stool")
+    block = next(n["translation"] for n in doc["nodes"] if n["name"] == "trunk")
     wide = "cycles_wide.png"
     edge = "cycles_waterline.png"
     a, h, p = map(math.radians, (SUN, ELEV, PITCH))
     data = {
         "model": model,
         "cameras": {
+            **dict(turn.cameras(stool)),
+            **dict(turn.workshop(block)),
+            **json.loads(Path(__file__).with_name("film-cameras.json").read_text())["cameras"],
             "wide": {
                 "eye": gltf(EYE),
                 "target": [0, EYE[2] - math.tan(p) * 6, -6],
@@ -93,7 +106,6 @@ def write(out):
             "Scale figures, characters and their tools",
             "Reference creek, pools and ripples",
             "Camera haze and environment lighting",
-            "Leaf transmission",
         ],
         "terrain": "ground.json",
     }

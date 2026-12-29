@@ -1,4 +1,4 @@
-"""Trace each movable mesh in isolation. Store visibility separately from albedo."""
+"""Store local visibility separately from albedo, once per shared mesh."""
 
 import math
 
@@ -9,15 +9,28 @@ from mathutils.bvhtree import BVHTree
 from place.earth import png
 
 
-def bake(movable):
-    # A cosine-weighted hemisphere per vertex. The BVH contains only the
-    # object itself, including its interior and underside. Props may travel.
-    samples = 32
-    directions = []
+def hemisphere(samples):
+    """Cosine-weighted directions around local +Z."""
     for i in range(samples):
         r = math.sqrt((i + 0.5) / samples)
         angle = i * 2.39996323
-        directions.append((r * math.cos(angle), r * math.sin(angle), math.sqrt(1 - r * r)))
+        yield r * math.cos(angle), r * math.sin(angle), math.sqrt(1 - r * r)
+
+
+def store(mesh, visibility):
+    uv = np.empty((len(mesh.vertices), 2), dtype=np.float32)
+    uv[:, 0] = (0.5 + 255 * visibility) / 256
+    uv[:, 1] = 0.5
+    ids = np.empty(len(mesh.loops), np.int32)
+    mesh.loops.foreach_get("vertex_index", ids)
+    mesh.uv_layers.new(name="visibility").data.foreach_set("uv", uv[ids].ravel())
+    mesh.uv_layers.active_index = 0
+    return uv[:, 0]
+
+
+def bake(movable, *, radius=1e18):
+    # Trace only the object itself, including its interior. Props may travel.
+    directions = list(hemisphere(32))
     done = set()
     for name in sorted(movable):
         obj = bpy.data.objects[name]
@@ -28,26 +41,22 @@ def bake(movable):
         tree = BVHTree.FromPolygons(
             [v.co for v in mesh.vertices], [f.vertices[:] for f in mesh.polygons], all_triangles=True
         )
-        uv = np.empty((len(mesh.vertices), 2), dtype=np.float32)
+        visibility = np.ones(len(mesh.vertices))
         for i, vertex in enumerate(mesh.vertices):
             n = vertex.normal.copy()
             if n.length_squared < 1e-8:
-                uv[i] = (255.5 / 256, 0.5)
                 continue
             p = vertex.co + n * 0.00045
             u = n.orthogonal().normalized()
             v = n.cross(u)
-            visible = sum(tree.ray_cast(p, x * u + y * v + z * n)[0] is None for x, y, z in directions)
-            uv[i] = ((0.5 + 255 * visible / samples) / 256, 0.5)
-        ids = np.empty(len(mesh.loops), np.int32)
-        mesh.loops.foreach_get("vertex_index", ids)
-        mesh.uv_layers.new(name="visibility").data.foreach_set("uv", uv[ids].ravel())
-        mesh.uv_layers.active_index = 0
+            visible = sum(tree.ray_cast(p, x * u + y * v + z * n, radius)[0] is None for x, y, z in directions)
+            visibility[i] = visible / len(directions)
+        coordinate = store(mesh, visibility)
         if name in ("basket_1", "drum", "pot_1", "stool_guest"):
-            print(name, "self visibility 5/50/95", np.percentile(uv[:, 0], [5, 50, 95]).round(3), flush=True)
+            print(name, "self visibility 5/50/95", np.percentile(coordinate, [5, 50, 95]).round(3), flush=True)
 
 
-def bind(path, movable):
+def bind(path, movable=(), *, material=None):
     # glTF has no vertex occlusion attribute. Sampling a single linear ramp
     # with UV1.x preserves the full interpolated result on all four levels.
     ramp = path.parent / "prop_visibility.png"
@@ -62,6 +71,12 @@ def bind(path, movable):
     ao = {"index": len(doc["textures"]) - 1, "texCoord": 1}
     isolated = {}
     meshes = {n["mesh"] for n in doc["nodes"] if n["name"] in movable}
+    if material is not None:
+        (index,) = (i for i, mat in enumerate(doc["materials"]) if mat["name"] == material)
+        mat = doc["materials"][index]
+        # Thin fibres pass part of the light through the adjacent blade.
+        transmission = mat.get("extensions", {}).get("KHR_materials_diffuse_transmission", {})
+        mat["occlusionTexture"] = {**ao, "strength": 1 - transmission.get("diffuseTransmissionFactor", 0)}
     for i in sorted(meshes):
         for prim in doc["meshes"][i]["primitives"]:
             if "TEXCOORD_1" not in prim["attributes"]:

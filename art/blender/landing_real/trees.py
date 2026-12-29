@@ -35,13 +35,19 @@ def spray(batch, base, angle, size, lod, rng, *, count=None, veined=False):
         across = unit(a + math.pi / 2) + UP * rng.uniform(-0.51, 0.51)
         tint = srgb(rng.choice(["435b21", "657d2e", "33441f", "576f25", "88983f"])) * rng.uniform(0.81, 1.55)
         rows = []
-        for t in ([0, 0.22, 0.56, 0.81, 1], [0, 0.32, 0.7, 1], [0, 0.57, 1], [0, 0.57, 1])[lod]:
+        sections = ([0, 0.22, 0.56, 0.81, 1], [0, 0.32, 0.7, 1], [0, 0.57, 1], [0, 0.57, 1])[lod]
+        if veined and lod < 2:
+            sections = [0, 0.14, 0.38, 0.68, 0.89, 1] if lod == 0 else [0, 0.22, 0.61, 0.86, 1]
+            if math.sin(11 * a + i) > 0.83:
+                tint = 0.53 * tint + 0.47 * srgb("b4a741")
+        for t in sections:
             side = across
             p = start * (1 - t) + end * t + UP * (t * (1 - t) * 0.56 * length)
             width = (0.006 + (0.213 + 0.045 * t) * math.sin(t * math.pi) ** 0.61) * length
             if veined:
                 p += across * 0.112 * length * math.sin(math.pi * t) * math.cos(a)
-                p -= UP * length * 0.134 * t**3
+                p -= UP * length * 0.174 * t**3
+                width = length * (0.177 + 0.085 * t) * math.sin(math.pi * t) ** 0.54
                 side = across + UP * (0.39 * (t - 0.35) * math.sin(a))
             rim = UP * width * (0.11 if veined else 0.27)
             rows.append(
@@ -56,12 +62,27 @@ def spray(batch, base, angle, size, lod, rng, *, count=None, veined=False):
             # edge catch light without folding each half into a flat panel.
             halves = [0.79, 1.19, 0.99] if lod < 2 else [0.84, 1.04]
             tones = tint * np.linspace(0.83, 1.41, len(blade))[:, None, None] * np.array(halves)[None, :, None]
-            batch.grid(blade, tones, blades.veins(blade, i, np.linspace(-1, 1, blade.shape[1])))
+            uv = blades.veins(blade, i, np.linspace(-1, 1, blade.shape[1]))
+            if lod < 2:
+                # One vertex at the petiole and the drip tip buys an extra
+                # section for the rounded shoulders at the same face count.
+                first = len(batch.v)
+                batch.grid(blade[1:-1], tones[1:-1], uv[1:-1])
+                last = len(batch.v) - 3
+                for k, row, direction in [(0, first, 1), (-1, last, -1)]:
+                    tip = len(batch.v)
+                    batch.v.append(blade[k, 1])
+                    batch.c.append(tones[k, 1])
+                    batch.uv.append(uv[k, 1])
+                    mid = row + 1
+                    batch.f.extend([(tip, mid, mid - direction), (tip, mid + direction, mid)])
+            else:
+                batch.grid(blade, tones, uv)
         else:
             batch.grid(blade, tones)
 
 
-def tree(seed, lod, close=False, *, distant=False):
+def tree(seed, lod, close=False, *, distant=False, veined=False):
     b, leaves = Batch(), Batch()
     rng = np.random.default_rng(seed)
     bark = np.array([0.40, 0.35, 0.29])
@@ -80,7 +101,7 @@ def tree(seed, lod, close=False, *, distant=False):
             bark * (0.35 + 0.65 * np.clip(root[:, 2:3, None] * 1.9, 0, 1)),
             [7, 5, 4, 3][lod],
             # At distance the ends are buried in the bed and the trunk.
-            caps=lod < 3,
+            caps=lod < 2,
         )
         if lod < 2 and i % 3 == 0:
             anchor = root[len(t) // 3]
@@ -98,7 +119,7 @@ def tree(seed, lod, close=False, *, distant=False):
                     4,
                 )
     stem = np.array([[0, 0, 1.08], FORK, [0.15, 0.12, 2.4], [0.13, 0.04, 3.6], [0, 0.15, 4.53]])
-    b.tube(stem, [0.12, 0.235, 0.21, 0.147, 0.06], bark, 5 if distant else 9, rough=0.06, caps=lod < 3)
+    b.tube(stem, [0.12, 0.235, 0.21, 0.147, 0.06], bark, 5 if distant else 9, rough=0.06, caps=lod < 2)
     # Fewer roots and leaves must not move the scaffold of the crown.
     branches = np.random.default_rng(seed + 181)
     for i in range([12, 10, 8, 7][lod]):
@@ -106,7 +127,7 @@ def tree(seed, lod, close=False, *, distant=False):
         base = stem[1 + i % 3]
         tip = base + unit(a) * branches.uniform(1.15, 2.7) + UP * branches.uniform(0.62, 1.64)
         mid = base * 0.48 + tip * 0.52 + unit(a + 1.5) * 0.32 + UP * 0.12
-        b.tube([base, mid, tip], [0.125, 0.088, 0.023], bark, 3 if distant else 5, caps=not distant)
+        b.tube([base, mid, tip], [0.125, 0.088, 0.023], bark, 3 if distant else 5, caps=lod < 2)
         for j in range([5, 4, 4, 3][lod]):
             fork = a + j * 2.4
             start = mid * 0.55 + tip * 0.45 if j % 2 else tip
@@ -122,7 +143,7 @@ def tree(seed, lod, close=False, *, distant=False):
                     side = unit(k * 2.4 + a + math.pi / 2)
                     b.grid([[p - side * 0.012, p + side * 0.012], [q - side * 0.004, q + side * 0.004]], bark)
                 size = 0.69 if close else [1.29, 1.69, 3.15, 6.08][lod]
-                spray(leaves, q, fork, size, lod, rng, count=4 if distant else None)
+                spray(leaves, q, fork, size, lod, rng, count=4 if distant else None, veined=veined)
     return b, leaves
 
 
@@ -178,23 +199,29 @@ def seedlings(bark, green, level, land):
     leaves.make("young mangrove leaves", green)
 
 
-def forest(out, level, land):
+def forest(out, level, bank_mesh):
+    import horizon
+
+    land = bank_mesh.land
     rng = np.random.default_rng(270)
     bark = material("tidal bark", out, BARK)
     green = material("wax leaf", rough=0.29)
     stems, crowns = {}, {}
 
-    def plant(x, y, scale, lod, oil=False):
+    def plant(x, y, scale, lod, oil=False, *, lean=0):
         lod = min(3, lod + level)
-        key = (oil, lod, int(rng.integers(0, 3)), x < 0 and y < 10 and level == 0)
+        near = not oil and x < 0 and y < 14 and lod < 2
+        key = (oil, lod, int(rng.integers(0, 3)), x < 0 and y < 10 and level == 0, near)
         if key not in crowns:
             wood, leaves = (
-                palm(89 + key[2], lod) if oil else tree(89 + key[2], lod, key[3], distant=lod == 3 and level > 0)
+                palm(89 + key[2], lod)
+                if oil
+                else tree(89 + key[2], lod, key[3], distant=lod == 3 and level > 0, veined=near)
             )
             # The near crowns have smaller leaves on the same woody frame.
             if key[:3] not in stems:
                 stems[key[:3]] = wood.make("roots", bark)
-            crowns[key] = leaves.make("crown", green)
+            crowns[key] = leaves.make("crown", living if near else green)
         rot = rng.uniform(-math.pi, math.pi)
         size = (scale, scale, scale * rng.uniform(0.8, 1.16))
         for source in (stems[key[:3]], crowns[key]):
@@ -202,6 +229,7 @@ def forest(out, level, land):
             rise = min(2.8, max(0, (y - 105) * 0.1))
             o.location = (x, y, WATER + rise + (0.34 if oil else -0.08 * (key[2] + 1)))
             o.rotation_euler.z = rot
+            o.rotation_euler.y = lean
             o.scale = size
         return np.array(o.location) + np.array(o.rotation_euler.to_matrix()) @ (FORK * size)
 
@@ -265,6 +293,10 @@ def forest(out, level, land):
         srgb("374125"),
     )
     bank.make("far mud bank", material("deep green"))
+    original = set(bpy.context.scene.objects)
+    horizon.build(out, level, bank_mesh, plant, bark, living)
+    for obj in set(bpy.context.scene.objects) - original:
+        obj["extension"] = True
     for obj in (*stems.values(), *crowns.values()):
         bpy.data.objects.remove(obj, do_unlink=True)
 
@@ -293,6 +325,9 @@ def overhang(out, level):
     leader[1::2] = 0.5 * (path[1:] + path[:-1])
     leader[1::2] += np.sin(np.arange(len(path) - 1)[:, None] * 2.7 + 1.2) * [0.022, -0.038, 0.054]
     wood.tube(leader, np.geomspace(0.24, 0.013, len(leader)), [0.51, 0.46, 0.39], 6 if level else 10, rough=0.055)
+    bark = material("branch bark", out, BARK)
+    wood.make("overhanging branch", bark)
+    wood = Batch()
     for i in range(3, len(path)):
         for side in (-1, 1):
             root = path[i]
@@ -309,7 +344,7 @@ def overhang(out, level):
                 a = j * 2.4 + 0.71 * i
                 end = tip + unit(a) * rng.uniform(0.17, 0.33) + UP * rng.uniform(-0.14, 0.21)
                 rosette(wood, leaves, tip, end, rng, level)
-    wood.make("overhanging branch", material("branch bark", out, BARK))
+    wood.make("overhanging forks", bark)
     leaves.make("overhanging leaves", blades.material(out, "creek leaves", 0.35))
 
 
@@ -378,6 +413,10 @@ def near_sprays(bark, green, level):
     ]:
         start = np.array(base)
         finish = np.array(end)
+        if end[1] > 10:
+            b.make("gable spray stems", bark)
+            leaves.make("gable spray leaves", green)
+            b, leaves = Batch(), Batch()
         mid = start * 0.51 + finish * 0.49 + UP * 0.37
         b.tube([start, mid, finish], [0.076, 0.051, 0.012], [0.51, 0.47, 0.38], 7, rough=0.079)
         for i in range(14):
@@ -397,8 +436,8 @@ def near_sprays(bark, green, level):
                 else:
                     b.tube([start, p], [0.005, 0.0018], [0.32, 0.24, 0.17], 3, caps=False)
                 spray(leaves, p, a, 0.642, level, rng, count=8, veined=True)
-    b.make("gable spray stems", bark)
-    leaves.make("gable spray leaves", green)
+    b.make("rear spray stems", bark)
+    leaves.make("rear spray leaves", green)
 
 
 def mooring_limb(fork, bark, green, level):

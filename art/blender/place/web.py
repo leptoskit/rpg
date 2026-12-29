@@ -19,16 +19,19 @@ def blocks(data, level):
     return data[start : start + size]
 
 
-def downshift(source, target):
+def downshift(source, target, width=1024):
     data = source.read_bytes()
     fmt, _, w, h, depth, layers, faces, count, compression = struct.unpack_from("<9I", data, 12)
     if (w, h, depth, layers, faces, count, compression) != (2048, 2048, 0, 0, 1, 12, 0):
         raise ValueError(f"Expected a full 2048 mip chain in {source.name}")
+    if width not in (1024, 256):
+        raise ValueError(f"Unsupported web texture width {width}")
+    first = 1 if width == 1024 else 3
     # Let KTX-Software write the new level index, alignment and format descriptor.
     # No decoding, resizing or second lossy encode.
     with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
         files = []
-        for level in range(1, count):
+        for level in range(first, count):
             path = Path(tmp) / f"{level}.raw"
             path.write_bytes(blocks(data, level))
             files.append(path)
@@ -40,9 +43,9 @@ def downshift(source, target):
                 "--format",
                 FORMATS[fmt],
                 "--width",
-                "1024",
+                str(width),
                 "--height",
-                "1024",
+                str(width),
                 "--levels",
                 str(len(files)),
                 *files,
@@ -54,12 +57,12 @@ def downshift(source, target):
     subprocess.run(["ktx", "validate", target], check=True, timeout=30)
     result = target.read_bytes()
     if struct.unpack_from("<I", result, 12)[0] != fmt or any(
-        blocks(result, i - 1) != blocks(data, i) for i in range(1, count)
+        blocks(result, i - first) != blocks(data, i) for i in range(first, count)
     ):
         raise ValueError(f"Block or colour space mismatch in {target.name}")
 
 
-def build(out, place, texture_count, *, full_size=()):
+def build(out, place, texture_count, *, full_size=(), quarter_size=()):
     desktop, web = out / "shared", out / "web"
     web.mkdir(exist_ok=True)
     ground = json.loads((desktop / "ground.json").read_text())
@@ -75,7 +78,7 @@ def build(out, place, texture_count, *, full_size=()):
             if width <= 1024:
                 shutil.copyfile(source, target)
             else:
-                downshift(source, target)
+                downshift(source, target, 256 if source.name in quarter_size else 1024)
         elif source.name == "look.json":
             look = json.loads(source.read_text())
             look["model"] = f"{place}_lod1.glb"
