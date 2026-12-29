@@ -625,7 +625,7 @@ def check_cornea(doc, material):
         raise ValueError("Lost the tear film or lid visibility on the exported eye")
 
 
-def inspect(path, *, expected_clips, profile=None):
+def inspect(path, *, expected_clips, profile=None, panels=()):
     raw = path.read_bytes()
     size = struct.unpack_from("<I", raw, 12)[0]
     doc = json.loads(raw[20 : 20 + size])
@@ -772,7 +772,7 @@ def inspect(path, *, expected_clips, profile=None):
         if mesh["name"] == "Shoulder wrapper" and names:
             import cloth
 
-            assert names == list(cloth.HEM_SHAPES), names
+            assert names == [*cloth.HEM_SHAPES, *panels], names
         elif mesh["name"] != "Lap wrap":
             moving.update(changed)
     assert moving == set(targets.get("Face", [])) | {
