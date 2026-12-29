@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::{TimeOfDay, Vec3};
+
 /// One thing that happened during a tick.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
@@ -30,10 +32,26 @@ pub enum Event {
     Gained { item: String },
     /// The boy no longer has it.
     Lost { item: String },
-    /// Something fast came near, and the shy leaves folded.
+    /// Something fast came near, or something touched them, and they folded.
     LeavesShut { plant: String, by: String },
     /// One shy leaf opened again.
     LeafOpened { plant: String },
+    /// The boy did something to something. The verb is the content's own word,
+    /// and says which animation to play. `is` is how the thing is now.
+    Did { verb: String, on: String, is: Option<String> },
+    /// He pressed the button for something that has to be held.
+    Began { verb: String, on: String },
+    /// He let go too soon, and it is as it was.
+    LetGo { verb: String, on: String },
+    /// A scene changed how something is.
+    Became { on: String, is: String },
+    /// The engine said where something stopped.
+    CameToRest { thing: String, at: Vec3 },
+    /// There is a sound, and the words for those who cannot hear it. It comes
+    /// from there.
+    Heard { from: String, sound: String },
+    /// The light starts to turn into this.
+    LightChanged { to: TimeOfDay },
     /// Somebody was given something to do.
     Ordered { who: String, doing: String, why: String },
     /// Somebody got where they were going.

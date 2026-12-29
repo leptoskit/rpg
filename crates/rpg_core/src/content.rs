@@ -11,11 +11,11 @@ use std::fmt;
 
 use serde::Deserialize;
 
-use self::reading::{QuestFile, read, read_beats, read_conditions, read_place};
+use self::reading::{QuestFile, read, read_beats, read_conditions, read_place, read_verbs};
 use crate::action::COMPASS;
-use crate::condition::Condition;
 use crate::geometry::Shape;
 use crate::scene::{Beat, Line, Scene};
+use crate::verb::Verb;
 use crate::{HERO, Pace, State, Vec3};
 
 /// Something wrong with a content or scenario file.
@@ -86,6 +86,8 @@ pub struct Content {
     pub flags: BTreeMap<String, String>,
     /// Every scene, in the order they are considered.
     pub(crate) scenes: Vec<Scene>,
+    /// Everything that can be done to anything, in the order it is offered.
+    pub(crate) verbs: Vec<Verb>,
 }
 
 /// One member of the cast.
@@ -110,6 +112,9 @@ pub struct Person {
     /// Whether they wander and chew.
     #[serde(default)]
     pub grazes: bool,
+    /// What they do instead of following, for as long as they are looked at.
+    #[serde(default)]
+    pub when_seen: Option<String>,
 }
 
 impl Person {
@@ -166,16 +171,29 @@ fn half_a_metre() -> f64 {
     0.5
 }
 
-/// Something worth looking at.
+/// Something worth looking at. What can be done to it is in the verbs.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Thing {
     id: String,
     /// What to call it.
     pub name: String,
-    /// Where.
+    /// Where, at first.
     #[serde(deserialize_with = "reading::read_point")]
     pub at: Vec3,
+    /// How it is at first, in one word, if that can change.
+    #[serde(default)]
+    pub state: Option<String>,
+    /// How far away it can be seen, in metres.
+    #[serde(default = "across_the_yard")]
+    pub range: f64,
+    /// Whether it can be moved.
+    #[serde(default)]
+    pub loose: bool,
+}
+
+fn across_the_yard() -> f64 {
+    crate::view::LOOK_RANGE
 }
 
 /// Shy leaves growing together.
@@ -185,10 +203,6 @@ pub struct Patch {
     pub name: String,
     /// The item you get by lifting one.
     pub gives: String,
-    /// The prompt for lifting one.
-    pub prompt: String,
-    /// When one may be lifted.
-    pub(crate) take_when: Vec<Condition>,
     /// Where each leaf grows.
     pub leaves: Vec<Vec3>,
 }
@@ -241,7 +255,9 @@ impl Content {
                 Some("items.toml") => content.items = read(file, text, &mut problems).unwrap_or_default(),
                 Some("places") => {
                     if let Some(entry) = read(file, text, &mut problems) {
-                        let place = read_place(entry, &mut Report { file, problems: &mut problems });
+                        let mut report = Report { file, problems: &mut problems };
+                        let (place, verbs) = read_place(entry, &mut report);
+                        content.verbs.extend(read_verbs(verbs, &mut report));
                         content.places.insert(name.to_owned(), place);
                     }
                 }
@@ -269,7 +285,7 @@ impl Content {
     }
 
     fn add_quest(&mut self, entry: QuestFile, report: &mut Report<'_>) {
-        let QuestFile { quest, flags, scenes } = entry;
+        let QuestFile { quest, flags, verbs, scenes } = entry;
 
         if self.quests.contains_key(&quest.id) {
             report.add(&quest.id, "another file already has a quest with this id");
@@ -283,6 +299,7 @@ impl Content {
             self.scenes.push(Scene { id: scene.id, file: report.file.to_owned(), when, holds: scene.holds, beats });
         }
 
+        self.verbs.extend(read_verbs(verbs, report));
         self.quests.insert(quest.id, Quest { title: quest.title, steps: quest.steps });
         self.flags.extend(flags);
     }
@@ -335,7 +352,22 @@ impl Content {
                 unique(&scene.file, id, problems);
             }
 
-            self.check_scene_mentions(scene, &mut Report { file: &scene.file, problems });
+            for option in scene.beats.iter().flat_map(Beat::options_in_words) {
+                unique(&scene.file, option, problems);
+            }
+
+            let mut report = Report { file: &scene.file, problems };
+
+            for condition in &scene.when {
+                report.check(&scene.id, condition.check(self));
+            }
+
+            self.check_beats(&scene.id, &scene.beats, &mut report);
+        }
+
+        for verb in &self.verbs {
+            unique(&verb.file, &verb.id, problems);
+            self.check_verb(verb, &mut Report { file: &verb.file, problems });
         }
 
         if !self.cast.contains_key(HERO) {
@@ -353,47 +385,97 @@ impl Content {
 
         for (id, patch) in &place.patches {
             report.check(id, self.check_item(&patch.gives));
+        }
+    }
 
-            for condition in &patch.take_when {
-                report.check(id, condition.check(self));
+    fn check_verb(&self, verb: &Verb, report: &mut Report<'_>) {
+        report.check(&verb.id, self.check_findable(&verb.on));
+
+        for condition in &verb.when {
+            report.check(&verb.id, condition.check(self));
+
+            if condition.is_about_the_prompt() {
+                report.add(&verb.id, "a verb cannot wait for `prompt`, because it is what makes one");
+            }
+        }
+
+        if verb.then.iter().any(|beat| beat.id().is_some()) {
+            report.add(
+                &verb.id,
+                "`then` is for beats that happen at once. Let a scene wait for them, and do the talking",
+            );
+        }
+
+        self.check_beats(&verb.id, &verb.then, report);
+    }
+
+    /// Checks everything a list of beats mentions. `at` is the scene or the verb
+    /// they are in.
+    fn check_beats(&self, at: &str, beats: &[Beat], report: &mut Report<'_>) {
+        for beat in beats {
+            match beat {
+                Beat::Line(line) => report.check(&line.id, self.check_person(&line.who)),
+                Beat::Choice(choice) => {
+                    for what in choice.ids().filter(|_| !choice.is_a_list()) {
+                        report.check(&choice.id, self.check_findable(what));
+                    }
+                }
+                Beat::Wait(wait) => {
+                    for condition in &wait.until {
+                        report.check(&wait.id, condition.check(self));
+                    }
+                }
+                Beat::Quest { quest, step } => report.check(at, self.check_step(quest, step)),
+                Beat::Remember(flag) => report.check(at, self.check_flag(flag)),
+                Beat::Give(item) | Beat::Take(item) => report.check(at, self.check_item(item)),
+                Beat::Becomes { on, .. } => report.check(at, self.check_findable(on)),
+                Beat::Hear { from, .. } => report.check(at, self.check_findable(from)),
+                Beat::Order { who, enters, order } => {
+                    report.check(at, self.check_person(who));
+
+                    if who == HERO {
+                        report.add(at, "only the player tells the hero what to do");
+                    }
+
+                    if order.pace == Pace::Trot && self.cast.get(who).is_some_and(|person| person.trot.is_none()) {
+                        report.add(at, format!("\"{who}\" has no `trot` in cast.toml"));
+                    }
+
+                    for spot in order.route.iter().chain(enters) {
+                        report.check(at, self.check_spot(spot));
+                    }
+
+                    report.check(at, self.check_order(order));
+                }
+                Beat::Light(_) | Beat::Jump(_) => {}
             }
         }
     }
 
-    fn check_scene_mentions(&self, scene: &Scene, report: &mut Report<'_>) {
-        for condition in &scene.when {
-            report.check(&scene.id, condition.check(self));
-        }
+    /// The names in an order that a saved game could get wrong too, apart from
+    /// its route.
+    pub(crate) fn check_order(&self, order: &crate::Order) -> Result<(), String> {
+        order.look.as_ref().map_or(Ok(()), |what| self.check_findable(what))?;
+        order.follow.as_ref().map_or(Ok(()), |whom| self.check_person(whom))
+    }
 
-        for beat in &scene.beats {
-            match beat {
-                Beat::Line(line) => report.check(&line.id, self.check_person(&line.who)),
-                Beat::Choice(choice) => {
-                    for what in choice.options.iter().flat_map(|(look, _)| look) {
-                        report.check(&choice.id, self.check_findable(what));
-                    }
-                }
-                Beat::Quest { quest, step } => report.check(&scene.id, self.check_step(quest, step)),
-                Beat::Remember(flag) => report.check(&scene.id, self.check_flag(flag)),
-                Beat::Give(item) | Beat::Take(item) => report.check(&scene.id, self.check_item(item)),
-                Beat::Order { who, order } => {
-                    report.check(&scene.id, self.check_person(who));
+    /// Whether something can ever be like this.
+    pub(crate) fn check_how(&self, id: &str, how: &str) -> Result<(), String> {
+        self.check_findable(id)?;
 
-                    if who == HERO {
-                        report.add(&scene.id, "only the player tells the hero what to do");
-                    }
+        let at_first = self.places.values().filter_map(|place| place.things.get(id)?.state.as_deref());
+        let beats = self.scenes.iter().flat_map(|scene| &scene.beats);
+        let beats = beats.chain(self.verbs.iter().flat_map(|verb| &verb.then));
+        let by_a_beat = beats.filter_map(|beat| match beat {
+            Beat::Becomes { on, is } if on == id => Some(is.as_str()),
+            _ => None,
+        });
+        let on_it = self.verbs.iter().filter(|verb| verb.on == id);
+        let by_a_verb = on_it.flat_map(|verb| [&verb.meanwhile, &verb.becomes]).filter_map(Option::as_deref);
 
-                    if order.pace == Pace::Trot && self.cast.get(who).is_some_and(|person| person.trot.is_none()) {
-                        report.add(&scene.id, format!("\"{who}\" has no `trot` in cast.toml"));
-                    }
-
-                    for spot in &order.route {
-                        report.check(&scene.id, self.check_spot(spot));
-                    }
-                }
-                Beat::HoldStill { .. } | Beat::Jump(_) => {}
-            }
-        }
+        exists(at_first.chain(by_a_beat).chain(by_a_verb).any(|known| known == how), || {
+            format!("\"{id}\" is never \"{how}\"")
+        })
     }
 
     pub(crate) fn check_person(&self, id: &str) -> Result<(), String> {
@@ -457,6 +539,10 @@ impl Content {
         self.scenes.iter().find(|scene| scene.id == id)
     }
 
+    pub(crate) fn verb(&self, id: &str) -> Option<&Verb> {
+        self.verbs.iter().find(|verb| verb.id == id)
+    }
+
     /// The map a state is on.
     ///
     /// # Panics
@@ -481,19 +567,28 @@ impl Content {
         })
     }
 
-    /// The ids of everything that can be picked at a choice, in the order the
-    /// writer put them.
+    /// Every choice there is, and the ids of everything that can be picked at it,
+    /// all in the order the writer put them.
     #[must_use]
-    pub fn options(&self, choice: &str) -> Vec<&str> {
-        self.scenes
-            .iter()
-            .flat_map(|scene| &scene.beats)
+    pub fn choices(&self) -> Vec<(&str, Vec<&str>)> {
+        let beats = self.scenes.iter().flat_map(|scene| &scene.beats);
+
+        beats
             .filter_map(|beat| match beat {
-                Beat::Choice(known) if known.id == choice => Some(known.things()),
+                Beat::Choice(choice) => Some((choice.id.as_str(), choice.ids().collect())),
                 _ => None,
             })
-            .flatten()
             .collect()
+    }
+
+    /// What an option says in its list, if it is not something to look at.
+    #[must_use]
+    pub fn words(&self, option: &str) -> Option<&str> {
+        let beats = self.scenes.iter().flat_map(|scene| &scene.beats);
+        let mut options =
+            beats.filter_map(|beat| if let Beat::Choice(choice) = beat { Some(&choice.options) } else { None });
+
+        options.find_map(|options| options.iter().find(|pick| pick.ids.iter().any(|id| id == option))?.words.as_deref())
     }
 
     /// What to call anything with an id, for people to read.

@@ -5,10 +5,13 @@ use serde::{Deserialize, Serialize};
 /// How wide a body is, from its middle to its edge, in metres.
 const BODY_RADIUS: f64 = 0.3;
 
+/// How high the eyes are, in metres. They are the boy's.
+const EYES: f64 = 1.1;
+
 /// A point or a direction, in metres. `x` runs east, `y` runs north, `z` runs up.
 ///
-/// Everyone walks on the ground plane for now, so distances ignore `z`. It is
-/// stored so that saved games will still load once there are hills and roofs.
+/// Distances are measured along the ground, whatever the height: somebody under
+/// a roof is as close to it as they can walk.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(from = "[f64; 3]", into = "[f64; 3]")]
 pub struct Vec3 {
@@ -46,6 +49,27 @@ impl Vec3 {
         }
 
         Some(Self::new((other.x - self.x) / distance, (other.y - self.y) / distance, 0.0))
+    }
+
+    /// The way from the eyes of somebody standing here to something, one metre
+    /// long.
+    ///
+    /// Only looking up counts. A boy walking to a leaf is looking at the leaf,
+    /// though his nose is level. A roof is over his head, and he has to mean it.
+    #[must_use]
+    pub fn look_to(self, other: Self) -> Option<Self> {
+        let (dx, dy) = (other.x - self.x, other.y - self.y);
+        let dz = (other.z - self.z - EYES).max(0.0);
+        let distance = (dx * dx + dy * dy + dz * dz).sqrt();
+
+        (distance >= 1e-9).then(|| Self::new(dx / distance, dy / distance, dz / distance))
+    }
+
+    /// How much two directions agree: 1 when they are the same, and 0 when they
+    /// are square to each other.
+    #[must_use]
+    pub(crate) fn agrees(self, other: Self) -> f64 {
+        self.x * other.x + self.y * other.y + self.z * other.z
     }
 
     /// The point reached by going `metres` in a direction.
@@ -93,6 +117,46 @@ impl Shape {
         match *self {
             Self::Box { min, max } => at.x >= min[0] && at.x <= max[0] && at.y >= min[1] && at.y <= max[1],
             Self::Circle { centre, radius } => at.distance(Vec3::new(centre[0], centre[1], 0.0)) <= radius,
+        }
+    }
+
+    /// Whether a straight line from here to there comes closer to it than `room`.
+    /// Corners count as a little bigger than they are.
+    pub(crate) fn is_between(&self, from: Vec3, to: Vec3, room: f64) -> bool {
+        let way = Vec3::new(to.x - from.x, to.y - from.y, 0.0);
+
+        match *self {
+            Self::Box { min, max } => {
+                // The parts of the line that are between its two walls, first
+                // east to west and then south to north. It is hit if they overlap.
+                let (mut enters, mut leaves) = (0.0_f64, 1.0_f64);
+
+                for (start, step, low, high) in
+                    [(from.x, way.x, min[0] - room, max[0] + room), (from.y, way.y, min[1] - room, max[1] + room)]
+                {
+                    if step == 0.0 {
+                        if start < low || start > high {
+                            return false;
+                        }
+
+                        continue;
+                    }
+
+                    let (one, other) = ((low - start) / step, (high - start) / step);
+                    enters = enters.max(one.min(other));
+                    leaves = leaves.min(one.max(other));
+                }
+
+                enters <= leaves
+            }
+            Self::Circle { centre, radius } => {
+                let middle = Vec3::new(centre[0], centre[1], 0.0);
+                let length = way.agrees(way);
+                let offset = Vec3::new(middle.x - from.x, middle.y - from.y, 0.0);
+                let part = if length > 0.0 { (offset.agrees(way) / length).clamp(0.0, 1.0) } else { 0.0 };
+
+                middle.distance(from.along(way, part)) <= radius + room
+            }
         }
     }
 

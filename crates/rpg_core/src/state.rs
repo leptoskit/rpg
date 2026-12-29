@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Going, HERO, Heading, Pace, Vec3};
+use crate::{Changed, Going, HERO, Heading, Pace, Pressing, Vec3};
 
 /// The whole world at one tick.
 ///
@@ -28,6 +28,9 @@ pub struct State {
     /// The shy leaves that are growing. Any patch left out starts whole and open.
     #[serde(default)]
     pub plants: BTreeMap<String, Plants>,
+    /// Everything that is not as the content first says: moved, opened, wet.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub things: BTreeMap<String, Changed>,
     /// The step each quest has reached. A quest that has not begun is not here.
     #[serde(default)]
     pub quests: BTreeMap<String, String>,
@@ -40,6 +43,9 @@ pub struct State {
     /// The scene that is playing.
     #[serde(default)]
     pub scene: Option<Playing>,
+    /// What the button is being held down on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pressing: Option<Pressing>,
 }
 
 /// The six kinds of light in the story's day.
@@ -59,7 +65,8 @@ pub enum TimeOfDay {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Character {
-    /// Where they stand. A scenario file may name a spot instead.
+    /// Where they stand. A scenario file may name a spot instead. `z` is 0 on
+    /// the ground, and more on a roof.
     pub at: Vec3,
     /// The way they face, one metre long.
     #[serde(default = "south")]
@@ -82,6 +89,9 @@ pub struct Character {
     /// The spot an animal wanders around when it has no order.
     #[serde(default)]
     pub grazes_at: Option<String>,
+    /// What they are sitting on, until they next set off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sits_on: Option<String>,
 }
 
 fn south() -> Vec3 {
@@ -109,6 +119,12 @@ pub struct Order {
     /// How quickly.
     #[serde(default = "walk")]
     pub pace: Pace,
+    /// What to look at once they are there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<String>,
+    /// Somebody to stay close to after that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follow: Option<String>,
     /// What they would say they are doing.
     pub doing: String,
     /// What they would say if you asked why.
@@ -158,6 +174,41 @@ impl Plants {
     pub fn any_open(&self) -> bool {
         self.leaves.contains(&Leaf::Open)
     }
+
+    /// Which of the leaves that will do is closest to somebody.
+    pub(crate) fn nearest(&self, roots: &[Vec3], from: Vec3, will_do: impl Fn(Leaf) -> bool) -> Option<usize> {
+        self.leaves
+            .iter()
+            .zip(roots)
+            .enumerate()
+            .filter(|(_, (leaf, _))| will_do(**leaf))
+            .min_by(|(_, (_, one)), (_, (_, other))| from.distance(**one).total_cmp(&from.distance(**other)))
+            .map(|(index, _)| index)
+    }
+}
+
+impl Character {
+    /// Somebody who has only just arrived.
+    pub(crate) fn standing_at(at: Vec3) -> Self {
+        Self {
+            at,
+            facing: south(),
+            look: None,
+            going: None,
+            still_ticks: 0,
+            carrying: Vec::new(),
+            order: None,
+            grazes_at: None,
+            sits_on: None,
+        }
+    }
+
+    /// Looks where the order says, once there is nowhere left to go.
+    pub(crate) fn look_when_there(&mut self) {
+        let is_there = self.order.as_ref().filter(|order| order.route.is_empty());
+
+        self.look = is_there.and_then(|order| order.look.as_deref()).map(Heading::toward);
+    }
 }
 
 /// Where a scene has got to.
@@ -175,6 +226,15 @@ pub struct Playing {
     /// Whether the player has asked to get past this line.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hurry: bool,
+    /// The line of a list that is lit up, from 0.
+    #[serde(default)]
+    pub current: usize,
+}
+
+impl Playing {
+    pub(crate) fn new(scene: &str, at: &str, ticks_left: u32) -> Self {
+        Self { scene: scene.to_owned(), at: at.to_owned(), ticks_left, hurry: false, current: 0 }
+    }
 }
 
 impl State {

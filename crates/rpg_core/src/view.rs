@@ -7,22 +7,26 @@ use serde::Serialize;
 
 use crate::{Content, HERO, Heading, Leaf, Pace, State, TICKS_PER_SECOND, TimeOfDay, Vec3, shy};
 
-/// How far away something can be and still be looked at, in metres.
-const LOOK_RANGE: f64 = 12.0;
+/// How far away something can be and still be looked at, in metres, unless the
+/// map says otherwise.
+pub(crate) const LOOK_RANGE: f64 = 12.0;
 
 /// How straight the look has to be: the cosine of 14 degrees.
 const LOOK_STRAIGHT: f64 = 0.97;
 
-/// How close the hands have to be to lift a leaf, in metres.
-const REACH: f64 = 1.2;
-
 /// The words by the button on the screen.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Prompt {
+    /// The id of the verb, or of the option it picks.
+    pub id: String,
+    /// The word for what it does.
+    pub verb: String,
     /// What it says.
     pub text: String,
     /// What it is about.
     pub target: String,
+    /// How long the button has to be held. 0 is a tap.
+    pub hold_ticks: u32,
 }
 
 /// Everything about one moment, ready to show or to print.
@@ -42,8 +46,10 @@ pub struct View {
     pub time_of_day: TimeOfDay,
     /// Whether the player can walk.
     pub free: bool,
-    /// What the button does now.
-    pub prompt: Option<Prompt>,
+    /// What the button does now. A thing with several verbs has several.
+    pub prompts: Vec<Prompt>,
+    /// How long the button has been held on something, and how long it has to be.
+    pub held_seconds: Option<[f64; 2]>,
     /// The scene that is playing.
     pub scene: Option<SceneView>,
     /// Quests that have begun.
@@ -52,6 +58,8 @@ pub struct View {
     pub flags: BTreeSet<String>,
     /// Shy leaves, in the ground and in hand.
     pub plants: Vec<PlantView>,
+    /// Things that can change, and how they are.
+    pub things: Vec<ThingView>,
     /// Everyone, and what they are up to.
     pub cast: Vec<PersonView>,
 }
@@ -67,8 +75,30 @@ pub struct SceneView {
     pub who: Option<String>,
     /// What they are saying.
     pub says: Option<String>,
-    /// What can be picked, by looking at it.
-    pub options: Vec<String>,
+    /// What can be picked.
+    pub options: Vec<OptionView>,
+}
+
+/// One option of a choice.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct OptionView {
+    /// Its id. Without words, it is something to look at.
+    pub id: String,
+    /// What it says in the list.
+    pub words: Option<String>,
+    /// Whether the button would pick this one.
+    pub current: bool,
+}
+
+/// Something that is not only scenery.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ThingView {
+    /// The thing.
+    pub id: String,
+    /// How it is.
+    pub is: Option<String>,
+    /// Where it is.
+    pub at: Vec3,
 }
 
 /// A quest that has begun.
@@ -145,49 +175,25 @@ impl State {
     pub fn looking_at<'a>(&'a self, content: &'a Content, who: &str) -> Option<&'a str> {
         let looker = self.cast.get(who)?;
         let place = content.place(self);
-        let people = self.cast.keys().filter(|id| *id != who);
-        let things = place.things.keys().chain(place.patches.keys());
+        let people = self.cast.iter().filter(|(id, _)| *id != who).map(|(id, person)| (id, person.at, LOOK_RANGE));
+        // What he sits on is under him, and would be in the way of everything else.
+        let things = place.things.iter().filter(|(id, _)| looker.sits_on.as_ref() != Some(*id));
+        let things = things.map(|(id, thing)| (id, self.now_at(id, thing), thing.range));
+        let patches =
+            place.patches.keys().filter_map(|id| Some((id, self.find(content, id, looker.at)?.0, LOOK_RANGE)));
         let mut best = None;
 
-        for id in people.chain(things) {
-            let Some((at, _)) = self.find(content, id, looker.at) else {
-                continue;
-            };
-
+        for (id, at, range) in people.chain(things).chain(patches) {
             // Right on top of it, there is no direction, and no doubt either.
-            let straight = looker.at.direction_to(at).map_or(1.0, |to| to.x * looker.facing.x + to.y * looker.facing.y);
+            let straight = looker.at.look_to(at).map_or(1.0, |to| to.agrees(looker.facing));
             let is_better = best.is_none_or(|(other, _)| straight > other);
 
-            if is_better && straight >= LOOK_STRAIGHT && looker.at.distance(at) <= LOOK_RANGE {
+            if is_better && straight >= LOOK_STRAIGHT && looker.at.distance(at) <= range {
                 best = Some((straight, id.as_str()));
             }
         }
 
         best.map(|(_, id)| id)
-    }
-
-    /// What pressing the button would do now, if anything.
-    #[must_use]
-    pub fn prompt(&self, content: &Content) -> Option<Prompt> {
-        // Cheap checks first: looking is the slow part, and this runs often.
-        if let Some(choice) = self.choice(content) {
-            let target = self.looking_at(content, HERO)?;
-            let is_an_option = choice.things().any(|thing| thing == target);
-
-            return is_an_option.then(|| Prompt { text: choice.prompt.clone(), target: target.to_owned() });
-        }
-
-        if self.is_held(content) {
-            return None;
-        }
-
-        let target = self.looking_at(content, HERO)?;
-        let patch = content.place(self).patches.get(target)?;
-        let leaf = self.find(content, target, self.hero().at)?.0;
-        let is_in_reach = self.plant(target)?.any_open() && self.hero().at.distance(leaf) <= REACH;
-        let is_wanted = patch.take_when.iter().all(|condition| condition.holds(self, content));
-
-        (is_in_reach && is_wanted).then(|| Prompt { text: patch.prompt.clone(), target: target.to_owned() })
     }
 
     /// Everything about this moment.
@@ -203,7 +209,11 @@ impl State {
             day: self.day,
             time_of_day: self.time_of_day,
             free: !self.is_held(content),
-            prompt: self.prompt(content),
+            prompts: self.prompts(content),
+            held_seconds: self
+                .pressing
+                .as_ref()
+                .and_then(|pressing| Some([seconds(pressing.ticks), seconds(content.verb(&pressing.verb)?.ticks)])),
             scene: self.view_scene(content),
             quests: self.quests.iter().filter_map(|(id, step)| view_quest(content, id, step)).collect(),
             flags: self.flags.clone(),
@@ -218,6 +228,7 @@ impl State {
                     opens_in_seconds: shy::opens_in(plants).map(seconds),
                 })
                 .collect(),
+            things: self.view_things(content),
             cast: self.cast.keys().filter_map(|who| self.view_person(content, who)).collect(),
         }
     }
@@ -225,14 +236,43 @@ impl State {
     fn view_scene(&self, content: &Content) -> Option<SceneView> {
         let playing = self.scene.as_ref()?;
         let line = content.line(&playing.at);
+        let choice = self.choice(content);
+        let picked = choice.and_then(|choice| self.choice_prompt(content, choice)).map(|prompt| prompt.id);
+        let options = choice.iter().flat_map(|choice| &choice.options).flat_map(|option| {
+            let words = &option.words;
+
+            option.ids.iter().map(move |id| (id, words))
+        });
 
         Some(SceneView {
             id: playing.scene.clone(),
             at: playing.at.clone(),
             who: line.map(|line| line.who.clone()),
             says: line.map(|line| line.says.clone()),
-            options: content.options(&playing.at).into_iter().map(str::to_owned).collect(),
+            options: options
+                .map(|(id, words)| OptionView {
+                    id: id.clone(),
+                    words: words.clone(),
+                    current: picked.as_ref() == Some(id),
+                })
+                .collect(),
         })
+    }
+
+    fn view_things(&self, content: &Content) -> Vec<ThingView> {
+        let things = &content.place(self).things;
+        let is_scenery = |id: &str| things.get(id).is_some_and(|thing| thing.state.is_none() && !thing.loose);
+        let ids: BTreeSet<&String> = things.keys().filter(|id| !is_scenery(id)).chain(self.things.keys()).collect();
+
+        ids.into_iter()
+            .filter_map(|id| {
+                Some(ThingView {
+                    id: id.clone(),
+                    is: self.how_is(content, id).map(str::to_owned),
+                    at: self.locate(content, id)?,
+                })
+            })
+            .collect()
     }
 
     /// One person, and what they are doing and why.
@@ -241,6 +281,7 @@ impl State {
         let person = self.cast.get(who)?;
         let entry = content.cast.get(who)?;
         let (doing, why) = match &person.order {
+            Some(order) if self.is_hiding(content, who) => (entry.when_seen.clone()?, order.why.clone()),
             Some(order) => (order.doing.clone(), order.why.clone()),
             None if who == HERO => self.view_errand(content),
             None => (entry.habit.clone(), entry.wants.clone()),

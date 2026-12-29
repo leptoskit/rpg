@@ -18,12 +18,13 @@ pub struct Condition {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-enum Test {
+pub(crate) enum Test {
     Quest { quest: String, step: String },
     Flag(String),
     Near { who: String, what: String, metres: f64 },
     Has { who: String, item: String },
     Open(String),
+    Is { what: String, how: String },
     Still { who: String, seconds: f64 },
     Pace { who: String, pace: Pace },
     Looking { who: String, what: String },
@@ -42,6 +43,7 @@ flag <flag>                     the world remembers this
 near <who> <what> <metres>      they are within this distance
 has <who> <item>                they are carrying it
 open <patch or item>            at least one of these shy leaves is open
+is <thing> <how>                it is like this now, such as `is wet_clay printed`
 still <who> <seconds>           they have not moved for this long
 pace <who> walk|trot|run        they are moving like this
 looking <who> <what>            they are looking at it
@@ -66,12 +68,24 @@ Put `not` in front of any of them to ask the opposite.";
             }
             Test::Has { who, item } => content.check_person(who).and_then(|()| content.check_item(item)),
             Test::Open(plant) => content.check_plant(plant),
+            Test::Is { what, how } => content.check_how(what, how),
             Test::Startled { who, plant, .. } => content.check_person(who).and_then(|()| content.check_plant(plant)),
             Test::Still { who, .. } | Test::Pace { who, .. } => content.check_person(who),
             Test::At(beat) => content.check_beat(beat),
             Test::Done(scene) => content.check_scene(scene),
             Test::Prompt | Test::Free => Ok(()),
         }
+    }
+
+    /// What it asks, if it is not asking for the opposite.
+    pub(crate) fn test(&self) -> Option<&Test> {
+        (!self.negated).then_some(&self.test)
+    }
+
+    /// Whether it asks what the button does. A verb cannot wait for that,
+    /// because the verb is what it does.
+    pub(crate) fn is_about_the_prompt(&self) -> bool {
+        self.test == Test::Prompt
     }
 
     /// The answer.
@@ -93,6 +107,7 @@ impl Test {
                 state.cast.get(who).is_some_and(|person| person.carrying.iter().any(|carried| carried.item == *item))
             }
             Self::Open(plant) => state.plant(plant).is_some_and(crate::Plants::any_open),
+            Self::Is { what, how } => state.how_is(content, what) == Some(how.as_str()),
             Self::Still { who, seconds } => state
                 .cast
                 .get(who)
@@ -145,6 +160,7 @@ impl FromStr for Condition {
             ["near", who, what, metres] => Test::Near { who: own(who), what: own(what), metres: number(metres)? },
             ["has", who, item] => Test::Has { who: own(who), item: own(item) },
             ["open", plant] => Test::Open(own(plant)),
+            ["is", what, how] => Test::Is { what: own(what), how: own(how) },
             ["still", who, seconds] => Test::Still { who: own(who), seconds: number(seconds)? },
             ["pace", who, "walk"] => Test::Pace { who: own(who), pace: Pace::Walk },
             ["pace", who, "trot"] => Test::Pace { who: own(who), pace: Pace::Trot },

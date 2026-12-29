@@ -1,0 +1,178 @@
+{
+ "version": 1,
+ "title": "The start of Quest 1",
+ "about": "Two old people and a board game. The boy can only look, until he says the wrong thing.",
+ "state": {
+  "place": "village",
+  "day": 1,
+  "time_of_day": "afternoon",
+  "seed": 1612,
+  "tick": 8512,
+  "cast": {
+   "efiong": {
+    "at": [
+     142.536583016456,
+     151.84079981355853,
+     0.0
+    ],
+    "facing": [
+     0.9457489460081284,
+     0.32489833967645054,
+     0.0
+    ],
+    "look": null,
+    "going": null,
+    "still_ticks": 1210,
+    "carrying": [],
+    "order": {
+     "route": [],
+     "pace": "walk",
+     "doing": "carrying nets up the spring path",
+     "why": "Wet nets want sun, and the clearing by the spring gets the last of it."
+    },
+    "grazes_at": null
+   },
+   "etebom": {
+    "at": [
+     93.2,
+     125.2,
+     0.0
+    ],
+    "facing": [
+     -0.16439898730535918,
+     -0.9863939238321434,
+     0.0
+    ],
+    "look": "board",
+    "going": null,
+    "still_ticks": 8512,
+    "carrying": [],
+    "order": null,
+    "grazes_at": null
+   },
+   "goat": {
+    "at": [
+     145.53466703621115,
+     161.43177857845748,
+     0.0
+    ],
+    "facing": [
+     0.4190581774617287,
+     0.90795938450046,
+     0.0
+    ],
+    "look": null,
+    "going": {
+     "heading": "145.82,162.05",
+     "pace": "walk"
+    },
+    "still_ticks": 0,
+    "carrying": [],
+    "order": null,
+    "grazes_at": "far_bank"
+   },
+   "hero": {
+    "at": [
+     92.58211618280599,
+     126.45694552282012,
+     0.0
+    ],
+    "facing": [
+     0.16767468922773437,
+     -0.9858423801969475,
+     0.0
+    ],
+    "look": null,
+    "going": null,
+    "still_ticks": 390,
+    "carrying": [
+     {
+      "item": "shy_leaf",
+      "plant": {
+       "leaves": [
+        "open"
+       ],
+       "still_ticks": 390,
+       "startled": {}
+      }
+     }
+    ],
+    "order": null,
+    "grazes_at": null
+   },
+   "mum": {
+    "at": [
+     60.0,
+     126.0,
+     0.0
+    ],
+    "facing": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "look": "home",
+    "going": null,
+    "still_ticks": 8512,
+    "carrying": [],
+    "order": null,
+    "grazes_at": null
+   },
+   "nkoyo": {
+    "at": [
+     93.2,
+     122.8,
+     0.0
+    ],
+    "facing": [
+     -0.16439898730535918,
+     0.9863939238321434,
+     0.0
+    ],
+    "look": "board",
+    "going": null,
+    "still_ticks": 8512,
+    "carrying": [],
+    "order": null,
+    "grazes_at": null
+   }
+  },
+  "plants": {
+   "leaf_patch": {
+    "leaves": [
+     "taken",
+     "open",
+     "open",
+     "open",
+     "open",
+     "open"
+    ],
+    "still_ticks": 2983,
+    "startled": {
+     "goat": 1
+    }
+   }
+  },
+  "quests": {
+   "q1": "carry"
+  },
+  "flags": [],
+  "scenes_done": [
+   "q1_efiong_passes",
+   "q1_goat_comes_through",
+   "q1_lifted",
+   "q1_only_me",
+   "q1_the_goat_did_it",
+   "q1_the_step"
+  ],
+  "scene": {
+   "scene": "q1_back_at_the_step",
+   "at": "q1_show_the_leaf",
+   "ticks_left": 60
+  }
+ },
+ "history": {
+  "actions": [],
+  "events": []
+ }
+}

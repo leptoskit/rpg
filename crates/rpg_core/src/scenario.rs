@@ -246,13 +246,18 @@ impl State {
                 check(who, content.check_item(&carried.item));
             }
 
+            check(who, person.order.as_ref().map_or(Ok(()), |order| content.check_order(order)));
+            check(who, person.sits_on.as_ref().map_or(Ok(()), |seat| content.check_findable(seat)));
+
             let route = person.order.iter().flat_map(|order| &order.route);
 
             for spot in route.chain(&person.grazes_at) {
                 check(who, content.check_spot(spot));
             }
 
-            if let Some(wall) = place.obstacles.iter().find(|obstacle| obstacle.shape.contains(person.at)) {
+            let is_in = |obstacle: &&crate::Obstacle| person.at.z <= 0.0 && obstacle.shape.contains(person.at);
+
+            if let Some(wall) = place.obstacles.iter().find(is_in) {
                 check(who, Err(format!("is standing inside {}", wall.name)));
             }
         }
@@ -266,8 +271,17 @@ impl State {
             }
         }
 
+        for (id, thing) in &self.things {
+            check(id, content.check_findable(id));
+            check(id, thing.is.as_ref().map_or(Ok(()), |how| content.check_how(id, how)));
+        }
+
         for (quest, step) in &self.quests {
             check(quest, content.check_step(quest, step));
+        }
+
+        if let Some(pressing) = self.pressing.as_ref().filter(|pressing| content.verb(&pressing.verb).is_none()) {
+            check("pressing", Err(format!("there is no verb called \"{}\"", pressing.verb)));
         }
 
         check_all(&self.flags, |flag| content.check_flag(flag), &mut check);

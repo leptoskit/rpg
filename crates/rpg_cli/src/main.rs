@@ -138,19 +138,20 @@ enum Command {
         /// The game, or a scenario's name.
         file: String,
     },
-    /// Let the automatic player finish Quest 1.
+    /// Let the automatic player finish the story so far.
     Autoplay {
         /// The scenario or saved game to finish.
         #[arg(default_value = "quest1-start")]
         scenario: String,
-        /// The pit to call out in the first scene.
-        #[arg(long, default_value = "pit_big")]
-        pit: String,
-        /// Run at the leaves, run home, and wait for the leaf to open again.
+        /// An option to pick when it is offered. Say it again for other
+        /// choices. Without one, it picks the first.
+        #[arg(long, value_name = "OPTION")]
+        pick: Vec<String>,
+        /// Run everywhere, let go of the button too soon, and notice nothing.
         #[arg(long)]
         hasty: bool,
-        /// Play every branch, both ways, and name any line nobody ever says.
-        #[arg(long, conflicts_with_all = ["pit", "hasty", "out"])]
+        /// Pick every option there is, both ways, and name any line nobody ever says.
+        #[arg(long, conflicts_with_all = ["pick", "hasty", "out"])]
         all: bool,
         /// Keep the result as a saved game.
         #[arg(long, value_name = "FILE")]

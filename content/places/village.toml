@@ -174,9 +174,100 @@ name = "Etebom's own step"
 at = [125, 121]
 
 [[spot]]
+# Mum paints here, an arm's length from the wall.
 id = "west_wall"
 name = "the west wall of Home"
-at = [60, 126]
+at = [61.2, 126.1]
+
+[[spot]]
+id = "wall_beside_mum"
+name = "the wall beside Mum"
+at = [61.3, 127.0]
+radius = 0.35
+
+[[spot]]
+id = "under_the_paint"
+name = "the foot of the painted wall"
+at = [61.5, 124.4]
+
+[[spot]]
+id = "wall_beside_him"
+name = "the wall beside the two of them"
+at = [61.3, 127.9]
+radius = 0.2
+
+[[spot]]
+id = "home_south_east"
+name = "the south-east corner of Home"
+at = [80.5, 117.5]
+
+[[spot]]
+id = "home_south_west"
+name = "the south-west corner of Home"
+at = [59.5, 117.5]
+
+[[spot]]
+id = "home_west"
+name = "the ground in front of the painted wall"
+at = [58.8, 123.5]
+
+[[spot]]
+id = "behind_home"
+name = "the yard behind Home"
+at = [75, 133.5]
+
+# The ridge of the roof goes all the way round the court, two metres in from the walls.
+
+[[spot]]
+id = "roof_back"
+name = "the far end of the roof"
+at = [75, 130, 5.8]
+
+[[spot]]
+id = "roof_corner"
+name = "the corner of the roof"
+at = [64, 130, 5.8]
+radius = 0.2
+
+[[spot]]
+id = "roof_edge"
+name = "the roof above the painted wall"
+at = [64, 126.6, 5.8]
+radius = 0.15
+
+[[spot]]
+id = "under_the_roof"
+name = "the ground below the goat"
+at = [60.6, 128.9]
+
+[[spot]]
+id = "path_home"
+name = "the path from the Landing"
+at = [45.6, 97.7]
+
+[[spot]]
+id = "nearly_home"
+name = "the last of the path home"
+at = [54, 115]
+
+# The Landing. These are where docs/places.md and art/blender/landing.py put them.
+
+[[spot]]
+id = "by_the_net"
+name = "the ground by the net"
+at = [33.7, 91.6]
+radius = 0.3
+
+[[spot]]
+id = "dad_seat"
+name = "Dad's end of the log"
+at = [31.2, 85.25]
+radius = 0.2
+
+[[spot]]
+id = "efiong_canoe"
+name = "the bow of Efiong's canoe"
+at = [29.2, 96.2]
 
 # --- Paths join spots. The map draws them, and the automatic player follows them. ---
 
@@ -185,10 +276,23 @@ id = "shed_to_spring"
 spots = ["by_the_board", "shed_corner", "shed_turn", "path_bend", "spring_edge"]
 
 [[path]]
+id = "shed_to_home"
+spots = ["by_the_board", "home_south_east", "home_south_west", "home_west"]
+
+[[path]]
+id = "home_to_landing"
+spots = ["home_west", "nearly_home", "path_home", "by_the_net"]
+
+[[path]]
 id = "shed_to_etebom"
 spots = ["south_of_shed", "road_to_etebom", "etebom_step"]
 
 # --- Things worth looking at. ---
+#
+# `state` is one word for how a thing is now, if that can change. `range` is how far away it can
+# be seen, 12 m unless it says so. `loose = true` is for a thing that can be moved about.
+# What can be done to a thing is in the [[verb]] entries: here if it is always so, and in a quest's
+# file if it belongs to the quest.
 
 [[thing]]
 id = "board"
@@ -215,14 +319,58 @@ id = "pit_good"
 name = "the one good pit"
 at = [93, 124.15, 0.4]
 
+[[thing]]
+id = "painted_wall"
+name = "the painted wall"
+at = [62, 125.6, 1.2]
+
+[[thing]]
+# dry, wet, pressed while the button is down, printed, and then two_prints for good.
+id = "wall_clay"
+name = "the clay beside Mum's paint"
+at = [62, 127.0, 0.9]
+state = "dry"
+
+[[thing]]
+id = "home_roof"
+name = "the roof"
+at = [64, 127.0, 5.8]
+
+[[thing]]
+# bare, covered when he sees the boy coming, and noticed if the boy looks closer.
+id = "gift"
+name = "the long thing on two forked sticks"
+at = [33.05, 92.75, 0.64]
+state = "bare"
+
+[[thing]]
+id = "log"
+name = "the log, beside Dad"
+at = [31.67, 86.1, 0.41]
+
+[[thing]]
+id = "kingfisher"
+name = "a kingfisher on the fish trap"
+at = [24.3, 81.1, 1.2]
+
+[[thing]]
+id = "the_sea"
+name = "the sea, beyond the mangrove"
+at = [34, 3, 4]
+range = 120
+
+[[thing]]
+id = "south_trees"
+name = "the dark trees to the south"
+at = [78, 27, 5]
+range = 160
+
 # --- Shy leaves. The rules for how they fold are in crates/rpg_core/src/shy.rs. ---
 
 [[patch]]
 id = "leaf_patch"
 name = "the shy leaves"
 gives = "shy_leaf"
-prompt = "Lift one."
-take_when = ["quest q1 fetch"]
 leaves = [
   [147.6, 154.2],
   [148.2, 153.6],
@@ -263,8 +411,9 @@ name = "the Meeting Shed"
 box = [94, 120, 106, 128]
 
 [[obstacle]]
+# Its walls. The roof reaches a little over a metre further, and he can stand under that.
 name = "Home"
-box = [61, 119, 79, 133]
+box = [62, 120, 78, 132]
 
 [[obstacle]]
 name = "Etebom's house"

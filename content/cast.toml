@@ -6,6 +6,7 @@
 # habit       what they are doing when nobody has asked them for anything
 # wants       why. The words come from docs/story/cast.md
 # glyph       the letter that stands for them on `rpg map`
+# when_seen   what they do instead of following, for as long as he looks at them
 # grazes      wanders and chews when it has no orders, about as far as the spot is wide
 
 [hero]
@@ -47,6 +48,23 @@ walk = 1.3
 run = 3.0
 habit = "mixing paint for the west wall"
 wants = "To finish one wall, exactly as she sees it, before the rains take it."
+
+[dad]
+name = "Dad"
+glyph = "D"
+walk = 1.2
+run = 2.6
+habit = "carving something he will not talk about"
+wants = "To give his son a spear and a boat, and never see him need either."
+
+[uyai]
+name = "Uyai"
+glyph = "U"
+walk = 1.1
+run = 2.6
+habit = "sitting against the wall with a painted nose"
+wants = "To go where he goes."
+when_seen = "hiding behind her hands"
 
 [goat]
 name = "the goat"

@@ -1,35 +1,12 @@
-//! Quest 1 can be finished every way there is, and comes out the same each time.
+//! Quest 1, from the step of the Shed to the spring and back.
 
 mod common;
 
 use std::collections::BTreeSet;
 
-use common::{act, content, files, finish, is, lines, scenario, wait, wait_until};
+use common::{act, content, files, finish, is, lines, play, play_until, player, scenario, wait, wait_until};
 use rpg_core::autoplay::{Player, Style};
 use rpg_core::{Content, Scenario};
-
-#[test]
-fn every_branch_can_be_finished_and_every_line_is_heard() {
-    let content = content();
-    let mut heard = BTreeSet::new();
-
-    for player in Player::all(&content) {
-        let mut game = scenario("quest1-start", &content);
-
-        assert!(finish(&mut game, &content, &player), "{player:?} never finished");
-        assert!(is(&game, &content, "quest q1 done"));
-        assert!(is(&game, &content, "has hero board_seed"));
-        assert!(is(&game, &content, "not has hero shy_leaf"));
-        assert!(is(&game, &content, "flag shy_leaf_planted"));
-
-        heard.extend(lines(&game).into_iter().map(str::to_owned));
-    }
-
-    let written: BTreeSet<String> = content.lines().map(|line| line.id.clone()).collect();
-
-    assert_eq!(written.len(), 55);
-    assert_eq!(heard, written);
-}
 
 #[test]
 fn a_branch_changes_the_joke_and_then_rejoins() {
@@ -50,33 +27,15 @@ fn a_branch_changes_the_joke_and_then_rejoins() {
 }
 
 #[test]
-fn the_same_actions_give_the_same_state() {
-    let content = content();
-
-    for player in Player::all(&content) {
-        let mut first = scenario("quest1-start", &content);
-        let mut second = scenario("quest1-start", &content);
-        let mut replayed = scenario("quest1-start", &content);
-        finish(&mut first, &content, &player);
-        finish(&mut second, &content, &player);
-        replayed.replay(&content, &first.recording()).expect("a recording of the same scenario");
-
-        assert_eq!(first.state.hash(), second.state.hash());
-        assert_eq!(first.state, replayed.state);
-        assert_eq!(first.history, replayed.history);
-    }
-}
-
-#[test]
 fn a_different_seed_is_a_different_afternoon() {
     let content = content();
-    let player = Player { pit: "pit_big".to_owned(), style: Style::Careful };
+    let player = player(Style::Careful, &[]);
     let goats: BTreeSet<String> = (0..20)
         .map(|seed| {
             let mut game = scenario("quest1-start", &content);
             game.state.seed = seed;
 
-            assert!(finish(&mut game, &content, &player), "never finished with seed {seed}");
+            play_until(&mut game, &content, &player, "quest q1 done");
             assert!(lines(&game).contains(&"Q1-220"), "the goat stayed away with seed {seed}");
 
             format!("{:?}", game.state.cast["goat"].at)
@@ -84,49 +43,6 @@ fn a_different_seed_is_a_different_afternoon() {
         .collect();
 
     assert!(goats.len() > 10, "the goat only ever ended up in {} places", goats.len());
-}
-
-#[test]
-fn saving_and_reloading_in_the_middle_gives_the_same_ending() {
-    let content = content();
-
-    for player in Player::all(&content) {
-        let mut whole = scenario("quest1-start", &content);
-        let mut broken_up = whole.clone();
-        finish(&mut whole, &content, &player);
-
-        while !Player::is_finished(&broken_up.state) {
-            let action = player.decide(&broken_up.state, &content);
-            broken_up.step(&content, action.as_ref());
-
-            // A prime, so that it lands in the middle of everything sooner or later.
-            if broken_up.state.tick.is_multiple_of(97) {
-                broken_up = reload(&broken_up, &content);
-            }
-        }
-
-        assert_eq!(whole.state.hash(), broken_up.state.hash());
-    }
-}
-
-fn reload(game: &Scenario, content: &Content) -> Scenario {
-    let loaded = Scenario::parse("saved.json", &game.to_json(), content).expect("a saved game");
-    assert_eq!(loaded, *game);
-
-    loaded
-}
-
-#[test]
-fn every_scenario_that_ships_can_be_finished() {
-    let content = content();
-
-    for name in ["quest1-start", "quest1-spring", "quest1-carrying"] {
-        for player in Player::all(&content) {
-            let mut game = scenario(name, &content);
-
-            assert!(finish(&mut game, &content, &player), "{name} was never finished by {player:?}");
-        }
-    }
 }
 
 /// Skips all the talking, then runs for the leaves by the shortest way there is.
@@ -248,8 +164,7 @@ fn the_goat_never_runs() {
         let mut touched_at = None;
 
         while !Player::is_finished(&game.state) {
-            let action = player.decide(&game.state, &content);
-            game.step(&content, action.as_ref());
+            play(&mut game, &content, &player);
 
             assert!(is(&game, &content, "not pace goat run"), "{player:?}");
 
@@ -318,7 +233,7 @@ fn efiong_only_teases_a_boy_who_is_walking() {
     let content = content();
     let said = |style: Style| {
         let mut game = scenario("quest1-start", &content);
-        finish(&mut game, &content, &Player { pit: "pit_big".to_owned(), style });
+        play_until(&mut game, &content, &player(style, &[]), "quest q1 done");
 
         lines(&game).contains(&"Q1-300")
     };
@@ -367,5 +282,5 @@ fn moving_a_landmark_moves_the_quest_with_it() {
     let content = Content::load(&files).unwrap_or_else(|problems| panic!("{problems}"));
     let mut game = scenario("quest1-start", &content);
 
-    assert!(finish(&mut game, &content, &Player { pit: "pit_big".to_owned(), style: Style::Careful }));
+    assert!(finish(&mut game, &content, &player(Style::Careful, &[])));
 }

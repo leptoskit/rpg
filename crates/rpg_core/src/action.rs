@@ -1,5 +1,6 @@
-//! What a player can do. People, tests, the automatic player and recordings
-//! all use these and nothing else.
+//! What comes in from outside: what a player does, and where the engine says
+//! something stopped. People, tests, the automatic player and recordings all
+//! use these and nothing else.
 
 use std::fmt;
 use std::str::FromStr;
@@ -47,7 +48,8 @@ impl fmt::Display for Pace {
 /// Which way to go, or to look.
 ///
 /// Written as one word: a compass word (`north`), a direction (`dir:0.6,0.8`),
-/// a point in metres (`152,158`), or the id of a place, person or thing.
+/// a point in metres (`152,158`), or the id of a place, person or thing. A third
+/// number is height, for looking up.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub enum Heading {
@@ -77,11 +79,13 @@ impl FromStr for Heading {
 
         if let Some(direction) = text.strip_prefix("dir:") {
             let to = point(direction)?;
+            let length = to.agrees(to).sqrt();
 
-            return Vec3::default()
-                .direction_to(to)
-                .map(Self::Direction)
-                .ok_or_else(|| format!("\"{text}\" does not point anywhere"));
+            if length < 1e-9 {
+                return Err(format!("\"{text}\" does not point anywhere"));
+            }
+
+            return Ok(Self::Direction(Vec3::new(to.x / length, to.y / length, to.z / length)));
         }
 
         if text.contains(',') {
@@ -96,28 +100,35 @@ impl FromStr for Heading {
     }
 }
 
-/// Reads `x,y`.
+/// Reads `x,y` or `x,y,z`.
 fn point(text: &str) -> Result<Vec3, String> {
-    let wrong = || format!("\"{text}\" is not two numbers such as 152,158");
-    let (x, y) = text.split_once(',').ok_or_else(wrong)?;
-    let x: f64 = x.trim().parse().map_err(|_| wrong())?;
-    let y: f64 = y.trim().parse().map_err(|_| wrong())?;
+    let numbers: Result<Vec<f64>, _> = text.split(',').map(|number| number.trim().parse()).collect();
 
-    if !x.is_finite() || !y.is_finite() {
-        return Err(wrong());
+    match numbers.as_deref() {
+        Ok([x, y]) if x.is_finite() && y.is_finite() => Ok(Vec3::new(*x, *y, 0.0)),
+        Ok([x, y, z]) if x.is_finite() && y.is_finite() && z.is_finite() => Ok(Vec3::new(*x, *y, *z)),
+        _ => Err(format!("\"{text}\" is not two or three numbers, such as 152,158")),
     }
+}
 
-    Ok(Vec3::new(x, y, 0.0))
+/// Writes them again, without a height of 0.
+fn write_point(f: &mut fmt::Formatter<'_>, at: Vec3) -> fmt::Result {
+    write!(f, "{},{}", at.x, at.y)?;
+
+    if at.z == 0.0 { Ok(()) } else { write!(f, ",{}", at.z) }
 }
 
 impl fmt::Display for Heading {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Toward(id) => f.write_str(id),
-            Self::Point(at) => write!(f, "{},{}", at.x, at.y),
-            Self::Direction(to) => match COMPASS.iter().find(|(_, x, y)| *x == to.x && *y == to.y) {
+            Self::Point(at) => write_point(f, *at),
+            Self::Direction(to) => match COMPASS.iter().find(|(_, x, y)| *x == to.x && *y == to.y && to.z == 0.0) {
                 Some((word, ..)) => f.write_str(word),
-                None => write!(f, "dir:{},{}", to.x, to.y),
+                None => {
+                    f.write_str("dir:")?;
+                    write_point(f, *to)
+                }
             },
         }
     }
@@ -136,7 +147,7 @@ pub struct Going {
 /// One thing the player does.
 ///
 /// Written the way a person would type it: `walk spring`, `run north`, `stop`,
-/// `look at pit_big`, `use`, `next`.
+/// `look at pit_big`, `use`, `choose down`, `next`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub enum Action {
@@ -147,16 +158,44 @@ pub enum Action {
     Stop,
     /// Look at something. It lasts until he next sets off.
     Look(Heading),
-    /// Press the button for the prompt on the screen.
-    Use,
+    /// Tap the button for the prompt on the screen, or for the one with this
+    /// verb when there are several.
+    Use(Option<String>),
+    /// Press it and keep it down.
+    Hold(Option<String>),
+    /// Let it up again.
+    Release,
+    /// Light up another line of a list. `use` then picks it.
+    Choose(Highlight),
+    /// Not the player: the engine says where something it was rolling or
+    /// throwing has stopped. It is an action so that a recording has it.
+    Rest {
+        /// The thing.
+        thing: String,
+        /// Where it is now.
+        at: Vec3,
+    },
     /// Hurry past the line being spoken. While a scene keeps him where he is,
     /// time still passes for everybody else: see [`crate::State::is_hurrying`].
     Next,
 }
 
+/// Which line of a list to light up. A controller and a keyboard step through
+/// it, and a thumb or a number key goes straight to one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Highlight {
+    /// The one above, or the last from the first.
+    Up,
+    /// The one below, or the first from the last.
+    Down,
+    /// This one, from 1.
+    Number(usize),
+}
+
 impl Action {
     /// What can be typed, for help and for error messages.
-    pub const HELP: &str = "walk <where> | run <where> | stop | look <where> | use | next";
+    pub const HELP: &str = "walk <where> | run <where> | stop | look <where> | use [verb] | hold [verb] | release | \
+        choose up|down|<number> | next | rest <thing> <x,y>";
 }
 
 impl FromStr for Action {
@@ -173,8 +212,20 @@ impl FromStr for Action {
             ("run", [to]) => Ok(Self::Go(Going { heading: to.parse()?, pace: Pace::Run })),
             ("look", [to]) => Ok(Self::Look(to.parse()?)),
             ("stop", []) => Ok(Self::Stop),
-            ("use", []) => Ok(Self::Use),
+            ("use", []) => Ok(Self::Use(None)),
+            ("use", [verb]) => Ok(Self::Use(Some((*verb).to_owned()))),
+            ("hold", []) => Ok(Self::Hold(None)),
+            ("hold", [verb]) => Ok(Self::Hold(Some((*verb).to_owned()))),
+            ("release", []) => Ok(Self::Release),
+            ("choose", ["up"]) => Ok(Self::Choose(Highlight::Up)),
+            ("choose", ["down"]) => Ok(Self::Choose(Highlight::Down)),
+            ("choose", [number]) => {
+                let wrong = |_| format!("\"{number}\" is not up, down or the number of an option");
+
+                number.parse().map(|number| Self::Choose(Highlight::Number(number))).map_err(wrong)
+            }
             ("next", []) => Ok(Self::Next),
+            ("rest", [thing, at]) => Ok(Self::Rest { thing: (*thing).to_owned(), at: point(at)? }),
             _ => Err(format!("\"{text}\" is not an action. Try: {}", Self::HELP)),
         }
     }
@@ -186,7 +237,18 @@ impl fmt::Display for Action {
             Self::Go(going) => write!(f, "{} {}", going.pace, going.heading),
             Self::Stop => f.write_str("stop"),
             Self::Look(heading) => write!(f, "look {heading}"),
-            Self::Use => f.write_str("use"),
+            Self::Use(None) => f.write_str("use"),
+            Self::Use(Some(verb)) => write!(f, "use {verb}"),
+            Self::Hold(None) => f.write_str("hold"),
+            Self::Hold(Some(verb)) => write!(f, "hold {verb}"),
+            Self::Release => f.write_str("release"),
+            Self::Choose(Highlight::Up) => f.write_str("choose up"),
+            Self::Choose(Highlight::Down) => f.write_str("choose down"),
+            Self::Choose(Highlight::Number(number)) => write!(f, "choose {number}"),
+            Self::Rest { thing, at } => {
+                write!(f, "rest {thing} ")?;
+                write_point(f, *at)
+            }
             Self::Next => f.write_str("next"),
         }
     }

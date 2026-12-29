@@ -6,6 +6,7 @@ use common::{content, files, read};
 use rpg_core::{Content, Scenario};
 
 const QUEST: &str = "quests/q1_the_shy_leaf.toml";
+const SECOND: &str = "quests/q2_the_goat_on_the_roof.toml";
 const VILLAGE: &str = "places/village.toml";
 
 /// Makes one mistake in the real content, and returns what the loader says.
@@ -70,6 +71,36 @@ fn a_mistake_names_the_file_the_id_and_the_problem() {
             r#"{ give = "board_seed" }"#,
             r#"{ give = "two_seeds" }"#,
             r#"quests/q1_the_shy_leaf.toml: q1_back_at_the_step: nothing in items.toml is called "two_seeds""#,
+        ),
+        (
+            SECOND,
+            r#"["is wall_clay printed"]"#,
+            r#"["is wall_clay painted"]"#,
+            r#"quests/q2_the_goat_on_the_roof.toml: q2_print: "wall_clay" is never "painted""#,
+        ),
+        (
+            SECOND,
+            r#"follow = "hero""#,
+            r#"follow = "heroo""#,
+            r#"quests/q2_the_goat_on_the_roof.toml: q2_the_parcel: nobody in cast.toml is called "heroo""#,
+        ),
+        (
+            SECOND,
+            r#"id = "name_umo", words = "Umo""#,
+            r#"look = ["the_sea"]"#,
+            "quests/q2_the_goat_on_the_roof.toml: q2_fourth_name: the options have to be all things to look at, or all words",
+        ),
+        (
+            SECOND,
+            r#"id = "name_umo", words = "Umo""#,
+            r#"id = "name_udo", words = "Umo""#,
+            "quests/q2_the_goat_on_the_roof.toml: name_udo: this id is used twice",
+        ),
+        (
+            SECOND,
+            r#"says = "Udo?" }"#,
+            r#"says = "Udo?", until = ["free"] }"#,
+            "quests/q2_the_goat_on_the_roof.toml: Q2-730: only a wait has an `until`",
         ),
         (
             VILLAGE,

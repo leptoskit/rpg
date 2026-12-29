@@ -11,7 +11,7 @@ use crate::files::{self, Library};
 use crate::{Command, Out, Span, map, words};
 
 /// How long the automatic player gets, in seconds of the game.
-const PATIENCE: f64 = 900.0;
+const PATIENCE: f64 = 1800.0;
 
 /// What a command found out.
 pub(crate) struct Answer {
@@ -68,10 +68,11 @@ pub(crate) fn run(command: Command, folder: Option<PathBuf>) -> Result<Answer, S
             Ok(Answer::yes(json!({ "hash": hash }), hash))
         }
         Command::Autoplay { scenario, all: true, .. } => autoplay_all(content, &library.read(&scenario)?),
-        Command::Autoplay { scenario, pit, hasty, out, .. } => {
+        Command::Autoplay { scenario, pick, hasty, out, .. } => {
             let style = if hasty { Style::Hasty } else { Style::Careful };
+            let player = Player { picks: pick.into_iter().collect(), style };
 
-            autoplay(content, library.read(&scenario)?, &Player { pit, style }, out.as_deref())
+            autoplay(content, library.read(&scenario)?, &player, out.as_deref())
         }
         Command::Bench => bench(content, &library.read("quest1-start")?),
     }
@@ -276,7 +277,7 @@ fn assert(content: &Content, scenario: &Scenario, conditions: &[Condition]) -> R
     Ok(Answer { yes, json: json!({ "ok": yes, "conditions": json }), text: text.join("\n") })
 }
 
-/// Plays until the quest is finished. Returns whether it was.
+/// Plays until the story is finished. Returns whether it was.
 fn play(content: &Content, scenario: &mut Scenario, player: &Player) -> bool {
     let last = scenario.state.tick + u64::from(ticks(PATIENCE));
 
@@ -289,8 +290,10 @@ fn play(content: &Content, scenario: &mut Scenario, player: &Player) -> bool {
 }
 
 fn autoplay(content: &Content, mut scenario: Scenario, player: &Player, out: Option<&Path>) -> Result<Answer, String> {
-    if !content.options(rpg_core::autoplay::FIRST_CHOICE).contains(&player.pit.as_str()) {
-        return Err(format!("\"{}\" is not a pit he could call out", player.pit));
+    let options: Vec<&str> = content.choices().into_iter().flat_map(|(_, options)| options).collect();
+
+    if let Some(unknown) = player.picks.iter().find(|pick| !options.contains(&pick.as_str())) {
+        return Err(format!("\"{unknown}\" is not an option anywhere. There are: {}", options.join(", ")));
     }
 
     let before = scenario.history.events.len();
@@ -328,18 +331,19 @@ fn autoplay_all(content: &Content, start: &Scenario) -> Result<Answer, String> {
         let hash = scenario.state.hash();
         let style = if player.style == Style::Hasty { "hasty" } else { "careful" };
         let said: Vec<&str> = scenario.history.events.iter().filter_map(line_said).collect();
+        let picks: Vec<&str> = player.picks.iter().map(String::as_str).collect();
 
         unsaid.retain(|line| !said.contains(line));
         yes &= finished;
         text.push(format!(
-            "{:<12} {:<9} {style:<8} {:>6.1} s  {:>3} lines  {hash}",
+            "{:<12} {style:<8} {:>6.1} s  {:>3} lines  {hash}  {}",
             if finished { "finished" } else { "NOT finished" },
-            player.pit,
             seconds(scenario.state.tick),
             said.len(),
+            picks.join(" "),
         ));
         runs.push(json!({
-            "pit": player.pit,
+            "picks": picks,
             "style": style,
             "finished": finished,
             "tick": scenario.state.tick,
@@ -363,7 +367,7 @@ fn line_said(happened: &Happened) -> Option<&str> {
     }
 }
 
-/// Plays the whole quest over and over for two seconds.
+/// Plays the whole story over and over for two seconds.
 fn bench(content: &Content, start: &Scenario) -> Result<Answer, String> {
     let players = Player::all(content);
     let began = Instant::now();
