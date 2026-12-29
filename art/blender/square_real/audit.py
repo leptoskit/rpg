@@ -74,8 +74,9 @@ def check_nodes(document, nodes, meshes):
         "seat_etebom": (-5.87, 0.30, 0.88),
         "seat_nkoyo": (-4.63, 0.30, 0.84),
         "step_top": (-5.9, 0.30, 1.9),
-        "drum": (-1.75, 0.30, -0.72),
-        "drum_strike": (-1.75, 1.42, -0.72),
+        "drum": (-1.75, 0.30, -0.06),
+        "drum_strike": (-1.75, 1.42, -0.06),
+        "pot_2": (-3.49, 0.30, -1.76),
         "silk_cotton": (0, 0, 24),
     }
     for name, pivot in anchors.items():

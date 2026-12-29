@@ -13,7 +13,8 @@ from place.materials import WOOD, material
 from place.palm import basket, wrap
 from plan import FLOOR, UP, ground
 
-DRUM_TURN = 27
+# Clear the north bench with the high end of the turned log.
+DRUM = (shed.DRUM[0], 0.06, shed.DRUM[2] + 27)
 
 
 def stand(xy):
@@ -170,8 +171,7 @@ def drum(wood, level):
         b.c.append([0.71, 0.66, 0.61])
         b.f.extend((i + 1, i, hub) for i in range(first, hub - 1))
         b.tube([[sign * 1.21, y, 0.102] for y in [-0.47, 0.47]], 0.135, [0.73, 0.52, 0.32], 8, scale=0.48)
-    x, y, turn = shed.DRUM
-    turn += DRUM_TURN
+    x, y, turn = DRUM
     place(b.make("drum", wood), (x, y, FLOOR), turn)
     b = Batch()
     b.tube(
@@ -217,7 +217,8 @@ def build(out, level):
         anchor = FLOOR
         if name == "drum_strike":
             anchor += z - shed.FLOOR
-            angle += DRUM_TURN
+            x, y, turn = DRUM
+            angle += turn - shed.DRUM[2]
         node = place(link(name, None), (x, y, anchor), angle + 90 * person)
         if seat:
             node["seat_height_m"] = z - shed.STEP
@@ -255,7 +256,7 @@ def build(out, level):
         place(obj, point + 0.022 * UP)
         obj.rotation_euler = (0.48, 1.34, angle)
     pot = material("fired clay", rough=0.62)
-    for i, at in enumerate([(-3.76, 2.07, FLOOR), (-3.15, 2.19, FLOOR), (1.07, -2.82, FLOOR)]):
+    for i, at in enumerate([(-3.76, 2.07, FLOOR), (-3.49, 1.76, FLOOR), (1.07, -2.82, FLOOR)]):
         b = Batch()
         b.tube(
             [UP * z for z in [0, 0.015, 0.13, 0.26, 0.32, 0.36, 0.376, 0.38, 0.36, 0.32, 0.26, 0.13, 0.04]],

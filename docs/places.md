@@ -71,7 +71,7 @@ Use [the Square build](../art/readme.md#the-square). Put its origin at the Shed,
 | `seed_01` to `seed_48` | Pick up one seed | Each turns about its centre and starts inside its pit or store. Number 12 is `the_seed`, the banded sea bean in pit 2. |
 | `stool_etebom`, `stool_nkoyo` | Sit, drag or tip | At the feet on the platform. The `seat_etebom` and `seat_nkoyo` anchors are at 0.30 m. Their seats rise 0.27 and 0.31 m above that. |
 | `stool_guest`, `stool_low` | Lift or sit | At the feet on the north side of the game. |
-| `drum`, `drum_beater` | Strike the lip or carry the beater | The log and its rests turn together at (−1.75, 0.30, −0.72). The log points 38° north of east. Aim at `drum_strike`. The loose beater lies by the west rest and turns in the hand. |
+| `drum`, `drum_beater` | Strike the lip or carry the beater | The log and its rests turn together at (−1.75, 0.30, −0.06). The log points 38° north of east. Aim at `drum_strike`. The loose beater lies by the west rest and turns in the hand. |
 | `basket_1` to `basket_4` | Carry, fill or tip | Centre of each woven base. The fourth rides on the head of the walker. |
 | `broom` | Sweep a fan through the dust | Lower grip. Move the ends of the ribs along the ground. |
 | `pot_1` to `pot_3` | Lift or roll | Base of each pot. |
