@@ -168,18 +168,49 @@ NAME = "dad"
 AGE = 35
 HAIR = "tight_coils"
 BEARD = True
-# Trace of the line above the jaw in the turnaround. Each pair gives the
-# distance from the centre and the height above the lower lip in millimetres.
-BEARD_EDGE = [
-    (0, -15),
-    (18, -14),
-    (25, -11),
-    (35, -7),
-    (43, -1),
-    (52, 7),
-    (58, 16),
-    (66, 26),
-]
+# Broad comparison regions in original crop pixels, including the clear skin
+# on both cheeks, mouth and entire chin. Independent of the rendered groom.
+BEARD_REGIONS = {
+    "front": [
+        (54, 288),
+        (115, 309),
+        (163, 356),
+        (257, 356),
+        (301, 309),
+        (363, 288),
+        (345, 440),
+        (308, 507),
+        (244, 546),
+        (164, 546),
+        (100, 510),
+        (65, 444),
+    ],
+    "three": [
+        (103, 269),
+        (152, 267),
+        (254, 340),
+        (308, 350),
+        (400, 329),
+        (405, 447),
+        (352, 519),
+        (278, 544),
+        (171, 513),
+        (114, 458),
+        (96, 388),
+    ],
+    "side": [
+        (204, 230),
+        (253, 239),
+        (318, 349),
+        (444, 367),
+        (454, 492),
+        (413, 532),
+        (315, 519),
+        (234, 483),
+        (191, 394),
+        (182, 346),
+    ],
+}
 BODY = [-1.9, -1.9, 0.2, -0.3]
 BLINK = 0.047
 TURNAROUND = "target_05-dad-turnaround.png"
@@ -279,6 +310,42 @@ def contour(mm):
     # one piece to preserve its radius and the depth of its iris.
     for start, side in [(21451, 1), (23021, -1)]:
         mm[start : start + 770] += [side * 0.82, -0.88, 0]
+
+
+def shape_beard(x, y, z, measured):
+    """Dress the measured growth on Dad's jaw in eye-relative metres."""
+    from sculpt import smooth
+
+    # The sideburn crosses the narrow strip where the ear hides the
+    # cheek in two views. Carry the growth through, clear of the tragus.
+    bridge = np.exp(-(((y - 0.051) / 0.007) ** 2)) * smooth(0.052, 0.061, abs(x))
+    bridge *= smooth(0.006, -0.007, z) * smooth(-0.064, -0.041, z)
+    measured = np.maximum(measured, 0.126 * bridge)
+    measured *= smooth(0.066, 0.057, y) * smooth(0.072, 0.066, abs(x))
+    measured *= 1 - smooth(0.018, 0.041, x) * smooth(0.033, 0.016, y) * smooth(
+        -0.043, -0.008, z
+    )
+    measured *= 1 - 0.67 * smooth(-0.020, 0.002, z)
+    # The crown of the chin shades its underside in every reference.
+    # Round the return under the hinge, keeping a full tip in profile.
+    tip = smooth(0.051, 0.029, abs(x)) * smooth(0.038, 0.015, y)
+    measured *= 1 - 0.63 * smooth(-0.065, -0.087, z) * (1 - tip)
+    measured += (1 - measured) * tip * smooth(-0.080, -0.094, z)
+    measured *= smooth(-0.111, -0.098, z - np.maximum(y, 0) * 0.43)
+    # Compensate for the outward reach of coils above the upper lip
+    # and the more oblique rays along the far side of the jaw.
+    measured *= 1 - 0.55 * smooth(0.020, 0.033, x) * smooth(-0.017, 0.018, y)
+    measured *= 1 - 0.35 * smooth(-0.066, -0.036, z) * smooth(
+        0.009, -0.009, y
+    ) * smooth(0.001, 0.022, x)
+    below = smooth(0.026, 0.014, abs(x)) * smooth(0.009, 0.003, abs(z + 0.077))
+    corners = (
+        smooth(-0.080, -0.063, z)
+        * smooth(-0.041, -0.054, z)
+        * smooth(0.044, 0.031, abs(x))
+    )
+    measured *= 1 - 0.57 * below - 0.21 * corners
+    return measured
 
 
 def complexion(g, v, L, colour, height, roughness):

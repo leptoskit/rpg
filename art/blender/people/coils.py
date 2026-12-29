@@ -87,7 +87,11 @@ def undercoat(skin_object, landmarks, beard=False, *, growth=None):
     # A faint shadow below the separate hairs, tapering out at the tail.
     brow = np.minimum(seg(S[0], landmarks[17:22]), seg(S[0], landmarks[22:27]))
     shadow = smooth(0.009, 0.002, brow) * smooth(0.051, 0.026, abs(S[0][:, 0]))
-    roots = np.maximum.reduce((smooth(0.0, 0.83, crown), face * 0.67, shadow * 0.18))
+    roots = np.maximum.reduce(
+        (smooth(0.0, 0.83, crown), face**0.74 * 0.57, shadow * 0.25)
+    )
+    if beard:
+        data.attributes["beard"].data.foreach_set("value", face.astype("f"))
     data.attributes.new("roots", "FLOAT", "POINT").data.foreach_set(
         "value", roots.astype("f")
     )
@@ -161,7 +165,7 @@ def atlas(folder, rng):
     rgb = tone[:, :, None] * [0.219, 0.210, 0.223]
     rgb[:768] *= (0.74 + 0.48 * shape)[:, :, None]
     # One opaque texel region for the actual tapered brow and eyelash ribbons.
-    rgb[960:, 960:] = (0.13, 0.094, 0.082)
+    rgb[960:, 960:] = (0.064, 0.047, 0.037)
     alpha[960:, 960:] = 1
     relief = alpha.copy()
     relief[:768] += 3.4 * shape
@@ -201,10 +205,10 @@ def material(images, name, threshold):
     return m
 
 
-def patch(S, weights, count):
+def patch(S, weights, count, cutoff):
     """Simplify a connected patch once and reuse the connectivity at every height."""
     p, n, t, _ = S
-    f = t[(weights[t].mean(1) > 0.30) & (weights[t].min(1) > 0.01)]
+    f = t[(weights[t].mean(1) > cutoff) & (weights[t].min(1) > 0.01)]
     ids, triangles = np.unique(f.ravel(), return_inverse=True)
     if len(f) == 0:
         raise ValueError("The groom has no surface under its roots")
@@ -225,13 +229,15 @@ def patch(S, weights, count):
     return xyz, norm(n[near]), faces, near
 
 
-def groom(S, L, beard=False, *, density=None, length=None, edge=None, beard_edge=None):
+def groom(
+    S, L, beard=False, *, density=None, length=None, edge=None, beard_density=None
+):
     """Evaluate a hairline and optional beard once for both the skin and geometry.
 
     S is strands.surface(o). Density is a 0–1 multiplier per source point.
     Lengths are in metres. The edge function gives signed metres inside
-    the hairline. Beard controls are (half width, height above lower lip)
-    pairs in millimetres along the visible cheek boundary.
+    the hairline. An optional field of measured beard coverage replaces
+    the generic jaw mask and drives the length of each whisker.
     """
     p, _, _, attr = S
     crown = attr["scalp"].copy()
@@ -245,62 +251,40 @@ def groom(S, L, beard=False, *, density=None, length=None, edge=None, beard_edge
     if edge is not None:
         crown = smooth(-0.004, 0.005, edge(p, L))
     ear = (
-        smooth(0.048, 0.062, y)
-        * smooth(0.135, 0.101, y)
-        * smooth(0.022, 0.009, z)
+        smooth(0.055, 0.061, y)
+        * smooth(0.113, 0.100, y)
+        * smooth(0.019, 0.010, z)
         * smooth(-0.063, -0.040, z)
     )
-    crown *= 1 - ear * smooth(0.052, 0.061, abs(x))
-    lip = np.vstack([L[48:60], L[48]])
-    from skin import inside, seg
-
-    face = attr["beard"].copy() if beard else np.zeros(len(p))
-    # The root under a whisker must stay outside the moving lip border.
-    q = p[:, [0, 2]]
-    near = p[:, 1] < L[48, 1] + 0.014
-    edge = lip[:, [0, 2]]
-    face[near] *= smooth(0.0017, 0.0046, seg(q[near], edge)) * (~inside(q[near], edge))
+    behind = (
+        smooth(0.076, 0.086, y) * smooth(0.137, 0.116, y) * smooth(-0.052, -0.019, z)
+    )
+    behind *= smooth(0.044, 0.060, abs(x)) * smooth(0.030, 0.018, z)
+    if edge is None:
+        crown = np.maximum(crown, behind)
+    crown *= 1 - ear * smooth(0.047, 0.054, abs(x))
+    face = np.zeros(len(p))
     if beard:
-        # Paint the moustache above the moving upper lip, leaving the
-        # philtrum thinner than the wings. No roots on nostrils or ears.
-        h = p[:, 2] - np.interp(p[:, 0], L[48:55, 0], L[48:55, 2])
-        moustache = (
-            smooth(0.0013, 0.0045, h)
-            * smooth(0.014, 0.008, h)
-            * smooth(0.033, 0.023, abs(p[:, 0]))
-        )
-        moustache *= smooth(0.003, -0.001, p[:, 2] - L[33, 2])
-        face = np.maximum(face, moustache * near)
-        centre = smooth(0.011, 0.002, abs(x)) * smooth(-0.002, 0.004, h)
-        face *= 1 - 0.43 * centre
+        if beard_density is None:
+            face = attr["beard"].copy()
+        else:
+            face = np.array(beard_density, dtype=float, copy=True)
         face *= 1 - attr["lip"]
-        face *= smooth(0.078, 0.061, abs(p[:, 0]))
-        # Thin across the upper cheeks. Keep the chin and under-jaw dense.
-        cheek = smooth(0.022, 0.046, abs(p[:, 0])) * smooth(
-            -0.030, -0.004, p[:, 2] - L[48, 2]
-        )
-        face *= 1 - 0.56 * cheek
-        if beard_edge is not None:
-            width, high = np.array(beard_edge).T / 1000
-            distance = L[57, 2] + np.interp(abs(x), width, high) - p[:, 2]
-            # The line governs the beard only. Protect the moustache above it.
-            keep = smooth(-0.005, 0.008, distance + 0.0018 * np.sin(x * 420 + y * 290))
-            face *= np.maximum(
-                keep, smooth(0.041, 0.025, abs(x)) * smooth(-0.001, 0.003, h)
-            )
-        face *= smooth(0.075, 0.044, y)
-        face *= 1 - 0.93 * smooth(0.030, 0.017, abs(x)) * smooth(
-            0.019, 0.009, L[57, 2] - p[:, 2]
-        ) * smooth(-0.005, 0.005, L[51, 2] - p[:, 2])
-        patch = smooth(0.011, 0.003, abs(p[:, 0])) * smooth(
-            0.009, 0.003, abs(p[:, 2] - L[57, 2] + 0.006)
-        )
-        face = np.maximum(face, 0.86 * patch * near * (1 - attr["lip"]))
-    face *= 1 - smooth(0.003, 0.011, p[:, 2] - L[33, 2])
+        face *= 1 - ear * smooth(0.053, 0.064, abs(x))
+    # Lay the first centimetre of scalp curls against the forehead.
+    outside = p[(crown < 0.08) & (p[:, 2] > L[8, 2])]
+    border = KDTree(len(outside))
+    for i, v in enumerate(outside):
+        border.insert(v, i)
+    border.balance()
+    distance = np.zeros(len(p))
+    distance[crown > 0] = [border.find(v)[2] for v in p[crown > 0]]
+    scalp_length = 0.0024 + (0.0046 + 0.0076 * smooth(0.006, 0.079, z)) * smooth(
+        0.010, 0.019, distance
+    )
+    chin = smooth(0.0, -0.030, p[:, 2] - L[48, 2])
     lengths = np.where(
-        crown > 0,
-        0.007 + 0.0076 * smooth(0.006, 0.079, z),
-        0.0031 + 0.006 * smooth(0.005, -0.038, p[:, 2] - L[48, 2]),
+        crown > face, scalp_length, 0.0021 + (0.0025 + 0.0034 * chin) * face
     )
     if length is not None:
         lengths = np.asarray(length)
@@ -365,7 +349,7 @@ def build(
 
     for chin, mask in enumerate([crown, facial] if beard else [crown]):
         budget = (1680, 980) if close else ((760, 455), (520, 280), (352, 180))[level]
-        p, n, f, near = patch(S, mask, budget[chin])
+        p, n, f, near = patch(S, mask, budget[chin], 0.075 if chin else 0.30)
         w = mask[near]
         # Keep the smooth scalp or jaw normal through the entire coat.
         # Filter the normal across neighbouring faces, never the positions.
@@ -374,7 +358,11 @@ def build(
             np.add.at(avg, triangle, n[f].mean(1))
         n = norm(n + 1.5 * norm(avg))
         x, y, z = (p - landmarks[36:48].mean(0)).T
-        height = lengths[near] * rng.uniform(0.71, 0.98, len(p)) * smooth(0.08, 0.82, w)
+        height = (
+            lengths[near]
+            * rng.uniform(0.71, 0.98, len(p))
+            * (1 if chin else smooth(0.08, 0.82, w))
+        )
         direction = norm(
             n
             + rng.normal(0, 0.077, n.shape)
@@ -400,24 +388,9 @@ def build(
             0.34 + 0.66 * smooth(0.001, 0.012 if chin else 0.015, distance)
         )
         if chin:
-            cheek = smooth(0.024, 0.044, abs(x)) * smooth(
-                -0.02, 0.002, p[:, 2] - landmarks[48, 2]
-            )
-            density *= 1 - 0.56 * cheek
-            density = np.maximum(
-                density,
-                0.86
-                * w
-                * smooth(0.03, 0.016, abs(x))
-                * smooth(0.013, 0.004, abs(p[:, 2] - landmarks[51, 2])),
-            )
-            beard_height = p[:, 2] - landmarks[48, 2]
-            centre = smooth(0.036, 0.023, abs(x))
-            dense = centre * smooth(-0.006, 0.001, beard_height)
-            density = np.maximum(density, 0.88 * dense * smooth(0.03, 0.59, w))
-            density = np.maximum(
-                density, 0.97 * w**0.37 * smooth(-0.017, -0.032, beard_height)
-            )
+            # The sparse zone is carried by individual small loops. Only
+            # turn on full layers where the reference hides most of the skin.
+            density = 0.91 * smooth(0.29, 0.94, w) ** 0.92
         density *= 0.93 + 0.07 * np.cos(611 * x + 309 * y - 87 * z)
         for depth in depths:
             layer = p + direction * (0.00056 + depth * height)[:, None]
@@ -464,18 +437,20 @@ def build(
             if not chin:
                 weight += mask * smooth(0.30, 0.82, S[1][:, 2]) * 0.23
             if chin:
-                weight += mask * smooth(-0.3, -0.76, S[1][:, 2]) * 0.85
+                weight = 0.42 + 1.43 * smooth(0.01, 0.18, mask) * smooth(
+                    0.79, 0.21, mask
+                )
                 weight += (
                     mask
                     * smooth(0.036, 0.019, abs(S[0][:, 0]))
                     * smooth(0, 0.005, S[0][:, 2] - landmarks[48, 2])
-                    * 4.8
+                    * 0.81
                 )
             # Sample a root and its growth length with identical barycentrics.
             # Require all three vertices to belong to the patch so no curl
             # bridges the ear, the corner of the mouth or the bare forehead.
             t = S[2]
-            t = t[mask[t].min(1) > (0.08 if chin else 0.20)]
+            t = t[mask[t].min(1) > (0.009 if chin else 0.20)]
             if not len(t):
                 raise ValueError("No triangles inside the hairline")
             p, n, reach = scatter(
@@ -483,10 +458,14 @@ def build(
                 (S[0], S[1], t, S[3]),
                 weight * mask,
                 amount,
-                field=lengths * smooth(0.08, 0.86, mask),
+                field=lengths if chin else lengths * smooth(0.08, 0.86, mask),
             )
             h = rng.uniform(0.0031, 0.0047, amount) * (0.75 if chin else 1)
             rise = reach * rng.uniform(0.51, 0.90, amount) + 0.34 * h
+            if not chin:
+                rise = np.minimum(rise, reach + 0.0005)
+            else:
+                rise *= 0.85 + 0.15 * smooth(0.003, 0.006, reach)
             growth_axis = norm(
                 n
                 + [0, 0.13 if not chin else 0, -0.69 if chin else -0.1]
@@ -506,7 +485,7 @@ def build(
                 "hair_brows",
                 905 if close else (380, 120)[level],
                 4 if close else 2,
-                0.00024 if close else 0.00039,
+                0.00032 if close else 0.00045,
             ),
             (
                 "hair_lashes",

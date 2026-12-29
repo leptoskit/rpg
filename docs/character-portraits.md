@@ -288,8 +288,11 @@ To customise the cut, pass the same growth fields to both operations.
 
 ```python
 surface = strands.surface(o)
-growth = coils.groom(surface, L, beard=profile.BEARD,
-                     beard_edge=getattr(profile, "BEARD_EDGE", None))
+coverage = None
+if profile.BEARD:
+    coverage = beard.project(o.data, surface[0], L, out / "projection", target,
+                             shape=getattr(profile, "shape_beard", None))
+growth = coils.groom(surface, L, beard=profile.BEARD, beard_density=coverage)
 coils.undercoat(o, L, beard=profile.BEARD, growth=growth)
 # Bake the skin and grow the brow and lash curves on the same mesh.
 hair = coils.build(o, L, out, level, beard=profile.BEARD, growth=growth)
@@ -299,9 +302,18 @@ hair = coils.build(o, L, out, level, beard=profile.BEARD, growth=growth)
 `density` multiplies coverage from zero to one. `length` sets the length
 in metres. Supply `edge(points, landmarks)` to draw a different hairline.
 Return signed distances in metres, positive where the hair grows.
-For a beard, trace the top edge from the centre outwards as pairs of
-millimetres of half-width and height above the lower lip. Dad's
-`BEARD_EDGE` is one example.
+For a beard, use the registration files from the skin projection.
+Pass the turnaround PNG as `target`. The fraction of dark pixels in
+7 × 7 windows (about 3 mm on Dad) sets beard coverage and lengths
+from 2 to 8 mm. The rays facing each cheek carry the most weight.
+The opposite cheek supplies points that no camera sees well.
+
+Compare the visible result with `beard.compare(profile, out, target, label)`
+in Blender. It reads `cycles_<label>_{front,three,side}.png` at the
+turnaround framing. The same windows and colour test apply to both
+pictures. Each point inside `BEARD_REGIONS` counts once, including
+bare patches. Aim for a mean absolute difference under 10 percentage
+points in each view.
 
 When the face fills the frame, pass `close=True` at level zero. This
 keeps more of the smooth root surface, adds small rings at different
