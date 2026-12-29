@@ -28,6 +28,10 @@ CORNEA_IOR = 1.376
 TEAR_ROUGHNESS = 0.04
 
 
+def triangle_limit(profile, level):
+    return BUDGETS[level] if level else getattr(profile, "L0_BUDGET", BUDGETS[0])
+
+
 def triangles(o):
     return sum(len(p.vertices) - 2 for p in o.data.polygons)
 
@@ -652,7 +656,9 @@ def inspect(path, *, expected_clips, profile=None):
         sizes[image["name"]] = struct.unpack_from(">II", raw, start + 16)
     assert all(max(dims) <= 2048 for dims in sizes.values())
     groom = next(m for m in doc["meshes"] if m["name"] == "Coils")
-    assert totals["Coils"] + totals.get("Whiskers", 0) <= 15000
+    level = int(path.stem[-1])
+    hair_limit = 15000 if level else getattr(profile, "L0_HAIR_BUDGET", 15000)
+    assert totals["Coils"] + totals.get("Whiskers", 0) <= hair_limit
     atlas = set()
     for primitive in groom["primitives"]:
         material = doc["materials"][primitive["material"]]
@@ -763,12 +769,11 @@ def inspect(path, *, expected_clips, profile=None):
             assert names == list(cloth.HEM_SHAPES), names
         elif mesh["name"] != "Lap wrap":
             moving.update(changed)
-    level = int(path.stem[-1])
     assert moving == set(targets.get("Face", [])) | {
         n for n in moving if n.startswith("PupilDilate")
     }
     assert len(moving) == (57, 25, 0, 0)[level]
-    assert result["triangles"] <= BUDGETS[level]
+    assert result["triangles"] <= triangle_limit(profile, level)
     # A seated craft scene can also contain a board, tools and shavings.
     # Report those draws, but budget a walking character by itself.
     if "Walk" in expected_clips:
@@ -964,7 +969,9 @@ def build(
     points = np.array([v.co[:] for v in o.data.vertices])
     original = index(points)
     ids = bake.source_indices(o.data)
-    room = BUDGETS[level] - sum(triangles(item) for item in objects[1:])
+    room = triangle_limit(profile, level) - sum(triangles(item) for item in objects[1:])
+    if level == 0:
+        room = min(room, getattr(profile, "L0_SKIN_BUDGET", room))
     print("Skin target", room, "available", triangles(o), flush=True)
     preserve = None
     if names and hasattr(profile, "preserve_face"):

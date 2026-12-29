@@ -53,6 +53,7 @@ def model_pass(args, out):
     import mum
     import mum_body
     import mum_braids
+    import mum_face
     import mum_motion
     import mum_wrap
     import rig
@@ -90,6 +91,9 @@ def model_pass(args, out):
     eyes.portrait(sc, H, L, f, o, mum)
     groom = mum_braids.build(o, L, out, args.level, paths)
     joints = mum_body.fit(o, nails, groom, H, L, mum)
+    mum_face.fit(o, H, L, groom)
+    for side, sign in (("l", 1), ("r", -1)):
+        joints[side + "_eye"][0] += sign * mum.HEAD_SCALE * mum_face.OUTWARD
     eye = L[36:48].mean(0)
     np.savez(out / "views.npz", eye=eye, cameras=cameras, R=R)
     arm, take = rig.create(sc, out, joints, mum)
@@ -145,6 +149,7 @@ def main():
             "bake",
             "export",
             "portrait",
+            "likeness",
             "expressions",
             "mouth",
             "check",
@@ -182,6 +187,7 @@ def main():
         return
     if args.stage in (
         "portrait",
+        "likeness",
         "expressions",
         "mouth",
         "check",
