@@ -46,6 +46,8 @@ pub struct View {
     pub time_of_day: TimeOfDay,
     /// Whether the player can walk.
     pub free: bool,
+    /// Whether they have stopped talking until he comes back.
+    pub away: bool,
     /// What the button does now. A thing with several verbs has several.
     pub prompts: Vec<Prompt>,
     /// How long the button has been held on something, and how long it has to be.
@@ -86,6 +88,8 @@ pub struct OptionView {
     pub id: String,
     /// What it says in the list.
     pub words: Option<String>,
+    /// Looking at any of these lights it up.
+    pub looks: Vec<String>,
     /// Whether the button would pick this one.
     pub current: bool,
 }
@@ -209,6 +213,7 @@ impl State {
             day: self.day,
             time_of_day: self.time_of_day,
             free: !self.is_held(content),
+            away: self.is_away(),
             prompts: self.prompts(content),
             held_seconds: self
                 .pressing
@@ -238,11 +243,8 @@ impl State {
         let line = content.line(&playing.at);
         let choice = self.choice(content);
         let picked = choice.and_then(|choice| self.choice_prompt(content, choice)).map(|prompt| prompt.id);
-        let options = choice.iter().flat_map(|choice| &choice.options).flat_map(|option| {
-            let words = &option.words;
-
-            option.ids.iter().map(move |id| (id, words))
-        });
+        let options = choice.iter().flat_map(|choice| &choice.options);
+        let options = options.flat_map(|option| option.ids.iter().map(move |id| (id, option)));
 
         Some(SceneView {
             id: playing.scene.clone(),
@@ -250,9 +252,10 @@ impl State {
             who: line.map(|line| line.who.clone()),
             says: line.map(|line| line.says.clone()),
             options: options
-                .map(|(id, words)| OptionView {
+                .map(|(id, option)| OptionView {
                     id: id.clone(),
-                    words: words.clone(),
+                    words: option.words.clone(),
+                    looks: option.looks.clone(),
                     current: picked.as_ref() == Some(id),
                 })
                 .collect(),

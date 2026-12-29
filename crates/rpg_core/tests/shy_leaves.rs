@@ -178,7 +178,7 @@ fn a_rushed_leaf_cannot_be_handed_over_as_open() {
 }
 
 #[test]
-fn running_while_he_shows_it_shuts_it_and_the_scene_starts_again() {
+fn running_while_he_shows_it_shuts_it_and_they_wait_for_it() {
     let content = content();
     let mut game = scenario("quest1-carrying", &content);
 
@@ -193,12 +193,11 @@ fn running_while_he_shows_it_shuts_it_and_the_scene_starts_again() {
 
     assert!(is(&game, &content, "not open shy_leaf"));
     assert!(is(&game, &content, "has hero shy_leaf"));
-    assert_eq!(game.state.scene, None);
+    assert!(is(&game, &content, "at q1_show_the_leaf"));
 
-    wait_until(&mut game, &content, "at q1_show_the_leaf");
     wait_until(&mut game, &content, "at Q1-430");
     assert!(is(&game, &content, "not has hero shy_leaf"));
-    assert_eq!(lines(&game).iter().filter(|line| **line == "Q1-400").count(), 2);
+    assert_eq!(lines(&game).iter().filter(|line| **line == "Q1-400").count(), 1);
 }
 
 #[test]

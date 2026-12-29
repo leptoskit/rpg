@@ -10,7 +10,7 @@ use serde::Deserialize;
 use super::{Obstacle, Patch, Place, Problem, Report, Spot, Step, Thing};
 use crate::condition::Condition;
 use crate::geometry::Shape;
-use crate::scene::{Beat, Choice, Line, Pick, Wait};
+use crate::scene::{Beat, Choice, Hold, Line, Nudge, Pick, Wait};
 use crate::verb::{REACH, Verb};
 use crate::{Order, Pace, TimeOfDay, Vec3, ticks};
 
@@ -114,8 +114,40 @@ pub(super) struct SceneEntry {
     pub(super) id: String,
     pub(super) when: Vec<String>,
     #[serde(default)]
-    pub(super) holds: bool,
+    pub(super) holds: HoldEntry,
     pub(super) beats: Vec<BeatEntry>,
+}
+
+/// `true`, `false`, or somebody to stay near and how near, as in `"mum 2"`.
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub(super) enum HoldEntry {
+    Whether(bool),
+    Near(String),
+}
+
+impl Default for HoldEntry {
+    fn default() -> Self {
+        Self::Whether(false)
+    }
+}
+
+impl HoldEntry {
+    pub(super) fn read(&self) -> Result<Hold, String> {
+        let text = match self {
+            Self::Whether(true) => return Ok(Hold::Still),
+            Self::Whether(false) => return Ok(Hold::Free),
+            Self::Near(text) => text,
+        };
+        let near = text.split_once(' ').and_then(|(who, metres)| Some((who, metres.trim().parse::<f64>().ok()?)));
+
+        match near {
+            Some((who, metres)) if metres > 0.0 && metres.is_finite() => Ok(Hold::Near { who: who.to_owned(), metres }),
+            _ => Err(format!(
+                "`holds` is true, false, or whom to stay near and how near, such as \"mum 3\". Not \"{text}\""
+            )),
+        }
+    }
 }
 
 /// A beat as it is written. The first group of fields says which kind it is,
@@ -133,7 +165,9 @@ pub(super) struct BeatEntry {
     order: Option<String>,
     becomes: Option<String>,
     hear: Option<String>,
+    see: Option<String>,
     light: Option<TimeOfDay>,
+    holds: Option<HoldEntry>,
 
     who: Option<String>,
     says: Option<String>,
@@ -142,10 +176,11 @@ pub(super) struct BeatEntry {
     prompt: Option<String>,
     options: Vec<OptionEntry>,
     until: Vec<String>,
-    free: bool,
+    nudge: Option<NudgeEntry>,
     step: Option<String>,
     on: Option<String>,
     sound: Option<String>,
+    sight: Option<String>,
     enters: Option<String>,
     route: Vec<String>,
     pace: Option<Pace>,
@@ -153,6 +188,17 @@ pub(super) struct BeatEntry {
     follow: Option<String>,
     doing: Option<String>,
     why: Option<String>,
+}
+
+/// What happens while a wait goes on: see [`Nudge`].
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NudgeEntry {
+    #[serde(default)]
+    when: Vec<String>,
+    seconds: f64,
+    again: Option<f64>,
+    turns: Vec<Vec<BeatEntry>>,
 }
 
 #[derive(Deserialize)]
@@ -299,6 +345,7 @@ pub(super) fn read_verbs(entries: Vec<VerbEntry>, report: &mut Report<'_>) -> Ve
 pub(super) fn read_beats(scene: &str, entries: Vec<BeatEntry>, beats: &mut Vec<Beat>, report: &mut Report<'_>) {
     for mut entry in entries {
         let options = std::mem::take(&mut entry.options);
+        let nudge = entry.nudge.take();
         let at = entry.name().unwrap_or(scene).to_owned();
         let until = read_conditions(&at, &std::mem::take(&mut entry.until), report);
 
@@ -310,14 +357,22 @@ pub(super) fn read_beats(scene: &str, entries: Vec<BeatEntry>, beats: &mut Vec<B
             }
         };
 
-        if !matches!(beat, Beat::Wait(_)) && !until.is_empty() {
-            report.add(&at, "only a wait has an `until`");
+        if !matches!(beat, Beat::Wait(_)) && (nudge.is_some() || !until.is_empty()) {
+            report.add(&at, "only a wait has an `until` or a `nudge`");
         }
 
         let mut choice = match beat {
             Beat::Choice(choice) => choice,
             Beat::Wait(wait) => {
+                let index = beats.len();
                 beats.push(Beat::Wait(Wait { until, ..wait }));
+
+                if let Some(nudge) = nudge.and_then(|nudge| read_nudge(scene, &at, nudge, beats, report))
+                    && let Beat::Wait(wait) = &mut beats[index]
+                {
+                    wait.nudge = Some(nudge);
+                }
+
                 continue;
             }
             beat => {
@@ -340,15 +395,15 @@ pub(super) fn read_beats(scene: &str, entries: Vec<BeatEntry>, beats: &mut Vec<B
 
         for option in options {
             let ids = match (option.id, &option.words) {
-                (Some(id), Some(_)) if option.look.is_empty() => vec![id],
-                (None, None) if !option.look.is_empty() => option.look,
+                (Some(id), Some(_)) => vec![id],
+                (None, None) if !option.look.is_empty() => option.look.clone(),
                 _ => {
                     report.add(&at, "an option needs either `look`, or an `id` and `words`");
                     Vec::new()
                 }
             };
 
-            choice.options.push(Pick { ids, words: option.words, first: beats.len() });
+            choice.options.push(Pick { ids, looks: option.look, words: option.words, first: beats.len() });
             read_beats(scene, option.beats, beats, report);
             ends.push(beats.len());
             beats.push(Beat::Jump(0));
@@ -366,6 +421,40 @@ pub(super) fn read_beats(scene: &str, entries: Vec<BeatEntry>, beats: &mut Vec<B
 
         beats[index] = Beat::Choice(choice);
     }
+}
+
+/// Lays out the turns after the wait they belong to, which is the last beat so
+/// far. Each jumps back to it.
+fn read_nudge(
+    scene: &str,
+    at: &str,
+    entry: NudgeEntry,
+    beats: &mut Vec<Beat>,
+    report: &mut Report<'_>,
+) -> Option<Nudge> {
+    let wait = beats.len() - 1;
+    let when = read_conditions(at, &entry.when, report);
+    let again = entry.again.unwrap_or(entry.seconds);
+    let mut turns = Vec::new();
+
+    if entry.turns.is_empty() || !(0.1..=600.0).contains(&entry.seconds) || !(0.1..=600.0).contains(&again) {
+        report.add(at, "a nudge needs `turns`, and `seconds` and `again` from 0.1 to 600");
+        return None;
+    }
+
+    for turn in entry.turns {
+        let first = beats.len();
+        read_beats(scene, turn, beats, report);
+
+        if beats[first..].iter().any(|beat| matches!(beat, Beat::Holds(_) | Beat::Wait(Wait { nudge: Some(_), .. }))) {
+            report.add(at, "a nudge cannot change what `holds` him, or have a nudge of its own");
+        }
+
+        turns.push(first);
+        beats.push(Beat::Jump(wait));
+    }
+
+    Some(Nudge { when, ticks: ticks(entry.seconds), again: ticks(again), turns, end: beats.len() })
 }
 
 impl BeatEntry {
@@ -389,13 +478,14 @@ impl BeatEntry {
             &self.order,
             &self.becomes,
             &self.hear,
+            &self.see,
         ];
+        let others = [self.light.is_some(), self.holds.is_some()];
 
-        if kinds.into_iter().flatten().count() + usize::from(self.light.is_some()) != 1 {
-            return Err(
-                "a beat is exactly one of: line, choice, wait, quest, set, give, take, order, becomes, hear, light"
-                    .to_owned(),
-            );
+        if kinds.into_iter().flatten().count() + others.into_iter().filter(|is_it| *is_it).count() != 1 {
+            let kinds = "line, choice, wait, quest, set, give, take, order, becomes, hear, see, light, holds";
+
+            return Err(format!("a beat is exactly one of: {kinds}"));
         }
 
         if self.seconds.is_some_and(|seconds| !(0.0..=600.0).contains(&seconds)) {
@@ -417,7 +507,7 @@ impl BeatEntry {
             let ticks = self.seconds.map_or(1, ticks).max(1);
 
             // Whoever reads the scene puts in what it waits for.
-            return Ok(Beat::Wait(Wait { id, until: Vec::new(), ticks, free: self.free }));
+            return Ok(Beat::Wait(Wait { id, until: Vec::new(), ticks, nudge: None }));
         }
 
         if let Some(quest) = self.quest {
@@ -443,6 +533,14 @@ impl BeatEntry {
 
         if let Some(from) = self.hear {
             return Ok(Beat::Hear { from, sound: need(self.sound, "sound")? });
+        }
+
+        if let Some(at) = self.see {
+            return Ok(Beat::See { at, sight: need(self.sight, "sight")? });
+        }
+
+        if let Some(holds) = self.holds {
+            return holds.read().map(Beat::Holds);
         }
 
         if let Some(time) = self.light {

@@ -180,6 +180,19 @@ name = "the west wall of Home"
 at = [61.2, 126.1]
 
 [[spot]]
+# Where she started, by the door. She has to step round Uyai's feet to get there.
+id = "door_end_of_the_wall"
+name = "the door end of the painted wall"
+at = [60.7, 122.1]
+radius = 0.1
+
+[[spot]]
+id = "bare_end_of_the_wall"
+name = "the bare end of the painted wall"
+at = [61.1, 128.2]
+radius = 0.1
+
+[[spot]]
 id = "wall_beside_mum"
 name = "the wall beside Mum"
 at = [61.3, 127.0]
@@ -236,6 +249,13 @@ at = [64, 126.6, 5.8]
 radius = 0.15
 
 [[spot]]
+# Where Dad comes to a stop: close enough to help, and not close enough to be asked about a goat.
+id = "end_of_the_wall"
+name = "the end of the painted wall"
+at = [58.6, 122.4]
+radius = 0.3
+
+[[spot]]
 id = "under_the_roof"
 name = "the ground below the goat"
 at = [60.6, 128.9]
@@ -263,6 +283,13 @@ id = "dad_seat"
 name = "Dad's end of the log"
 at = [31.2, 85.25]
 radius = 0.2
+
+[[spot]]
+# Birds go up from here when the sea breathes. It is on the way to `the_sea`, so whoever turns
+# to the birds has turned to the sound.
+id = "mangrove_edge"
+name = "the edge of the mangrove"
+at = [34, 30, 6]
 
 [[spot]]
 id = "efiong_canoe"
@@ -322,7 +349,28 @@ at = [93, 124.15, 0.4]
 [[thing]]
 id = "painted_wall"
 name = "the painted wall"
-at = [62, 125.6, 1.2]
+at = [62, 124.6, 1.7]
+
+# Three places on the wall, and three questions about them. They can be looked at from anywhere in
+# front of it, and they are where art/blender/painted_wall.py paints them.
+
+[[thing]]
+id = "mark_with_ears"
+name = "a mark with ears"
+at = [62, 125.5, 0.9]
+range = 6
+
+[[thing]]
+id = "mark_that_wanders"
+name = "a long mark that wanders off the edge"
+at = [62, 123.6, 1.3]
+range = 6
+
+[[thing]]
+id = "bare_wall"
+name = "the bare clay, where the marks stop"
+at = [62, 128.4, 1.1]
+range = 6
 
 [[thing]]
 # dry, wet, pressed while the button is down, printed, and then two_prints for good.

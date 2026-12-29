@@ -175,8 +175,8 @@ pub enum Action {
         /// Where it is now.
         at: Vec3,
     },
-    /// Hurry past the line being spoken. While a scene keeps him where he is,
-    /// time still passes for everybody else: see [`crate::State::is_hurrying`].
+    /// Hurry past the line being spoken. While somebody is talking to him, time
+    /// still passes for everybody: see [`crate::State::is_hurrying`].
     Next,
 }
 

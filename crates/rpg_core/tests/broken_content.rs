@@ -103,6 +103,30 @@ fn a_mistake_names_the_file_the_id_and_the_problem() {
             "quests/q2_the_goat_on_the_roof.toml: Q2-730: only a wait has an `until`",
         ),
         (
+            SECOND,
+            r#"{ holds = "mum 2" }"#,
+            r#"{ holds = "mum" }"#,
+            "quests/q2_the_goat_on_the_roof.toml: q2_the_wall: `holds` is true, false, or whom to stay near",
+        ),
+        (
+            SECOND,
+            r#"{ holds = "mum 2" }"#,
+            r#"{ holds = "mun 2" }"#,
+            r#"quests/q2_the_goat_on_the_roof.toml: q2_the_wall: there is no person, place or thing called "mun""#,
+        ),
+        (
+            SECOND,
+            r#"when = ["is wall_clay wet"], seconds = 0.3"#,
+            r#"when = ["is wall_clay wet"], seconds = 0"#,
+            "quests/q2_the_goat_on_the_roof.toml: q2_print: a nudge needs `turns`, and `seconds` and `again` from 0.1",
+        ),
+        (
+            SECOND,
+            r#"look = ["mark_with_ears"]"#,
+            r#"look = ["mark_with_eyes"]"#,
+            r#"there is no person, place or thing called "mark_with_eyes""#,
+        ),
+        (
             VILLAGE,
             "box = [94, 120, 106, 128]",
             "box = [106, 120, 94, 128]",

@@ -1,7 +1,7 @@
 //! One tick: do what the player asked, move everyone, then let the world notice.
 
 use crate::geometry::settle;
-use crate::scene::Beat;
+use crate::scene::{Beat, Hold};
 use crate::shy::{self, Body, Roots};
 use crate::{
     Action, Character, Content, Event, Going, HERO, Heading, Highlight, Leaf, Order, Pace, State, TICKS_PER_SECOND,
@@ -35,6 +35,7 @@ impl State {
     /// nothing, and comes back as [`Event::Refused`].
     pub fn step(&mut self, content: &Content, actions: &[Action]) -> Vec<Event> {
         let mut events = Vec::new();
+        let mark = self.mark_in_view(content);
 
         for action in actions {
             if let Err(why) = self.act(content, action, &mut events) {
@@ -52,6 +53,14 @@ impl State {
         // Again, for whoever has just been told to look at something else.
         if !events.is_empty() {
             self.turn_heads(content);
+        }
+
+        // Turning to something lights up its line in the list. Looking on at it
+        // doesn't, or he could never step to another.
+        if let Some(lit) = self.mark_in_view(content).filter(|lit| mark != Some(*lit))
+            && let Some(playing) = &mut self.scene
+        {
+            playing.current = lit;
         }
 
         self.tick += 1;
@@ -124,12 +133,12 @@ impl State {
     }
 
     fn hurry(&mut self, content: &Content) -> Result<(), String> {
-        let is_held = self.is_held(content);
+        let is_talking_to_him = self.hold(content) != &Hold::Free && !self.is_away();
         let is_a_line = self.now_playing(content).is_some_and(|(scene, at)| matches!(scene.beats[at], Beat::Line(_)));
 
         match &mut self.scene {
-            Some(playing) if is_a_line && is_held => playing.hurry = true,
-            // He is walking about, and hurrying would carry him past things.
+            Some(playing) if is_a_line && is_talking_to_him => playing.hurry = true,
+            // He is off somewhere, and hurrying would carry him past things.
             Some(playing) if is_a_line => playing.ticks_left = 1,
             _ => return Err("nobody is speaking".to_owned()),
         }
@@ -240,6 +249,12 @@ impl State {
 
                 person.at = settle(to, shapes, place.size);
                 person.facing = aim.direction;
+
+                if going.pace == Pace::Run {
+                    for carried in &mut person.carrying {
+                        carried.run_ticks = carried.run_ticks.saturating_add(1);
+                    }
+                }
 
                 if aim.left.is_none_or(|left| left > stride) {
                     continue;

@@ -11,7 +11,7 @@
 use std::collections::BTreeSet;
 
 use crate::condition::{Condition, Test};
-use crate::scene::{Beat, Choice};
+use crate::scene::{Beat, Choice, Hold, Scene};
 use crate::verb::Verb;
 use crate::{Action, Content, Going, HERO, Heading, Highlight, Pace, State, Vec3, ticks};
 
@@ -81,16 +81,32 @@ impl Player {
         }
 
         let beat = state.now_playing(content).map(|(scene, at)| &scene.beats[at]);
+        let (nudges, patience) = state.scene.as_ref().map_or((0, None), |playing| (playing.nudges, playing.patience));
 
         if let Some(pressing) = &state.pressing {
-            // He lets go while they are still telling him to hold it. Once they
-            // are waiting for him, he does it properly.
+            // He lets go while they are still telling him to hold it, and again
+            // until he has heard everything they have to say about that.
             let is_bored = self.style == Style::Hasty && pressing.ticks > ticks(1.0);
+            let could_be_told = match beat {
+                Some(Beat::Line(_)) => true,
+                Some(Beat::Wait(wait)) => wait.nudge.as_ref().is_some_and(|nudge| nudge.turns.len() > nudges),
+                _ => false,
+            };
 
-            return (is_bored && matches!(beat, Some(Beat::Line(_)))).then_some(Action::Release);
+            return (is_bored && could_be_told).then_some(Action::Release);
+        }
+
+        // They have stopped talking, and are looking after him.
+        if let (true, Hold::Near { who, .. }) = (state.is_away(), state.hold(content)) {
+            return self.travel(state, content, who);
         }
 
         if let Some(Beat::Wait(wait)) = beat {
+            // Somebody is about to tell him off. He may as well hear it.
+            if patience.is_some_and(|patience| patience <= ticks(0.5)) {
+                return None;
+            }
+
             let unmet = wait.until.iter().find(|condition| !condition.holds(state, content));
 
             return unmet.and_then(|condition| self.work_on(state, content, condition));
@@ -102,7 +118,8 @@ impl Player {
             return Some(look);
         }
 
-        if state.is_held(content) {
+        // It would be rude to leave in the middle of it.
+        if state.hold(content) != &Hold::Free {
             return None;
         }
 
@@ -115,6 +132,7 @@ impl Player {
 
     fn pick(&self, state: &State, content: &Content, choice: &Choice) -> Option<Action> {
         let wanted = choice.ids().find(|id| self.picks.contains(*id)).or_else(|| choice.ids().next())?;
+        let option = choice.options.iter().position(|option| option.ids.iter().any(|id| id == wanted))?;
 
         if state.prompt(content).is_some_and(|prompt| prompt.id == wanted) {
             return Some(Action::Use(None));
@@ -124,13 +142,13 @@ impl Player {
             return look(state, wanted);
         }
 
-        // One of them steps through the list, and the other goes straight there.
-        let number = choice.ids().position(|id| id == wanted)? + 1;
-
-        Some(Action::Choose(match self.style {
-            Style::Careful => Highlight::Down,
-            Style::Hasty => Highlight::Number(number),
-        }))
+        // One of them looks at what he means, or steps through the list. The
+        // other goes straight there.
+        match (self.style, choice.options[option].looks.first()) {
+            (Style::Careful, Some(mark)) => look(state, mark),
+            (Style::Careful, None) => Some(Action::Choose(Highlight::Down)),
+            (Style::Hasty, _) => Some(Action::Choose(Highlight::Number(option + 1))),
+        }
     }
 
     /// Quest 1, up to a leaf in his hands.
@@ -173,13 +191,22 @@ impl Player {
     /// Does whatever the story is waiting for: the start of the next scene, or
     /// else something that moves a quest on.
     fn go_on(&self, state: &State, content: &Content) -> Option<Action> {
-        for scene in content.scenes.iter().filter(|scene| !state.scenes_done.contains(&scene.id)) {
+        let is_playing = |id: &str| state.scene.as_ref().is_some_and(|playing| playing.scene == id);
+        let to_come = |scene: &&Scene| !state.scenes_done.contains(&scene.id) && !is_playing(&scene.id);
+
+        for scene in content.scenes.iter().filter(to_come) {
             let mut unmet = scene.when.iter().filter(|condition| !condition.holds(state, content)).peekable();
             let next = unmet.peek().copied();
 
-            if !scene.is_instant() && unmet.all(is_up_to_him) {
-                return next.and_then(|condition| self.work_on(state, content, condition));
+            if scene.is_instant() || !unmet.all(is_up_to_him) {
+                continue;
             }
+
+            return match (next, scene.hold_at(0)) {
+                (Some(condition), _) => self.work_on(state, content, condition),
+                (None, Hold::Near { who, .. }) => self.travel(state, content, who),
+                (None, _) => None,
+            };
         }
 
         let moves_on = |verb: &&Verb| verb.then.iter().any(|beat| matches!(beat, Beat::Quest { .. }));

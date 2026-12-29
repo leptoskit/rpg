@@ -43,6 +43,9 @@ beats = [
       { line = "Q1-050b", who = "hero", says = "That one! No... wait. The big one! Take the big one!" },
     ] },
   ] },
+  # He is up off his stomach now, and can play about while they talk. He can't go further than this
+  # until they have finished: the goat needs her head start.
+  { holds = "etebom 8" },
   # Nkoyo calmly moves her seeds out of danger.
   { line = "Q1-060", who = "nkoyo", says = "Thank you, small one. I hadn't seen that.", how = "she had" },
   { line = "Q1-070", who = "etebom", says = "Whose child is this?", how = "eyes closed" },
@@ -157,13 +160,13 @@ beats = [
 [[scene]]
 id = "q1_back_at_the_step"
 when = ["quest q1 carry", "near hero shed_step 2.5", "open shy_leaf"]
-holds = true
+holds = "etebom 8"
 beats = [
   { line = "Q1-400", who = "nkoyo", says = "He is back." },
   { line = "Q1-410", who = "etebom", says = "So soon?", how = "dismay" },
   { line = "Q1-420", who = "hero", says = "I got it. And it's open. Look!" },
-  # He can move here. If he rushes, the leaf shuts and the scene has to start again.
-  { wait = "q1_show_the_leaf", until = ["still hero 0"], seconds = 2, free = true },
+  # If he rushes, the leaf shuts, and they wait for it to open again.
+  { wait = "q1_show_the_leaf", until = ["near hero shed_step 2.5", "still hero 0", "open shy_leaf"], seconds = 2 },
   { take = "shy_leaf" },
   { line = "Q1-430", who = "nkoyo", says = "Let me see. This is for a sore stomach.", how = "sniffs it" },
   { line = "Q1-435", who = "nkoyo", says = "I'll keep two. There is a lot of sore stomach about." },
@@ -173,6 +176,9 @@ beats = [
   { line = "Q1-470", who = "hero", says = "You sent me away!" },
   { line = "Q1-480", who = "etebom", says = "I sent your mouth away. The rest of you had to go with it." },
   { line = "Q1-490", who = "etebom", says = "Sit. Look at the board. What do you see?" },
+  { wait = "q1_come_and_sit", until = ["near hero board 1.5"] },
+  # His head is close to the board, and then to Etebom's ear.
+  { holds = true },
   # The seeds have moved, and there is one good pit.
   { choice = "q1_good_pit", prompt = "Whisper it.", options = [
     { look = ["pit_good"], beats = [
@@ -182,6 +188,7 @@ beats = [
   { line = "Q1-510", who = "etebom", says = "Ah-ah. In my ear." },
   # A whisper we can't hear. Etebom's eyebrows rise. He moves. Click, click, click, click.
   { line = "Q1-520", who = "nkoyo", says = "...That move is eight years old.", how = "after a long look at the board" },
+  { holds = "etebom 8" },
   { line = "Q1-530", who = "etebom", says = "I am younger than I look." },
   { line = "Q1-540", who = "nkoyo", says = "Thirty years I wait for you to beat me. And you borrow it." },
   { line = "Q1-550", who = "etebom", says = "Small one. A good thought is like this leaf." },
@@ -189,11 +196,17 @@ beats = [
   { line = "Q1-570", who = "hero", says = "And if I walk?" },
   { line = "Q1-580", who = "etebom", says = "Then, sometimes, they hold still." },
   # He takes one seed from the board and folds the boy's fingers round it.
+  { order = "etebom", look = "hero", doing = "holding out a closed hand", why = "There is something in it." },
+  { wait = "q1_his_closed_hand", until = ["near hero etebom 1.8"] },
+  { holds = true },
   { line = "Q1-590", who = "etebom", says = "Keep this. One seed." },
   { give = "board_seed" },
+  { holds = "etebom 8" },
   { line = "Q1-600", who = "nkoyo", says = "Now the board is one short!" },
   { line = "Q1-610", who = "etebom", says = "Yes. From today, nobody can say who won." },
   { line = "Q1-620", who = "etebom", says = "Go home, small one. Your mother is calling." },
+  # So he can. The rest is said over his shoulder.
+  { holds = false },
   { line = "Q1-630", who = "hero", says = "I don't hear her." },
   { line = "Q1-640", who = "etebom", says = "You will." },
   { line = "Q1-650", who = "mum", says = "Small one! Come here!", how = "far off, sung more than shouted" },

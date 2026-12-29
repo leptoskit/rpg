@@ -23,6 +23,7 @@ pub(crate) enum Test {
     Flag(String),
     Near { who: String, what: String, metres: f64 },
     Has { who: String, item: String },
+    Ran { who: String, item: String, seconds: f64 },
     Open(String),
     Is { what: String, how: String },
     Still { who: String, seconds: f64 },
@@ -42,6 +43,7 @@ quest <quest> <step>            the quest is at this step
 flag <flag>                     the world remembers this
 near <who> <what> <metres>      they are within this distance
 has <who> <item>                they are carrying it
+ran <who> <item> <seconds>      they have run with it for this long, all told
 open <patch or item>            at least one of these shy leaves is open
 is <thing> <how>                it is like this now, such as `is wet_clay printed`
 still <who> <seconds>           they have not moved for this long
@@ -66,7 +68,9 @@ Put `not` in front of any of them to ask the opposite.";
             Test::Near { who, what, .. } | Test::Looking { who, what } => {
                 content.check_person(who).and_then(|()| content.check_findable(what))
             }
-            Test::Has { who, item } => content.check_person(who).and_then(|()| content.check_item(item)),
+            Test::Has { who, item } | Test::Ran { who, item, .. } => {
+                content.check_person(who).and_then(|()| content.check_item(item))
+            }
             Test::Open(plant) => content.check_plant(plant),
             Test::Is { what, how } => content.check_how(what, how),
             Test::Startled { who, plant, .. } => content.check_person(who).and_then(|()| content.check_plant(plant)),
@@ -106,6 +110,9 @@ impl Test {
             Self::Has { who, item } => {
                 state.cast.get(who).is_some_and(|person| person.carrying.iter().any(|carried| carried.item == *item))
             }
+            Self::Ran { who, item, seconds } => state.cast.get(who).is_some_and(|person| {
+                person.carrying.iter().any(|carried| carried.item == *item && carried.run_ticks >= ticks(*seconds))
+            }),
             Self::Open(plant) => state.plant(plant).is_some_and(crate::Plants::any_open),
             Self::Is { what, how } => state.how_is(content, what) == Some(how.as_str()),
             Self::Still { who, seconds } => state
@@ -159,6 +166,7 @@ impl FromStr for Condition {
             ["flag", flag] => Test::Flag(own(flag)),
             ["near", who, what, metres] => Test::Near { who: own(who), what: own(what), metres: number(metres)? },
             ["has", who, item] => Test::Has { who: own(who), item: own(item) },
+            ["ran", who, item, seconds] => Test::Ran { who: own(who), item: own(item), seconds: number(seconds)? },
             ["open", plant] => Test::Open(own(plant)),
             ["is", what, how] => Test::Is { what: own(what), how: own(how) },
             ["still", who, seconds] => Test::Still { who: own(who), seconds: number(seconds)? },

@@ -4,7 +4,7 @@ mod common;
 
 use std::collections::BTreeSet;
 
-use common::{act, content, files, finish, is, lines, play, play_until, player, scenario, wait, wait_until};
+use common::{act, content, files, finish, is, lines, play, play_until, player, reload, scenario, wait, wait_until};
 use rpg_core::autoplay::{Player, Style};
 use rpg_core::{Content, Scenario};
 
@@ -45,7 +45,35 @@ fn a_different_seed_is_a_different_afternoon() {
     assert!(goats.len() > 10, "the goat only ever ended up in {} places", goats.len());
 }
 
+/// He is told to stay for the first of it. After that he can play about, and they
+/// wait for him if he goes too far.
+#[test]
+fn the_old_people_wait_for_a_boy_who_wanders_off() {
+    let content = content();
+    let mut stayed = scenario("quest1-start", &content);
+    play_until(&mut stayed, &content, &player(Style::Hasty, &[]), "at Q1-090");
+    let mut left = stayed.clone();
+
+    act(&mut left, &content, "run to shed_turn");
+    wait_until(&mut left, &content, "not near hero etebom 8.5");
+    assert!(left.state.is_away());
+
+    // Whoever was speaking finishes, and nobody says any more.
+    wait(&mut left, &content, 5.0);
+    let said = lines(&left).len();
+    wait(&mut left, &content, 60.0);
+    assert_eq!(lines(&left).len(), said);
+    assert!(is(&left, &content, "quest q1 listen"), "nobody has sent him yet");
+    left = reload(&left, &content);
+
+    act(&mut left, &content, "run to by_the_board");
+    wait_until(&mut left, &content, "quest q1 fetch");
+    wait_until(&mut stayed, &content, "quest q1 fetch");
+    assert_eq!(lines(&left), lines(&stayed), "nothing is said twice, and nothing is left out");
+}
+
 /// Skips all the talking, then runs for the leaves by the shortest way there is.
+/// While they talk, he gets as good a start as they let him have.
 fn sprint_to_the_spring(content: &Content, seed: u64) -> Scenario {
     let mut game = scenario("quest1-start", content);
     game.state.seed = seed;
@@ -56,13 +84,15 @@ fn sprint_to_the_spring(content: &Content, seed: u64) -> Scenario {
 
     act(&mut game, content, "look at pit_big");
     act(&mut game, content, "use");
+    wait_until(&mut game, content, "free");
+    act(&mut game, content, "run to 95.4,132.7");
+    wait_until(&mut game, content, "not pace hero run");
+    assert!(!game.state.is_away(), "that is as far as he can go");
 
-    while is(&game, content, "not free") {
+    while is(&game, content, "quest q1 listen") {
         act(&mut game, content, "next");
     }
 
-    act(&mut game, content, "run to 93.6,128.4");
-    wait_until(&mut game, content, "not pace hero run");
     act(&mut game, content, "run to leaf_patch");
 
     game
@@ -249,13 +279,12 @@ fn a_scenario_can_start_in_the_middle_of_a_scene() {
         .replace(r#""quests": {"#, r#""scene": { "scene": "q1_the_step", "at": "Q1-130" }, "quests": {"#);
     let mut game = Scenario::parse("middle.json", &text, &content).unwrap_or_else(|problems| panic!("{problems}"));
 
-    assert!(is(&game, &content, "not free"));
+    assert!(is(&game, &content, "free"), "he is only held until the first choice");
     wait(&mut game, &content, 1.0);
     assert!(is(&game, &content, "at Q1-130"), "the line was cut short");
 
-    wait_until(&mut game, &content, "free");
+    wait_until(&mut game, &content, "quest q1 fetch");
     assert_eq!(lines(&game).first(), Some(&"Q1-140"));
-    assert!(is(&game, &content, "quest q1 fetch"));
 }
 
 #[test]

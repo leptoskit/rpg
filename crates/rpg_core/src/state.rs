@@ -107,6 +107,20 @@ pub struct Carried {
     /// If it is a shy leaf, how it feels about that.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plant: Option<Plants>,
+    /// For how many ticks it has been run with.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub run_ticks: u32,
+}
+
+impl Carried {
+    pub(crate) fn new(item: &str, plant: Option<Plants>) -> Self {
+        Self { item: item.to_owned(), plant, run_ticks: 0 }
+    }
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde asks for a reference")]
+fn is_zero(number: &u32) -> bool {
+    *number == 0
 }
 
 /// What somebody has been told to do, and why. It stands until the next order.
@@ -229,11 +243,35 @@ pub struct Playing {
     /// The line of a list that is lit up, from 0.
     #[serde(default)]
     pub current: usize,
+    /// Whether he has gone too far off, and they are waiting for him.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub away: bool,
+    /// How many ticks until somebody loses patience with him, while there is
+    /// reason to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub patience: Option<u32>,
+    /// How often they have, during this wait.
+    #[serde(default, skip_serializing_if = "is_none_yet")]
+    pub nudges: usize,
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde asks for a reference")]
+fn is_none_yet(count: &usize) -> bool {
+    *count == 0
 }
 
 impl Playing {
     pub(crate) fn new(scene: &str, at: &str, ticks_left: u32) -> Self {
-        Self { scene: scene.to_owned(), at: at.to_owned(), ticks_left, hurry: false, current: 0 }
+        Self {
+            scene: scene.to_owned(),
+            at: at.to_owned(),
+            ticks_left,
+            hurry: false,
+            current: 0,
+            away: false,
+            patience: None,
+            nudges: 0,
+        }
     }
 }
 

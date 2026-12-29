@@ -52,7 +52,9 @@ fn event(content: &Content, event: &Event) -> Option<String> {
         Event::LightChanged { to } => format!("The light turns to {}.", light(*to)),
         Event::Ordered { who, doing, why } => format!("{} is {doing}. {why}", name(who)),
         Event::Arrived { who, at } if who == HERO => format!("He gets to {}.", content.name(at)),
-        Event::SceneBroken { .. } => "They look away. The scene will start again.".to_owned(),
+        Event::Seen { at, sight } => format!("SIGHT: {sight}. Look to {}.", content.name(at)),
+        Event::SceneBroken { .. } => "He is too far off. They will wait for him.".to_owned(),
+        Event::SceneResumed { .. } => "He is back, and they go on.".to_owned(),
         Event::Refused { action, why } => format!("Cannot \"{action}\": {why}"),
         Event::Arrived { .. } | Event::SceneStarted { .. } | Event::SceneEnded { .. } => return None,
     })
@@ -61,11 +63,15 @@ fn event(content: &Content, event: &Event) -> Option<String> {
 /// Options in words get the number that `choose` takes. The rest are to look at.
 fn list(content: &Content, options: &[String]) -> String {
     let lines = options.iter().enumerate().map(|(index, id)| match content.words(id) {
-        Some(words) => format!("             {}. {words}", index + 1),
+        Some(words) => format!("             {}. {words}{}", index + 1, or_look(content.marks(id))),
         None => format!("             look at {id:<9} {}", content.name(id)),
     });
 
     lines.collect::<Vec<_>>().join("\n")
+}
+
+fn or_look(marks: &[String]) -> String {
+    if marks.is_empty() { String::new() } else { format!("  (or look at {})", marks.join(" or ")) }
 }
 
 fn light(time: TimeOfDay) -> String {
@@ -119,7 +125,7 @@ pub(crate) fn moment(content: &Content, state: &State) -> String {
             let mark = if option.current { '>' } else { ' ' };
 
             match &option.words {
-                Some(words) => format!("  {mark} {}. {words}", index + 1),
+                Some(words) => format!("  {mark} {}. {words}{}", index + 1, or_look(&option.looks)),
                 None => format!("  {mark} look at {}", option.id),
             }
         }));
@@ -138,6 +144,10 @@ pub(crate) fn moment(content: &Content, state: &State) -> String {
 
         format!("[{button}{verb}] {}  ({})", prompt.text, prompt.target)
     }));
+
+    if view.away {
+        lines.push("They have stopped talking. They are waiting for him to come back.".to_owned());
+    }
 
     if !view.free {
         lines.push("He has to stay for this. He can look.".to_owned());
