@@ -43,6 +43,10 @@ pub(crate) enum Part {
     Post,
     /// The water, and what it draws the scene again for.
     Water,
+    /// The sky behind the scene. It lights the scene all the same.
+    Sky,
+    /// The sky, with its light, its reflections and its haze.
+    Outdoors,
 }
 
 impl Part {
@@ -51,6 +55,8 @@ impl Part {
             Self::Shadows => Switches { shadows: false, ..Switches::ALL },
             Self::Post => Switches { post: false, ..Switches::ALL },
             Self::Water => Switches { water: false, ..Switches::ALL },
+            Self::Sky => Switches { sky: false, ..Switches::ALL },
+            Self::Outdoors => Switches { outdoors: false, ..Switches::ALL },
         }
     }
 }
@@ -59,8 +65,14 @@ impl Part {
 pub(crate) fn time(look: &Look, name: &str, asked: &[Size], without: Option<Part>, seconds: u64) -> Result<(), String> {
     let camera = look.camera(name)?;
 
-    if matches!(without, Some(Part::Water)) && look.surface().is_none() {
-        return Err("the scene draws no water to time without".to_owned());
+    match without {
+        Some(Part::Water) if look.surface().is_none() => {
+            return Err("the scene draws no water to time without".to_owned());
+        }
+        Some(Part::Sky | Part::Outdoors) if look.file.sky.draw.is_none() => {
+            return Err("the scene draws no sky to time without".to_owned());
+        }
+        _ => {}
     }
 
     let gpu = Gpu::headless().map_err(|error| error.to_string())?;
@@ -102,12 +114,13 @@ pub(crate) fn time(look: &Look, name: &str, asked: &[Size], without: Option<Part
         "Drawn off screen, so no display holds it back. One dim lamp stands at the camera's target: without a lamp \
          the engine skips its lamp pass."
     );
+    let turns = turns(bench.frames.values());
     let table = Table::new(bench.frames.into_values().collect(), &sizes, &settings);
     println!("\nMilliseconds on the GPU:\n{}", table.show(0));
 
     if let Some(part) = without {
         println!("Without {part:?}:\n{}", table.show(1));
-        println!("What it costs:\n{}", table.costs());
+        println!("What it costs:\n{}{}", table.costs(), table.costs_by_turns(&turns));
     }
 
     println!("Triangles are what the camera sees. The engine does not report the ones its shadow passes draw.");
@@ -484,6 +497,21 @@ impl Table {
         })
     }
 
+    /// The same from each turn against the one right after it. What slows the
+    /// GPU for a while slows both, so this needs no steady machine.
+    fn costs_by_turns(&self, turns: &[Turn]) -> String {
+        let costs: Vec<_> = (0..self.sizes.len())
+            .map(|size| {
+                let pairs = turns.as_chunks::<2>().0.iter().filter(|[all, _]| all.size == size);
+                let apart: Vec<f64> = pairs.filter_map(|[all, without]| Some(all.rulers? - without.rulers?)).collect();
+                likely(&apart).map(|cost| cost.map(|rulers| rulers * self.ruler))
+            })
+            .collect();
+        self.row("Frame, turn by turn", |index| milliseconds(costs[index].map(|[_, middle, _]| middle)))
+            + &self.row("  90% sure: more than", |index| milliseconds(costs[index].map(|[least, ..]| least)))
+            + &self.row("            less than", |index| milliseconds(costs[index].map(|[.., most]| most)))
+    }
+
     fn row(&self, title: &str, value: impl Fn(usize) -> String) -> String {
         let mut row = format!("  {title:24}");
 
@@ -528,6 +556,50 @@ impl Table {
             DRIFT * 100.0,
         )
     }
+}
+
+/// Frames in a row with one setting, at one size.
+struct Turn {
+    setting: usize,
+    size: usize,
+    /// The usual frame, in rulers beside it, so that the GPU's speed falls out.
+    rulers: Option<f64>,
+}
+
+/// Every setting has its turn before the first comes round again.
+fn turns<'a>(frames: impl Iterator<Item = &'a Frame>) -> Vec<Turn> {
+    let mut turns: Vec<(Turn, Vec<f64>)> = Vec::new();
+
+    for frame in frames.filter(|frame| !frame.settling) {
+        let Kind { setting, size, .. } = frame.kind;
+
+        if turns.last().is_none_or(|(turn, _)| (turn.setting, turn.size) != (setting, size)) {
+            turns.push((Turn { setting, size, rulers: None }, Vec::new()));
+        }
+
+        if let (Some((_, times)), Some(whole), [Some(before), Some(after)]) =
+            (turns.last_mut(), frame.whole, frame.ruler)
+        {
+            times.push(whole / before.min(after));
+        }
+    }
+
+    turns.into_iter().map(|(turn, times)| Turn { rulers: percentile(times, 0.5), ..turn }).collect()
+}
+
+/// The median, with what it is more than and less than in 90% of 2000 samples
+/// drawn from the same values. The draws are the same every time.
+fn likely(values: &[f64]) -> Option<[f64; 3]> {
+    const SAMPLES: usize = 2000;
+    let mut seed = 7_u64;
+    let mut draw = || {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        usize::try_from(seed >> 33).ok().and_then(|index| values.get(index % values.len()).copied())
+    };
+    let middle = percentile(values.to_vec(), 0.5)?;
+    let medians = (0..SAMPLES).filter_map(|_| percentile((0..values.len()).filter_map(|_| draw()).collect(), 0.5));
+    let medians: Vec<_> = medians.collect();
+    Some([percentile(medians.clone(), 0.05)?, middle, percentile(medians, 0.95)?])
 }
 
 /// The middle of the largest group of times that are within [`DRIFT`] of one
@@ -591,7 +663,8 @@ mod tests {
             (Err(error), _) => return println!("skipped: {error}"),
             (_, Err(error)) => return println!("skipped: {error}"),
         };
-        let look = Look::parse(Path::new(""), stage::tests::LIGHT).expect("it is whole");
+        let indoors = Look::parse(Path::new(""), stage::tests::LIGHT).expect("it is whole");
+        let outdoors = Look::parse(Path::new(""), &stage::tests::outdoors()).expect("it is whole");
         let camera = Camera {
             eye: [2.0, 1.5, 3.0],
             target: [0.0; 3],
@@ -605,20 +678,52 @@ mod tests {
             pose: None,
         };
         let models = [block(Transform3d::IDENTITY), block(Transform3d::from_xyz(0.3, 0.9, 0.1))];
-        let mut timed = scene(&gpu, &look, &models, &camera).expect("it loads");
+        let mut timed = scene(&gpu, &indoors, &models, &camera).expect("it loads");
 
-        for switches in [Switches::ALL, Part::Shadows.off(), Part::Post.off()] {
-            let mut world = stage::world(&look, &models, &camera, switches).expect("the curve is known");
+        for (look, switches) in [
+            (&indoors, Switches::ALL),
+            (&indoors, Part::Shadows.off()),
+            (&indoors, Part::Post.off()),
+            (&outdoors, Switches::ALL),
+            (&outdoors, Part::Sky.off()),
+            (&outdoors, Part::Outdoors.off()),
+        ] {
+            let mut world = stage::world(look, &models, &camera, switches).expect("the curve is known");
             let [x, y, z] = camera.target;
             let _ = world.spawn((Transform3d::from_xyz(x, y, z), stage::dim_lamp()));
             let expected = game.render_frame(&mut world, None, 160, 90).expect("it draws");
 
-            stage::switch(&mut timed, &look, switches).expect("the curve is known");
+            stage::switch(&mut timed, look, switches).expect("the curve is known");
             timed.advance(0.0);
             let drawn = timed.render_to_rgba(160, 90).expect("it draws");
             assert!(drawn == expected, "{switches:?} draws another picture");
             assert!(drawn.as_chunks::<4>().0.iter().any(|pixel| pixel[..] != drawn[..4]), "{switches:?} draws nothing");
         }
+    }
+
+    /// Two settings a quarter of a ruler apart, on a GPU that keeps changing its speed.
+    #[test]
+    fn a_cost_is_found_on_a_gpu_that_slows_down() {
+        let frames: Vec<_> = (0..40_u8)
+            .flat_map(|turn| (0..8).map(move |_| turn))
+            .map(|turn| {
+                let (setting, ruler) = (usize::from(turn % 2), 1.0 + f64::from(turn / 2 % 5));
+                Frame {
+                    kind: Kind { setting, size: 0, half: 0 },
+                    settling: false,
+                    stats: FrameStats::default(),
+                    whole: Some(ruler * if setting == 0 { 4.25 } else { 4.0 }),
+                    passes: Vec::new(),
+                    ruler: [Some(ruler); 2],
+                }
+            })
+            .collect();
+        let turns = turns(frames.iter());
+        assert_eq!(turns.len(), 40);
+        let table = Table { sizes: vec![Size { width: 1, height: 1 }], cells: vec![vec![Cell::default()]], ruler: 2.0 };
+        let costs = table.costs_by_turns(&turns);
+        assert!(costs.lines().all(|line| line.ends_with(" 0.50")), "{costs}");
+        assert_eq!(likely(&[]), None);
     }
 
     #[test]

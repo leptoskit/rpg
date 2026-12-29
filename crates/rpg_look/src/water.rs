@@ -88,7 +88,7 @@ impl Creek {
             return Err(format!("look.json: water.draw.bed: no part `{}…` in the water's square", surface.bed));
         }
 
-        let mut water = Water::new(&upload(gpu, sky))
+        let mut water = Water::new(&upload(gpu, sky, stage::exposed(look)))
             .motion(surface.current.into(), surface.wind.into(), surface.swell)
             .optics(optics(&surface.optics))
             .interactions(surface.centre.into(), surface.span, |at| bed.height(at));
@@ -207,8 +207,9 @@ impl Bed<'_> {
     }
 }
 
-/// The sky as the engine reads it, with a softer copy at each level.
-fn upload(gpu: &Gpu, sky: &Rgba32FImage) -> wgpu::TextureView {
+/// The sky as the engine reads it, `exposed` times as bright, with a softer
+/// copy at each level.
+fn upload(gpu: &Gpu, sky: &Rgba32FImage, exposed: f32) -> wgpu::TextureView {
     let mut picture = turned(sky);
     let levels = picture.width().max(picture.height()).ilog2() + 1;
     let size = |picture: &Rgba32FImage| wgpu::Extent3d {
@@ -231,7 +232,7 @@ fn upload(gpu: &Gpu, sky: &Rgba32FImage) -> wgpu::TextureView {
         let texels: Vec<u8> = picture
             .as_raw()
             .iter()
-            .flat_map(|value| half::f16::from_f32(value.clamp(0.0, half::f16::MAX.to_f32())).to_le_bytes())
+            .flat_map(|value| half::f16::from_f32((value * exposed).clamp(0.0, half::f16::MAX.to_f32())).to_le_bytes())
             .collect();
         gpu.queue().write_texture(
             wgpu::TexelCopyTextureInfo { mip_level: level, ..texture.as_image_copy() },
