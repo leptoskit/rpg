@@ -32,6 +32,7 @@ to this shore, which is the order up the tall post at the front:
 
 import argparse
 import json
+import math
 import os
 import sys
 import time
@@ -61,10 +62,13 @@ from surfaces import (
     wood,
 )
 
-MUD = srgb("4b4744")
-MUD_DRY = srgb("6b625b")
+# The art direction's creek mud is #4B4744. Under a blue sky that grey turns purple, so it is warmed here.
+MUD = srgb("4e4439")
+MUD_DRY = srgb("6c5f50")
+CREEK = srgb("5c5a3c")
 FRESH = srgb("b98a55")  # wood cut today
 CORD = srgb("86704c")
+TARRED = srgb("4d4030")  # net cord, dark from bark dye and years of creek
 MARKS = 9
 REGISTER = PERIOD / MARKS  # metres of post that one mark takes
 
@@ -112,25 +116,19 @@ def hull(x, y, _texel):
 
 
 def mud(x, y, _texel):
-    """Creek mud: smooth, sucked into low swells, pricked by crabs and air."""
+    """Creek mud: soft, brown and mostly rough, sucked into low swells. No holes: those come in families."""
     metres = STRIPS["mud"].metres
     broad = fbm2(x, y, 1, 2, 520, 3, py=metres)
     middle = fbm2(x, y, 5, 7, 521, 3, py=metres)
+    fine = fbm2(x, y, 26, 31, 526, 3, py=metres)
     ripple = np.sin(2 * np.pi * (y * 9 + 0.9 * noise2(x, y, 1.5, 2, 522, py=metres) + 0.5 * middle))
     ripple = ripple * smoothstep(-0.1, 0.6, noise2(x, y, 0.75, 2, 523, py=metres))
-    height = 0.010 * broad + 0.0045 * middle + 0.0016 * ripple
-    color = blend(MUD, MUD_DRY, np.clip(0.38 + 0.7 * broad + 0.25 * middle, 0, 1))
-    rough = 0.66 - 0.14 * broad + 0.05 * middle
-    rng = np.random.default_rng(524)
-    for _ in range(46):
-        cx, cy, r = rng.uniform(0, PERIOD), rng.uniform(0, metres), rng.uniform(0.005, 0.014)
-        dx, dy = (x - cx + 2) % PERIOD - 2, (y - cy + metres / 2) % metres - metres / 2
-        d = np.hypot(dx, dy) / r
-        height += 0.006 * np.exp(-(((d - 1.5) / 0.7) ** 2)) - 0.010 * np.exp(-((d / 0.8) ** 2))
-        color = blend(color, MUD * 0.35, 0.8 * np.exp(-((d / 0.85) ** 2)))
+    height = 0.009 * broad + 0.0040 * middle + 0.0011 * ripple + 0.0009 * fine
+    color = blend(MUD, MUD_DRY, np.clip(0.36 + 0.7 * broad + 0.25 * middle + 0.22 * fine, 0, 1))
+    rough = 0.80 - 0.08 * broad + 0.05 * middle + 0.05 * fine
     # Bits the tide brought.
     speck = smoothstep(0.86, 0.94, noise2(x, y, 45, 28, 525, py=metres))
-    return height + 0.002 * speck, blend(color, srgb("8a6f4c"), 0.6 * speck), rough + 0.3 * speck
+    return height + 0.002 * speck, blend(color, srgb("8a6f4c"), 0.6 * speck), np.clip(rough + 0.2 * speck, 0.6, 0.95)
 
 
 class Carver:
@@ -314,30 +312,28 @@ def mark(knife, k, base, side):
 
 
 def net(x, y, _texel):
-    """Knotted cord, hung so that its meshes stand on their points."""
+    """Thin dark cord, knotted by hand. No two meshes are the same size, and none is square."""
     metres = STRIPS["net"].metres
-    mesh = metres / 10
+    mesh = metres / 12
     count = round(PERIOD / mesh)
     wide = PERIOD / count
-    sag = 0.0075 * noise2(x, y, 3, 5, 560, py=metres)
-    u, w = (x + sag) / wide, (y + 0.6 * sag) / mesh
+    pull = 0.017 * noise2(x, y, 2, 3, 560, py=metres) + 0.007 * noise2(x, y, 7, 9, 564, py=metres)
+    slip = 0.015 * noise2(x, y, 2.5, 3, 565, py=metres) + 0.006 * noise2(x, y, 8, 8, 566, py=metres)
+    u, w = (x + pull) / wide, (y + slip) / mesh
     p, q = u + w, u - w
     a = np.abs((p + 0.5) % 1 - 0.5) * mesh / np.sqrt(2)
     b = np.abs((q + 0.5) % 1 - 0.5) * mesh / np.sqrt(2)
     knot = np.hypot(a, b)
-    radius = 0.0052 * (1 + 0.12 * noise2(x, y, 30, 30, 561, py=metres))
-    cord = np.maximum(1 - (np.minimum(a, b) / radius) ** 2, 0)
-    height = 0.006 * np.sqrt(cord) + 0.006 * np.exp(-((knot / 0.007) ** 2))
-    alpha = np.maximum(
-        1 - smoothstep(radius * 0.8, radius * 1.15, np.minimum(a, b)), 1 - smoothstep(0.007, 0.0105, knot)
-    )
+    radius = 0.0030 * (1 + 0.22 * noise2(x, y, 30, 30, 561, py=metres))
+    near = np.minimum(a, b)
+    height = 0.004 * np.sqrt(np.maximum(1 - (near / radius) ** 2, 0)) + 0.005 * np.exp(-((knot / 0.0055) ** 2))
+    alpha = np.maximum(1 - smoothstep(radius * 0.5, radius * 1.3, near), 1 - smoothstep(0.0050, 0.0085, knot))
     # Far off, a texture shows its average. If the holes were quite clear, that would fall below the
-    # cut-off and the net would vanish. So they keep a little alpha, and thicken in patches.
-    alpha = np.maximum(alpha, 0.32 + 0.08 * noise2(x, y, 3, 3, 563, py=metres))
+    # cut-off and the net would vanish. So they keep a little alpha, just short of showing.
+    alpha = np.maximum(alpha, 0.41 + 0.03 * noise2(x, y, 3, 3, 563, py=metres))
     twist = np.sin(2 * np.pi * (x + y) * 130)
     tone = np.clip(0.42 + 0.5 * fbm2(x, y, 2, 3, 562, 3, py=metres) + 0.12 * twist, 0, 1)
-    color = blend(CORD * 0.62, CORD * 1.15, tone)
-    return height, color, np.full(x.shape, 0.88), alpha
+    return height, blend(TARRED * 0.62, TARRED * 1.25, tone), np.full(x.shape, 0.92), alpha
 
 
 def trap(x, y, _texel):
@@ -371,30 +367,60 @@ def trap(x, y, _texel):
     return height + 0 * near, color, np.full(x.shape, 0.80), alpha
 
 
-def foot(x, y, long, wide, seed):
-    """A bare foot pressed into the mud, toes to the right. Dark, wet and cut out."""
+def foot(x, y, long, wide, seed, full=False):
+    """A bare foot that sank and came out again, toes to the right. The mud has slumped back since.
+
+    A `full` one holds a little creek. It lies in the heel and the ball, and never reaches the rim.
+    """
     metres_x, metres_y = x.max() + x.min(), y.max() + y.min()
     u, w = (x - metres_x / 2) / long, (y - metres_y / 2) / wide
-    curve = 0.10 * np.cos(u * 3.0)
-    ball = np.hypot((u - 0.17) / 0.17, (w + 0.02) / 0.46) - 1
-    heel = np.hypot((u + 0.33) / 0.15, (w - 0.03) / 0.32) - 1
-    arch = np.maximum(np.abs(w - 0.14 - curve * 0.6) / 0.20 - 1, np.abs(u + 0.08) / 0.26 - 1)
-    mark = np.minimum(np.minimum(ball, heel), arch)
-    toes = [
-        (0.435, -0.30, 0.075),
-        (0.45, -0.10, 0.052),
-        (0.43, 0.07, 0.048),
-        (0.395, 0.21, 0.045),
-        (0.345, 0.34, 0.042),
-    ]
-    for tu, tw, r in toes:
-        mark = np.minimum(mark, np.hypot((u - tu) / r, (w - tw) / (r * long / wide)) - 1)
-    ragged = mark + 0.10 * fbm2(x, y, 25, 25, seed, 3, px=99)
-    deep = 1 - smoothstep(-0.55, 0.05, ragged)
-    lip = np.exp(-(((ragged - 0.18) / 0.14) ** 2))
-    color = blend(MUD * 1.05, MUD * 0.45, deep)
-    alpha = 1 - smoothstep(0.22, 0.36, ragged)
-    return -0.012 * deep + 0.005 * lip, color, 0.50 - 0.28 * deep, alpha
+    u, w = (q + 0.035 * fbm2(x, y, 11, 11, seed + k, 3, px=99) for k, q in enumerate((u, w)))
+
+    def sunk(cu, cw, ru, rw):
+        return np.exp(-(((u - cu) / ru) ** 2) - ((w - cw) / rw) ** 2)
+
+    deep = (
+        0.95 * sunk(-0.32, 0.03, 0.155, 0.32)
+        + 0.80 * sunk(0.18, -0.03, 0.175, 0.42)
+        + 0.50 * sunk(-0.06, 0.14, 0.2, 0.22)
+    )
+    # Five toes went in. Two can still be told apart.
+    deep += 0.55 * sunk(0.40, -0.27, 0.075, 0.13) + 0.30 * sunk(0.40, 0.03, 0.09, 0.22)
+    deep = np.clip(deep + 0.07 * fbm2(x, y, 40, 40, seed + 5, 2, px=99), 0, 1.15)
+    rim = np.exp(-(((deep - 0.20) / 0.13) ** 2))
+    color = blend(MUD * 1.04, MUD * 0.50, smoothstep(0.15, 0.95, deep))
+    height = -0.017 * deep + 0.0022 * rim
+    rough = 0.82 - 0.16 * smoothstep(0.3, 0.9, deep)
+    if full:
+        level = 0.66 + 0.10 * fbm2(x, y, 9, 9, seed + 9, 2, px=99)
+        water = smoothstep(level, level + 0.05, deep)
+        height = np.where(water > 0.5, -0.017 * 0.70, height)
+        color = blend(color, blend(MUD * 0.6, CREEK * 0.42, 0.5), 0.9 * water)
+        rough = rough * (1 - water) + 0.10 * water
+    return height, color, rough, smoothstep(0.03, 0.16, deep)
+
+
+def burrow(x, y):
+    """A crab's hole, and what it dug out: a fan of small wet balls on one side, darker than the bank."""
+    wide, tall = x.max() + x.min(), y.max() + y.min()
+    cx, cy = 0.30 * wide, 0.50 * tall
+    away = np.hypot((x - cx) * 1.0, (y - cy) * 1.12) * (1 + 0.10 * noise2(x, y, 30, 30, 640, px=99))
+    hole = 1 - smoothstep(0.021, 0.031, away)
+    height, alpha = -0.030 * hole, np.maximum(hole, 1 - smoothstep(0.034, 0.044, away))
+    color = blend(MUD * 0.85, MUD * 0.06, hole)
+    rng = np.random.default_rng(641)
+    for _ in range(150):
+        turn, far = rng.normal(0, 0.62), 0.040 + 0.175 * rng.random() ** 1.5
+        px, py = cx + far * math.cos(turn), cy + 0.62 * far * math.sin(turn)
+        r = rng.uniform(0.006, 0.013) * (1.25 - 2.4 * far)
+        ball = 1 - ((x - px) ** 2 + (y - py) ** 2) / r**2
+        on = ball > 0
+        lift = np.sqrt(np.maximum(ball, 0)) * r + 0.014 * max(0, 1 - far / 0.2)
+        higher = on & (lift > height)
+        color[higher] = MUD * rng.uniform(0.62, 1.0)
+        height = np.where(higher, lift, height)
+        alpha = np.maximum(alpha, on)
+    return height, color, np.full(x.shape, 0.86) - 0.0 * hole, alpha
 
 
 def chips(x, y, seed=600):
@@ -450,6 +476,9 @@ def make_sheet(size):
         ("trap", trap, {"wrap_y": True, "cavity": 0.7}),
         ("foot", lambda x, y, _: foot(x, y, 0.33, 0.135, 590), {}),
         ("small_foot", lambda x, y, _: foot(x, y, 0.25, 0.112, 591), {}),
+        ("full_foot", lambda x, y, _: foot(x, y, 0.33, 0.135, 590, True), {}),
+        ("full_small_foot", lambda x, y, _: foot(x, y, 0.25, 0.112, 591, True), {}),
+        ("burrow", lambda x, y, _: burrow(x, y), {}),
         ("chips", lambda x, y, _: chips(x, y), {}),
         ("fresh", lambda x, y, _: fresh(x, y), {}),
     ):

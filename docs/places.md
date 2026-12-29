@@ -2,6 +2,40 @@
 
 The sets for the first two quests, next to the family home. `art/blender/shed.py`, `board.py`, `landing.py` and `craft.py` build them and explain each choice where it is made. This page holds what the rest of the game needs: the names to look for, what is true, what we made up, and how the creek should behave.
 
+**These models are now a plan, not the final look.** The game is to be photoreal, so every surface here will be rebuilt. The layout, sizes, story props, names and sources stay. The next section says what a rebuild must keep.
+
+## What a rebuild must keep
+
+Metres. East, north, up, from each place's own origin: the Shed at (100, 124) on the map and the Landing at (32, 92). The scripts named above hold every number.
+
+**The Shed**
+
+- It is 12.6 by 7.8 over the roof and its step, and 8.35 to the tip of the ridge. The hall is 5.0 wide between the low walls. Eaves poles are at 2.9.
+- The west end is open from step to ridge and leans out. The ridge climbs toward it. The east end is round. This outline has to read in solid black from across the Square.
+- Nine posts: eight round the hall, each with one family's mark, and the tall one at (-4.05, 0.16) with all nine, in order. The boy's family's post is the one beside the game. Nine worn hollows in the bench.
+- The board is at (-5.25, -0.78), 0.69 by 0.19 by 0.07, on the 10 cm step. Its pits are 7.8 cm apart, and its seeds stand at the position `POSITION` in `board.py`, reached by legal play.
+- From where the boy lies, (-5.34, -0.13) at 0.42 up, the whole board, both stools and the great tree 24 m south are in one frame. Nothing may stand between them.
+
+**The Landing**
+
+- The bank falls 0.8 from the village's clay to half tide (-0.82). The last high tide stopped at -0.34.
+- The shelter stands at (3.7, -2.1), turned 24 degrees, its ridge at 3.5 and its low eave at about 1.55, so an adult stoops. The boy comes from `path_home` in the north-east and sees shelter, net, canoes, creek and low sun in one look, from (10.4, 3.5).
+- The log is at (-0.55, -6.3), turned 62 degrees, 2.55 long, with two seats 0.98 apart. From them the view runs past the trap to open water and the setting sun, at 247 degrees. Keep it clear.
+- The net lies on two forked sticks at (1.05, 0.75), turned 118 degrees. It must sag everywhere except along one dead straight line, with a pale round butt sticking out of one end. The spear under it is the boy's size.
+- Five canoes: Efiong's 6.3 long, black and new, afloat; Dad's 5.7, with nets in it, half out of the water; the long one 9.4; the mended one 5.2, upside down with its split sewn; the little one 3.7 and old. The new trunk by the shelter is too short for a man.
+- The trap's two wings open to the creek, and its door slides straight up.
+- The ground's `wet` channels: red wet, green mud, blue wear. Wetness follows the height above the water, and mud starts lower than the clay, with ragged edges.
+
+**What the old budgets forced.** None of this is design. Do it properly.
+
+- Everything shares three 2K sheets at 512 texels a metre, in strips. That is why posts, stools, log and poles have the same grain, and why the clay turns to mud along the ground's half-metre squares.
+- Footprints, crab holes, chips, drag marks and the tide line are flat pieces laid on the ground. They should be pressed into it.
+- Nets are sheets with holes in the texture. The one over the spear had 600 triangles, so its folds are wide. It should be cord, and heavier where it heaps up.
+- The waterline has corners every half metre, because the ground does.
+- Canoes are 17 points round and have no tool marks in their outline. The log's broken end has 15 splinters, all simple spikes.
+- Thatch is stepped layers with a painted edge. Lashings are a few turns of flat rope.
+- Seeds are 90 triangles each. The board is seen from 40 cm, and deserves far more.
+
 ## Names in the models
 
 Every place is an empty node. Its x axis points where the person or thing faces.
@@ -16,7 +50,7 @@ Every place is an empty node. Its x axis points where the person or thing faces.
 
 ## The creek's water
 
-A tidal creek is slow and brown, and nearly all of what you see on it is sky. Look down and it is `#5C5A3C`, clear for about a hand's depth and then nothing. Look across and it is a mirror that is never quite still: long, low swells a metre or two apart and a centimetre high, sliding one way with the tide, and small cat's paws where the one wind touches it. It never has waves, foam or a sharp glitter. The tide shows at the edge and not in the middle: a dark wet band as wide as a stride where the water was a minute ago, a line of leaves and husks at the top of it, and water standing in every footprint below. Things tell you which way it runs: a leaf goes past, a moored canoe swings on its rope, a stake in the water trails a small V. At golden hour the sun lays one broken path from the far bank to your feet, and the mangroves' reflections are darker than the mangroves. Rain takes the mirror away: rings first, then a grey skin. One thing the engine must do: never draw water inside a hull. A canoe's floor sits lower than the creek, so the surface needs a mask in the shape of each hull at the waterline (`bail` in `places.py` cuts one for the pictures). The pictures here use a flat plane and a planar reflection. They show the colour and the mirror, and nothing of the movement.
+A tidal creek is slow and brown, and nearly all of what you see on it is sky. Look down and it is `#5C5A3C`, clear for about a hand's depth and then nothing. Look across and it is a mirror that is never quite still: long, low swells a metre or two apart and a centimetre high, sliding one way with the tide, and small cat's paws where the one wind touches it. It never has waves, foam or a sharp glitter. The tide shows at the edge and not in the middle: a dark wet band as wide as a stride where the water was a minute ago, a line of leaves and husks at the top of it, and water standing in every footprint below. Things tell you which way it runs: a leaf goes past, a moored canoe swings on its rope, a stake in the water trails a small V. At golden hour the sun lays one broken path from the far bank to your feet, and the mangroves' reflections are darker than the mangroves. Rain takes the mirror away: rings first, then a grey skin. One thing the engine must do: never draw water inside a hull. A canoe's floor sits lower than the creek, so the surface needs a mask in the shape of each hull at the waterline (`bail` in `places.py` cuts one for the pictures). The pictures here use a flat plane that traces the screen for its reflection. They show the colour and the mirror, and nothing of the movement.
 
 ## What is recorded
 

@@ -84,6 +84,9 @@ CANOES = {
     ),
 }
 
+BEACHED = ("canoe_dad", "canoe_long", "canoe_little")
+SUNK = 0.12  # how deep they have settled
+
 # Where people walk: from home's path to the shelter, on to the log, and down to each canoe.
 PATHS = [
     [(14.0, 6.0), (11.0, 4.0), (8.0, 1.6), (5.6, 0.0), (3.4, -2.0)],
@@ -102,8 +105,8 @@ def shore(y):
     return -4.6 + 1.5 * np.sin(y / 6.5 + 0.6) + 0.55 * np.sin(y / 2.4 + 1.0) - 0.012 * y**2 * (y < 0) * 0.4
 
 
-def ground(x, y):
-    """Height of the bank. Everything here stands on this one function."""
+def bed(x, y):
+    """Height of the bank before anything lay on it."""
     x, y = np.asarray(x, float), np.asarray(y, float)
     d = x - shore(y)
     p = np.stack([x, y, 0 * x], -1).reshape(-1, 3)
@@ -115,6 +118,22 @@ def ground(x, y):
     z = beach + bank + np.maximum(under, -1.6) + lumps * smoothstep(12.5, 9.0, x)
     edge = smoothstep(11.0, 14.0, x)
     return z * (1 - edge)
+
+
+def ground(x, y):
+    """Height of the bank. Everything here stands on this one function.
+
+    Every canoe drawn up on it has pressed a trough as long as itself.
+    """
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    z = bed(x, y)
+    for name in BEACHED:
+        (cx, cy, turn), spec = CANOES[name]
+        c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+        along = ((x - cx) * c + (y - cy) * s) / (spec["length"] / 2)
+        aside = ((y - cy) * c - (x - cx) * s) / (spec["beam"] / 2)
+        z = z - SUNK * smoothstep(1.0, 0.72, np.abs(along)) * smoothstep(1.45, 0.75, np.abs(aside))
+    return z
 
 
 def mudness(x, y):
@@ -135,8 +154,9 @@ def trodden(x, y):
     return (1 - smoothstep(0.35, 1.5, v.distance_to(PATHS, p))).reshape(np.shape(x))
 
 
-# Multiplies the clay strip down to the colour of the mud strip, in linear light.
-CLAY_TO_MUD = np.array([0.215, 0.33, 0.52])
+# The mud strip's mean colour over the clay strip's, in linear light, both measured from the sheets.
+# It hides the line where one strip gives way to the other. Measure again if either is repainted.
+CLAY_TO_MUD = np.array([0.178, 0.268, 0.361])
 
 
 def bank_tint(x, y):
@@ -168,11 +188,11 @@ def bank(level):
     # Keep off the strip's edges: a small mip mixes them with the strip next door, which draws a line.
     fold = 0.04 + 0.92 * np.abs((gy / (step if level > 1 else 1) + 1) % 2 - 1).ravel()
     is_mud = mud.ravel()[quads].min(1) > 0.97
-    dark = 1 - 0.42 * wet
     part = Part()
-    clay = (1 - mud[..., None]) * (1 - 0.16 * (1 - worn[..., None])) + CLAY_TO_MUD * mud[..., None]
+    clay = (1 - 0.16 * (1 - worn)) * (1 - 0.42 * wet)
     mud_tint = bank_tint(gx, gy)
-    for faces, strip, tint in ((quads[~is_mud], "ground", clay * dark[..., None]), (quads[is_mud], "mud", mud_tint)):
+    clay = (1 - mud[..., None]) * clay[..., None] + mud[..., None] * CLAY_TO_MUD * mud_tint
+    for faces, strip, tint in ((quads[~is_mud], "ground", clay), (quads[is_mud], "mud", mud_tint)):
         part.add(points, faces, gx.ravel(), STRIPS[strip].v(fold), strip, smooth="bank", tint=tint.reshape(-1, 3))
     return part
 
@@ -226,7 +246,7 @@ def ribbon(line, wide, strip, v_across, lifts, tint, wander=0.0, seed=0, step=0.
 def prints(line, small=False, stride=0.62, seed=0, start=0.0):
     """Bare feet, one after the other. Each is a cut-out laid on the ground."""
     rng = np.random.default_rng(6500 + seed)
-    strip = STRIPS["small_foot" if small else "foot"]
+    kind = "small_foot" if small else "foot"
     long, wide = (0.36, 0.24) if small else (0.48, 0.26)
     long, wide = (long * 0.62, wide * 0.62) if small else (long * 0.74, wide * 0.74)
     line = np.asarray(line, float)
@@ -247,17 +267,43 @@ def prints(line, small=False, stride=0.62, seed=0, start=0.0):
         soft = float(mudness(here[:1], here[1:])[0])
         if soft < 0.25:
             continue
-        shade = 1.0 - 0.45 * float(wetness(here[:1], here[1:])[0])
+        wet = float(wetness(here[:1], here[1:])[0])
+        shade = 1.0 - 0.34 * wet
+        # Water stands only in some of them, and only down where the bank is soaked.
+        cell = f"full_{kind}" if rng.random() < 0.55 * smoothstep(0.55, 0.9, wet) else kind
+        strip = STRIPS[cell]
         v_side = [0.02, 0.98][::way]
         part.grid(
             laid(corners),
             strip.u([0.0, 1.0]),
             strip.v(v_side),
-            "small_foot" if small else "foot",
+            cell,
             smooth="print",
             fixed=True,
             tint=shade,
         )
+    return part
+
+
+def burrows(families, seed=0):
+    """Crabs' holes in families, each with what it dug out thrown to one side. (x, y, how many, how wide)"""
+    rng = np.random.default_rng(6650 + seed)
+    part, strip = Part(), STRIPS["burrow"]
+    for x, y, count, wide in families:
+        for k in range(count):
+            size = 0.115 * (1.5 if k == 0 else rng.uniform(0.45, 1.05))  # half the length of the cell
+            px, py = x + rng.normal(0, wide), y + rng.normal(0, wide)
+            if float(mudness(np.array([px]), np.array([py]))[0]) < 0.9 or ground(px, py) < WATER + 0.03:
+                continue
+            turn = rng.uniform(0, 2 * math.pi)
+            a, b = np.array([math.cos(turn), math.sin(turn)]), np.array([-math.sin(turn), math.cos(turn)])
+            q, p = np.meshgrid((-1, 0, 1), (-1, -0.15, 0.35, 1), indexing="ij")
+            grid = np.zeros((3, 4, 3))
+            grid[..., :2] = (px, py) + a * (p * size)[..., None] + b * (q * size * 0.67)[..., None]
+            grid = laid(grid, 0.007)
+            grid[1, 2, 2] += 0.30 * size  # the heap
+            grid[1, 1, 2] += 0.06 * size
+            part.grid(grid, strip.u((p[0] + 1) / 2), strip.v([0, 0.5, 1]), "burrow", smooth="burrow", fixed=True)
     return part
 
 
@@ -462,35 +508,37 @@ def hidden(level):
         sticks.place(v.stick((x - lean, 0.02, -0.12), (x, 0, REST - 0.02), 0.026, k, 5 - min(level, 2), 0.85))
         for way in (-1, 1):
             sticks.place(v.stick((x, 0, REST - 0.045), (x + 0.02, 0.085 * way, REST + 0.07), 0.016, k + way, 3, 0.7))
-    # The line of what is under it, straight as a rod, then folds that fall as they like.
+    # Thrown over in one go. It lies tight along the shaft, straight as a rod, because that is what
+    # holds it. Below, it falls in pleats of its own weight and heaps up where it meets the mud.
     strip = STRIPS["net"].metres
-    for layer in range(2 if level == 0 else 1):
-        long = np.linspace(-0.50, 0.98, (17, 9, 4, 3)[min(level, 3)])
-        shift = (1.62, 1.22)[layer]  # one side was dropped longer than the other
-        down = v.net_rows(3, 2 if level == 0 else 1) - shift * strip
-        down[np.argmin(np.abs(down))] = 0.0
-        points = np.zeros((len(down), len(long), 3))
-        wave = long * (7.3 - layer) + 2.0 * layer
-        for k, d in enumerate(down):
-            side, far = np.sign(d), abs(d)
-            fold = 0.085 * np.sin(wave * 1.4 + 1.3 * side) + 0.05 * np.sin(wave * 2.9 + side)
-            # Past the points nothing holds it, so it falls.
-            loose = smoothstep(0.80, 0.98, long)
-            top = REST + 0.022 + 0.010 * layer - 0.34 * loose
-            reach = far * (1 + 0.13 * np.sin(wave * 0.8 + side) + 0.07 * np.sin(wave * 2.1))
-            hang = top - np.clip(reach - 0.012, 0, None) * 0.92
-            floor = 0.018 + 0.05 * np.abs(np.sin(wave * 1.9 + 7 * far)) * smoothstep(0.4, 0.8, far)
-            spill = np.clip(floor - hang, 0, None)
-            gather = 1 - 0.16 * smoothstep(0.1, 0.8, far)
-            points[k, :, 0] = (
-                (long - 0.2) * gather + 0.2 + 0.09 * far * np.sin(wave + side) - 0.10 * loose + 0.05 * layer
-            )
-            points[k, :, 1] = side * (0.016 + 0.20 * far + 0.75 * spill) + fold * smoothstep(0.04, 0.45, far)
-            points[k, :, 2] = np.maximum(hang, floor)
-        net.place(
-            v.cloth_net(points, long + 0.7 * layer, v.net_rows(3, 2 if level == 0 else 1), tint=1.0 - 0.22 * layer),
-            name="net",
-        )
+    joins = np.arange(-2, 3) * strip
+    extra = {0: (-1.05, -0.80, -0.36, -0.06, 0.06, 0.36, 0.86), 1: (-0.98, -0.3, 0.3, 0.86)}
+    down = np.unique(np.concatenate([joins, extra.get(level, (-0.95, 0.90))]))
+    down = down[(down >= -1.06) & (down <= 0.93)] if level < 2 else np.array([-strip, 0.0, strip])
+    long = np.linspace(-0.52, 1.02, (23, 12, 5, 3)[level])
+    points = np.zeros((len(down), len(long), 3))
+    # Each pleat is as wide as it likes.
+    pleat = 27 * long + 1.6 * np.sin(5.1 * long + 0.6) + 0.8 * np.sin(11.3 * long)
+    past = smoothstep(0.84, 1.02, long)  # beyond the points nothing holds it
+    for k, d in enumerate(down):
+        side, far = np.sign(d), abs(d)
+        ragged = 1 + 0.16 * np.sin(4.3 * long + 2 * side) + 0.09 * np.sin(9.7 * long + side)
+        drop = np.maximum(far * ragged - 0.012, 0)
+        top = REST + 0.020 - 0.30 * past
+        open_ = smoothstep(0.03, 0.42, far)
+        hang = top - drop
+        spill = np.maximum(0.03 - hang, 0)  # what has reached the ground lies in folds on itself
+        heap = spill * (0.16 + 0.12 * np.sin(1.7 * pleat + side)) + 0.022 + 0.030 * np.sin(2.3 * pleat + 9 * far) ** 2
+        points[k, :, 0] = long + open_ * (0.040 * np.cos(pleat) - 0.16 * (long - 0.2)) - 0.12 * past * far
+        points[k, :, 1] = side * (0.017 + 0.045 * far + 0.50 * spill) + open_ * (0.078 + 0.06 * spill) * np.sin(pleat)
+        points[k, :, 2] = np.where(spill > 0, np.maximum(heap, hang), hang)
+    # More net than width, so the meshes close to thin diamonds.
+    net.place(v.cloth_net(points, long * 1.75, down, tint=0.95), name="net")
+    if level == 0:
+        # The far side, seen through the near one.
+        few = np.abs(down) < 0.9
+        behind = v.cloth_net(points[few][:, ::2], long[::2] * 1.75, down[few], flip=True, tint=0.62)
+        net.place(behind, name="net")
     return sticks, net
 
 
@@ -506,21 +554,33 @@ def rack(level, length, height, seed):
                 v.stick(foot, (x + rng.normal(0, 0.02), -0.12 * way, height + 0.24), 0.040, k * 2 + way, sides, 0.8)
             )
     house.place(v.stick((-0.45, 0, height), (length + 0.5, 0.03, height + 0.05), 0.040, 5, sides, 0.85))
-    for n, (a, b, tall) in enumerate(((0.25, 0.58 * length, 2), (0.60 * length, length - 0.2, 3 if seed % 2 else 2))):
-        columns = np.linspace(a, b, (9, 6, 3, 2)[level])
-        for side in (-1, 1):
-            down = v.net_rows(tall if side > 0 else tall - 1, 2 if level == 0 else 1)
-            points = np.zeros((len(down), len(columns), 3))
-            for k, d in enumerate(down):
-                # It was thrown over in armfuls: bunched here, stretched there, and never level at the hem.
-                bunch = 0.16 * np.sin((columns - a) / (b - a) * np.pi * 2 + n) * (b - a) / 2
-                gather = 1 - 0.16 * d - 0.05 * np.sin(d * 3 + n)
-                fall = d * (0.88 + 0.13 * np.sin(columns * 3.1 + 2 * n + side) + 0.07 * np.sin(columns * 7.7 + n))
-                points[k, :, 0] = (columns - (a + b) / 2 + bunch) * gather + (a + b) / 2
-                points[k, :, 1] = side * (0.045 + 0.07 * d) + 0.10 * min(d, 0.8) * np.sin(columns * 7 + n + side)
-                points[k, :, 2] = height + 0.045 - fall
-            points[..., 2] = np.maximum(points[..., 2], 0.03)
-            house.place(v.cloth_net(points, columns, down, flip=side < 0, tint=0.92 - 0.1 * n), name="nets")
+    strip = STRIPS["net"].metres
+    for n, (a, b, tall) in enumerate(((0.22, 0.55 * length, 1.12), (0.60 * length, length - 0.18, 1.36))):
+        columns = np.linspace(a, b, (15, 9, 4, 3)[level])
+        down = {0: np.array([0, 0.22, strip, 0.92, tall]), 1: np.array([0, strip, tall])}.get(
+            level, np.array([0, tall])
+        )
+        down = np.minimum(down, 2 * strip)
+        # Tied up in a few places, never evenly. Between them it sags, and pulls in below.
+        ties = np.array([a, a + (b - a) * (0.30 + 0.09 * n), a + (b - a) * (0.74 - 0.07 * n), b])
+        gap = np.clip(np.searchsorted(ties, columns, side="right") - 1, 0, 2)
+        t = (columns - ties[gap]) / (ties[gap + 1] - ties[gap])
+        swag = 4 * t * (1 - t)
+        depth = (ties[gap + 1] - ties[gap]) * 0.34
+        points = np.zeros((len(down), len(columns), 3))
+        middle = (ties[gap] + ties[gap + 1]) / 2
+        for k, d in enumerate(down):
+            share = d / tall
+            fold = np.sin(columns * 21 + 2.2 * np.sin(columns * 5 + n) + 3 * n)
+            hem = 1 + share * (0.16 * np.sin(columns * 3.7 + 2 * n) + 0.10 * np.sin(columns * 8.9 + n))
+            points[k, :, 0] = columns + share * (0.20 * (columns.mean() - columns) + 0.22 * (middle - columns))
+            points[k, :, 1] = 0.045 + 0.075 * smoothstep(0, 0.5, share) * fold + 0.05 * share
+            points[k, :, 2] = height + 0.02 - depth * swag * (1 - 0.25 * share) - d * hem
+        low = 0.03 + 0.05 * np.abs(np.sin(columns * 17 + n))
+        spill = np.maximum(low - points[..., 2], 0)
+        points[..., 1] += 0.7 * spill
+        points[..., 2] = np.maximum(points[..., 2], low)
+        house.place(v.cloth_net(points, columns * 1.45, down, both=True, tint=0.96 - 0.1 * n), name="nets")
     return house
 
 
@@ -692,22 +752,89 @@ def moorings(level):
     return house
 
 
-def afloat(name):
-    return name == "canoe_efiong"
-
-
 def place_of(name):
     """(x, y, z, turn, pitch, roll): each canoe lies as the ground, or the water, lets it."""
     (x, y, turn), spec = CANOES[name]
     c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
     reach = spec["length"] * 0.33
-    front, back = float(ground(x + reach * c, y + reach * s)), float(ground(x - reach * c, y - reach * s))
+    front, back = float(bed(x + reach * c, y + reach * s)), float(bed(x - reach * c, y - reach * s))
     if name == "canoe_mended":
         return x, y, (front + back) / 2 + spec["depth"] + 0.30, turn, 0.02, math.pi - 0.05
-    front, back = max(front, WATER - 0.13), max(back, WATER - 0.13)
+    front, back = (max(z - (name in BEACHED) * SUNK, WATER - 0.15) for z in (front, back))
     roll = {"canoe_efiong": 0.02, "canoe_dad": -0.06, "canoe_long": 0.09, "canoe_little": -0.20}[name]
-    settled = 0.0 if afloat(name) else 0.075
-    return x, y, (front + back) / 2 - settled, turn, -math.atan2(front - back, 2 * reach), roll
+    return x, y, (front + back) / 2 + 0.012, turn, -math.atan2(front - back, 2 * reach), roll
+
+
+def outside_of(name, part):
+    """The points of the hull's outside, where it lies."""
+    from mathutils import Euler
+
+    x, y, z, turn, pitch, roll = place_of(name)
+    points = part.pieces[0]["points"]
+    spin = np.array(Euler((roll, pitch, math.radians(turn)), "XYZ").to_matrix())
+    return points @ spin.T + (x, y, z)
+
+
+def soil(name, part):
+    """What the creek has left on a hull: wet to the waterline, then splashes that dried."""
+    p = outside_of(name, part)
+    ripple = 0.030 * noise(p, 2.2, 97) + 0.016 * noise(p, 7.0, 98)
+    lapped = p[:, 2] - WATER + 0.4 * ripple
+    buried = p[:, 2] - ground(p[:, 0], p[:, 1]) + ripple
+    wet = smoothstep(0.060, 0.022, lapped)
+    coat = smoothstep(0.20, 0.03, buried) if name in BEACHED else 0 * wet
+    scum = smoothstep(0.045, 0.075, lapped) * smoothstep(0.13, 0.085, lapped) * (name not in BEACHED)
+    tint = part.pieces[0]["tint"]
+    tint = tint * (1 - coat[:, None]) + np.array([0.50, 0.50, 0.46]) * coat[:, None]
+    tint = tint * (1 - 0.35 * scum[:, None]) + np.array([0.95, 0.95, 0.80]) * 0.35 * scum[:, None]
+    part.pieces[0]["tint"] = tint * (1 - 0.66 * np.maximum(wet, 0.45 * coat)[:, None])
+
+
+def berth(name, level):
+    """The mud a hull pushed up as it settled: a soft bank along each side, close against the wood."""
+    part, ((_, _, turn), spec) = Part(), CANOES[name]
+    bow = np.array([math.cos(math.radians(turn)), math.sin(math.radians(turn))])
+    canoe = v.canoe(level, **spec)
+    across = {0: 17, 1: 7}[level]
+    hull = outside_of(name, canoe).reshape(across, -1, 3)
+    if level == 0:
+        # Twice as many places along it as the hull has: mud is not so smooth as wood.
+        fine = np.insert(hull, np.arange(1, hull.shape[1]), (hull[:, 1:] + hull[:, :-1]) / 2, axis=1)
+        hull = fine
+    keel = across // 2
+    clear = hull[..., 2] - ground(hull[..., 0], hull[..., 1])
+    for way in (-1, 1):
+        rows, walked = [], []
+        for k in range(hull.shape[1]):
+            side, gap = hull[keel::way, k], clear[keel::way, k]
+            if gap[0] > 0.05 or gap[-1] < 0.06:
+                continue  # the ends are off the ground
+            first = int(np.argmax(gap > 0.035))
+            t = np.clip((0.035 - gap[first - 1]) / (gap[first] - gap[first - 1]), 0, 1) if first else 0
+            touch = side[max(first - 1, 0)] * (1 - t) + side[first] * t
+            out = (side[-1] - side[0])[:2]
+            out = out / np.linalg.norm(out)
+            rough = float(noise(np.array([[*touch[:2], 0]]), 1.7, 99)[0])
+            rise, reach = 0.052 + 0.030 * rough, 0.20 + 0.07 * rough
+            row = [(*(touch[:2] + out * d), h) for d, h in ((-0.05, rise), (0.025, rise), (0.45 * reach, 0.55 * rise))]
+            row.append((*(touch[:2] + out * reach), -0.012))
+            rows.append(row)
+            walked.append(touch[:2] @ bow)
+        if len(rows) < 3:
+            continue
+        rows, walked = np.array(rows).transpose(1, 0, 2), np.array(walked)
+        # It runs out at both ends.
+        fade = np.minimum(1, np.minimum(np.arange(len(walked)), np.arange(len(walked))[::-1]) / 2.0)
+        rows[..., 2] = rows[..., 2] * fade - 0.03 * (1 - fade) + ground(rows[..., 0], rows[..., 1])
+        tint = bank_tint(rows[..., 0], rows[..., 1]).reshape(-1, 3) * np.repeat(
+            [[0.55], [0.74], [0.90], [1.0]], len(walked), 0
+        )
+        ahead, out = rows[0, -1] - rows[0, 0], rows[-1, 0] - rows[0, 0]
+        flip = ahead[0] * out[1] - ahead[1] * out[0] < 0
+        part.grid(
+            rows, walked, STRIPS["mud"].v([0.1, 0.18, 0.28, 0.40]), "mud", smooth=f"berth{way}", tint=tint, flip=flip
+        )
+    return part
 
 
 def tide_line():
@@ -718,7 +845,10 @@ def tide_line():
     for y in ys:
         heights = ground(xs, np.full(len(xs), y)) - HIGH - 0.02 * np.sin(y * 1.7)
         out.append((xs[np.argmax(heights > 0)], y))
-    return np.array(out)
+    out = np.array(out)
+    # The water's own edge has no corners.
+    out[1:-1, 0] = (out[:-2, 0] + 2 * out[1:-1, 0] + out[2:, 0]) / 4
+    return out
 
 
 def marks(level):
@@ -729,7 +859,7 @@ def marks(level):
     line = tide_line()
     step = 0.5 + 0.5 * level
     # Broken palm and foam where the tide turned, twice, and the dark below it.
-    old = np.array([0.40, 0.36, 0.33])  # soaked, and gone grey
+    old = np.array([0.26, 0.23, 0.21])  # soaked, and gone grey
     for k, (a, b, back, wide) in enumerate(
         (
             (0, 9, 0.0, 0.20),
@@ -745,6 +875,8 @@ def marks(level):
         house.place(
             ribbon(line[a:b] - (back, 0), wide, "fringe", way, [0.004, 0.012], [old * 0.8, old], 0.07, 1 + k, step)
         )
+    for name in BEACHED:
+        house.place(berth(name, level))
     mud = np.array([1.0, 0.99, 0.97])
     for k, name in enumerate(("canoe_dad", "canoe_long", "canoe_little", "canoe_mended")):
         (x, y, turn), spec = CANOES[name]
@@ -794,8 +926,12 @@ def marks(level):
         px, py = rng.normal(0.9, 0.5), rng.normal(-2.20, 0.28)
         spots.append((x0 + px * c - py * s, y0 + px * s + py * c, rng.uniform(0.20, 0.34)))
     # A trail of them, to where the net is.
-    spots += [(2.3, -0.75, 0.24), (1.75, -0.05, 0.22), (1.35, 0.45, 0.28), (0.85, 1.05, 0.24), (1.40, 0.95, 0.18)]
+    spots += [(2.3, -0.75, 0.15), (1.72, -0.10, 0.12)]
+    for x, y in ((1.25, 0.62), (0.80, 1.12)):
+        spots += [(x + rng.normal(0, 0.10), y + rng.normal(0, 0.10), rng.uniform(0.11, 0.21)) for _ in range(4)]
     house.place(chips(spots))
+    if level == 0:
+        house.place(burrows([(-3.6, -5.3, 9, 0.34), (-1.9, 2.9, 7, 0.28), (-4.1, -8.6, 6, 0.30), (0.2, 6.9, 5, 0.25)]))
     return house
 
 
@@ -870,6 +1006,8 @@ def landing(level, rays):
     for name, (_, spec) in CANOES.items():
         house = House(level, seed=spec["seed"])
         part = v.canoe(level, **spec)
+        if name != "canoe_mended":
+            soil(name, part)
         if name == "canoe_mended" and level < 2:
             # The split, and the cord that will close it, on the side that faces up.
             part.merge(v.stick((-0.35, 0.07, -0.004), (0.85, 0.03, -0.006), 0.012, 3, 4, 1, "timber"))
@@ -903,12 +1041,18 @@ def landing(level, rays):
             heap.place(v.cloth_net(sheet, long + k, down, tint=0.85), name="net")
         turned_to(keep("canoe_dad_net", heap, 0.9), x, y, z, turn)
     seat = House(level, seed=5)
-    seat.place(v.log(level, 2.55, 0.25, (-0.52, 0.46), seed=1))
+    seat.place(v.log(level, 2.55, 0.25, (-0.52, 0.46), seed=1, strip="timber", broken=True))
     if level < 2:
         # The stub of a root, and the rest of it gone smooth.
         seat.place(
             v.peg(
-                (-1.18, 0.05, 0.30), (-1.42, 0.24, 0.62), 0.085, 6 - level, 2, 0.55, tint=np.array([0.72, 0.66, 0.60])
+                (-0.84, 0.10, 0.26),
+                (-1.00, 0.36, 0.47),
+                0.080,
+                10 - 4 * level,
+                2,
+                0.50,
+                tint=np.array([0.60, 0.55, 0.50]),
             )
         )
     turned_to(keep("log", seat, 1.0), LOG[0], LOG[1], float(ground(*LOG[:2])) - 0.05, LOG[2])

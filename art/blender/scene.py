@@ -149,6 +149,10 @@ def haze_group(color, reach):
 
 def through_haze(material, group):
     nodes, links = material.node_tree.nodes, material.node_tree.links
+    if material.name.startswith("Forest leaves"):
+        # These pictures do not trace rays, so nothing stands between a leaf and the sky. A leaf deep in
+        # a crown would mirror the whole blue zenith and lose its green. Its neighbours hide most of that.
+        nodes["Principled BSDF"].inputs["Specular IOR Level"].default_value = 0.06
     out = next(n for n in nodes if n.type == "OUTPUT_MATERIAL")
     source = out.inputs[0].links[0].from_socket
     node = nodes.new("ShaderNodeGroup")

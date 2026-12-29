@@ -222,7 +222,7 @@ def creek(stand):
     material = flat("water", srgb("5c5a3c") * 0.55, 0.07)
     nodes, links = material.node_tree.nodes, material.node_tree.links
     where, bumped = nodes.new("ShaderNodeNewGeometry").outputs["Position"], None
-    for scale, stretch, height in ((0.55, (1.0, 0.35, 1), 0.020), (3.2, (1.0, 0.5, 1), 0.0035)):
+    for scale, stretch, height in ((0.55, (1.0, 0.35, 1), 0.007), (3.2, (1.0, 0.5, 1), 0.0014)):
         turn, noise, bump = nodes.new("ShaderNodeMapping"), nodes.new("ShaderNodeTexNoise"), nodes.new("ShaderNodeBump")
         turn.inputs["Scale"].default_value = stretch
         links.new(where, turn.inputs[0])
@@ -365,8 +365,10 @@ def wet_look(stand, file):
             mix = nodes.new("ShaderNodeMix")
             # Wetness alone decides the shine. Clay and mud differ in their own, and the join would show.
             links.new(split.outputs[0], mix.inputs[0])
-            mix.inputs[2].default_value, mix.inputs[3].default_value = 0.88, 0.20
+            # Even wet, mud is no mirror: its skin is broken, and the sky lies on it as a soft sheen.
+            mix.inputs[2].default_value, mix.inputs[3].default_value = 0.92, 0.55
             links.new(mix.outputs[0], shader.inputs["Roughness"])
+            shader.inputs["Specular IOR Level"].default_value = 0.20
 
 
 def grow(stand, focus, eye, west=44.0):
@@ -402,30 +404,24 @@ def grow(stand, focus, eye, west=44.0):
     scatter(("plantain", "young", "young"), 90, 60, 1.8, (0.7, 1.1), 8)
     scatter(("fern", "fern", "fern", "broad"), 420, 46, 0.4, (0.9, 1.9), 5)
     scatter(("grass",), 900, 40, 0.1, (1.0, 2.4), 4)
-    wall(focus)
+    wall(stand, focus)
     stand.put("forest/ceiba_lod0", *TREE, 0, 20)
 
 
-def wall(focus):
-    """The dark forest behind everything, as round crowns too far off to have leaves."""
+def wall(stand, focus):
+    """The forest behind everything: the same trees, thick enough that no gap shows the horizon."""
     rng = np.random.default_rng(5)
-    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=5, radius=1, location=(0, 0, -80))
-    ball = bpy.context.object
-    p = np.array([v.co[:] for v in ball.data.vertices])
-    p *= (1 + 0.20 * kit.noise(p, 2.2, 5) + 0.13 * kit.noise(p, 6, 6) + 0.09 * kit.noise(p, 17, 7))[:, None]
-    ball.data.vertices.foreach_set("co", p.astype(np.float32).ravel())
-    ball.data.shade_smooth()
-    ball.data.materials.append(flat("forest", srgb("2e4a2f")))
-    for _ in range(170):
-        a, r = rng.uniform(0, 2 * math.pi), rng.uniform(74, 112)
-        x, y = focus[0] + r * math.cos(a), focus[1] + r * math.sin(a)
-        if x < 48:
-            continue  # the creek, and the sun
-        size = rng.uniform(6, 11)
-        obj = bpy.data.objects.new("crown", ball.data)
-        obj.location, obj.scale = (x, y, size * 0.7), (size, size, size * rng.uniform(0.9, 1.5))
-        obj.rotation_euler.z = rng.uniform(0, 6)
-        bpy.context.scene.collection.objects.link(obj)
+    for names, count, near, far, size in (
+        (("iroko", "fork", "iroko"), 230, 68, 122, (0.45, 0.95)),
+        (("young", "plantain", "oil", "young"), 420, 50, 84, (1.0, 1.7)),
+    ):
+        for _ in range(count):
+            a, r = rng.uniform(0, 2 * math.pi), rng.uniform(near, far)
+            x, y = focus[0] + r * math.cos(a), focus[1] + r * math.sin(a)
+            name, scale, turn = names[rng.integers(len(names))], rng.uniform(*size), rng.uniform(0, 360)
+            if x < 52 or openness(np.array([x]), np.array([y]))[0] > 0.3:
+                continue  # the creek, the sun and the village
+            stand.put(f"forest/{name}_lod2", x, y, 0, turn, scale)
 
 
 def buildings(stand, level):
@@ -463,9 +459,9 @@ def shoot(name, options):
             land()
         buildings(stand, options.level if place == SHED else 1)
         grow(stand, place, eye, 47.5 if place == LANDING else 44.0)
-    for place, x, y, height in people if not options.empty else []:
+    for at, x, y, height in people if not options.empty else []:
         before = set(bpy.data.objects)
-        figure(place[0] + x, place[1] + y, height)
+        figure(at[0] + x, at[1] + y, height)
         if place == LANDING:
             for obj in set(bpy.data.objects) - before:
                 obj.location.z += float(landing.ground(x, y))
@@ -496,7 +492,11 @@ def shoot(name, options):
     scene.camera = camera
     scene.render.engine = "BLENDER_EEVEE"
     scene.eevee.taa_render_samples = options.samples
-    scene.eevee.use_raytracing = False
+    # Rays for the creek's mirror alone. Let the walls trace the screen too, and they turn olive.
+    scene.eevee.use_raytracing = place == LANDING and not options.bare
+    scene.eevee.ray_tracing_method = "SCREEN"
+    scene.eevee.ray_tracing_options.trace_max_roughness = 0.12
+    scene.eevee.ray_tracing_options.resolution_scale = "1"
     scene.view_settings.view_transform = "Khronos PBR Neutral"
     scene.render.resolution_x, scene.render.resolution_y = (int(n * options.scale) for n in size)
     scene.render.filepath = os.path.join(os.path.abspath(options.out), f"{options.prefix}{name}.png")

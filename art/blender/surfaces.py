@@ -110,7 +110,10 @@ STRIPS = {
     "foot": Strip("craft", 1920, 2048, 0, 256),
     "small_foot": Strip("craft", 1920, 2048, 256, 448),
     "chips": Strip("craft", 1920, 2048, 448, 960),
-    "fresh": Strip("craft", 1920, 2048, 960, 2048),
+    "fresh": Strip("craft", 1920, 2048, 960, 1408),
+    "full_foot": Strip("craft", 1920, 2048, 1408, 1664),
+    "full_small_foot": Strip("craft", 1920, 2048, 1664, 1856),
+    "burrow": Strip("craft", 1920, 2048, 1856, 2048),
 }
 
 
