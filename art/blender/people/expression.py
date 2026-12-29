@@ -146,13 +146,16 @@ def displacement(name, H, R, rest):
 
 
 def pose(o, H, R, rest, name, weight_scale=1, *, profile=None):
-    weights = getattr(profile, "POSES", {}).get(name, POSES[name])
-    delta = sum(
-        (weight * displacement(key, H, R, rest) for key, weight in weights.items()),
-        np.zeros_like(H),
-    )
-    if hasattr(profile, "corrective"):
-        profile.corrective(name, H, delta)
+    if name == "laugh" and hasattr(profile, "laugh"):
+        delta = profile.laugh(H)
+    else:
+        delta = sum(
+            (
+                weight * displacement(key, H, R, rest)
+                for key, weight in POSES[name].items()
+            ),
+            np.zeros_like(H),
+        )
     delta *= weight_scale
     source = np.empty(len(o.data.vertices), np.int32)
     o.data.attributes["source"].data.foreach_get("value", source)

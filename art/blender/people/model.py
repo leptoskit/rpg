@@ -42,9 +42,8 @@ def build(target, clay, fit_only=False):
             H += amount * F.delta(f"{key}_{side}") / 1000
     if hasattr(target, "portrait"):
         H -= H[F.L[36:48]].mean(0)
-        if not fit_only:
-            H = F.warp(target.proportions(H), target, cameras)
-        o, h = target.portrait(H, f, clay, fit_only)
+        fitted = None if fit_only else F.warp(target.proportions(H), target, cameras)
+        o, h = target.portrait(H, fitted, f, clay)
         return o, h, h[F.L], f, np.eye(3), None, None, None, cameras, expression
     bv, bf, joints, indices, weights = B.body(target.BODY)
     if not fit_only:

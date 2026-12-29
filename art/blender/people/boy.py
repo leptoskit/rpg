@@ -1,8 +1,8 @@
 """The boy. Observations on the upper row of the 1672 × 1882 turnaround."""
 
+import boy_laugh
 import mixed_teeth as TEETH
 import numpy as np
-from expression import paired
 
 EXTRA = [4853, 5312, 8435, 8315, 1398, 8122, 7395, 7486, 6759, 7670, 6943, 7511, 6784]
 START = np.array(
@@ -169,22 +169,6 @@ AGE = 8
 HAIR = "tight_coils"
 BEARD = False
 CLAY_EYES = True
-POSES = {
-    "laugh": {
-        "jawOpen": 0.275,
-        **paired(
-            mouthSmile=(0.94, 0.84),
-            mouthUpperUp=(0.38, 0.33),
-            mouthLowerDown=0.24,
-            cheekSquint=(0.5, 0.46),
-            cheekRaiser=0.14,
-            eyeSquint=0.38,
-            eyeBlink=0.19,
-            noseSneer=(0.13, 0.09),
-            browInnerUp=0.03,
-        ),
-    }
-}
 BLINK = -0.19
 REST = {"mouthPress": 0.02, "browDown": 0, "eyeWide": 0.275, "browInnerUp": 0.25}
 TURNAROUND = "target_04-boy-turnaround.png"
@@ -194,10 +178,16 @@ LAUGH_LIPS = "220x173+680+379"
 BROW_DENSITY = 0.33
 # The two laugh crops share a camera in the original laughing target.
 CAMERAS = {
-    "angle": (29, 0, 7.5, 2.65, 781, 337),
-    "detail": (29, 0, 7.5, 2.65, 781, 337),
+    "side": (87.69, 0.495, 3.626, 2.039, 1185.3, 379.2),
+    "angle": boy_laugh.ANGLE,
+    "straight": boy_laugh.FRONT,
+    "detail": boy_laugh.ANGLE,
 }
-TARGETS = dict.fromkeys(CAMERAS, LAUGH)
+TARGETS = {
+    "angle": LAUGH,
+    "detail": LAUGH,
+    "straight": "target_04-boy-laughing-front.png",
+}
 # Weak constraints for the adult identity solve. The child field sets final sizes.
 ANATOMY = [
     (45, 36, 0, 88, 1),
@@ -223,7 +213,8 @@ def relief(p, d):
     d[49:54, 1] += [0.8, 1.4, 0.5, 1.4, 0.8]
     d[[50, 52], 2] += 0.7
     d[[49, 53, 55, 59], 2] += 1.75
-    d[48:68, 2] -= 1.2
+    d[48:68, 2] -= 2.8
+    d[55:60, 2] -= 0.72
     d[[48, 54, 60, 64], 1] += 1.65
     d[50:53, 2] -= [0.9, 1.5, 0.9]
     d[55:60, 1] -= 0.5
@@ -233,6 +224,7 @@ def relief(p, d):
 
 
 VIEWS = {
+    "straight": (97, 29, 930, 1042, -5.5, 588, 551, 4.78),
     "angle": (405, 0, 516, 619, -32, 784, 334, 2.61),
     "detail": (680, 379, 220, 173, -32, 784, 334, 2.61),
     "mouth": (121, 405, 220, 173, -5, 225, 384, 2.11),
@@ -247,19 +239,15 @@ VIEWS = {
 VIEWS["landing"] = VIEWS["front"]
 
 
-def portrait(head, faces, clay, fit_only):
+def portrait(scan, fitted, faces, clay):
     """Use only ICT's face and neck. No torso is built for the portrait."""
     import face
     import model
-    import sculpt
 
-    if not fit_only:
-        detail = sculpt.lids_lips(head, head[face.L[36:48]].mean(0), face.L)
-        head += (detail - head) * np.interp(
-            head[:, 1], [-0.033, -0.017, 0], [1, 0.04, 0.48]
-        )[:, None]
-        soften(head, faces)
-        lip_roll(head, face.L)
+    head = scan.copy()
+    if fitted is not None:
+        head = preserve_features(scan, fitted, face.L)
+        fair(head, faces)
         TEETH.shape(head)
     head += [0, 1.16, 0.085]
     v = model.swap(head)
@@ -297,13 +285,13 @@ def proportions(head):
             [75, 28, -85, -3, 1, 0],
             [64, 44, -33, -1, 1, 3],
             [0, 70, 1, 0, 2, 7],
-            [0, 46, 11, 0, 1, 5],
+            [0, 46, 11, 0, 1, 9],
             [39, 43, -3, 0, 1, 5],
             [68, 0, -45, -5, 1, 0],
-            [83, -13, -88, -4, 9, 1],
-            [70, -40, -82, -1, 4, 2],
+            [83, -13, -88, 0, 10, 1],
+            [70, -40, -82, -1, 7, 2],
             # soften the brow, open the sockets and lower the bridge
-            [0, 19, 17, 0, 0, -3.2],
+            [0, 19, 17, 0, 0, -0.4],
             [24, 17, 11, 0, 0, -2.3],
             [46, 17, -1, 0, 0, 0],
             [0, 0, 17, 0, 0, -3.7],
@@ -314,24 +302,31 @@ def proportions(head):
             [0, -42, 22, 0, 0, -2.8],
             [14, 0, 0, 0.5, 0, 1.6],
             [28, 0, 3, 0.5, 0, 2.6],
-            [41, 0, -6, 0.4, 0, 2.8],
+            [41, 0, -6, 2.3, 0, 2.8],
             [28, 0, -12, 0.5, 0, 3.3],
             # full cheeks, shorter jaw, small chin and throat
             [35, -27, 5, 1, 0, 5.3],
             [51, -29, -9, 3, 0, 6.5],
-            [59, -42, -40, 4, 1, 3],
-            [40, -48, -3, 4, 1, 6.1],
+            [59, -42, -40, 0, 3, 2.4],
+            [40, -48, -3, 1.7, 1, 3.5],
             [21, -52, 10, -0.2, 0, 3],
-            [0, -52, 18, 0, 0, 0],
-            [0, -55, 0, 0, 0, 0],
-            [0, -68, 11, 0, 1, -1.0],
-            [0, -84, 10, 0, 8, -2.4],
-            [24, -82, -4, 1, 6, -1.9],
-            [47, -64, -31, 1, 3, 1.5],
-            [0, -106, -52, 0, 0, -7],
+            [0, -52, 18, 0, 0.5, -2.2],
+            [0, -55, 0, 0, 0, -2.2],
+            [0, -68, 11, 0, 1, -2.9],
+            [0, -84, 10, 0, 10, -2.1],
+            [24, -82, -4, -2.5, 8, -1.3],
+            [47, -64, -31, -4.7, 5, 0.7],
+            [0, -106, -52, 0, 4, 1.4],
+            # The underside of the chin and the turn into the throat
+            # are visible in profile. The paired points taper the jaw.
+            [0, -96, -14, 0, 11.3, 1.2],
+            [0, -97, -37, 0, 16.0, 5.1],
+            [0, -84, -48, 0, 9, 0],
+            [22, -98, -27, -3, 10, -1],
+            [45, -83, -50, -6, 10, 0],
             [52, -101, -99, -12, 0, 0],
-            [0, -84, -144, 0, 0, 15],
-            [0, -115, -147, 0, 0, 13],
+            [0, -84, -144, 0, 0, 19],
+            [0, -115, -147, 0, 0, 17],
             [49, -135, -95, -11, 0, 1],
         ],
         dtype=float,
@@ -341,17 +336,17 @@ def proportions(head):
 
     def basis(p):
         r2 = (p * p).sum(1)[:, None] + (anchors * anchors).sum(1) - 2 * p @ anchors.T
-        return np.c_[np.sqrt(r2 + 16**2), np.ones(len(p)), p]
+        return np.c_[np.sqrt(r2 + 22**2), np.ones(len(p)), p]
 
     a = basis(anchors)
-    a[:, : len(a)] -= 0.35 * np.eye(len(a))
+    a[:, : len(a)] -= 1.30 * np.eye(len(a))
     coef = np.linalg.solve(
         np.vstack([a, np.c_[a[:, -4:].T, np.zeros((4, 4))]]),
         np.vstack([cage[:, 3:], np.zeros((4, 3))]),
     )
     p = head * 1000
     q = p + basis(p) @ coef
-    # Keep each globe spherical at 93% of the fitted diameter. Menisci and
+    # Keep each globe spherical at 95% of the fitted diameter. Menisci and
     # lids follow the field, while the globe moves as a whole in the socket.
     for start in (21451, 23021):
         eye = slice(start, start + 770)
@@ -359,49 +354,87 @@ def proportions(head):
         q[eye] = (
             centre
             + (basis(centre[None]) @ coef)
-            + 0.93 * (p[eye] - centre)
+            + 0.95 * (p[eye] - centre)
             - [0, 0, 1.38]
         )
     return q / 1000
 
 
-def lip_roll(head, landmarks):
-    """Restore the vermilion roll around the fitted closed seam."""
-    from sculpt import smooth
+# A larger diagonal on both radial bases increases the bending-energy
+# penalty. Keep folds in the scan rather than fitting individual creases.
+WARP_SMOOTHING = 5.0
 
-    centre = head[landmarks[62:67:4]].mean(0)
-    x, y, z = ((head[:11248] - centre) * 1000).T
-    u = abs(x) / 22
-    surface = smooth(1.06, 0.38, u) * smooth(-13, -4, z + 10 * u * u)
-    arch = 1.55 * np.exp(-(((u - 0.29) / 0.19) ** 2))
-    upper = 4.7 + arch - 3.8 * u * u
-    lower = -5.4 + 3.5 * u * u
-    # Pull back the philtrum above the bow. Keep both inner loops sealed.
-    roll = (
-        1.45 * np.exp(-(((y - upper) / 3.6) ** 2))
-        + 1.4 * np.exp(-(((y - lower) / 3.8) ** 2))
-        - 1.7 * np.exp(-(((y - upper - 5.7) / 3.8) ** 2))
-        - 0.8 * np.exp(-(((y - lower + 6.2) / 3.6) ** 2))
-        - 0.9 * np.exp(-((y / 1.5) ** 2))
+
+def preserve_features(scan, fitted, landmarks):
+    """Carry the complete lip loops and lid margins through the residual fit."""
+    from sculpt import lids_lips, smooth
+
+    src = scan * 1000
+    p = fitted * 1000
+    x, y, z = src.T
+    # The outer corners, three bow marks and two lower-edge marks set a
+    # single translation. Keep most of the scanned curvature between them.
+    lip = [landmarks[i] for i in (48, 50, 51, 52, 54, 56, 58)]
+    centre = src[lip].mean(0)
+    shift = (p[lip] - src[lip]).mean(0)
+    radius = np.linalg.norm((src - centre) / [29, 17, 24], axis=1)
+    factor = 0.9 * smooth(1.48, 0.65, radius)
+    p += factor[:, None] * (src + shift - p)
+    # At rest the inner margins meet. A restrained change at the bow
+    # and lower edge recovers the soft transition at the vermilion.
+    mid = src[landmarks[62:67:4], 1].mean()
+    edge = smooth(24, 12, abs(x)) * smooth(5, 14, z)
+    p[:, 1] -= (
+        edge * 0.73 * np.tanh((y - mid) * 1.5) * np.exp(-(((y - mid) / 3.8) ** 2))
     )
-    head[:11248, 2] += surface * roll / 1000
-    head[:11248, 1] += surface * y * 0.24 * smooth(15, 7, abs(y)) / 1000
+    bow = mid + 7.1 + 1.1 * np.exp(-(((abs(x) - 5.8) / 3.5) ** 2)) - 0.012 * x * x
+    p[:, 2] += edge * (
+        0.85 * np.exp(-(((y - bow) / 3.5) ** 2))
+        - 0.52 * np.exp(-(((y - bow - 3.9) / 2.4) ** 2))
+        + 0.64 * np.exp(-(((y - mid + 6.1) / 4.6) ** 2))
+    )
+    for i in (36, 42):
+        lid = landmarks[i : i + 6]
+        centre = src[lid].mean(0)
+        shift = (p[lid] - src[lid]).mean(0)
+        radius = np.linalg.norm((src - centre) / [21, 12, 18], axis=1)
+        gate = smooth(1.35, 0.55, radius)
+        gate[11248:] = 0
+        p += (0.72 * gate)[:, None] * (src + shift - p)
+    # Retain a shallow fold behind the rolled upper margin.
+    detail = lids_lips(p / 1000, p[landmarks[36:48]].mean(0) / 1000, landmarks)
+    p += (detail * 1000 - p) * (0.94 * smooth(-10, 2, y))[:, None]
+    return p / 1000
 
 
-def soften(head, faces):
-    """Relax scan furrows in the brow and under the eyes, keeping lid margins."""
+def fair(head, faces):
+    """Reduce the adult scan's expression lines without shrinking its outline.
+
+    Diffuse curvature on the surface, with zero weight at the nose, ears,
+    lid rims and mouth. The second Laplacian suppresses high-frequency
+    bending while preserving long, shallow curves.
+    """
     from sculpt import smooth
 
     p = head[:11248]
-    x, y, z = (p * 1000).T
-    pad = smooth(-4, -9, y) * smooth(-23, -15, y) * smooth(9, 21, abs(x))
-    brow = smooth(11, 19, y) * smooth(62, 46, y)
-    weight = (brow + pad) * smooth(-27, 1, z) * smooth(57, 39, abs(x))
+    x, y, z = p.T * 1000
+    u = abs(x)
+    brow = smooth(9, 19, y) * smooth(62, 41, y)
+    cheek = smooth(-2, -13, y) * smooth(-87, -67, y)
+    nose = smooth(13, 25, u) + smooth(-34, -44, y)
+    mouth = smooth(14, 28, u) + smooth(-36, -27, y) + smooth(-61, -72, y)
+    weight = np.maximum(brow, cheek * np.minimum(1, nose) * np.minimum(1, mouth))
+    weight *= smooth(-52, -12, z) * smooth(62, 46, u)
     a, b = np.array([(i, j) for f in faces[:11144] for i, j in zip(f, f[1:] + f[:1])]).T
     counts = np.maximum(1, np.bincount(a, minlength=len(p)))
-    for _ in range(7):
-        avg = np.bincount(a, p[b, 2], minlength=len(p)) / counts
-        p[:, 2] += 0.48 * weight * (avg - p[:, 2])
+
+    def lap(v):
+        return np.column_stack(
+            [np.bincount(a, c[b], minlength=len(p)) / counts - c for c in v.T]
+        )
+
+    for _ in range(36):
+        p -= 0.22 * weight[:, None] * lap(lap(p))
 
 
 PORE_SPACING = 0.00072
@@ -431,14 +464,17 @@ def complexion(g, v, landmarks, colour, height, roughness):
     skin = g.stretch(colour, 1.17, 1.05, 1.09)
     skin = g.n("HueSaturation", Color=skin, Saturation=0.91, Value=0.94)
     skin = g.mix(g.mul(0.28, g.at("dark")), skin, (0.047, 0.017, 0.012))
-    lips = g.mix(g.at("lipin"), (0.08, 0.036, 0.024), (0.124, 0.049, 0.04))
-    skin = g.mix(g.mul(g.at("lip"), 0.22), skin, lips)
-    skin = g.mix(g.mul(g.at("lip"), 0.52), skin, g.stretch(skin, 0.64, 0.67, 0.68))
+    seam = (landmarks[62, 2] + landmarks[66, 2]) * 0.5
+    lower = g.step(seam + 0.0006, seam - 0.0018, z)
+    # The lower lip catches a rose reflection. The upper lip is darker
+    # than the philtrum. The same broad mask feathers both into the face.
+    lips = g.mix(lower, (0.070, 0.028, 0.0155), (0.061, 0.0196, 0.0195))
+    skin = g.mix(g.mul(g.at("lip"), 0.78), skin, lips)
     colour = g.mix(g.mul(0.70, mark), skin, (0.26, 0.061, 0.037))
     flecks = g.mul(g.step(0.70, 0.83, g.noise(v, 0.0026)), g.at("cheek"))
     colour = g.mix(g.mul(0.47, flecks), colour, (0.32, 0.17, 0.085))
     height = g.add(g.mul(height, 0.88), g.mul(mark, 0.25), g.mul(flecks, 0.15))
-    roughness = g.add(roughness, 0.026, g.mul(mark, 0.047), g.mul(g.at("lip"), 0.107))
+    roughness = g.add(roughness, 0.026, g.mul(mark, 0.047), g.mul(g.at("lip"), 0.15))
     return colour, height, roughness
 
 
@@ -481,94 +517,36 @@ def crown(sc, o, landmarks):
         )
 
 
-def corrective(name, head, delta):
-    """Carry the lip corners out into the cheek pads as the jaw drops."""
-    if name != "laugh":
-        return
+def laugh(head):
     import face
+    import model
+
+    neutral = (head - head[face.L[36:48]].mean(0))[:, [0, 2, 1]] * [1000, 1000, -1000]
+    delta = boy_laugh.fit(neutral)
+    # Follow the lower arch and curl the tongue tip behind the incisors.
     from sculpt import smooth
 
-    seam = head[face.L[62:67:4]].mean(0)
-    x, depth, z = ((head - seam) * 1000).T
-    u = abs(x)
-    mouth = smooth(41, 10, depth) * smooth(52, 21, u)
-    width = np.tanh(x / 15) * mouth * np.exp(-((z / 16) ** 2))
-    corner = smooth(5, 20, u) * mouth * np.exp(-((z / 13) ** 2))
-    roll = smooth(23, 8, u) * smooth(14, 4, depth) * np.exp(-(((z - 5) / 4.5) ** 2))
-    pad = np.exp(-(((u - 35) / 15) ** 2) - ((z - 26) / 17) ** 2) * smooth(54, 14, depth)
-    fold = (
-        np.exp(-(((u - 27 + 0.42 * (z - 7)) / 3.9) ** 2))
-        * smooth(1, 11, z)
-        * smooth(31, 18, z)
-        * smooth(31, 10, depth)
-    )
-    # Soft tissue only. Teeth and the untouched tongue base follow the jaw.
-    dx = width * 5.35 - pad * np.sign(x) * 1.7
-    lower = np.exp(-(((u - 24) / 9) ** 2) - ((z + 3) / 9) ** 2) * smooth(32, 8, depth)
-    dy = corner * 2.15 + roll * 4.1 - pad * 0.52 + fold * 0.28 - lower * 1.0
-    dz = corner * 0.8 - roll * 1.65 + pad * 3.25
-    # At the matched three-quarter camera the upper border was 18 pixels
-    # high and the far cheek 17 pixels outside its silhouette. Spread the
-    # correction across each pad, retaining the upward cheek motion.
-    upper = (
-        smooth(-1, 4, z) * smooth(18, 10, z) * smooth(20, 6, depth) * smooth(27, 14, u)
-    )
-    dz -= 4.3 * upper + 1.75 * corner
-    dy += 0.9 * upper + 1.1 * mouth * np.exp(-((z / 18) ** 2))
-    # Stretch the upper lip over the incisors. Ease the roll into the
-    # philtrum, keeping the skin below the nose under tension.
-    bow = smooth(21, 10, u) * smooth(10, 4, depth)
-    dz -= bow * 2.45 * np.exp(-(((z - 9) / 4.6) ** 2))
-    dy += bow * (
-        1.28 * np.exp(-(((z - 5) / 4.1) ** 2)) - 0.94 * np.exp(-(((z - 12) / 3.6) ** 2))
-    )
-    jaw = smooth(-4, -21, z) * smooth(-53, -31, z) * smooth(36, 7, depth)
-    dx -= 1.6 * jaw * np.sign(x)
-    dy += 0.9 * jaw
-    side = (
-        smooth(26, 48, u)
-        * smooth(79, 39, depth)
-        * smooth(-7, 22, z)
-        * smooth(58, 39, z)
-    )
-    dx -= np.sign(x) * side * 6.25
-    dy += side * 3.15
-    nose = (
-        smooth(15, 7, depth) * smooth(27, 15, u) * smooth(16, 24, z) * smooth(49, 32, z)
-    )
-    dx -= x * 0.085 * nose
-    dz -= 1.8 * nose
-    # The inner wall turns back just behind the last visible canine.
-    # Roll both corners forward so low side light does not reach the
-    # incisors across an open gap. His right corner drops a little.
-    turn = (
-        smooth(9, 19, u)
-        * smooth(37, 24, u)
-        * smooth(33, 18, depth)
-        * np.exp(-(((z + 1) / 8.8) ** 2))
-    )
-    dy -= turn * 5.6
-    dx -= 2.7 * turn
-    dz -= 1.0 * turn
-    delta[:14062] += np.column_stack((dx, dy, dz))[:14062] / 1000
-    # The tongue rises behind the lower incisors. Reduce the descent of
-    # the lower arch just enough to glimpse it behind the lip.
     tongue = slice(16000, 17039)
-    tip = smooth(54, 25, depth[tongue]) * smooth(20, 10, u[tongue])
-    delta[tongue, 1] -= tip * 0.009
-    delta[tongue, 2] += tip * 0.0066
-    delta[tongue, 0] += x[tongue] * tip * 0.00018
-    delta[19247:21451, 2] += 0.0016
-    # Ease the lining in behind each corner, keeping the lip loops free.
-    lining = slice(11248, 13294)
-    a, b, c = ((head + delta - seam)[lining] * 1000).T
-    inset = (
-        smooth(15, 27, abs(a))
-        * smooth(39, 18, b)
-        * smooth(4, -4, c)
-        * smooth(-23, -13, c)
+    x, _, z = neutral[tongue].T
+    tip = smooth(-37, -8, z) * smooth(21, 13, abs(x))
+    delta[tongue, 2] += tip * 7
+    delta[tongue, 1] += tip * (5.2 - 0.65 * np.exp(-((x / 2.5) ** 2)))
+    # A sliver of the lower incisors clears the lower lip.
+    delta[19247:21451, 1:] += [2.15, 1.3]
+    x, y, z = neutral[:14062].T
+    u = abs(x)
+    # Keep the crease confined to the wing of the nose.
+    fold = np.exp(-(((u - 18 + 0.39 * (y + 31)) / 3.7) ** 2) - ((y + 33) / 6.1) ** 2)
+    delta[:14062, 2] -= 0.76 * fold * smooth(-1, 9, z)
+    # Carry the inner cheek with the receding lip corners. The side
+    # light should catch the rim and leave the teeth in its shadow.
+    cheek = (
+        smooth(11, 19, u)
+        * smooth(32, 23, u)
+        * np.exp(-(((y + 54) / 7.8) ** 2))
+        * smooth(-14, 4, z)
     )
-    delta[lining, 0] -= np.sign(a) * inset * 0.005
-    delta[lining, 1] -= inset * 0.003
-    end = (head + delta) * 1000
-    print("laugh width mm", round(float(np.ptp(end[face.L[60:68], 0])), 2))
+    delta[:14062, 2] += cheek * 2.6
+    pad = smooth(30, 47, u) * smooth(-64, -21, z) * np.exp(-(((y + 21) / 18) ** 2))
+    delta[:14062, 0] -= np.sign(x) * pad * 1.85
+    return model.swap(delta) / 1000

@@ -72,6 +72,9 @@ def shape(head):
                 tooth[:, 0] += side * (0.33, 1.10, 1.54, 1.4, 1.4, 1.0)[rank]
                 tooth[:, 2] += (-0.52, -0.3, 0.4, 0.0, -0.3, -0.5)[rank]
     head[17039:21451] = p / 1000
+    # Seat the entire arch behind the lip, including the gum. From
+    # profile the cutting edges should clear the corner in a laugh.
+    head[14062:21451, 2] -= 0.0019
 
 
 def mesh(head, faces, clay):
@@ -143,6 +146,8 @@ def tissue():
     grain = g.noise(v, 0.00076, 3)
     tint = g.noise(v, 0.005)
     colour = g.mix(tint, (0.122, 0.035, 0.027), (0.236, 0.067, 0.059))
+    depth = g.n("SeparateXYZ", 1, Vector=v)
+    colour = g.mix(g.step(-0.074, -0.048, depth), colour, (0.038, 0.009, 0.006))
     return g.done(
         g.n(
             "BsdfPrincipled",
