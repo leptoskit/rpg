@@ -129,7 +129,7 @@ def drape(body, m, sitting):
     )
 
 
-def standing(sc, collision, material, out):
+def standing(sc, collision, material, out, *, sitting):
     """Gather a flat 154 × 77 cm length, turning 3 cm over before tying it."""
     import hashlib
     from pathlib import Path
@@ -219,69 +219,19 @@ def standing(sc, collision, material, out):
     print(
         "Settled cut", path.name, w, h, grid.min((0, 1)), grid.max((0, 1)), flush=True
     )
-    clear_calves(grid.reshape(-1, 3))
-    return panel("Lap wrap", grid, np.stack((u * 14, 7 * v), 2), material)
+    if not sitting:
+        clear_calves(grid.reshape(-1, 3))
+    return panel("Lap wrap", grid, np.stack((u * 14, 7 * v), 2), material), pattern
 
 
-def skirt(m):
-    v, u = np.mgrid[0:1:39j, 0:1:85j]
-    a = (u - 0.5) * 2 * np.pi
-    fold = (
-        0.019 * np.sin(15 * a + 2 * v)
-        + 0.009 * np.sin(29 * a - 2 * v)
-        + 0.009 * np.sin(9 * a + 5 * v)
-    ) * (0.4 + 0.6 * v)
-    # A ring turns over the knees, then falls in front of the shins.
-    t = [0, 0.09, 0.22, 0.40, 0.53, 0.62, 0.74, 0.9, 1]
-    interp = lambda values: np.interp(v, t, values)
-    radius = interp([0.176, 0.213, 0.248, 0.291, 0.323, 0.333, 0.344, 0.350, 0.353])
-    centre = interp(
-        [-0.022, -0.032, -0.095, -0.227, -0.35, -0.421, -0.43, -0.432, -0.434]
-    )
-    height = interp([0.609, 0.542, 0.493, 0.468, 0.463, 0.452, 0.378, 0.246, 0.165])
-    angle = interp([0, 0.58, 1.25, 1.57, 1.57, 1.04, 0.14, 0, 0])
-    depth = interp([0.169, 0.184, 0.187, 0.174, 0.162, 0.157, 0.151, 0.143, 0.148])
-    dip = (
-        0.141
-        * np.exp(-((np.sin(a) / 0.37) ** 2))
-        * np.sin(v * np.pi)
-        * np.maximum(np.cos(a), 0)
-    )
-    x = (radius + fold) * np.sin(a)
-    y = centre - (depth + fold) * np.cos(a) * np.cos(angle)
-    z = (
-        height
-        + (depth + fold) * np.cos(a) * np.sin(angle)
-        + 0.016 * v * np.sin(5 * a + v)
-        - dip
-    )
-    front = np.maximum(np.cos(a), 0)
-    sag = np.exp(-((x / 0.137) ** 2)) * front * smooth(0.53, 0.8, v)
-    y += sag * (0.107 + 0.022 * np.sin(38 * v + 2.8 * np.cos(8 * a)))
-    z -= sag * (0.042 + 0.028 * np.sin(7 * a))
-    z -= 0.077 * np.sin(a) * v**3
-    y += (
-        front
-        * np.exp(-((x / 0.184) ** 2))
-        * (
-            0.024 * np.cos(36 * v + 7 * np.abs(np.sin(a)))
-            + 0.013 * np.cos(17 * v + 8 * a)
-        )
-    )
-    z += front * 0.016 * np.sin(21 * v + 11 * a) * smooth(0.3, 0.8, v)
-    x += 0.014 * np.sin(15 * v + 2 * a) * smooth(0.4, 0.88, v)
-    return panel("Lap wrap", np.stack((x, y, z), 2), np.stack((u * 14, 8 * v), 2), m)
-
-
-def fold_map(skirt, sitting):
+def fold_map(skirt):
     """Keep short folds from the simulated grid when simplifying the lap."""
     me = skirt.data
-    # Rebuild the draped grid by pattern coordinates. The two sides of
-    # the seated seam share vertices but have different UVs.
+    # Rebuild the draped grid by the coordinates of the flat cut.
     uv = np.empty((len(me.loops), 2), dtype="f")
     me.uv_layers[0].data.foreach_get("uv", uv.ravel())
     w, h = [len(np.unique(axis.round(5))) for axis in uv.T]
-    xy = np.rint(uv * [(w - 1) / 14, (h - 1) / (8 if sitting else 7)]).astype(int)
+    xy = np.rint(uv * [(w - 1) / 14, (h - 1) / 7]).astype(int)
     x, y = xy.T
     grid = np.zeros((h, w, 3))
     grid[y, x] = [me.vertices[loop.vertex_index].co[:] for loop in me.loops]
@@ -314,7 +264,7 @@ def fold_map(skirt, sitting):
     return image
 
 
-def cloth_maps(lower, sash, sitting, level):
+def cloth_maps(lower, sash, level):
     """Reserve separate UV1 rectangles for the lap and the shoulder before decimating."""
     import occlusion
 
@@ -326,7 +276,7 @@ def cloth_maps(lower, sash, sitting, level):
         uv = np.empty((len(me.loops), 2), dtype="f")
         me.uv_layers[0].data.foreach_get("uv", uv.ravel())
         if obj == lower:
-            uv /= [14, 8 if sitting else 7]
+            uv /= [14, 7]
             uv[:] = uv * [0.98, 0.64] + [0.01, 0.01]
         else:
             uv /= [4, 12]
@@ -364,7 +314,7 @@ def cloth_maps(lower, sash, sitting, level):
     visibility.pack()
     occlusion.attach(tree, visibility, "Drape")
     if level:
-        rgb = fold_map(lower, sitting)
+        rgb = fold_map(lower)
     else:
         # Alternating warp and weft in the repeating colour UV. The tile
         # averages to a flat tangent normal under mip filtering.
@@ -641,14 +591,28 @@ def settle(sc, arm, o, sash, offset, joints, indices, weights, sitting, profile,
             profile,
         ),
     )
+    if sitting:
+        # Keep an animated copy for the descent. The standing cut is
+        # solved against exactly the same bind collider in both builds.
+        moving = collision.copy()
+        moving.data = collision.data.copy()
+        sc.collection.objects.link(moving)
     bpy.context.view_layer.objects.active = collision
     bpy.ops.object.modifier_apply(modifier="Skeleton")
     collision.parent = None
-    lower = (
-        skirt(sash.data.materials[0])
-        if sitting
-        else standing(sc, collision, sash.data.materials[0], out)
+    lower, pattern = standing(
+        sc, collision, sash.data.materials[0], out, sitting=sitting
     )
+    if sitting:
+        import sitting as seat
+
+        bpy.data.objects.remove(collision, do_unlink=True)
+        collision = moving
+        rig.sit(arm)
+        seat.settle(sc, arm, collision, lower, pattern, out)
+        bpy.context.view_layer.objects.active = collision
+        bpy.ops.object.modifier_apply(modifier="Skeleton")
+        collision.parent = None
     collision.modifiers.new("Knees", "COLLISION")
     collision.collision.thickness_outer = 0.008
     collision.collision.cloth_friction = 3
@@ -679,53 +643,11 @@ def settle(sc, arm, o, sash, offset, joints, indices, weights, sitting, profile,
     shoulder.point_cache.frame_start = 1
     shoulder.point_cache.frame_end = 13
     last = 13
-    if sitting:
-        pin = lower.vertex_groups.new(name="Tucked at waist")
-        pin.add(list(range(85 * 2)), 1.0, "REPLACE")
-        pin.add(list(range(85 * 2, 85 * 4)), 0.68, "REPLACE")
-        bm = bmesh.new()
-        bm.from_mesh(lower.data)
-        bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=0.0001)
-        bm.to_mesh(lower.data)
-        bm.free()
-        sim = lower.modifiers.new("Settle", "CLOTH")
-        sim.settings.quality = 5
-        sim.settings.mass = 0.23
-        sim.settings.bending_stiffness = 0.18
-        sim.settings.tension_stiffness = 24
-        sim.settings.compression_stiffness = 15
-        sim.settings.shear_stiffness = 9
-        sim.settings.vertex_group_mass = pin.name
-        sim.collision_settings.distance_min = 0.005
-        sim.collision_settings.collision_quality = 3
-        sim.collision_settings.use_self_collision = True
-        sim.collision_settings.self_distance_min = 0.004
-        sim.point_cache.frame_start = 1
-        last = 28
-        sim.point_cache.frame_end = last
-    bpy.context.view_layer.objects.active = lower
     for frame in range(1, last + 1):
         sc.frame_set(frame)
         bpy.context.view_layer.update()
         if frame % 7 == 0:
             print("Drape frame", frame, round(time.monotonic() - start, 2), flush=True)
-    if sitting:
-        bpy.ops.object.modifier_apply(modifier=sim.name)
-        # The rear half is trapped beneath the seated thighs. Draw
-        # the slack on the free side back into the gap between the knees.
-        points = np.array([v.co[:] for v in lower.data.vertices])
-        x, y, z = points.T
-        centre = x - 0.018 * np.sin(12 * z + 0.25)
-        valley = np.exp(-((centre / 0.101) ** 2)) * smooth(-0.314, -0.448, y)
-        valley *= smooth(0.143, 0.279, z)
-        y += valley * (0.123 + 0.017 * np.sin(63 * z + 13 * x))
-        z -= valley * 0.064 * smooth(0.35, 0.58, z)
-        # Scallops on the unsupported front curve down between the knees.
-        fall = smooth(-0.255, -0.41, y) * smooth(0.55, 0.37, z)
-        phase = 49 * (z - 0.115 * (1 - np.exp(-((centre / 0.17) ** 2)))) + 5 * x
-        y -= fall * (0.016 * np.cos(phase) + 0.006 * np.sin(2 * phase) + 0.009)
-        lower.data.vertices.foreach_set("co", points.astype("f").ravel())
-        lower.data.update()
     bpy.context.view_layer.objects.active = sash
     bpy.ops.object.modifier_apply(modifier=shoulder.name)
     clearance(sash, collision, sitting)
@@ -887,19 +809,16 @@ def outfit(
         return {"spine_01": 1 - a, "spine_03": a - b, "clavicle_l": b}
 
     rig.attach(sash, arm, (shoulder(v) for v in sash.data.vertices))
-    if sitting:
-        rig.sit(arm)
     lower = settle(
         sc, arm, o, sash, offset, joints, indices, weights, sitting, profile, out
     )
     objects = [sash, lower]
-    cloth_maps(lower, sash, sitting, level)
+    cloth_maps(lower, sash, level)
     if level:
         reduce(sash, [0, 1400 if sitting else 1700, 635, 204][level])
         reduce(lower, [0, 1750, 690, 232][level])
     else:
-        if not sitting:
-            reduce(lower, 6550)
+        reduce(lower, 6300 if sitting else 6550)
         finish(sash, False)
         finish(lower, True)
     if sitting:

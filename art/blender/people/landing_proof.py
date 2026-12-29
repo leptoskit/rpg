@@ -4,7 +4,6 @@ import argparse
 import json
 import math
 import os
-import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -16,34 +15,17 @@ import proof
 import studio
 
 
-def engine_scene(art, file, views, clip, seconds, shift, offset):
-    """Stage a private copy of the compressed scene when testing prop placement."""
-    shared = art / "landing-real/terms/shared"
+def engine_scene(art, file, views, clip, seconds, offset):
+    """Reference the shared compressed scene without changing its placement."""
+    shared = art / "landing-real/terms-03/shared"
     folder = file.parent / ("landing_" + file.stem)
     folder.mkdir(exist_ok=True)
     look = json.loads((shared / "look.json").read_text())
-    terms = json.loads((art / "landing-terms-real/look.json").read_text())
-    for key in ("water", "sky"):
-        look[key]["draw"] = terms[key]["draw"]
+    terms = json.loads((art / "landing-terms-02-real/look.json").read_text())
+    look["water"]["draw"] = terms["water"]["draw"]
     look["terrain"] = os.path.relpath(shared / look["terrain"], folder)
     look["sky"]["file"] = os.path.relpath(shared / look["sky"]["file"], folder)
     model = shared / look["model"]
-    if shift:
-        raw = model.read_bytes()
-        size = struct.unpack_from("<I", raw, 12)[0]
-        doc = json.loads(raw[20 : 20 + size])
-        prop = next(n for n in doc["nodes"] if n.get("name") == "loose_log")
-        prop["translation"][0] += shift
-        for image in doc["images"]:
-            if "uri" in image:
-                image["uri"] = os.path.relpath(shared / image["uri"], folder)
-        data = json.dumps(doc, separators=(",", ":")).encode()
-        data += b" " * (-len(data) % 4)
-        header = struct.pack(
-            "<4sIII4s", b"glTF", 2, len(raw) + len(data) - size, len(data), b"JSON"
-        )
-        model = folder / "placement.glb"
-        model.write_bytes(header + data + raw[20 + size :])
     look["model"] = os.path.relpath(model, folder)
     look["figures"] = [
         {
@@ -66,7 +48,7 @@ def main():
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
     file = args.file.resolve()
     art = file.parent.parent
-    folder = art / "landing-real/terms"
+    folder = art / "landing-real/terms-03"
     seated = "seated" in file.stem
     clip, frame = ("Carve", 24) if seated else ("Walk", 0)
     views = (
@@ -111,7 +93,6 @@ def main():
     sc.cycles.transparent_max_bounces = 40
     proof.landing(sc, folder)
     bpy.ops.import_scene.gltf(filepath=str(folder / "landing_lod0.glb"))
-    bpy.data.objects["loose_log"].location.x += args.log_x
     bpy.context.view_layer.update()
     placement = bpy.data.objects["dad_carve"].matrix_world.copy()
     from mathutils import Vector
@@ -127,7 +108,7 @@ def main():
         if obj.parent is None:
             obj.matrix_world = placement @ obj.matrix_world
     bpy.context.view_layer.update()
-    engine_scene(art, file, views, clip, frame / sc.render.fps, args.log_x, offset)
+    engine_scene(art, file, views, clip, frame / sc.render.fps, offset)
     bpy.ops.object.camera_add()
     camera = sc.camera = bpy.context.object
     sc.render.resolution_x = sc.render.resolution_y = args.width
@@ -158,8 +139,7 @@ def main():
         sc.render.filepath = str(path)
         bpy.ops.render.render(write_still=True)
         caption = "Cycles / " + name
-        if args.log_x:
-            caption += f" / loose_log {args.log_x:+.2f} m X"
+        caption += " / Landing terms-03"
         panels.extend(["(", str(path), "-annotate", "+5+5", caption, ")"])
     subprocess.run(
         [

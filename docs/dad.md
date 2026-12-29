@@ -135,10 +135,10 @@ approximates the softness of the sun.
 ## Inside the Landing
 
 The roof comparison uses the raw Landing and its sky from
-`out/art/landing-real/terms`. It puts all the roots of the actor at
+`out/art/landing-real/terms-03`. It puts all the roots of the actor at
 `dad_carve` and writes the corresponding engine shot beside the GLB.
 For the compressed scene the shared textures and terrain must also be
-present, with the sky and water settings in `landing-terms-real/look.json`.
+present, with the water settings in `landing-terms-02-real/look.json`.
 
 ```sh
 timeout 880 blender -b -t 4 --factory-startup --python-exit-code 1 \
@@ -149,10 +149,8 @@ The seated cameras show the whole pose, the face and the tool in the
 working hand. The standing test moves the actor and cameras together
 43 cm right and 53 cm forward to clear the seat.
 
-For the original placement where the loose log crosses the right shin,
-add `--log-x -0.30`. The caption records this test offset. Both
-renderers use it without changing the shared model. Omit it after the
-prop has moved.
+Use the placement in the scene directly. The loose log has already
+moved clear of his shin in this revision.
 
 ## Placement and animation
 
@@ -160,8 +158,11 @@ Place the origin on the ground below the pelvis. Forward is +Z and up
 is +Y in glTF. The seated version includes the paddle, knife and shavings.
 `Carve` animates the working smile, lowered gaze and blink over four seconds.
 The left hand holds the paddle. The right arm moves the blade along the
-grain and lifts it on the return. The seated cloth settles against
-the posed body before the covered skin is removed. The wrist report checks
+grain and lifts it on the return. For the seated wrap, start with the
+same settled grid as for walking. Animate the hips and legs over one
+second onto a collision hull of the chopping block. The ties follow
+the pelvis. Let the cloth settle for two more seconds against the legs
+and the block before removing covered skin. The wrist report checks
 that the grip stays fixed, the cutting hand travels at least 25 mm and
 both hands return to the first pose. The seated level 0 check also
 measures the little finger against the wood and checks for intersections

@@ -342,8 +342,10 @@ def patch(S, weights, count, cutoff, lip=None):
         bpy.context.view_layer.objects.active = guide
         mod = guide.modifiers.new("Profile budget", "DECIMATE")
         mod.ratio = count / len(f)
-        if lip is not None:
-            # Spend more of the fixed budget on the curve below the nose.
+        if lip is not None and count >= 980:
+            # Reserve detail below the nose only on the close groom.
+            # At game density pinning this many vertices leaves broad
+            # triangles spanning the chin, which then sink into the jaw.
             group = guide.vertex_groups.new(name="Upper lip")
             group.add(np.flatnonzero(lip[ids]).tolist(), 1.0, "REPLACE")
             mod.vertex_group = group.name
