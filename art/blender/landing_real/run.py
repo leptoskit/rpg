@@ -70,6 +70,7 @@ def lock(out, shared, dad=False):
             "cycles_wide.png",
             "cycles_waterline.png",
             "cycles_wide_plain.png",
+            "cycles_wide_honest.png",
             "cycles_waterline_plain.png",
         )
     ]
@@ -144,6 +145,9 @@ def main():
         blender("terrain.py")
     else:
         meta = json.loads((out / "ground.json").read_text())
+        if meta.get("specular") != handover.SPECULAR:
+            meta["specular"] = handover.SPECULAR
+            (out / "ground.json").write_text(json.dumps(meta, indent=2) + "\n")
         for key in [
             meta["mask"],
             *[f"{layer}_{kind}.ktx2" for layer in meta["layers"] for kind in ("colour", "normal", "surface")],

@@ -117,7 +117,7 @@ def palm(seed, lod):
 def forest(out, level):
     rng = np.random.default_rng(270)
     bark = material("tidal bark", out, BARK)
-    green = material("wax leaf", rough=0.44, transmission=0.65)
+    green = material("wax leaf", rough=0.44)
     sources = {}
 
     def plant(x, y, scale, lod, oil=False):
@@ -232,7 +232,7 @@ def overhang(out, level):
                     wood.tube([tip, end], [0.007, 0.002], [0.51, 0.37, 0.27], 4, caps=False)
                     spray(leaves, end, a, 1.13, min(3, level), rng)
     wood.make("overhanging branch", material("branch bark", out, BARK))
-    leaves.make("overhanging leaves", material("backlit leaves", rough=0.42, transmission=0.42))
+    leaves.make("overhanging leaves", material("backlit leaves", rough=0.42))
 
 
 def rosette(twigs, leaves, base, tip, rng):

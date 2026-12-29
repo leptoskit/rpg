@@ -42,6 +42,9 @@ def pictures(out, args):
     frame.figures(dad)
     boats.caught_leaf()
     s = frame.setup(args.gpu)
+    if args.honest_only:
+        frame.honest_wide(s, out / "cycles_wide_honest.png", args.width, args.samples)
+        return
 
     def shoot(name, *camera):
         frame.shoot(s, out / ("cycles_" + name + ".png"), args.width, args.samples, *camera)
@@ -52,6 +55,7 @@ def pictures(out, args):
     if args.details:
         shoot("spray", (0.41, 5.88, 1.88), (0.91, 7.27, 2.38), 29)
         shoot("clue", (-0.78, 7.36, 0.91), (-1.83, 8.65, 0.48), 39)
+        frame.honest_wide(s, out / "cycles_wide_honest.png", args.width, args.samples)
         s.world = bpy.data.worlds.new("neutral")
         s.world.use_nodes = True
         s.world.node_tree.nodes["Background"].inputs[0].default_value = (0.83, 0.83, 0.83, 1)
@@ -71,6 +75,7 @@ def main():
     p.add_argument("--samples", type=int, default=24)
     p.add_argument("--level", type=int, choices=range(4), default=0)
     p.add_argument("--edge", action="store_true")
+    p.add_argument("--honest-only", action="store_true", help="Render just the unassisted clay bounce reference")
     p.add_argument("--dad", type=Path, help="Use the seated Dad GLB in Cycles only")
     p.add_argument("--details", action="store_true")
     p.add_argument("--export", action="store_true")

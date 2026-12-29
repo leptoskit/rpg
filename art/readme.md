@@ -32,6 +32,10 @@ Each audit reads the exported geometry. The counts include repeated meshes and o
 
 The plain Cycles images keep every pixel for colour comparisons. The labelled copies identify the renderer on the sheets. The checksum list is written after both copies, the camera file and any shared assets.
 
+Use `cycles_wide_honest.png` to judge bounced light. The art reference warms the underside of the shelter by multiplying clay colour on **indirect diffuse rays only** by (3.12, 2.58, 1.97), clamped to one. The honest frame bypasses that multiplication, with identical sun, sky, camera, view transform and exposure. Neither the multiplier nor any baked lighting goes into the engine maps.
+
+In `ground.json`, interpolate `specular.dry` (0.034) to `specular.wet` (0.65) by the **square** of wetness. These are the proportions of the glossy shader mixed into diffuse clay. The plain glTF material carries the dry value in `KHR_materials_specular.specularFactor`. Thatch, green leaves, fallen leaves and wrack export the share left after their translucent lobe. The creek and pool shaders are Cycles references only.
+
 ### Shared delivery
 
 Use `shared/look.json` with a loader that resolves sibling files. The four meshopt GLBs reuse one set of BC textures. The six tiles close to a foot or hand get 1024² normals and the other 74 get 256². The three wood sets stay at 2048² because the stool, poles and canoe all come close to the player. Leaves, nets and thatch use opaque geometry. The look bench can read both this set and the self-contained models in the parent folder.

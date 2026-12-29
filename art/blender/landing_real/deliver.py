@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 import bpy
+import handover
 import kit
 import numpy as np
 import scene
@@ -142,5 +143,6 @@ def export(out, level):
             for key, entry in group.items():
                 if key.endswith("Texture"):
                     entry["index"] = remap[entry["index"]]
+    handover.specular(document)
     gpu_textures.write(path, document, binary)
     print("exported", path.name, path.stat().st_size, flush=True)

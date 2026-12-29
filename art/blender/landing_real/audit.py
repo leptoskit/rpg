@@ -17,6 +17,12 @@ def inspect(path):
             raise ValueError(f"Bad GLB header: {path}")
         document = json.loads(f.read(length))
     nodes = {n["name"]: n for n in document["nodes"]}
+    if handover.SPECULAR_EXTENSION not in document.get("extensionsUsed", []):
+        raise ValueError("Missing specular material extension")
+    for mat in document["materials"]:
+        extension = mat.get("extensions", {}).get(handover.SPECULAR_EXTENSION, {})
+        if not math.isclose(extension.get("specularFactor", 1), handover.specular_factor(mat), abs_tol=1e-6):
+            raise ValueError(f"Wrong specular strength on {mat['name']}")
     meshes = document["meshes"]
     counts = Counter(n["mesh"] for n in nodes.values() if "mesh" in n)
     required = {
