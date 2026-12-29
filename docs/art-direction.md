@@ -224,7 +224,7 @@ So the village's noon sun is always high, never below 62° and close to overhead
 | Local light | Cooking fires | None | First fires, `#FF9A45` | Fires, `#FF9A45` |
 | Feeling | Smoke, cool blue, quiet | Heat; people under trees | Home | Stories; faces lit from below |
 
-**The Landing is a little later than golden hour here.** Its target has the sun at 5°, so use 14,600 lux of sun, 3,160 of sky and EV 10.2 ([how we got them](engine-steps.md#the-landings-light)).
+**The Landing is a little later than golden hour here.** Its target has the sun at 5°, so use 17,500 lux of sun, 4,100 of sky and EV 10.3 ([how we got them](engine-steps.md#the-landings-light)).
 
 These rows are for the early dry season, when the slice is set. Clouds should cover a third to half of the sky. For rain and harmattan, use [the seasons](#the-seasons).
 
