@@ -1,0 +1,77 @@
+//! What time and the tide do to things, with nobody touching them.
+//!
+//! These are the `[[change]]` entries in the content files: a boat that nobody
+//! tied drifts off, a wet stone dries, and swept ground is swept again.
+
+use crate::condition::Condition;
+use crate::scene::Beat;
+use crate::{Content, Event, State, Vec3};
+
+/// One thing that happens to something by itself.
+#[derive(Clone, Debug)]
+pub(crate) struct Change {
+    /// The file it came from, for error messages.
+    pub(crate) file: String,
+    pub(crate) on: String,
+    /// How it has to be: one of these.
+    pub(crate) from: Vec<String>,
+    /// How long it has to have been like that.
+    pub(crate) ticks: u32,
+    /// What else has to be true by then. Until it is, nothing happens.
+    pub(crate) when: Vec<Condition>,
+    pub(crate) becomes: String,
+    /// Where it has got to, if it moves.
+    pub(crate) at: Option<Vec3>,
+    /// What else changes.
+    pub(crate) then: Vec<Beat>,
+}
+
+impl State {
+    /// Lets time work on everything that somebody has changed.
+    pub(crate) fn pass_time(&mut self, content: &Content, events: &mut Vec<Event>) {
+        // Nothing changes by itself until somebody has touched it.
+        if self.things.is_empty() {
+            return;
+        }
+
+        for change in &content.changes {
+            if !self.is_due(content, change) {
+                continue;
+            }
+
+            self.become_like(content, &change.on, &change.becomes, change.at, events);
+
+            for beat in &change.then {
+                self.do_beat(content, beat, events);
+            }
+        }
+    }
+
+    fn is_due(&self, content: &Content, change: &Change) -> bool {
+        self.things.get(&change.on).is_some_and(|thing| {
+            thing.is.as_ref().is_some_and(|is| change.from.contains(is))
+                && thing.held_by.is_none()
+                && self.tick.saturating_sub(thing.since) >= u64::from(change.ticks)
+        }) && change.when.iter().all(|condition| condition.holds(self, content))
+    }
+
+    /// Something is different now, and nobody has just done it with their hands.
+    pub(crate) fn become_like(
+        &mut self,
+        content: &Content,
+        on: &str,
+        is: &str,
+        moves_to: Option<Vec3>,
+        events: &mut Vec<Event>,
+    ) {
+        self.change(on, Some(is.to_owned()));
+
+        if moves_to.is_some() {
+            self.things.entry(on.to_owned()).or_default().at = moves_to;
+        }
+
+        let at = self.locate(content, on).unwrap_or_default();
+
+        events.push(Event::Became { on: on.to_owned(), is: is.to_owned(), at });
+    }
+}

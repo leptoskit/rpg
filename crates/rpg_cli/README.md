@@ -40,7 +40,7 @@ rpg act  out/palm.json hold --until 'is wall_clay two_prints'
 | Command | What it does |
 | --- | --- |
 | `rpg list` | Lists the scenarios that ship |
-| `rpg check [scenario…]` | Checks all the content, and every scenario or the ones you name |
+| `rpg check [scenario…]` | Checks all the content, and every scenario or the ones you name. With no names it also plays the story, and fails if he goes 15 seconds with nothing in reach, or if nothing ever notices something he can do |
 | `rpg start <scenario> <file>` | Starts a scenario, or a copy of a saved game. `--seed` changes chance |
 | `rpg step <file>` | Lets time pass: `--ticks`, `--seconds`, or `--until <condition>` |
 | `rpg act <file> <action>` | Does something, then lets time pass the same way. One tick by default |
@@ -51,7 +51,8 @@ rpg act  out/palm.json hold --until 'is wall_clay two_prints'
 | `rpg hash <file>` | Prints the hash of the state |
 | `rpg record <file>` | Prints everything the player did |
 | `rpg replay <scenario> <recording>` | Does it all again |
-| `rpg autoplay [scenario]` | Finishes the story so far by itself. `--pick <option>`, `--hasty`, or `--all` for every option, with how long he had to stand still |
+| `rpg autoplay [scenario]` | Finishes the story so far by itself. `--pick <option>`, `--hasty`, `--curious`, or `--all` for every option in every style, with how long he had to stand still and how long he had nothing in reach |
+| `rpg verbs` | Lists everything that can be done, what the hands do, and what Uyai makes of it, for animators |
 | `rpg bench` | Measures how fast the simulation runs |
 
 - `--json` works on all of them, errors included.
@@ -60,25 +61,26 @@ rpg act  out/palm.json hold --until 'is wall_clay two_prints'
 
 ## Actions
 
-`walk <where>` · `run <where>` · `stop` · `look <where>` · `use [verb]` · `hold [verb]` · `release` · `choose up|down|<number>` · `next` · `rest <thing> <x,y>`
+`walk <where>` · `run <where>` · `stop` · `look <where>` · `use [verb]` · `hold [verb]` · `release` · `put down` · `choose up|down|<number>` · `next` · `rest <thing> <x,y>`
 
 `<where>` is a compass word (`north`, `southwest`), a direction (`dir:0.6,0.8`), a point in metres (`152,158`), or the id of a place, person or thing. `to`, `toward` and `at` can be added and are ignored.
 
 - `use` taps the button for the prompt on the screen, and `hold` keeps it down until `release`. Name the verb when a thing has several: `use sit`.
+- `put down` leaves what he picked up at his feet. Anything that needs both hands does it for him.
 - `choose` moves along a list, and `use` picks the line that is lit.
 - `next` hurries past the line being spoken. While somebody is talking to him the time still passes for everybody else, only faster.
 - `rest` is not the player. It is how the engine says where a thing it was moving has stopped.
 
 ## Conditions
 
-`rpg assert --help` has the list: `quest q1 done`, `near hero spring 8`, `not open shy_leaf`, `is gift noticed`, `at Q1-130`, `free` and so on. Content files use the same ones to start scenes.
+`rpg assert --help` has the list: `quest q1 done`, `near hero spring 8`, `not open shy_leaf`, `is gift noticed`, `did hero kick_a_pod 2`, `tide falling`, `at Q1-130`, `free` and so on. Content files use the same ones to start scenes.
 
 ## Files
 
 | Where | What |
 | --- | --- |
 | `content/cast.toml`, `items.toml` | People, animals, and what can be carried |
-| `content/places/` | Maps: landmarks, spots, paths, obstacles, leaves, things, and what can be done to them |
+| `content/places/` | Maps: landmarks, spots, paths, obstacles, leaves, things, the tide, what can be done to things, and what time does to them |
 | `content/quests/` | Quests: steps, scenes, lines, choices, and the verbs that belong to them |
 | `content/scenarios/` | Moments to start from |
 

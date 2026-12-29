@@ -7,7 +7,7 @@
 use std::fmt;
 use std::str::FromStr;
 
-use crate::{Content, HERO, Pace, State, ticks};
+use crate::{Character, Content, HERO, Pace, State, ticks};
 
 /// One question, such as `near hero spring 8` or `not open shy_leaf`.
 #[derive(Clone, Debug, PartialEq)]
@@ -26,6 +26,8 @@ pub(crate) enum Test {
     Ran { who: String, item: String, seconds: f64 },
     Open(String),
     Is { what: String, how: String },
+    Did { who: String, verb: String, times: u32 },
+    Tide(String),
     Still { who: String, seconds: f64 },
     Pace { who: String, pace: Pace },
     Looking { who: String, what: String },
@@ -42,10 +44,12 @@ impl Condition {
 quest <quest> <step>            the quest is at this step
 flag <flag>                     the world remembers this
 near <who> <what> <metres>      they are within this distance
-has <who> <item>                they are carrying it
+has <who> <item>                it is in their hands: an item, or a thing they picked up
 ran <who> <item> <seconds>      they have run with it for this long, all told
 open <patch or item>            at least one of these shy leaves is open
 is <thing> <how>                it is like this now, such as `is wet_clay printed`
+did <who> <verb id> <times>     they have done it at least this often
+tide low|rising|high|falling    the tide is like this. It goes by the light
 still <who> <seconds>           they have not moved for this long
 pace <who> walk|trot|run        they are moving like this
 looking <who> <what>            they are looking at it
@@ -68,9 +72,10 @@ Put `not` in front of any of them to ask the opposite.";
             Test::Near { who, what, .. } | Test::Looking { who, what } => {
                 content.check_person(who).and_then(|()| content.check_findable(what))
             }
-            Test::Has { who, item } | Test::Ran { who, item, .. } => {
-                content.check_person(who).and_then(|()| content.check_item(item))
-            }
+            Test::Has { who, item } => content.check_person(who).and_then(|()| content.check_holdable(item)),
+            Test::Ran { who, item, .. } => content.check_person(who).and_then(|()| content.check_item(item)),
+            Test::Did { who, verb, .. } => content.check_person(who).and_then(|()| content.check_verb_id(verb)),
+            Test::Tide(tide) => content.check_tide(tide),
             Test::Open(plant) => content.check_plant(plant),
             Test::Is { what, how } => content.check_how(what, how),
             Test::Startled { who, plant, .. } => content.check_person(who).and_then(|()| content.check_plant(plant)),
@@ -84,6 +89,11 @@ Put `not` in front of any of them to ask the opposite.";
     /// What it asks, if it is not asking for the opposite.
     pub(crate) fn test(&self) -> Option<&Test> {
         (!self.negated).then_some(&self.test)
+    }
+
+    /// What it asks, and whether it wants the opposite.
+    pub(crate) fn question(&self) -> (&Test, bool) {
+        (&self.test, self.negated)
     }
 
     /// Whether it asks what the button does. A verb cannot wait for that,
@@ -108,8 +118,14 @@ impl Test {
                 state.distance(content, who, what).is_some_and(|distance| distance <= *metres)
             }
             Self::Has { who, item } => {
-                state.cast.get(who).is_some_and(|person| person.carrying.iter().any(|carried| carried.item == *item))
+                let was_given = |person: &Character| person.carrying.iter().any(|carried| carried.item == *item);
+
+                state.in_hand(who) == Some(item.as_str()) || state.cast.get(who).is_some_and(was_given)
             }
+            Self::Did { who, verb, times } => {
+                state.cast.get(who).is_some_and(|person| person.did.get(verb).copied().unwrap_or(0) >= *times)
+            }
+            Self::Tide(tide) => content.place(state).tide.get(&state.time_of_day) == Some(tide),
             Self::Ran { who, item, seconds } => state.cast.get(who).is_some_and(|person| {
                 person.carrying.iter().any(|carried| carried.item == *item && carried.run_ticks >= ticks(*seconds))
             }),
@@ -161,6 +177,8 @@ impl FromStr for Condition {
             read.ok_or_else(|| format!("\"{text}\": \"{word}\" is not a number"))
         };
 
+        let whole = |word: &str| word.parse().map_err(|_| format!("\"{text}\": \"{word}\" is not a whole number"));
+
         let test = match *words {
             ["quest", quest, step] => Test::Quest { quest: own(quest), step: own(step) },
             ["flag", flag] => Test::Flag(own(flag)),
@@ -169,16 +187,16 @@ impl FromStr for Condition {
             ["ran", who, item, seconds] => Test::Ran { who: own(who), item: own(item), seconds: number(seconds)? },
             ["open", plant] => Test::Open(own(plant)),
             ["is", what, how] => Test::Is { what: own(what), how: own(how) },
+            ["did", who, verb, times] => Test::Did { who: own(who), verb: own(verb), times: whole(times)? },
+            ["tide", tide] => Test::Tide(own(tide)),
             ["still", who, seconds] => Test::Still { who: own(who), seconds: number(seconds)? },
             ["pace", who, "walk"] => Test::Pace { who: own(who), pace: Pace::Walk },
             ["pace", who, "trot"] => Test::Pace { who: own(who), pace: Pace::Trot },
             ["pace", who, "run"] => Test::Pace { who: own(who), pace: Pace::Run },
             ["looking", who, what] => Test::Looking { who: own(who), what: own(what) },
-            ["startled", who, plant, times] => Test::Startled {
-                who: own(who),
-                plant: own(plant),
-                times: times.parse().map_err(|_| format!("\"{text}\": \"{times}\" is not a whole number"))?,
-            },
+            ["startled", who, plant, times] => {
+                Test::Startled { who: own(who), plant: own(plant), times: whole(times)? }
+            }
             ["at", beat] => Test::At(own(beat)),
             ["done", scene] => Test::Done(own(scene)),
             ["prompt"] => Test::Prompt,

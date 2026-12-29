@@ -2,7 +2,7 @@
 //! open when nothing moves.
 
 use crate::state::{Leaf, Plants};
-use crate::{Event, Vec3, ticks};
+use crate::{Event, HERO, State, Vec3, ticks};
 
 /// How near counts, in metres.
 const NEAR: f64 = 4.0;
@@ -87,6 +87,19 @@ pub(crate) fn react(id: &str, plants: &mut Plants, roots: Roots<'_>, bodies: &[B
     if let Some(leaf) = plants.leaves.iter_mut().find(|leaf| **leaf == Leaf::Shut) {
         *leaf = Leaf::Open;
         events.push(Event::LeafOpened { plant: id.to_owned() });
+    }
+}
+
+impl State {
+    /// The boy has frightened these leaves without going near them.
+    pub(crate) fn startle(&mut self, id: &str, events: &mut Vec<Event>) {
+        let in_hand = self.cast.get_mut(HERO).map(|hero| &mut hero.carrying);
+        let in_hand =
+            in_hand.and_then(|carrying| carrying.iter_mut().find(|carried| carried.item == id)?.plant.as_mut());
+
+        if let Some(plants) = self.plants.get_mut(id).or(in_hand) {
+            startle(id, plants, HERO, events);
+        }
     }
 }
 

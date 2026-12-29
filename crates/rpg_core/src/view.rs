@@ -177,17 +177,29 @@ impl State {
     /// face most squarely, near enough to see.
     #[must_use]
     pub fn looking_at<'a>(&'a self, content: &'a Content, who: &str) -> Option<&'a str> {
+        self.facing(content, who, |_| true)
+    }
+
+    /// The same, but only out of some of them.
+    pub(crate) fn facing<'a>(
+        &'a self,
+        content: &'a Content,
+        who: &str,
+        counts: impl Fn(&str) -> bool,
+    ) -> Option<&'a str> {
         let looker = self.cast.get(who)?;
         let place = content.place(self);
         let people = self.cast.iter().filter(|(id, _)| *id != who).map(|(id, person)| (id, person.at, LOOK_RANGE));
-        // What he sits on is under him, and would be in the way of everything else.
-        let things = place.things.iter().filter(|(id, _)| looker.sits_on.as_ref() != Some(*id));
+        // What he sits on is under him, and what he carries is at his side. They
+        // would be in the way of everything else.
+        let is_with_him = |id: &String| looker.sits_on.as_ref() == Some(id) || self.in_hand(who) == Some(id);
+        let things = place.things.iter().filter(|(id, _)| !is_with_him(id));
         let things = things.map(|(id, thing)| (id, self.now_at(id, thing), thing.range));
         let patches =
             place.patches.keys().filter_map(|id| Some((id, self.find(content, id, looker.at)?.0, LOOK_RANGE)));
         let mut best = None;
 
-        for (id, at, range) in people.chain(things).chain(patches) {
+        for (id, at, range) in people.chain(things).chain(patches).filter(|(id, ..)| counts(id)) {
             // Right on top of it, there is no direction, and no doubt either.
             let straight = looker.at.look_to(at).map_or(1.0, |to| to.agrees(looker.facing));
             let is_better = best.is_none_or(|(other, _)| straight > other);
@@ -215,10 +227,9 @@ impl State {
             free: !self.is_held(content),
             away: self.is_away(),
             prompts: self.prompts(content),
-            held_seconds: self
-                .pressing
-                .as_ref()
-                .and_then(|pressing| Some([seconds(pressing.ticks), seconds(content.verb(&pressing.verb)?.ticks)])),
+            held_seconds: self.pressing.as_ref().and_then(|pressing| {
+                Some([seconds(pressing.ticks), seconds(content.verb(&pressing.verb, pressing.on.as_deref())?.ticks)])
+            }),
             scene: self.view_scene(content),
             quests: self.quests.iter().filter_map(|(id, step)| view_quest(content, id, step)).collect(),
             flags: self.flags.clone(),
@@ -284,8 +295,11 @@ impl State {
         let person = self.cast.get(who)?;
         let entry = content.cast.get(who)?;
         let (doing, why) = match &person.order {
-            Some(order) if self.is_hiding(content, who) => (entry.when_seen.clone()?, order.why.clone()),
-            Some(order) => (order.doing.clone(), order.why.clone()),
+            Some(order) => match self.copied(content, who) {
+                Some((_, copied)) => (copied.hands.clone(), "He did it first.".to_owned()),
+                None if self.is_hiding(content, who) => (entry.when_seen.clone()?, order.why.clone()),
+                None => (order.doing.clone(), order.why.clone()),
+            },
             None if who == HERO => self.view_errand(content),
             None => (entry.habit.clone(), entry.wants.clone()),
         };
@@ -301,7 +315,13 @@ impl State {
             doing,
             why,
             looking_at: self.looking_at(content, who).map(str::to_owned),
-            carrying: person.carrying.iter().map(|carried| carried.item.clone()).collect(),
+            carrying: person
+                .carrying
+                .iter()
+                .map(|carried| carried.item.as_str())
+                .chain(self.in_hand(who))
+                .map(str::to_owned)
+                .collect(),
         })
     }
 

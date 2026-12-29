@@ -45,4 +45,4 @@ mbx test --workspace
 mbx check -p rpg_core --target wasm32-unknown-unknown
 ```
 
-**What the player can do to a thing is content**: a `[[verb]]` entry, never a special case in the code. Read the [scenario-testing skill](.agents/skills/scenario-testing/SKILL.md) before you add one, write a scene, or set up a situation, and [the command's README](crates/rpg_cli/README.md) for the rest. Nothing in `rpg_core` may read a clock, a file or a random source: its `clippy.toml` says what is refused, and why.
+**What the player can do to a thing is content**: a `[[verb]]` entry, never a special case in the code. It leaves something behind, somebody notices, and it says what the hands do. Read the [scenario-testing skill](.agents/skills/scenario-testing/SKILL.md) before you add one, write a scene, or set up a situation, and [the command's README](crates/rpg_cli/README.md) for the rest. Nothing in `rpg_core` may read a clock, a file or a random source: its `clippy.toml` says what is refused, and why.

@@ -41,7 +41,7 @@ fn walking_up_to_them_leaves_them_open() {
     let content = content();
     let mut game = alone_at_the_spring(&content);
     act(&mut game, &content, "walk to leaf_patch");
-    wait_until(&mut game, &content, "prompt");
+    wait_until(&mut game, &content, "near hero leaf_patch 1");
 
     assert_eq!(open_leaves(&game), 6);
 

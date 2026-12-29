@@ -1,7 +1,7 @@
 //! Scenes: who says what, what the player picks, and what changes.
 
 use crate::condition::Condition;
-use crate::{Carried, Character, Content, Event, HERO, Order, Playing, Prompt, State, TimeOfDay};
+use crate::{Carried, Character, Content, Event, HERO, Order, Playing, Prompt, State, TimeOfDay, Vec3};
 
 /// How much further than earshot he has to go before they stop talking, in
 /// metres. Without it, somebody on the edge would stop and start them.
@@ -55,6 +55,8 @@ pub(crate) enum Beat {
     Becomes {
         on: String,
         is: String,
+        /// Where it is now, if it has moved.
+        at: Option<Vec3>,
     },
     /// There is a sound to hear, and somewhere to look for it.
     Hear {
@@ -66,6 +68,8 @@ pub(crate) enum Beat {
         at: String,
         sight: String,
     },
+    /// Something has frightened these shy leaves, in the ground or in his hands.
+    Startle(String),
     /// From here on he can go this far.
     Holds(Hold),
     Light(TimeOfDay),
@@ -247,6 +251,11 @@ impl State {
     #[must_use]
     pub fn is_away(&self) -> bool {
         self.scene.as_ref().is_some_and(|playing| playing.away)
+    }
+
+    /// Whether anybody is in the middle of a line.
+    pub(crate) fn is_anyone_speaking(&self, content: &Content) -> bool {
+        self.now_playing(content).is_some_and(|(scene, at)| matches!(scene.beats[at], Beat::Line(_)))
     }
 
     /// How far he can go now.
@@ -451,6 +460,7 @@ impl State {
                 events.push(Event::Remembered { flag: flag.clone() });
             }
             Beat::Give(item) => {
+                self.empty_his_hands(content, events);
                 self.hero_mut().carrying.push(Carried::new(item, None));
                 events.push(Event::Gained { item: item.clone() });
             }
@@ -459,10 +469,8 @@ impl State {
                 events.push(Event::Lost { item: item.clone() });
             }
             Beat::Order { who, enters, order } => self.give_order(content, who, enters.as_deref(), order, events),
-            Beat::Becomes { on, is } => {
-                self.change(on, Some(is.clone()));
-                events.push(Event::Became { on: on.clone(), is: is.clone() });
-            }
+            Beat::Becomes { on, is, at } => self.become_like(content, on, is, *at, events),
+            Beat::Startle(plant) => self.startle(plant, events),
             Beat::Hear { from, sound } => events.push(Event::Heard { from: from.clone(), sound: sound.clone() }),
             Beat::See { at, sight } => events.push(Event::Seen { at: at.clone(), sight: sight.clone() }),
             Beat::Light(time) => {

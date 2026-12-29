@@ -19,6 +19,9 @@ const LEAVES: &str = "leaf_patch";
 const PATH: &str = "shed_to_spring";
 const STEP: &str = "shed_step";
 
+/// How far out of his way something is worth going to, in metres.
+const DETOUR: f64 = 6.0;
+
 /// How far from a wall a straight line has to stay, in metres. A little less
 /// than half a body, which slides past the rest.
 const ELBOW_ROOM: f64 = 0.25;
@@ -29,9 +32,16 @@ pub enum Style {
     /// Walks once he has what he came for, waits for the leaves, and has a look
     /// at whatever there is to see.
     Careful,
+    /// As careful as that, and he has to touch everything on the way, once.
+    Curious,
     /// Runs at the leaves twice, runs all the way home, lets go of the button
     /// too soon, and notices nothing.
     Hasty,
+}
+
+impl Style {
+    /// Each of them.
+    pub const ALL: [Self; 3] = [Self::Careful, Self::Curious, Self::Hasty];
 }
 
 /// Plays the whole story.
@@ -45,7 +55,7 @@ pub struct Player {
 }
 
 impl Player {
-    /// Enough players to pick every option there is in both styles.
+    /// Enough players to pick every option there is in every style.
     ///
     /// That is not every way through: the choices don't depend on each other, so
     /// each of them is covered, and not each mixture.
@@ -62,9 +72,7 @@ impl Player {
             turned.map(str::to_owned).collect::<BTreeSet<_>>()
         };
 
-        (0..most)
-            .flat_map(|turn| [Style::Careful, Style::Hasty].map(|style| Self { picks: picks(turn), style }))
-            .collect()
+        (0..most).flat_map(|turn| Style::ALL.map(|style| Self { picks: picks(turn), style })).collect()
     }
 
     /// Whether there is nothing left to do.
@@ -101,6 +109,17 @@ impl Player {
             return self.travel(state, content, who);
         }
 
+        if self.style == Style::Curious {
+            // He wants to see her do it too.
+            if state.copying.is_some() {
+                return stand_still(state);
+            }
+
+            if let Some(verb) = toy(state, content) {
+                return self.use_verb(state, content, verb);
+            }
+        }
+
         if let Some(Beat::Wait(wait)) = beat {
             // Somebody is about to tell him off. He may as well hear it.
             if patience.is_some_and(|patience| patience <= ticks(0.5)) {
@@ -112,7 +131,7 @@ impl Player {
             return unmet.and_then(|condition| self.work_on(state, content, condition));
         }
 
-        if self.style == Style::Careful
+        if self.style != Style::Hasty
             && let Some(look) = self.look_about(state, content)
         {
             return Some(look);
@@ -145,9 +164,9 @@ impl Player {
         // One of them looks at what he means, or steps through the list. The
         // other goes straight there.
         match (self.style, choice.options[option].looks.first()) {
-            (Style::Careful, Some(mark)) => look(state, mark),
-            (Style::Careful, None) => Some(Action::Choose(Highlight::Down)),
             (Style::Hasty, _) => Some(Action::Choose(Highlight::Number(option + 1))),
+            (_, Some(mark)) => look(state, mark),
+            (_, None) => Some(Action::Choose(Highlight::Down)),
         }
     }
 
@@ -183,7 +202,7 @@ impl Player {
 
         match self.style {
             Style::Hasty if !is_home => follow(state, content, PATH, true, Pace::Run),
-            Style::Careful if is_open => follow(state, content, PATH, true, Pace::Walk),
+            Style::Careful | Style::Curious if is_open => follow(state, content, PATH, true, Pace::Walk),
             _ => stand_still(state),
         }
     }
@@ -192,7 +211,13 @@ impl Player {
     /// else something that moves a quest on.
     fn go_on(&self, state: &State, content: &Content) -> Option<Action> {
         let is_playing = |id: &str| state.scene.as_ref().is_some_and(|playing| playing.scene == id);
-        let to_come = |scene: &&Scene| !state.scenes_done.contains(&scene.id) && !is_playing(&scene.id);
+        // What somebody has to say about what he did can find him. He needn't go
+        // and look for it.
+        let is_an_answer = |scene: &Scene| {
+            scene.when.iter().any(|condition| matches!(condition.question(), (Test::Did { .. }, false)))
+        };
+        let to_come =
+            |scene: &&Scene| !state.scenes_done.contains(&scene.id) && !is_playing(&scene.id) && !is_an_answer(scene);
 
         for scene in content.scenes.iter().filter(to_come) {
             let mut unmet = scene.when.iter().filter(|condition| !condition.holds(state, content)).peekable();
@@ -204,13 +229,15 @@ impl Player {
 
             return match (next, scene.hold_at(0)) {
                 (Some(condition), _) => self.work_on(state, content, condition),
-                (None, Hold::Near { who, .. }) => self.travel(state, content, who),
+                (None, Hold::Near { who, metres }) if state.distance(content, HERO, who)? > *metres => {
+                    self.travel(state, content, who)
+                }
                 (None, _) => None,
             };
         }
 
         let moves_on = |verb: &&Verb| verb.then.iter().any(|beat| matches!(beat, Beat::Quest { .. }));
-        let verb = content.verbs.iter().filter(moves_on).find(|verb| is_wanted(state, content, verb))?;
+        let verb = content.verbs.iter().filter(moves_on).find(|verb| state.is_wanted(content, verb))?;
 
         self.use_verb(state, content, verb)
     }
@@ -227,7 +254,7 @@ impl Player {
             |verb: &Verb| verb.becomes.is_some() && state.how_is(content, &verb.on) != verb.becomes.as_deref();
         let mut closer = content.verbs.iter().filter(|verb| verb.verb == "look" && is_within(&verb.on, verb.reach));
 
-        if let Some(verb) = closer.find(|verb| is_news(verb) && is_wanted(state, content, verb)) {
+        if let Some(verb) = closer.find(|verb| is_news(verb) && state.is_wanted(content, verb)) {
             return self.use_verb(state, content, verb);
         }
 
@@ -259,7 +286,7 @@ impl Player {
                 let makes_it_so = |verb: &&Verb| {
                     verb.on == *what && [&verb.meanwhile, &verb.becomes].into_iter().flatten().any(|is| is == how)
                 };
-                let verb = content.verbs.iter().filter(makes_it_so).find(|verb| is_wanted(state, content, verb))?;
+                let verb = content.verbs.iter().filter(makes_it_so).find(|verb| state.is_wanted(content, verb))?;
 
                 self.use_verb(state, content, verb)
             }
@@ -314,16 +341,56 @@ impl Player {
     }
 }
 
+/// The nearest thing that he hasn't played with yet, and that nobody is waiting
+/// for him to touch.
+fn toy<'a>(state: &State, content: &'a Content) -> Option<&'a Verb> {
+    let here = state.hero().at;
+    let is_held = state.is_held(content);
+    let further = if is_held { 0.0 } else { DETOUR };
+    let distance = |verb: &Verb| state.distance(content, HERO, &verb.on).unwrap_or(f64::INFINITY);
+    // One stone at a time, or he would never throw any.
+    let is_one_more = |verb: &Verb| verb.verb == "carry" && state.in_hand(HERO).is_some();
+    // Lifting a leaf takes more care than this.
+    let is_a_job = |verb: &Verb| verb.verb == "take" || verb.then.iter().any(|beat| matches!(beat, Beat::Quest { .. }));
+    // They would stop talking and wait for him.
+    let is_too_far = |at: Vec3, reach: f64| match state.hold(content) {
+        Hold::Near { who, metres } => {
+            state.locate(content, who).is_none_or(|who| who.distance(at) > metres + reach - 1.0)
+        }
+        Hold::Free | Hold::Still => false,
+    };
+
+    content
+        .verbs
+        .iter()
+        .filter(|verb| distance(verb) <= verb.reach + further && (verb.even_held || !is_held))
+        .filter(|verb| {
+            !is_a_job(verb) && !is_one_more(verb) && is_new(state, content, verb) && state.is_wanted(content, verb)
+        })
+        .filter(|verb| {
+            let at = state.locate(content, &verb.on);
+
+            at.is_some_and(|at| {
+                !is_too_far(at, verb.reach) && (here.distance(at) <= verb.reach || is_clear(content, state, here, at))
+            })
+        })
+        .min_by(|one, other| distance(one).total_cmp(&distance(other)))
+}
+
+/// Whether he has never done it, or not to this one.
+fn is_new(state: &State, content: &Content, verb: &Verb) -> bool {
+    let times = state.hero().did.get(&verb.id).map_or(0, |times| *times as usize);
+    let of_these = content.verbs.iter().filter(|other| other.id == verb.id).count();
+
+    times == 0 || (times < of_these && !state.things.contains_key(&verb.on))
+}
+
 /// Whether he could make this true himself, once everything else is.
 fn is_up_to_him(condition: &Condition) -> bool {
     condition.test().is_some_and(|test| match test {
         Test::Near { who, .. } | Test::Looking { who, .. } | Test::Still { who, .. } => who == HERO,
         _ => false,
     })
-}
-
-fn is_wanted(state: &State, content: &Content, verb: &Verb) -> bool {
-    verb.when.iter().all(|condition| condition.holds(state, content))
 }
 
 /// Asks to go somewhere, unless he is already on his way.

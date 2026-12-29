@@ -47,6 +47,8 @@ impl State {
         self.move_everyone(content, &mut events);
         self.turn_heads(content);
         self.keep_pressing(content, &mut events);
+        self.copy_him(content, &mut events);
+        self.pass_time(content, &mut events);
         self.feel_footsteps(content, &mut events);
         self.play_scenes(content, &mut events);
 
@@ -81,10 +83,10 @@ impl State {
                     return Err("he cannot walk straight up".to_owned());
                 }
 
+                self.get_off(events);
                 let hero = self.hero_mut();
                 hero.going = Some(going.clone());
                 hero.look = None;
-                hero.sits_on = None;
             }
             Action::Stop => self.hero_mut().going = None,
             Action::Look(heading) => {
@@ -94,6 +96,7 @@ impl State {
             Action::Use(verb) => self.press(content, verb.as_deref(), false, events)?,
             Action::Hold(verb) => self.press(content, verb.as_deref(), true, events)?,
             Action::Release => self.let_go(content, events),
+            Action::Put => self.put_down(content, events)?,
             Action::Choose(highlight) => self.light_up(content, *highlight)?,
             Action::Rest { thing, at } => self.come_to_rest(content, thing, *at, events)?,
             Action::Next => self.hurry(content)?,
@@ -164,7 +167,11 @@ impl State {
     fn decide(&self, content: &Content, who: &str, person: &Character) -> Option<Option<Going>> {
         match (&person.order, &person.going) {
             (Some(Order { follow: Some(whom), route, .. }), _) if route.is_empty() => {
-                self.keep_up(content, who, person, whom)
+                if self.is_copying(who) {
+                    self.go_and_copy(content, who)
+                } else {
+                    self.keep_up(content, who, person, whom)
+                }
             }
             (_, Some(_)) => None,
             (Some(order), None) => {
@@ -198,7 +205,8 @@ impl State {
         let hides = content.cast.get(who).is_some_and(|entry| entry.when_seen.is_some());
         let follows = || self.cast.get(who)?.order.as_ref()?.follow.as_ref();
 
-        hides && follows().is_some() && self.looking_at(content, HERO) == Some(who)
+        // She is too busy for that when she is doing something herself.
+        hides && follows().is_some() && !self.is_copying(who) && self.looking_at(content, HERO) == Some(who)
     }
 
     /// Chews for a while, then picks somewhere near to chew next.
@@ -383,11 +391,12 @@ impl State {
         Some((leaves[best], BESIDE))
     }
 
-    /// Where a thing is, wherever it was put.
+    /// Where a thing is, wherever it was put, or whoever has it.
     pub(crate) fn now_at(&self, id: &str, thing: &Thing) -> Vec3 {
-        let moved = if thing.loose { self.things.get(id).and_then(|thing| thing.at) } else { None };
+        let changed = self.things.get(id);
+        let holder = changed.and_then(|thing| self.cast.get(thing.held_by.as_ref()?));
 
-        moved.unwrap_or(thing.at)
+        holder.map(|holder| holder.at).or(changed.and_then(|thing| thing.at)).unwrap_or(thing.at)
     }
 
     /// Where anything with an id is now: a person, place, thing or patch.
