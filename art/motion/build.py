@@ -16,6 +16,7 @@ from measure import RODS, gaps
 from measure import clip as measured
 from resting import Pose, armed, fidget, rested
 from retarget import (
+    LONG,
     Source,
     Standing,
     about_y,
@@ -29,6 +30,7 @@ from retarget import (
     look,
     mirrored,
     rest_hands,
+    shortened,
     straighten,
     stretch,
     trunk,
@@ -74,9 +76,7 @@ class Performer:
             self.standing.collar = hang.collar
         if "collar" in spec:
             # Their rig has its joint in another place than the end of the collarbone.
-            self.standing.collar = dict.fromkeys(
-                SIDES, np.sin(np.radians(spec["collar"]))
-            )
+            self.standing.drop = np.radians(-spec["collar"])
 
     def take(self, path):
         return opened(self.spec, path, self.raw)
@@ -200,6 +200,14 @@ def build(spec, body, people, seat, pose=None):
         whole = mirrored(whole)
     loop = spec.get("loop", False)
     piece, first, last = performed(spec, people, whole)
+    treads = piece  # when a foot is down shows best before anything is changed
+    if "stride" in spec:
+        flats = {
+            LONG[s] + part: flat_turn(whole, s, part)
+            for s in SIDES
+            for part in ("Foot", "ToeBase")
+        }
+        piece = shortened(piece, spec["stride"], spec.get("heels", 1.0), flats)
     stored = (last - first) // FINE
     step = piece.step * FINE
 
@@ -208,7 +216,7 @@ def build(spec, body, people, seat, pose=None):
         floor = floors(whole, s, who.leg)
         slack = spec.get("slack", who.spec.get("slack", 1.0))
         quick = spec.get("quick", 1.0)
-        down = contacts(piece, s, who.leg, floor, slack, quick)
+        down = contacts(treads, s, who.leg, floor, slack, quick)
         if "over" in spec or spec.get("planted"):
             down = [np.ones(len(piece.at), bool) for _ in down]
         if spec.get("flat"):
