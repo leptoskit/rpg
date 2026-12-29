@@ -27,6 +27,8 @@ timeout 3600 python3 art/blender/landing_real/run.py out/art/landing-real --gpu 
   --dad out/art/dad-real/dad_seated_L0.glb --boy out/art/boy-real/woven01/boy_L0.glb
 ```
 
+Add `--proof out/engine/bin/rpg-look` to the command above with both drawings in `out/art/targets/`. This saves the linear frames and applies local exposure to the wide comparison. The plain reference images and the sky stay unchanged. Open `cycles_wide_after_sheet.png` and `cycles_waterline_sheet.png` for the first gate. Each of `wide`, `waterline` and `carver` gets an `engine_*_sheet.png` beside Cycles and an `engine_*_drawing.png` beside the drawing. The carver view is a matching crop of the wide frame.
+
 To compare scans, run the builder with `--mud-study` in a separate folder beside `targets/`. It adds four Mud Forest files and stops after the three 900 × 700 crops beside the waterline reference. Use `--relief-study` for the two height treatments under the same light. The chosen bank uses the colour and roughness of Brown Mud with the small clumps of Brown Mud 03. The wet margin continues into rippled Brown Mud 02 below the tide. The relief follows the 1.3 m scan width near the two deep prints and eases back to 2 m away from them.
 
 With `--shadow-pair`, inspect `cycles_shadow_sheet.png` for a jump in the shadows across the path. Both crops use the wide camera at the same resolution. The main posts, litter and placement of the trees and thatch stay fixed across levels.
@@ -49,7 +51,7 @@ The [ground material](../docs/engine-steps.md#the-grounds-masks-and-layers) uses
 
 Keep vertex tint independent of red wetness. At the second mooring, a small toe can fall between two mask samples. The bake samples each texel in the two prints on a five by five grid before draining the connected creek. The Cycles pools and mask use the same 7.5 mm drop from the unpressed surface.
 
-Loose clods have no ground mask, so their vertex tint includes the damp colour of the broken soil.
+Loose clods have no ground mask, so their vertex tint includes the damp colour of the broken soil. The dry scan's mean sRGB is recorded as `clay_tint` in the bake. Changing it invalidates `--reuse-terrain`. The [litter helpers](blender/place/litter.py) rest individual chips and curled leaves on each level's triangles.
 
 The normal map strength comes from the Cycles material. Each export checks it against `normalTexture.scale` before and after packing. Both audits list it by material under `normal_scales`.
 
@@ -57,7 +59,7 @@ The plain glTF material carries the dry value in `KHR_materials_specular.specula
 
 The engine reads `water.draw` from each copy of `look.json`. [Creek settings](blender/landing_real/creek.json) describe the current, wind, optics, two stakes and the waterline of each floating dugout in glTF metres. Refit the outlines if the boats move. The overturned hull stays on land.
 
-The loose thatch and the near mangrove sprays share [one opaque sheet](blender/landing_real/blades.py). Its left half follows the dry fibres and the right follows the veins. The mesh carries the split tips and leaf silhouettes. The audit checks that packing preserves this binding and both sides of each blade.
+The loose thatch and the near mangrove sprays share [one opaque sheet](blender/place/blades.py). Its left half follows the dry fibres and the right follows the veins. The mesh carries the split tips and leaf silhouettes. The audit checks that packing preserves this binding and both sides of each blade.
 
 The [working timber](blender/landing_real/timber.py) keeps the bark scan on the left of two 2K maps for colour and normals. Each cut face gets a 1,024-pixel square on the right, half a metre across. The seat, stump and loose log share this material.
 

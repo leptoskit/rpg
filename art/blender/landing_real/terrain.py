@@ -10,7 +10,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent), str(HERE.parents[1])]
 import layout
 from bank import PRINTS, SHOAL_FILL, Bank, press, tile_name
-from handover import BANK_RELIEF, BANK_SCAN, GROUND_NORMAL_SCALE
+from handover import BANK_RELIEF, BANK_SCAN, CLAY_TINT, GROUND_NORMAL_SCALE
 from kit import smoothstep
 from place.earth import LAYERS, png, repeat
 from place.materials import CRUMB, SILT
@@ -141,7 +141,14 @@ def bake(out):
             file = folder / f"{name}_normal.png"
             png(file, tile_normal(bank, x, y, size))
             tiles.append({"node": name, "origin_xz": [x, -y], "size": size, "normal": str(file.relative_to(out))})
-    meta = {**GROUND, "bank_scan": BANK_SCAN, "bank_relief": BANK_RELIEF, "width_m": 4, "tiles": tiles}
+    meta = {
+        **GROUND,
+        "bank_scan": BANK_SCAN,
+        "bank_relief": BANK_RELIEF,
+        "clay_tint": CLAY_TINT,
+        "width_m": 4,
+        "tiles": tiles,
+    }
     (out / "ground.json").write_text(json.dumps(meta, indent=2) + "\n")
     print("Baked", len(tiles), "tile normals", flush=True)
 

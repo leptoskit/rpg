@@ -26,6 +26,8 @@ SKY_POWER = 1.94
 GROUND_NORMAL_SCALE = 0.39
 BANK_SCAN = "brown_mud"
 BANK_RELIEF = "brown_mud_03"
+# Mean sRGB of the dry, compacted dust before wear and water.
+CLAY_TINT = [0.623, 0.476, 0.396]
 
 
 def write(out):
@@ -91,7 +93,7 @@ def write(out):
             "Scale figures, characters and their tools",
             "Reference creek, pools and ripples",
             "Camera haze and environment lighting",
-            "Continuous ground material blend and leaf transmission",
+            "Leaf transmission",
         ],
         "terrain": "ground.json",
     }

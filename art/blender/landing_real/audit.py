@@ -45,6 +45,12 @@ def check_nodes(document, nodes, meshes):
             raise ValueError(f"Ground layers and tile normals disagree on {mat['name']}")
     if leaves or len(grain) != 1:
         raise ValueError("Thatch and nearby leaves must share one grain texture")
+    for mesh in meshes:
+        for part in mesh["primitives"]:
+            mat = document["materials"][part["material"]]
+            texture = mat.get("pbrMetallicRoughness", {}).get("baseColorTexture", {})
+            if texture.get("index") in grain and not {"COLOR_0", "TEXCOORD_0"} <= part["attributes"].keys():
+                raise ValueError(f"Lost blade tint or grain coordinates on {mesh['name']}")
     # These objects can be lifted independently. Packing must preserve both
     # the local origins and the material shared by each family.
     for family in (

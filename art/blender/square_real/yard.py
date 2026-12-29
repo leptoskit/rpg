@@ -6,11 +6,11 @@ import bpy
 import drifts
 import numpy as np
 import plan
-from kit import noise, smoothstep, srgb
-from mathutils.bvhtree import BVHTree
+from kit import noise, smoothstep
 from place import materials
 from place.earth import LAYERS, png, press, repeat, tiles_mesh
-from place.geometry import Batch, unit
+from place.geometry import Batch
+from place.litter import crumb, ground_height
 from place.surface import GROUND_RESPONSE
 from woodland.stand import rise
 
@@ -138,15 +138,7 @@ def build(out, level):
         tint = [0.56, 0.32, 0.24] + organic[:, :, None] * np.array([-0.526, -0.285, -0.216])
         verge.grid(np.stack((x, y, plan.grade(x, y) + rise(x, y) - 0.042), -1), tint, np.stack((x / 2, y / 2), -1))
     verge.make("outer yard", mat)
-    ground_tree = BVHTree.FromPolygons(p, faces, all_triangles=True)
-
-    def land(x, y):
-        point, *_ = ground_tree.ray_cast((x, y, 2), (0, 0, -1))
-        if point is None:
-            raise ValueError(f"Leaf outside the swept ground at {(x, y)}")
-        return point.z
-
-    drifts.build(level, land)
+    drifts.build(level, ground_height(p, faces))
     grit(level)
 
 
@@ -155,13 +147,5 @@ def grit(level):
     b = Batch()
     xy = rng.uniform([-12, -30], [8, -3], (5100 // (level + 1), 2))
     for (x, y), z in zip(xy, plan.ground(*xy.T)):
-        r = rng.uniform(0.003, 0.022)
-        p = np.array([x, y, z - 0.003])
-        a = rng.random() * 6.28
-        base = [p + r * unit(a + j * 2.094) for j in range(3)]
-        i = len(b.v)
-        b.v.extend([*base, p + r * 0.67 * plan.UP])
-        b.c.extend([srgb("b0754a") * rng.uniform(0.37, 1.68)] * 4)
-        b.uv.extend([(0, 0), (1, 0), (1, 1), (0, 1)])
-        b.f.extend([(i + j, i + (j + 1) % 3, i + 3) for j in range(3)])
+        crumb(b, rng, x, y, z)
     b.make("grit", materials.material("soil crumbs"))

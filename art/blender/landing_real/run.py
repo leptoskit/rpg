@@ -58,6 +58,7 @@ def main():
     parser.add_argument("--shared", action="store_true", help="Also write external KTX2 textures and meshopt GLBs")
     parser.add_argument("--web", action="store_true", help="Build both shared folders, including the web texture set")
     parser.add_argument("--bench", type=Path, help="With --web, compare both sets using the release rpg-look binary")
+    parser.add_argument("--proof", type=Path, help="Compare the drawings, Cycles and desktop using rpg-look")
     parser.add_argument(
         "--dad", type=Path, help="Copy the seated Dad GLB with a local paddle pivot and use it in Cycles"
     )
@@ -68,12 +69,23 @@ def main():
     args = parser.parse_args()
     if args.bench and not args.web:
         parser.error("--bench requires --web")
-    args.shared |= args.web
+    args.shared |= args.web or args.proof is not None
+    if args.proof and args.width != 1664:
+        parser.error("The proof uses the drawings' 1664 × 936 framing")
     if args.shared and sys.version_info < (3, 14):
         parser.error("--shared requires Python 3.14 for compression.zstd")
     if args.shared and not shutil.which("gltfpack"):
         parser.error("--shared requires gltfpack 1.3 on PATH")
     out = args.out.resolve()
+    if args.proof:
+        for file in (
+            args.proof,
+            out.parent / "targets/target_01-landing.png",
+            out.parent / "targets/target_02-waterline.png",
+        ):
+            if not file.is_file():
+                parser.error(f"Missing proof input: {file}")
+        os.environ["RPG_SAVE_EXR"] = "1"
     bank = (handover.BANK_SCAN, handover.BANK_RELIEF)
     if args.mud_study:
         bank += ("mud_forest",)
@@ -117,6 +129,7 @@ def main():
         expected = {
             "bank_scan": handover.BANK_SCAN,
             "bank_relief": handover.BANK_RELIEF,
+            "clay_tint": handover.CLAY_TINT,
             "normal_scale": handover.GROUND_NORMAL_SCALE,
             **GROUND_RESPONSE,
         }
@@ -170,6 +183,8 @@ def main():
         delivery.build(out, "landing", 94)
         if args.bench:
             blender("web.py", "--bench", args.bench.resolve())
+    if args.proof:
+        blender("proof.py", args.proof.resolve())
     lock(out, args.shared, bool(args.dad), args.web)
 
 

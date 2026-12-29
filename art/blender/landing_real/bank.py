@@ -7,9 +7,9 @@ import layout as plan
 import numpy as np
 import scene
 import silt
-from handover import BANK_RELIEF
+from handover import BANK_RELIEF, CLAY_TINT
 from kit import noise, smoothstep
-from place import blades, materials
+from place import blades, litter, materials
 from place.earth import press, tiles_mesh
 from place.geometry import Batch, unit
 
@@ -131,7 +131,7 @@ def tile_name(i, j):
 
 class Bank:
     def __init__(self, out, mud_key=materials.SILT, repeat_m=2.0, relief=BANK_RELIEF):
-        materials.prepare(out)
+        materials.prepare(out, clay_tint=CLAY_TINT)
         if mud_key == materials.SILT:
             silt.prepare(out)
             clods.prepare(out, relief)
@@ -273,6 +273,10 @@ class Bank:
         wall = shoal * smoothstep(0.0004, 0.0034, -depth)
         iron = (1 - mud) * (1 - 0.95 * shoal)
         tint = (1 - iron[:, None] * [0.0, 0.085, 0.31]) * (1 - 0.31 * wall[:, None])
+        # Feet grind the crust into pale dust. Keep the coarser clay at
+        # the sides of the path, independent of the changing water film.
+        coarse = (1 - worn) * smoothstep(0.84, 1.76, distance)
+        tint *= 1 - coarse[:, None] * [0.1316, 0.1645, 0.2256]
         # Hauling the canoes up turns dark organic silt into the laterite.
         # This seam remains when the track dries out.
         x, y = xy.T
@@ -280,6 +284,9 @@ class Bank:
         worked *= 1 - mud
         pockets = smoothstep(0.27, -0.52, noise(np.column_stack([xy, z]), 7.6, 171))
         tint *= 1 - worked[:, None] * ([0.62, 0.49, 0.31] + pockets[:, None] * [0.25, 0.37, 0.54])
+        # A darker shoulder of broken earth above the washed toe of the bank.
+        shoulder = shoal * smoothstep(0.23, 0.49, distance + 0.13 * pockets)
+        tint *= 1 - (shoulder * (0.75 + 0.43 * pockets))[:, None] * [0.37, 0.36, 0.39]
         damp = materials.CRUMB if self.mud_key == materials.SILT else None
         mat = materials.material(
             "laterite and mud", out, materials.CLAY, lift_bounce=True, mud_key=self.mud_key, damp_key=damp
@@ -287,6 +294,7 @@ class Bank:
         points = np.column_stack([xy, z])
         wetness = np.column_stack([wet, mud, worn])
         tiles_mesh(points, faces, uv, tint, wetness, mat, tile_name, (-18, -5), (8, 10))
+        self.land = litter.ground_height(points, faces)
         print("bank", len(faces), "triangles", flush=True)
         pools = Batch()
         for px, py, a, _, scale, force in PRINTS:
@@ -350,7 +358,7 @@ class Bank:
         # caustics are disabled in the reference render.
         pools.make("cycles_pools", silt).visible_shadow = False
 
-    def scatter(self):
+    def scatter(self, level):
         rng = np.random.default_rng(742)
         n = 1730
         xy = rng.uniform([-4, 2], [3, 10], (n, 2))
@@ -397,7 +405,55 @@ class Bank:
             batch.f.extend((first, first + 1 + j, first + 1 + (j + 1) % 7) for j in range(7))
             batch.c.extend([tint * 1.25] + [tint * 0.81] * 7)
             batch.uv.extend([(0, 0)] * 8)
-        batch.make("crumbs", materials.material("clods", rough=0.46))
+        broken_clay(batch, level, self.land)
+        # Kicked out from under the stool and log, along the edges of the swept space.
+        for i, path in enumerate(
+            [
+                [(-3.14, 4.09), (-2.23, 4.66), (-1.61, 4.76), (-0.86, 5.17)],
+                [(-2.67, 3.15), (-1.96, 3.82), (-1.46, 4.05), (-0.90, 4.63)],
+                [(-1.29, 3.01), (-0.96, 3.66), (-0.51, 4.22), (-0.38, 5.13)],
+            ]
+        ):
+            rng = np.random.default_rng([679, i])
+            points = litter.drift([812, i], 165, 0.21, path)
+            for x, y in points[: len(points) // (level + 1)]:
+                litter.crumb(batch, rng, x, y, self.land(x, y))
+        batch.make("crumbs", materials.material("clods", rough=0.71))
+
+
+def broken_clay(batch, level, land):
+    """Skewed plates split along the haul track and slump into small piles."""
+    runs = [
+        (73, 0.128, [(1.24, 3.11), (1.51, 4.08), (1.33, 5.29), (1.55, 6.55)]),
+        (92, 0.19, [(2.44, 3.79), (2.09, 4.47), (2.36, 5.19), (2.13, 6.58)]),
+        (48, 0.071, [(-1.22, 23.58), (-1.39, 24.01), (-1.28, 24.56), (-1.51, 24.84)]),
+    ]
+    for run, (count, spread, path) in enumerate(runs):
+        rng = np.random.default_rng([277, run])
+        points = litter.drift([162, run], count, spread, path)
+        for x, y in points[: count // (level + 1)]:
+            if any(abs(x - px) < 0.14 and abs(y - py) < 0.22 for px, py, *_ in PRINTS):
+                continue
+            a = rng.uniform(0, math.tau)
+            size = rng.uniform(0.023, 0.068) * (0.39 if y > 22 else 1)
+            u, v = size * unit(a), size * rng.uniform(0.36, 0.87) * unit(a + math.pi / 2)
+            angles = np.arange(6) * math.pi / 3 + rng.uniform(-0.29, 0.29, 6)
+            rim = np.outer(np.cos(angles), u) + np.outer(np.sin(angles), v)
+            rim *= rng.uniform(0.71, 1.21, (6, 1))
+            height = size * rng.uniform(0.091, 0.31)
+            foot = rim + [x, y, 0]
+            foot[:, 2] = [land(px, py) - size * 0.16 for px, py, _ in foot]
+            centre = np.array([x, y, land(x, y)])
+            lip = centre + rim * rng.uniform(0.42, 0.87, (6, 1)) + 0.19 * u
+            lip[:, 2] += height * (rng.uniform(0.28, 0.89, 6) + 0.36 * np.cos(angles))
+            tint = np.array([0.071, 0.031, 0.013]) * rng.uniform(0.37, 1.51)
+            start = len(batch.v)
+            batch.v.extend([*foot, *lip, centre + 0.17 * u + [0, 0, height]])
+            batch.uv.extend([(0, 0)] * 13)
+            batch.c.extend(tint * np.r_[[0.42] * 6, rng.uniform(0.62, 1.31, 6), 1.04][:, None])
+            for j in range(6):
+                p, q = start + j, start + (j + 1) % 6
+                batch.f.extend([(p, q, p + 6), (q, q + 6, p + 6), (p + 6, q + 6, start + 12)])
 
 
 def wrack(bank, out):
