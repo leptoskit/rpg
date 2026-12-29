@@ -14,7 +14,7 @@ use serde::Deserialize;
 use self::reading::{QuestFile, read, read_beats, read_conditions, read_place, read_verbs};
 use crate::action::COMPASS;
 use crate::geometry::Shape;
-use crate::scene::{Beat, Line, Scene};
+use crate::scene::{Beat, Hold, Line, Scene};
 use crate::verb::Verb;
 use crate::{HERO, Pace, State, Vec3};
 
@@ -293,10 +293,16 @@ impl Content {
 
         for scene in scenes {
             let when = read_conditions(&scene.id, &scene.when, report);
+            let holds = scene.holds.read();
             let mut beats = Vec::new();
             read_beats(&scene.id, scene.beats, &mut beats, report);
 
-            self.scenes.push(Scene { id: scene.id, file: report.file.to_owned(), when, holds: scene.holds, beats });
+            match holds {
+                Ok(holds) => {
+                    self.scenes.push(Scene { id: scene.id, file: report.file.to_owned(), when, holds, beats });
+                }
+                Err(problem) => report.add(&scene.id, problem),
+            }
         }
 
         self.verbs.extend(read_verbs(verbs, report));
@@ -362,6 +368,7 @@ impl Content {
                 report.check(&scene.id, condition.check(self));
             }
 
+            report.check(&scene.id, self.check_hold(&scene.holds));
             self.check_beats(&scene.id, &scene.beats, &mut report);
         }
 
@@ -399,7 +406,7 @@ impl Content {
             }
         }
 
-        if verb.then.iter().any(|beat| beat.id().is_some()) {
+        if verb.then.iter().any(|beat| beat.id().is_some() || matches!(beat, Beat::Holds(_))) {
             report.add(
                 &verb.id,
                 "`then` is for beats that happen at once. Let a scene wait for them, and do the talking",
@@ -416,12 +423,12 @@ impl Content {
             match beat {
                 Beat::Line(line) => report.check(&line.id, self.check_person(&line.who)),
                 Beat::Choice(choice) => {
-                    for what in choice.ids().filter(|_| !choice.is_a_list()) {
+                    for what in choice.options.iter().flat_map(|option| &option.looks) {
                         report.check(&choice.id, self.check_findable(what));
                     }
                 }
                 Beat::Wait(wait) => {
-                    for condition in &wait.until {
+                    for condition in wait.until.iter().chain(wait.nudge.iter().flat_map(|nudge| &nudge.when)) {
                         report.check(&wait.id, condition.check(self));
                     }
                 }
@@ -429,7 +436,10 @@ impl Content {
                 Beat::Remember(flag) => report.check(at, self.check_flag(flag)),
                 Beat::Give(item) | Beat::Take(item) => report.check(at, self.check_item(item)),
                 Beat::Becomes { on, .. } => report.check(at, self.check_findable(on)),
-                Beat::Hear { from, .. } => report.check(at, self.check_findable(from)),
+                Beat::Hear { from: place, .. } | Beat::See { at: place, .. } => {
+                    report.check(at, self.check_findable(place));
+                }
+                Beat::Holds(hold) => report.check(at, self.check_hold(hold)),
                 Beat::Order { who, enters, order } => {
                     report.check(at, self.check_person(who));
 
@@ -450,6 +460,10 @@ impl Content {
                 Beat::Light(_) | Beat::Jump(_) => {}
             }
         }
+    }
+
+    fn check_hold(&self, hold: &Hold) -> Result<(), String> {
+        if let Hold::Near { who, .. } = hold { self.check_findable(who) } else { Ok(()) }
     }
 
     /// The names in an order that a saved game could get wrong too, apart from
@@ -589,6 +603,16 @@ impl Content {
             beats.filter_map(|beat| if let Beat::Choice(choice) = beat { Some(&choice.options) } else { None });
 
         options.find_map(|options| options.iter().find(|pick| pick.ids.iter().any(|id| id == option))?.words.as_deref())
+    }
+
+    /// What to look at to light up an option that has words too.
+    #[must_use]
+    pub fn marks(&self, option: &str) -> &[String] {
+        let beats = self.scenes.iter().flat_map(|scene| &scene.beats);
+        let choices = beats.filter_map(|beat| if let Beat::Choice(choice) = beat { Some(choice) } else { None });
+        let mut options = choices.filter(|choice| choice.is_a_list()).flat_map(|choice| &choice.options);
+
+        options.find(|pick| pick.ids.iter().any(|id| id == option)).map_or(&[], |pick| &pick.looks)
     }
 
     /// What to call anything with an id, for people to read.

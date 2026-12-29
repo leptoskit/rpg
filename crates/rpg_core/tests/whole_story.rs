@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use common::{act, content, finish, is, lines, play, player, reload, scenario};
 use rpg_core::autoplay::{Player, Style};
-use rpg_core::{Event, Scenario};
+use rpg_core::{Event, Scenario, ticks};
 
 #[test]
 fn every_option_can_be_picked_and_every_line_is_heard() {
@@ -44,7 +44,7 @@ fn every_option_can_be_picked_and_every_line_is_heard() {
     let both_ways: BTreeSet<_> =
         options.iter().flat_map(|id| [(false, (*id).to_owned()), (true, (*id).to_owned())]).collect();
 
-    assert_eq!(written.len(), 55 + 108);
+    assert_eq!(written.len(), 55 + 111);
     assert_eq!(heard, written);
     assert_eq!(picked, both_ways);
 }
@@ -115,10 +115,34 @@ fn every_scenario_that_ships_can_be_finished() {
     }
 }
 
-/// Games saved by the build before Quest 2 existed: at the board, just sent
-/// off, after a fright at the spring, showing the leaf, and finished.
+/// He is a boy, and there is a village. He only has to stay where he is when
+/// somebody has hold of him, or when keeping still is what the scene is about.
 #[test]
-fn games_saved_before_the_second_quest_carry_straight_on_into_it() {
+fn he_is_never_held_for_long() {
+    let content = content();
+
+    for player in Player::all(&content) {
+        let mut game = scenario("quest1-start", &content);
+        let (mut held, mut now) = (0, 0);
+
+        while !Player::is_finished(&game.state) {
+            play(&mut game, &content, &player);
+            now = if game.state.is_held(&content) { now + 1 } else { 0 };
+            held += u64::from(now > 0);
+
+            assert!(now <= ticks(40.0), "{player:?} is still held at {:?}", game.state.scene);
+        }
+
+        assert!(held * 4 < game.state.tick, "{player:?} was held for {held} of {} ticks", game.state.tick);
+    }
+}
+
+/// Games saved by older builds. The first five are from before Quest 2 existed:
+/// at the board, just sent off, after a fright at the spring, showing the leaf,
+/// and finished. The rest are from when he had to stand still for all of it, and
+/// each is in the middle of a scene that has changed since.
+#[test]
+fn games_saved_by_older_builds_can_still_be_finished() {
     let content = content();
 
     for (name, text) in [
@@ -127,6 +151,13 @@ fn games_saved_before_the_second_quest_carry_straight_on_into_it() {
         ("startled", include_str!("saves/startled.json")),
         ("showing", include_str!("saves/showing.json")),
         ("finished", include_str!("saves/finished.json")),
+        ("scolding", include_str!("saves/scolding.json")),
+        ("asking", include_str!("saves/asking.json")),
+        ("letting_go", include_str!("saves/letting_go.json")),
+        ("message", include_str!("saves/message.json")),
+        ("sounds", include_str!("saves/sounds.json")),
+        ("reciting", include_str!("saves/reciting.json")),
+        ("what_goat", include_str!("saves/what_goat.json")),
     ] {
         let mut game = Scenario::parse(name, text, &content).unwrap_or_else(|problems| panic!("{problems}"));
 

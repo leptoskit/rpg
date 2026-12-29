@@ -277,16 +277,30 @@ fn assert(content: &Content, scenario: &Scenario, conditions: &[Condition]) -> R
     Ok(Answer { yes, json: json!({ "ok": yes, "conditions": json }), text: text.join("\n") })
 }
 
-/// Plays until the story is finished. Returns whether it was.
-fn play(content: &Content, scenario: &mut Scenario, player: &Player) -> bool {
+/// How a game went, apart from the story.
+struct Played {
+    finished: bool,
+    /// How many ticks he could only look.
+    held: u64,
+    /// The longest he had to stay in one place.
+    longest: u64,
+}
+
+/// Plays until the story is finished, or for as long as anybody would.
+fn play(content: &Content, scenario: &mut Scenario, player: &Player) -> Played {
     let last = scenario.state.tick + u64::from(ticks(PATIENCE));
+    let (mut held, mut longest, mut now) = (0, 0, 0);
 
     while !Player::is_finished(&scenario.state) && scenario.state.tick < last {
         let action = player.decide(&scenario.state, content);
         scenario.step(content, action.as_ref());
+
+        now = if scenario.state.is_held(content) { now + 1 } else { 0 };
+        held += u64::from(now > 0);
+        longest = longest.max(now);
     }
 
-    Player::is_finished(&scenario.state)
+    Played { finished: Player::is_finished(&scenario.state), held, longest }
 }
 
 fn autoplay(content: &Content, mut scenario: Scenario, player: &Player, out: Option<&Path>) -> Result<Answer, String> {
@@ -297,7 +311,7 @@ fn autoplay(content: &Content, mut scenario: Scenario, player: &Player, out: Opt
     }
 
     let before = scenario.history.events.len();
-    let finished = play(content, &mut scenario, player);
+    let finished = play(content, &mut scenario, player).finished;
 
     if let Some(out) = out {
         files::write(out, &scenario)?;
@@ -327,7 +341,7 @@ fn autoplay_all(content: &Content, start: &Scenario) -> Result<Answer, String> {
 
     for player in Player::all(content) {
         let mut scenario = start.clone();
-        let finished = play(content, &mut scenario, &player);
+        let Played { finished, held, longest } = play(content, &mut scenario, &player);
         let hash = scenario.state.hash();
         let style = if player.style == Style::Hasty { "hasty" } else { "careful" };
         let said: Vec<&str> = scenario.history.events.iter().filter_map(line_said).collect();
@@ -336,10 +350,12 @@ fn autoplay_all(content: &Content, start: &Scenario) -> Result<Answer, String> {
         unsaid.retain(|line| !said.contains(line));
         yes &= finished;
         text.push(format!(
-            "{:<12} {style:<8} {:>6.1} s  {:>3} lines  {hash}  {}",
+            "{:<12} {style:<8} {:>6.1} s  {:>3} lines  held {:>5.1} s, {:>4.1} s at most  {hash}  {}",
             if finished { "finished" } else { "NOT finished" },
             seconds(scenario.state.tick),
             said.len(),
+            seconds(held),
+            seconds(longest),
             picks.join(" "),
         ));
         runs.push(json!({
@@ -348,6 +364,8 @@ fn autoplay_all(content: &Content, start: &Scenario) -> Result<Answer, String> {
             "finished": finished,
             "tick": scenario.state.tick,
             "lines": said.len(),
+            "held_seconds": seconds(held),
+            "longest_held_seconds": seconds(longest),
             "hash": hash,
         }));
     }

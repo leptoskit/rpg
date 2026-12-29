@@ -246,7 +246,7 @@ impl State {
         // It takes both hands, so he stops to do it.
         let hero = self.hero_mut();
         hero.going = None;
-        hero.carrying.push(Carried { item: patch.gives.clone(), plant: Some(Plants::open(1)) });
+        hero.carrying.push(Carried::new(&patch.gives, Some(Plants::open(1))));
         events.push(Event::Gained { item: patch.gives.clone() });
     }
 

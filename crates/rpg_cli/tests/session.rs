@@ -51,9 +51,8 @@ fn a_person_can_play_from_the_start_to_the_spring() {
     assert!(good(&desk, &["start", "quest1-start", "play.json"]).contains("the game board"));
     assert!(good(&desk, &["step", "play.json", "--until", "at q1_first_pit"]).contains("Your turn, Etebom."));
     assert!(good(&desk, &["act", "play.json", "look", "at", "pit_big"]).contains("[use] Say it."));
-    assert!(
-        good(&desk, &["act", "play.json", "use", "--until", "free"]).contains("at \"fetch\". Etebom has a bad knee.")
-    );
+    let sent = good(&desk, &["act", "play.json", "use", "--until", "quest q1 fetch"]);
+    assert!(sent.contains("at \"fetch\". Etebom has a bad knee."));
     good(&desk, &["act", "play.json", "run", "to", "shed_corner", "--until", "near hero shed_corner 0.6"]);
     good(&desk, &["act", "play.json", "run", "to", "leaf_patch", "--until", "not open leaf_patch"]);
     assert!(good(&desk, &["events", "play.json", "--since", "60"]).contains("Oh! All of you?"));

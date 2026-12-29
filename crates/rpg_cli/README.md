@@ -16,7 +16,7 @@ rpg --help
 rpg start quest1-start out/play.json
 rpg step out/play.json --until 'at q1_first_pit'                        # listen to the old people
 rpg act  out/play.json look at pit_big
-rpg act  out/play.json use --until free                                 # say it, and take what comes
+rpg act  out/play.json use --until 'quest q1 fetch'                     # say it, and take what comes
 rpg act  out/play.json walk to shed_corner --until 'still hero 0'       # until he gets there
 rpg act  out/play.json run to path_bend --until 'still hero 0'
 rpg map  out/play.json --around hero
@@ -51,7 +51,7 @@ rpg act  out/palm.json hold --until 'is wall_clay two_prints'
 | `rpg hash <file>` | Prints the hash of the state |
 | `rpg record <file>` | Prints everything the player did |
 | `rpg replay <scenario> <recording>` | Does it all again |
-| `rpg autoplay [scenario]` | Finishes the story so far by itself. `--pick <option>`, `--hasty`, or `--all` for every option |
+| `rpg autoplay [scenario]` | Finishes the story so far by itself. `--pick <option>`, `--hasty`, or `--all` for every option, with how long he had to stand still |
 | `rpg bench` | Measures how fast the simulation runs |
 
 - `--json` works on all of them, errors included.
@@ -66,7 +66,7 @@ rpg act  out/palm.json hold --until 'is wall_clay two_prints'
 
 - `use` taps the button for the prompt on the screen, and `hold` keeps it down until `release`. Name the verb when a thing has several: `use sit`.
 - `choose` moves along a list, and `use` picks the line that is lit.
-- `next` hurries past the line being spoken. In a scene that keeps him where he is, the time still passes for everybody else.
+- `next` hurries past the line being spoken. While somebody is talking to him the time still passes for everybody else, only faster.
 - `rest` is not the player. It is how the engine says where a thing it was moving has stopped.
 
 ## Conditions

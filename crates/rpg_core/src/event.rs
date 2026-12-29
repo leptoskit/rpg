@@ -17,9 +17,10 @@ pub enum Event {
     SceneStarted { scene: String },
     /// A scene ran to its end, and will not play again.
     SceneEnded { scene: String },
-    /// A scene stopped half-way because its conditions stopped being true. It
-    /// starts again when they are.
+    /// He has gone out of earshot, so they stop after this line and wait for him.
     SceneBroken { scene: String },
+    /// He is back, and they go on from where they were.
+    SceneResumed { scene: String },
     /// The player has to pick one of these.
     ChoiceOffered { choice: String, prompt: String, options: Vec<String> },
     /// The player picked.
@@ -50,6 +51,9 @@ pub enum Event {
     /// There is a sound, and the words for those who cannot hear it. It comes
     /// from there.
     Heard { from: String, sound: String },
+    /// There is something to see, there. It is not only for those who cannot
+    /// hear, but it has to be enough for them.
+    Seen { at: String, sight: String },
     /// The light starts to turn into this.
     LightChanged { to: TimeOfDay },
     /// Somebody was given something to do.

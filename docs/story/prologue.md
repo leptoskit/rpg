@@ -211,6 +211,15 @@ The tales are in [belief-and-medicine.md](belief-and-medicine.md#three-tales). T
 
 - `Q2-170` · **Boy** · It's cold!
 - `Q2-180` · **Mum** · Hold it. Hold it. There.
+
+**If he lets go too soon**
+- `Q2-181` · **Mum** · Did I say let go?
+
+**And every time after that**
+- `Q2-182` · **Mum** · The clay can wait. I can't.
+
+*[It holds.]*
+
 - `Q2-190` · **Mum** · Now the wall knows you.
 - `Q2-200` · **Boy** · Won't the rain wash it off?
 - `Q2-210` · **Mum** · The rain can try.
@@ -257,6 +266,11 @@ The tales are in [belief-and-medicine.md](belief-and-medicine.md#three-tales). T
 - `Q2-450` · **Dad** · So I have. · (looks down, surprised by his own knees)
 
 *[Give him the parcel.]*
+
+**If he ran with it,** Dad opens it first.
+- `Q2-455` · **Dad** · This was a fish, when she gave it to you?
+
+*[Rejoin.]*
 
 - `Q2-460` · **Dad** · Did she send a word with it?
 
