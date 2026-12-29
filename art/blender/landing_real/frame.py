@@ -1,6 +1,5 @@
 """Camera, stand-ins and reference water. Only the sun and the visible sky light the set."""
 
-import time
 from math import cos, radians, sin
 
 import bpy
@@ -21,6 +20,7 @@ from handover import (
 )
 from kit import srgb
 from mathutils import Vector
+from place import camera
 
 AZ = 0
 
@@ -184,7 +184,7 @@ def figures(dad=None):
         o.data.polygons.foreach_set("use_smooth", np.ones(len(o.data.polygons), bool))
 
     # The paddle spans the seated proxy's hands.
-    from geometry import Batch
+    from place.geometry import Batch
 
     oar = Batch()
     p = np.array([-2.39, 4.99, 0.41])
@@ -230,28 +230,7 @@ def figures(dad=None):
 
 
 def setup(gpu):
-    s = bpy.context.scene
-    s.render.engine = "CYCLES"
-    s.render.threads_mode = "FIXED"
-    s.render.threads = 4
-    s.cycles.use_adaptive_sampling = True
-    s.cycles.adaptive_threshold = 0.035
-    s.cycles.use_denoising = True
-    s.cycles.max_bounces = 8
-    s.cycles.sample_clamp_direct = 110.0
-    s.cycles.diffuse_bounces = 4
-    if gpu:
-        prefs = bpy.context.preferences.addons["cycles"].preferences
-        prefs.compute_device_type = "METAL"
-        prefs.refresh_devices()
-        for device in prefs.devices:
-            device.use = device.type == "METAL"
-        s.cycles.device = "GPU"
-    s.render.resolution_percentage = 100
-    s.render.image_settings.file_format = "PNG"
-    s.view_settings.view_transform = "AgX"
-    s.view_settings.look = LOOK
-    s.view_settings.exposure = EXPOSURE
+    s = camera.settings(gpu, EXPOSURE, LOOK)
     air = scene.haze_group("AFBED0", 2810)
     nodes = air.nodes
     # In-scatter tends to the colour of the low sun only along its bearing.
@@ -264,18 +243,18 @@ def setup(gpu):
     cone.inputs[1].default_value = 0.947
     cone.inputs[2].default_value = 1
     air.links.new(dot.outputs["Value"], cone.inputs[0])
-    import materials
+    from place import materials
 
     air.links.new(materials.mix(air, (*srgb("B6C3D6"), 1), (*srgb("FFDFAD"), 1), cone.outputs[0]), emission.inputs[0])
     mix = next(n for n in nodes if n.type == "MIX_SHADER")
     # Leave half the original extinction through the first sixty metres.
-    camera = next(n for n in nodes if n.type == "CAMERA")
+    view = next(n for n in nodes if n.type == "CAMERA")
     km = nodes.new("ShaderNodeMapRange")
     km.inputs[1].default_value = 60
     km.inputs[2].default_value = 125
     km.inputs[3].default_value = 0.5
     km.inputs[4].default_value = 1.0
-    air.links.new(camera.outputs["View Distance"], km.inputs[0])
+    air.links.new(view.outputs["View Distance"], km.inputs[0])
     density = nodes.new("ShaderNodeMath")
     density.operation = "MULTIPLY"
     air.links.new(km.outputs[0], density.inputs[1])
@@ -317,26 +296,6 @@ def honest_wide(s, path, width, samples):
 
 
 def shoot(s, path, width, samples, eye=EYE, look=None, fov=FOV):
-    cam = s.camera
-    cam.location = eye
-    aim = direction(AZ, -PITCH) if look is None else Vector(look) - Vector(eye)
-    cam.rotation_euler = aim.to_track_quat("-Z", "Y").to_euler()
-    cam.data.sensor_fit = "VERTICAL"
-    cam.data.angle = radians(fov)
-    s.render.resolution_x = width
-    s.render.resolution_y = round(width * 9 / 16)
-    s.cycles.samples = samples
-    s.render.filepath = str(path)
-    t = time.monotonic()
-    bpy.ops.render.render(write_still=True)
-    print(
-        "Cycles",
-        path.name,
-        width,
-        s.render.resolution_y,
-        samples,
-        s.cycles.device,
-        round(time.monotonic() - t, 2),
-        "s",
-        flush=True,
+    camera.shoot(
+        s, path, width, samples, eye, direction(AZ, -PITCH) if look is None else Vector(look) - Vector(eye), fov
     )

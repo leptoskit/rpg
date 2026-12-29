@@ -2,6 +2,16 @@
 
 Species, sizes, wind and movement here stand. The leaves, bark and triangle counts are below our [photoreal goal](art-direction.md) and are to be replaced, starting from scanned plants and bark.
 
+## Square kit
+
+[The shared plant builder](../art/blender/place/plants.py) uses the cells below. Make one `Grove(out, level)` per scene. Call `put` with `palm` or `tree`, a unique name, a foot position in Blender metres, a seed, scale and turn in radians. Reuse a seed to share meshes. Set `distance` to 1 or 2 for the forest edge. Add `rosette` and `vine` to local batches for seedlings, ground cover and climbers. A vine can follow a surface point by point.
+
+Levels run from 0 through 3. The near oil palm has 41 green fronds and 102 pairs of leaflets per frond. The next three levels use whole fronds cut from the atlas. The far forest tree uses three crossing sprays over a trunk. Bunches detach. Leaf nodes carry `wind = bend_phase`. The Square's silk-cotton tree has its own eight roots and a high crown with real gaps. Levels 0 and 1 keep the same leaf positions, holes and wind. Level 1 sheds the thin twigs.
+
+Shape references are the [oil palm profile](https://apps.worldagroforestry.org/usefultrees/pdflib/Elaeis_guineensis_UGA.pdf) and [silk-cotton leaves](https://www.nparks.gov.sg/florafaunaweb/flora/2/7/2797). The leaf atlas comes from the game's own blades. The bark uses the [pinned scan](../assets/landing-scans.json) with shallower cracks and small lichen colonies.
+
+## Earlier forest study
+
 The Square has one silk-cotton tree. Give it 12,000 / 6,000 / 3,000 triangles. The eight root walls need room for a boy between them, and the long low arm and double leader must still separate at 200 m. The mesh uses 11,994 / 5,550 / 2,698. The other trees fit 5,000 / 2,500 / 1,000. Turn the two-triangle fourth level towards the camera about the vertical axis. Cull low plants before their leaves disappear.
 
 Play `Shy` once when the boy rushes in. The two morphs take the 21 cm rosette through a cup to a closed bud in 0.34 s. The first plant starts opening six seconds after the trigger and takes 0.78 s. The twenty plants in `patch.glb` share one level-one mesh and start opening 64 ms apart. Return to the static patch afterwards. LeptosKit draws it once at rest and twenty times in motion. Place the carried clod's origin at the soil line between the boy's hands. The mangrove passage follows Blender Y (glTF Z) through the origin.

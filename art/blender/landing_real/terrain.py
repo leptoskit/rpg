@@ -1,82 +1,21 @@
 """Bake unlit, dry ground data shared across levels. See docs/engine-steps.md."""
 
 import json
-import struct
 import sys
-import zlib
 from pathlib import Path
 
 import numpy as np
-import OpenImageIO as oiio
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent), str(HERE.parents[1])]
 import layout
-import materials
 from bank import PRINTS, Bank, press, tile_name
-from handover import GROUND_RESPONSE
 from kit import smoothstep
-from texture_mips import from_srgb, to_srgb
+from place.earth import LAYERS, png, repeat
+from place.surface import GROUND_RESPONSE
 
-LAYERS = ["dry_clay", "damp_clay", "wet_silt"]
 ORIGIN = [-18, 5]
 GROUND = {"mask": "landing_mask.ktx2", "origin_xz": ORIGIN, "size_m": 40, "layers": LAYERS, **GROUND_RESPONSE}
-
-
-def png(file, values):
-    """Raw data PNG. Alpha carries independent heights, even where it is zero."""
-    data = np.rint(values.clip(0, 1) * 255).astype("uint8")
-    rows, columns, channels = data.shape
-
-    def chunk(tag, body):
-        return struct.pack(">I", len(body)) + tag + body + struct.pack(">I", zlib.crc32(tag + body))
-
-    header = struct.pack(">IIBBBBB", columns, rows, 8, {3: 2, 4: 6}[channels], 0, 0, 0)
-    scanlines = np.pad(data.reshape(rows, -1), ((0, 0), (1, 0))).tobytes()
-    file.write_bytes(
-        b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", header)
-        + chunk(b"IDAT", zlib.compress(scanlines, 2))
-        + chunk(b"IEND", b"")
-    )
-
-
-def repeat(out):
-    def source(key, kind):
-        image = oiio.ImageBuf(str(materials.path(out, key, kind)))
-        v = image.get_pixels(oiio.FLOAT)[:, :, :3]
-        if kind == "diff":
-            v = from_srgb(v)
-        if kind == "arm":
-            # Mix the scan once, before downsampling. The 4K glTF fallback
-            # and every tiled layer then store the same dry roughness in G.
-            v[..., 1] = (1 - materials.DRY_MIX) * v[..., 1] + materials.DRY_MIX * materials.DRY_TARGET
-            if key == materials.CLAY:
-                v[..., 2] = 0  # Clay is a dielectric in the fallback.
-                png(out / "dry_clay_arm.png", v)
-        return v.reshape(2048, 2, 2048, 2, -1).mean(axis=(1, 3))
-
-    for kind, suffix in [("diff", "colour"), ("nor_gl", "normal"), ("arm", "surface")]:
-        clay = source(materials.CLAY, kind)
-        mud = source(materials.MUD, kind)
-        if kind == "diff":
-            # Return the damp scan to a dry reference before engine wetting.
-            mud *= np.array([1.26, 1.22, 1.18]) ** 2.2
-            clay = np.dstack([clay, source(materials.CLAY, "disp")[:, :, 0]])
-            mud = np.dstack([mud, source(materials.MUD, "disp")[:, :, 0]])
-        for i, weight in enumerate([0, 0.42, 1]):
-            data = clay * (1 - weight) + mud * weight
-            if kind == "diff":
-                rgb = data[..., :3]
-                rgb[:] = to_srgb(rgb)
-            if kind == "nor_gl":
-                normal = data * 2 - 1
-                normal /= np.linalg.norm(normal, axis=2, keepdims=True).clip(1e-6)
-                data = 0.5 + 0.5 * normal
-            if kind == "arm":
-                data[:, :, 2] = [0.73, 0.56, 0.34][i]
-            png(out / f"{LAYERS[i]}_{suffix}.png", data)
-    print("Three 2048 dry reference layers", flush=True)
 
 
 def mask(out, bank):
@@ -120,7 +59,7 @@ def tile_normal(bank, x, y, size):
     row = ((b / 2.0 % 1) * bank.dry.shape[0]).astype(int)
     mud = smoothstep(-0.06, -0.39, base)
     grains = (1 - mud) * bank.dry[-1 - row, index] + mud * bank.wet[-1 - row, index]
-    depth = press(a.ravel(), b.ravel(), base.ravel()).reshape(a.shape)
+    depth = press(a.ravel(), b.ravel(), base.ravel(), PRINTS).reshape(a.shape)
     fine = 0.006 * grains - depth
     dv, du = np.gradient(fine, step)
     up = np.ones_like(base)

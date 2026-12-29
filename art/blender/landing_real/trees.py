@@ -4,10 +4,10 @@ import math
 
 import bpy
 import numpy as np
-from geometry import Batch, link, unit
 from kit import srgb
 from layout import WATER
-from materials import BARK, material
+from place.geometry import Batch, link, unit
+from place.materials import BARK, material
 
 UP = np.array([0.0, 0.0, 1.0])
 
