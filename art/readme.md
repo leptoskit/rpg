@@ -126,6 +126,22 @@ To compare the two, run the builder with `render --level 1 --width 832 --samples
 
 The daylight check reads a rectangle of earth between the figures and the roots. It reports the 5th, 25th, 50th, 75th and 95th percentiles of luma for the ground, forest, roof, trunk, drum under the roof, gap between roots and open clay. It also reports the share of bright pixels, the median length of bright runs in target pixels and two bark swatches. It fits a brightness threshold per image and also reports the share above a fixed 155 out of 255. These are image measurements. Leaf shadows, litter and pale dust can all affect them.
 
+## Things the boy carries
+
+Start with an empty folder. Use Blender, KTX-Software and ImageMagick.
+
+```sh
+timeout 360 blender -b --factory-startup --disable-autoexec -t 4 --python-exit-code 1 \
+  -P art/blender/props/build.py -- out/art/props out/art/landing-real/target_01-landing.png --gpu
+(cd out/art/props && sha256sum -c locked.sha256)
+```
+
+Use `beach_stone.glb` and `bush_mango.glb` up close. Add `_lod1` before the extension at a distance. Keep the KTX2 files beside them. The palm sits at the origin, in metres with +Y up.
+
+Draw `beach_stone` or **one** of `bush_mango_green`, `bush_mango_ripe` and `bush_mango_bruised`. The three skins share the same shape and position. UV1 holds each object's own visibility. The shadow on the card belongs to the Cycles pictures only.
+
+The meshes and textures are original work for the game. The crop on the left of each picture comes from the Landing drawing. It shows scale. The cord stays off the loose fruit.
+
 ## Local exposure study
 
 Set `RPG_SAVE_EXR=1` on the normal Landing or Square build to keep the linear camera frames alongside the PNGs. The EXR and PNG use the same Cycles samples. To compare a frame before and after local exposure, pass its EXR and the matching camera settings to Blender.

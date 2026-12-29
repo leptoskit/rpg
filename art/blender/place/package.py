@@ -105,9 +105,28 @@ def compress(source, dest, inspect):
     inspect(dest)
 
 
-def build(out, place, inspect):
+def encoder(tmp):
+    """Share matching images across models and reject name collisions."""
     import texture_mips
 
+    images = {}
+
+    def encode(target, data, mime, role, cutoff):
+        key = hashlib.sha256(data).hexdigest(), role, cutoff
+        if target in images:
+            if images[target] != key:
+                raise ValueError(f"Different image bytes at another level: {target.name}")
+            return
+        images[target] = key
+        source = Path(tmp) / ("source.jpg" if mime == "image/jpeg" else "source.png")
+        source.write_bytes(data)
+        texture_mips.encode(source, target, role, "bc5" if role == "normal" else "bc7", cutoff=cutoff)
+        print(target.name, target.stat().st_size, flush=True)
+
+    return encode
+
+
+def build(out, place, inspect):
     dest = out / "shared"
     dest.mkdir(exist_ok=True)
     ground = json.loads((out / "ground.json").read_text())
@@ -117,22 +136,8 @@ def build(out, place, inspect):
     ]
     for name in paths:
         shutil.copyfile(out / name, dest / name)
-    images = {}
     with tempfile.TemporaryDirectory(dir=dest) as tmp:
-
-        def encode(target, data, mime, role, cutoff):
-            key = hashlib.sha256(data).hexdigest(), role, cutoff
-            if target in images:
-                if images[target] != key:
-                    raise ValueError(f"Different image bytes at another level: {target.name}")
-                return
-            images[target] = key
-            source = Path(tmp) / ("source.jpg" if mime == "image/jpeg" else "source.png")
-            source.write_bytes(data)
-            texture_mips.encode(source, target, role, "bc5" if role == "normal" else "bc7", cutoff=cutoff)
-            print(target.name, target.stat().st_size, flush=True)
-
-        models(out, dest, encode, place, inspect)
+        models(out, dest, encoder(tmp), place, inspect)
     return dest
 
 

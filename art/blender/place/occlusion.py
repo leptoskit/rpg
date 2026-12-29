@@ -7,10 +7,9 @@ import gpu_textures
 import numpy as np
 from mathutils.bvhtree import BVHTree
 from place.earth import png
-from props import MOVABLE
 
 
-def bake():
+def bake(movable):
     # A cosine-weighted hemisphere per vertex. The BVH contains only the
     # object itself, including its interior and underside. Props may travel.
     samples = 32
@@ -20,7 +19,7 @@ def bake():
         angle = i * 2.39996323
         directions.append((r * math.cos(angle), r * math.sin(angle), math.sqrt(1 - r * r)))
     done = set()
-    for name in sorted(MOVABLE):
+    for name in sorted(movable):
         obj = bpy.data.objects[name]
         mesh = obj.data
         if mesh in done:
@@ -48,7 +47,7 @@ def bake():
             print(name, "self visibility 5/50/95", np.percentile(uv[:, 0], [5, 50, 95]).round(3), flush=True)
 
 
-def bind(path):
+def bind(path, movable):
     # glTF has no vertex occlusion attribute. Sampling a single linear ramp
     # with UV1.x preserves the full interpolated result on all four levels.
     ramp = path.parent / "prop_visibility.png"
@@ -62,7 +61,7 @@ def bind(path):
     doc["textures"].append({"source": len(doc["images"]) - 1, "sampler": len(doc["samplers"]) - 1})
     ao = {"index": len(doc["textures"]) - 1, "texCoord": 1}
     isolated = {}
-    meshes = {n["mesh"] for n in doc["nodes"] if n["name"] in MOVABLE}
+    meshes = {n["mesh"] for n in doc["nodes"] if n["name"] in movable}
     for i in sorted(meshes):
         for prim in doc["meshes"][i]["primitives"]:
             if "TEXCOORD_1" not in prim["attributes"]:
