@@ -168,6 +168,18 @@ NAME = "dad"
 AGE = 35
 HAIR = "tight_coils"
 BEARD = True
+# Trace of the line above the jaw in the turnaround. Each pair gives the
+# distance from the centre and the height above the lower lip in millimetres.
+BEARD_EDGE = [
+    (0, -15),
+    (18, -14),
+    (25, -11),
+    (35, -7),
+    (43, -1),
+    (52, 7),
+    (58, 16),
+    (66, 26),
+]
 BODY = [-1.9, -1.9, 0.2, -0.3]
 BLINK = 0.047
 TURNAROUND = "target_05-dad-turnaround.png"

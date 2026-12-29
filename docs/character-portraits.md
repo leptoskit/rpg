@@ -284,6 +284,38 @@ layer and its alpha fades the roots along the hairline and cheeks. Inspect
 the reimported GLB under a broad light and against a low sun. Check for
 holes in the crown, solid brows and visible corners on the cards.
 
+To customise the cut, pass the same growth fields to both operations.
+
+```python
+surface = strands.surface(o)
+growth = coils.groom(surface, L, beard=profile.BEARD,
+                     beard_edge=getattr(profile, "BEARD_EDGE", None))
+coils.undercoat(o, L, beard=profile.BEARD, growth=growth)
+# Bake the skin and grow the brow and lash curves on the same mesh.
+hair = coils.build(o, L, out, level, beard=profile.BEARD, growth=growth)
+```
+
+`groom` accepts two optional arrays with one entry per neutral vertex.
+`density` multiplies coverage from zero to one. `length` sets the length
+in metres. Supply `edge(points, landmarks)` to draw a different hairline.
+Return signed distances in metres, positive where the hair grows.
+For a beard, trace the top edge from the centre outwards as pairs of
+millimetres of half-width and height above the lower lip. Dad's
+`BEARD_EDGE` is one example.
+
+When the face fills the frame, pass `close=True` at level zero. This
+keeps more of the smooth root surface, adds small rings at different
+depths and follows each brow and lash curve with a tapered ribbon.
+Reserve 60,000 triangles for this separate groom. Ordinary level zero
+stays below 15,000 triangles including brows, lashes and beard.
+
+The hair takes its normals from the curved scalp and jaw. Keep custom
+normals and both UV sets when exporting. The first addresses the shared
+curl atlas. The second reads a linear 32 × 4 visibility ramp, with a
+low value near each root. It feeds glTF occlusion, leaving direct light
+independent. Check that every hair primitive has `TEXCOORD_1` and its
+material sets `occlusionTexture.texCoord` to one.
+
 ## Projecting skin from an invented turnaround
 
 Use the same three neutral crops and fitted cameras as the portrait.
