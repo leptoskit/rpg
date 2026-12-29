@@ -49,7 +49,7 @@ Draw at **1707×960** and rebuild **2560×1440** from several frames. *GTA VI* i
 
 - **In a window it is ready now.** wgpu 30.0.2 offers HDR surfaces on Metal, DX12 and Vulkan, and on Metal and DX12 says how much brighter than white the screen can go (**read**).
 - **In a browser,** Chrome 159 accepts an HDR canvas (**run**, with no window). Safari is unclear and **not run**. Firefox refuses. No browser says how bright the screen is, so start at twice white and give the player a slider. [Each platform in detail](graphics.md#hdr-output-by-platform).
-- **One picture, both screens:** the [*Gran Turismo 7* curve](https://blog.selfshadow.com/publications/s2025-shading-course/pdi/supplemental/gt7_tone_mapping.cpp) (MIT) takes the peak as a number. Grade before it.
+- **One picture, both screens:** AgX with Medium High Contrast, [the curve our Blender pictures use](../engine-steps.md#one-curve-for-every-picture). Brighter screens open up only what is above mid-grey. Grade before it.
 
 **Proof, without trusting a screenshot:** read known patches back as numbers, check that the HDR picture equals the standard one on an ordinary screen, ask macOS how much headroom is in use, and look at the panel. [In full](../engine-steps.md#brief-5-one-output). **None of it has been run.** Here the built-in display offers up to 16 times white, and the external one nothing (**run**).
 
@@ -100,12 +100,12 @@ It is four colours and one noise pattern, in `sky()` in [scene.py](../../art/ble
 
 ## 8. The order of work
 
-Each step is one engine pull request. [Engine steps](../engine-steps.md) names the scene, camera, target and one visible difference for each, and has briefs for 1, 2, 3 and 5. Limits are in milliseconds, for an M2 Max at 2560×1440 and a 10-core M4 at 1920×1080. The M4 stands for an ordinary buyer's computer and runs [lighter settings](../engine-steps.md#two-machines).
+Each step is one engine pull request. [Engine steps](../engine-steps.md) names the camera, target and one visible difference for each, says what the art may put in a view, and has briefs for 1, 2, 3 and 5. Limits are in milliseconds, for an M2 Max at 2560×1440 and a 10-core M4 at 1920×1080. The M4 stands for an ordinary buyer's computer and runs [lighter settings](../engine-steps.md#two-machines).
 
 | # | Build | Picture | Test | M2 Max | M4 |
 | --- | --- | --- | --- | --- | --- |
 | 0 | Split `shader.wgsl` into modules | None changes | Old pictures identical | 0 | 0 |
-| 1 | Sky, sun, exposure, haze | Landing | Sky matches Blender's | 0.5 | 0.4 |
+| 1 | Sky, sun, exposure, haze | Landing | Sky matches Blender's, in numbers and to the owner | 0.5 | 0.4 |
 | 2 | Sun shadows | Landing | A tree behind the camera casts | 1.8 | 2.2 |
 | 3 | Surfaces, wet and blended ground | Waterline | PNG and KTX2 agree | 0.3 | 0.3 |
 | 4 | [Shared frame](../engine-gaps.md#the-shared-frame), occlusion | Landing | Open ground is unblocked | 3.8 | 3.7 |
@@ -122,7 +122,7 @@ With water and smoke, both come to 13.8.
 
 **At the same time:** once 0 is in, 1, 2, 3 and 5, which then meet only in a few lines of `renderer.rs`. Then 4. Then 6, 7, 9 and 11. Then 8, 10 and 12. Step 5 must land before 6, which needs a linear picture, and 4 before 7. We are least sure of 2 and 4, so time them first, by [this method](graphics.md#how-to-time-a-pass).
 
-**The Landing test.** What takes our Landing to the first target, in order: **1** replaces grey with a low sun, a warm sky and a pale far bank. **2** draws long shadows with a thatch edge. **3** turns one flat orange into dry earth, wet mud and puddles. **Water** joins at the seam in **4**, which also sets posts and pots on the ground. At that point it is the same place at the same hour. **7** warms the underside of the thatch, **8** lays the sun's path on the mud, **6** steadies the net, **10** lights leaves from behind, and **11** adds the footprints. The rest is art: finer nets, litter, uneven ground and two people.
+**The Landing test.** What takes our Landing to the first target, in order: **1** replaces grey with a low sun, a warm sky and a pale far bank. **2** draws the long shadows of posts and people toward us. **3** turns one flat orange into dry earth, wet mud and puddles. **Water** joins at the seam in **4**, which also sets posts and pots on the ground. At that point it is the same place at the same hour. **7** warms the underside of the thatch, **8** lays the sun's path on the mud, **6** steadies the net, **10** lights leaves from behind, and **11** adds the footprints. The rest is art: finer nets, litter, uneven ground and two people.
 
 ## What we will not reach
 

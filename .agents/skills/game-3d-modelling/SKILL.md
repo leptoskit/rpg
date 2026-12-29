@@ -25,7 +25,7 @@ The goal is photoreal. Shapes, colours and proportions come from [docs/art-direc
 
 ## Budgets
 
-**Build a high-detail source first, with no triangle limit, and pass gate one with it.** The numbers below are only for what is exported. They are ceilings from the [realism plan](../../../docs/research/realism.md#6-new-budgets), and the engine has not proved them yet. Until it has LODs and culling on the GPU (step 9 there), watch the total for the scene.
+**Build a high-detail source first, with no triangle limit, and pass gate one with it.** The numbers below are only for what is exported. They are ceilings from the [realism plan](../../../docs/research/realism.md#6-new-budgets), and the engine has not proved them yet. Until it has LODs and culling on the GPU (step 9 there), keep each view within [these limits](../../../docs/engine-steps.md#triangles-for-each-view). Ground follows [the mask table](../../../docs/engine-steps.md#the-grounds-masks-and-layers): never darken a texture or a vertex colour for wetness.
 
 | Asset | Desktop LOD0, triangles | Phone LOD0 | Materials | Texture set |
 | --- | --- | --- | --- | --- |

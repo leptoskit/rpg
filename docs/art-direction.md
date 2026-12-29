@@ -195,6 +195,7 @@ So the village's noon sun is always high, never below 62° and close to overhead
 
 - **One sun and one sky light everything.** The sky the player sees is the sky that lights the ground. Shade is filled by that sky and by sunlight that has bounced off red earth, not by a colour someone chose.
 - **Brightness is in real units**, and the camera's exposure turns it into a picture. Noon sun is about 500,000 times brighter than moonlight, and the frame has to carry both.
+- **One curve turns light into a picture,** in Blender and in the engine: [AgX with Medium High Contrast](engine-steps.md#one-curve-for-every-picture). Two pictures made through different curves cannot be compared.
 - **Highlights keep their range.** The sun, fire, wet mud and brass are far brighter than white paper. On an HDR screen they should be, and on a standard screen they should roll off gently.
 - **Do not flatten the light to make it easier.** Outdoors at noon, sun and sky together give about five times the light of open shade, computed from [Filament](https://google.github.io/filament/Filament.md.html)'s measured 105,000 lux of sun and 25,000 of sky. Photographers live with that, using exposure, placement and bounce. So do we.
 
@@ -222,6 +223,8 @@ So the village's noon sun is always high, never below 62° and close to overhead
 | Visibility | 400 m, in low layers | 6 km | 2 km | 3 km |
 | Local light | Cooking fires | None | First fires, `#FF9A45` | Fires, `#FF9A45` |
 | Feeling | Smoke, cool blue, quiet | Heat; people under trees | Home | Stories; faces lit from below |
+
+**The Landing is a little later than golden hour here.** Its target has the sun at 5°, so use 14,600 lux of sun, 3,160 of sky and EV 10.2 ([how we got them](engine-steps.md#the-landings-light)).
 
 These rows are for the early dry season, when the slice is set. Clouds should cover a third to half of the sky. For rain and harmattan, use [the seasons](#the-seasons).
 
