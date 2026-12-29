@@ -16,6 +16,7 @@ import model
 import numpy as np
 import occlusion
 import rig
+import skin
 import studio
 import vertex_cache
 from mathutils.kdtree import KDTree
@@ -433,7 +434,7 @@ def serialize_pose(path, arm, sitting, hem_motion, motion_path=None):
     path.write_bytes(packet)
 
 
-def inspect(path, *, expected_clips):
+def inspect(path, *, expected_clips, profile=None):
     raw = path.read_bytes()
     size = struct.unpack_from("<I", raw, 12)[0]
     doc = json.loads(raw[20 : 20 + size])
@@ -475,8 +476,23 @@ def inspect(path, *, expected_clips):
                 doc["images"][doc["textures"][channel["index"]]["source"]]["name"]
             )
     assert len(atlas) == 2 and all(sizes[t] == (1024, 1024) for t in atlas)
-    skin = next(m for m in doc["materials"] if m["name"].startswith("Skin"))
-    ao = doc["textures"][skin["occlusionTexture"]["index"]]["source"]
+    atlas_skin = next(m for m in doc["materials"] if m["name"].startswith("Skin"))
+    if profile is not None:
+        # Blender's level 0.5 corresponds to a glTF specular factor of 1.
+        for extension, field, expected in (
+            ("KHR_materials_ior", "ior", skin.IOR),
+            ("KHR_materials_specular", "specularFactor", 2 * skin.specular(profile)),
+        ):
+            value = atlas_skin.get("extensions", {}).get(extension, {}).get(field)
+            if (
+                extension not in doc.get("extensionsUsed", [])
+                or value is None
+                or not np.isclose(value, expected, atol=1e-6, rtol=0)
+            ):
+                raise ValueError(
+                    f"Skin {extension}.{field} expected {expected}, got {value}"
+                )
+    ao = doc["textures"][atlas_skin["occlusionTexture"]["index"]]["source"]
     ao_name = doc["images"][ao]["name"]
     assert max(sizes[ao_name]) <= 1024
     for mesh in doc["meshes"]:
@@ -640,6 +656,9 @@ def build(
     pose = "sit" if sitting else "walk"
     trim_hidden(o, profile.COVERED.get(pose))
     objects = [o, *outfit]
+    shader = mat.node_tree.nodes["Principled BSDF"]
+    shader.inputs["IOR"].default_value = skin.IOR
+    shader.inputs["Specular IOR Level"].default_value = skin.specular(profile)
     o.data.materials[0] = mat
     if level < 2:
         parts = oral_parts(o, H, f, profile, level)
@@ -793,7 +812,7 @@ def build(
             import travelling
 
             travelling.add(pending, arm, walk, body, profile.NAME)
-        inspect(pending, expected_clips=clips)
+        inspect(pending, expected_clips=clips, profile=profile)
         pending.replace(path)
         pending.with_suffix(".json").replace(path.with_suffix(".json"))
 
