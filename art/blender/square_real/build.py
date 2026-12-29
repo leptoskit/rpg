@@ -19,12 +19,15 @@ def main():
     p.add_argument("out", type=Path)
     p.add_argument("action", choices=["sky", "grey", "bake", "bare", "meter", "tree", "render", "export", "pack"])
     p.add_argument("--gpu", action="store_true")
+    p.add_argument("--air", choices=("law", "volume"), help="Save a separate wide view for the haze comparison")
     p.add_argument("--no-bounce", action="store_true", help="Also render the wide camera under direct light alone")
     p.add_argument("--width", type=int, default=1664)
     p.add_argument("--samples", type=int, default=24)
     p.add_argument("--level", type=int, choices=range(4), default=0)
     p.add_argument("--views", nargs="+", default=["wide"], choices=list(noon.CAMERAS))
     args = p.parse_args(sys.argv[sys.argv.index("--") + 1 :])
+    if args.air and (args.action != "render" or args.views != ["wide"] or args.no_bounce):
+        p.error("--air needs render --views wide")
     out = args.out.resolve()
     level = args.level
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -43,8 +46,10 @@ def main():
             bark.bake(out)
             yard.bake(out)
             import forest_bake
+            from woodland import card_bake
 
-            forest_bake.atlas(out, grove=True)
+            forest_bake.atlas(out)
+            card_bake.bake(out)
             return
         import plants
 
@@ -82,17 +87,32 @@ def main():
                 meter.render(out, args.gpu, level)
                 return
             plan.figures()
-    scene = noon.setup(out, args.gpu)
+    if args.air:
+        scene = noon.setup(out, args.gpu, volume=args.air == "volume")
+        raw = out / f"cycles_wide_{args.air}_plain.png"
+        noon.shoot(scene, raw, args.width, args.samples, "wide")
+        caption = f"CYCLES    /    SQUARE L{level}    /    {args.air.upper()}"
+        sheets.label(raw, out / f"cycles_wide_{args.air}.png", caption, args.width)
+        return
+    # The wide sheet measures light in the air. Render it before adding
+    # the faster surface approximation used by the short walking views.
+    physical = args.action == "render" and "wide" in args.views
+    scene = noon.setup(out, args.gpu, volume=physical)
     target = out.parent / "targets/target_03-square.png"
     # Reuse the same bakes and keep each level's reference pictures.
     if level:
         out = out / f"lod{level}"
         out.mkdir(exist_ok=True)
-    for view in args.views:
+    for view in sorted(args.views, key=lambda name: name != "wide"):
+        if physical and view != "wide":
+            noon.use_camera_air(scene)
+            physical = False
         name = args.action if args.action in ("grey", "tree", "bare") and view == "wide" else view
         raw = out / f"cycles_{name}_plain.png"
         noon.shoot(scene, raw, args.width, args.samples, view)
         title = f"CYCLES    /    SQUARE L{level}    /    {name.upper()}    /    NOON"
+        if physical:
+            title += "    /    VOLUME"
         if name == "wide" and target.exists():
             sheets.compare(out, raw, "cycles_wide", target, title)
         else:

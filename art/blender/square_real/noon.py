@@ -10,12 +10,21 @@ import scene
 from kit import srgb
 from mathutils import Vector
 from place import camera
+from place.surface import CUTOUTS
 from plan import ground
 from props import MOVABLE
 
 LUX = 2170
 EV = 11.7
-HAZE = {"visibility_m": 1850, "start_m": 72, "colour_srgb": "DCE3DE", "strength_cycles": 8.4, "camera_only": True}
+# Hold the original near-air weight fixed for the distance comparison.
+# The current horizon measurement is in sky_share.json.
+HAZE = {"visibility_m": 1190, "start_m": 0, "haze_light": 0.02, "camera_only": True}
+VOLUME = {
+    "extinction_per_m": 3.912 / HAZE["visibility_m"],
+    "single_scattering_albedo": 0.95,
+    "anisotropy": 0.7,
+    "height_range_m": [-4, 36],
+}
 EXPOSURE = math.log2(LUX / 1.2) - EV
 LOOK = "AgX - Medium High Contrast"
 SUN = Vector((-0.175, -0.985, 0)).normalized() * math.cos(math.radians(64))
@@ -133,12 +142,11 @@ def sky(out):
                 "glow": [0, 0, 0],
                 "ground": [0.23, 0.111, 0.062],
                 "visibility": HAZE["visibility_m"],
-                # The bench has no clear first 72 m. The air here sees about
-                # two fifths of the sky through the trees (see meter.py).
-                "haze_light": 0.4,
+                "haze_light": HAZE["haze_light"],
             },
         },
         "haze": HAZE,
+        "cycles_wide_air": VOLUME,
         "ev100": EV,
         "exposure_ev": EXPOSURE,
         "view_transform": "AgX",
@@ -147,15 +155,15 @@ def sky(out):
         "not_in_export": [
             "Grey scale figures",
             "Camera haze",
-            "Diffuse leaf transmission and continuous layer blending",
+            "Continuous layer blending",
         ],
     }
     (out / "look.json").write_text(json.dumps(data, indent=2) + "\n")
 
 
-def setup(out, gpu):
+def setup(out, gpu, *, volume=False):
     s = camera.settings(gpu, EXPOSURE, LOOK)
-    s.cycles.transparent_max_bounces = 24
+    s.cycles.transparent_max_bounces = 72
     bpy.ops.object.light_add(type="SUN")
     lamp = bpy.context.object
     lamp.rotation_euler = SUN.to_track_quat("Z", "Y").to_euler()
@@ -168,20 +176,60 @@ def setup(out, gpu):
     tex = tree.nodes.new("ShaderNodeTexEnvironment")
     tex.image = bpy.data.images.load(str(out / "cycles_sky.exr"))
     tree.links.new(tex.outputs[0], tree.nodes["Background"].inputs[0])
-    air = scene.haze_group(HAZE["colour_srgb"], HAZE["visibility_m"])
+    if volume:
+        physical_air()
+    else:
+        camera_air(tex.image)
+    bpy.ops.object.camera_add()
+    s.camera = bpy.context.object
+    s.camera.data.clip_end = 380
+    return s
+
+
+def physical_air():
+    """A finite, homogeneous air mass for the shadowed haze reference."""
+    # Enclose the entire forest, with the top above the highest leaves.
+    bottom, top = VOLUME["height_range_m"]
+    bpy.ops.mesh.primitive_cube_add(size=2, location=(0, 0, (bottom + top) / 2))
+    box = bpy.context.object
+    box.name = "cycles_air"
+    box.scale = (132, 140, (top - bottom) / 2)
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    mat = bpy.data.materials.new("Forest air")
+    mat.use_nodes = True
+    box.data.materials.append(mat)
+    nodes, links = mat.node_tree.nodes, mat.node_tree.links
+    nodes.clear()
+    output = nodes.new("ShaderNodeOutputMaterial")
+    scatter = nodes.new("ShaderNodeVolumeScatter")
+    extinction = VOLUME["extinction_per_m"]
+    albedo = VOLUME["single_scattering_albedo"]
+    scatter.inputs["Density"].default_value = albedo * extinction
+    scatter.inputs["Color"].default_value = (1, 1, 1, 1)
+    scatter.inputs["Anisotropy"].default_value = VOLUME["anisotropy"]
+    # The scatter closure contributes only sigma_s. Add the remaining
+    # extinction as absorption. A black absorption colour has unit weight.
+    absorb = nodes.new("ShaderNodeVolumeAbsorption")
+    absorb.inputs["Density"].default_value = (1 - albedo) * extinction
+    absorb.inputs["Color"].default_value = (0, 0, 0, 1)
+    add = nodes.new("ShaderNodeAddShader")
+    links.new(scatter.outputs[0], add.inputs[0])
+    links.new(absorb.outputs[0], add.inputs[1])
+    links.new(add.outputs[0], output.inputs["Volume"])
+    print("Forest air", VOLUME, flush=True)
+
+
+def use_camera_air(s):
+    # Removing just the object leaves an orphan mesh. Its volume-only
+    # material has no surface for the distance shader to wrap.
+    bpy.data.meshes.remove(s.objects["cycles_air"].data, do_unlink=True)
+    sky = next(n for n in s.world.node_tree.nodes if n.type == "TEX_ENVIRONMENT")
+    camera_air(sky.image)
+
+
+def camera_air(sky_image):
+    air = scene.haze_group("FFFFFF", HAZE["visibility_m"])
     nodes = air.nodes
-    # Keep the first two rows of trees in clear air.
-    distance = next(n for n in nodes if n.type == "CAMERA").outputs["View Distance"]
-    attenuation = distance.links[0].to_socket
-    start = nodes.new("ShaderNodeMath")
-    start.operation = "SUBTRACT"
-    start.inputs[1].default_value = HAZE["start_m"]
-    positive = nodes.new("ShaderNodeMath")
-    positive.operation = "MAXIMUM"
-    positive.inputs[1].default_value = 0
-    air.links.new(distance, start.inputs[0])
-    air.links.new(start.outputs[0], positive.inputs[0])
-    air.links.new(positive.outputs[0], attenuation)
     # Extinction affects the camera leg only. A surface in shade gets real bounce.
     mix = next(n for n in nodes if n.type == "MIX_SHADER")
     factor = nodes.new("ShaderNodeMath")
@@ -189,10 +237,28 @@ def setup(out, gpu):
     air.links.new(mix.inputs[0].links[0].from_socket, factor.inputs[0])
     air.links.new(nodes.new("ShaderNodeLightPath").outputs["Is Camera Ray"], factor.inputs[1])
     air.links.new(factor.outputs[0], mix.inputs[0])
-    next(n for n in nodes if n.type == "EMISSION").inputs[1].default_value = HAZE["strength_cycles"]
+    # Match air_before in environment.wgsl. Extinction starts at the eye.
+    # The new light comes from the sky behind this ray. Near the trees
+    # only the horizon gaps admit light. Distant air sees the whole sky.
+    radiance = next(n for n in nodes if n.type == "EMISSION")
+    incoming = nodes.new("ShaderNodeNewGeometry").outputs["Incoming"]
+    direction = nodes.new("ShaderNodeVectorMath")
+    direction.operation = "SCALE"
+    direction.inputs["Scale"].default_value = -1
+    air.links.new(incoming, direction.inputs[0])
+    behind = nodes.new("ShaderNodeTexEnvironment")
+    behind.image = sky_image
+    air.links.new(direction.outputs[0], behind.inputs[0])
+    air.links.new(behind.outputs[0], radiance.inputs[0])
+    sky_share = nodes.new("ShaderNodeMath")
+    sky_share.operation = "MULTIPLY_ADD"
+    sky_share.inputs[1].default_value = 1 - HAZE["haze_light"]
+    sky_share.inputs[2].default_value = HAZE["haze_light"]
+    air.links.new(factor.inputs[0].links[0].from_socket, sky_share.inputs[0])
+    air.links.new(sky_share.outputs[0], radiance.inputs[1])
     for m in bpy.data.materials:
         if m.users and m.use_nodes:
-            if m.name == "backlit leaves":
+            if m.name in CUTOUTS:
                 # Only solid parts of each spray can end a camera ray.
                 tree = m.node_tree
                 cut = tree.nodes["Material Output"].inputs[0].links[0].from_node
@@ -202,10 +268,6 @@ def setup(out, gpu):
                 tree.links.new(node.outputs[0], cut.inputs[2])
             else:
                 scene.through_haze(m, air)
-    bpy.ops.object.camera_add()
-    s.camera = bpy.context.object
-    s.camera.data.clip_end = 380
-    return s
 
 
 def shoot(s, path, width, samples, name):

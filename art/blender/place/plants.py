@@ -10,8 +10,6 @@ from . import materials
 from .geometry import Batch, link, unit
 
 UP = np.array([0.0, 0.0, 1.0])
-# The tree already has its own trunk. Start the cutout at the first fork.
-THICKET = (0, 36, 256, 256)
 FAN = (0, 512, 512, 1024)
 SPRAY = (0, 256, 256, 512)
 BLADE = (512, 192, 704, 680)
@@ -32,16 +30,22 @@ def foliage(out):
     l.new(base, shader.inputs["Base Color"])
     leaf = next(t for t in n if t.type == "BSDF_TRANSLUCENT")
     l.new(base, leaf.inputs[0])
+    cutout(tree, tex.outputs["Alpha"])
+    return m
+
+
+def cutout(tree, alpha):
+    """Clip the pigment and transmission together, also for shadows."""
+    n, l = tree.nodes, tree.links
     clip = n.new("ShaderNodeMath")
     clip.operation = "ROUND"
-    l.new(tex.outputs["Alpha"], clip.inputs[0])
+    l.new(alpha, clip.inputs[0])
     cut = n.new("ShaderNodeMixShader")
     l.new(clip.outputs[0], cut.inputs[0])
     l.new(n.new("ShaderNodeBsdfTransparent").outputs[0], cut.inputs[1])
     out_socket = n["Material Output"].inputs[0]
     l.new(out_socket.links[0].from_socket, cut.inputs[2])
     l.new(cut.outputs[0], out_socket)
-    return m
 
 
 def wind(obj):
@@ -117,73 +121,53 @@ def crown(b, g, base, size, rng, level, hero=False, spread=1, forest=False, twig
                 color = np.array([0.49, 0.61, 0.41]) * rng.uniform(0.48, 1.37)
                 if forest:
                     color = 0.67 * color * [0.4, 0.47, 0.51] + np.array([0.069, 0.092, 0.083])
-                cell = THICKET if forest and length > 1.6 else FAN if hero or forest else SPRAY
+                cell = FAN if hero or forest else SPRAY
                 fan(g, p, angle, length, rng.uniform(-0.84, 1.03), color, cell)
 
 
-def tree(level, seed):
-    rng = np.random.default_rng(seed)
-    b, g = Batch(), Batch()
-    height = rng.uniform(5.0, 8.0)
-    base = np.array([rng.uniform(-0.9, 0.9), 0, height])
-    if level == 3:
-        # The upper end is inside the foliage and the foot is buried.
-        b.tube([[0, 0, -0.34], base * 0.48, base + UP * 3], [0.36, 0.175, 0.056], [0.71, 0.65, 0.53], 4, caps=False)
-        # Three intersecting groups of sprays, visible from every bearing.
-        for i in range(3):
-            h = unit(i * math.pi / 3) * 4.67
-            mid = base - UP * 1.6 + unit(2.4 * i) * 0.86
-            g.grid(
-                [[mid - h, mid + h], [mid - h + UP * 8.4, mid + h + UP * 8.4]], [0.21, 0.29, 0.18], uv(THICKET, 2, 2)
-            )
-    else:
-        b.tube(
-            [[0, 0, -0.34], [0.11, 0.17, 0.52], base * 0.48, base, base + UP * 3],
-            [0.41, 0.26, 0.175, 0.114, 0.056],
-            [0.71, 0.65, 0.53],
-            9 - level,
-            0.56,
-            rough=0.09,
-        )
-        crown(b, g, base, 5.41, rng, level, spread=0.692, forest=True)
-    return b, g
-
-
 def palm(level, seed):
-    rng = np.random.default_rng(seed)
+    layout = np.random.default_rng(seed)
     b, g, fruit = Batch(), Batch(), Batch()
     top = np.array([-0.18, 0.17, 8.5])
     t = np.linspace(-0.04, 1, 48 // (level + 1))
-    stem = t[:, None] * top + np.sin(t[:, None] * 4) * [0.17, 0.15, 0]
+    stem = t[:, None] * top + np.sin(t[:, None] * 4) * [0.038, 0.034, 0]
     b.tube(
         stem,
         0.215 + 0.108 * np.exp(-t * 11) + 0.022 * np.cos(t * 32),
-        [0.94, 0.81, 0.59],
+        [0.265, 0.273, 0.247],
         14 - 3 * level,
         0.69,
         rough=0.042,
     )
-    for i in range(76 // (level + 1) if level < 3 else 0):
+    for i in range([127, 94, 48, 0][level]):
         a = unit(i * 2.4)
-        p = top - UP * (0.029 * i * (level + 1) + 0.2)
-        b.tube([p + 0.13 * a, p + 0.32 * a + UP * 0.19], [0.14, 0.075], [0.72, 0.49, 0.25], 5)
-    for i in range([41, 32, 24, 15][level]):
+        h = 0.976 - 0.944 * i / [127, 94, 48, 1][level]
+        p = top * h
+        b.tube(
+            [p + 0.135 * a, p + a * (0.273 + 0.078 * h**4) + UP * (0.128 + 0.113 * h**8)],
+            [0.122, 0.068],
+            [0.227, 0.201, 0.174],
+            4,
+            caps=False,
+        )
+    for i in range([24, 21, 17, 12][level]):
         a = 2.4 * i
-        f = i / [41, 32, 24, 15][level]
-        rise = 2.93 - 5.18 * f + rng.uniform(-0.32, 0.32)
-        reach = rng.uniform(3.6, 4.65) * (0.57 + 0.43 * math.sin(f * 2.76))
+        rng = np.random.default_rng([seed, i])
+        f = ((i * 17) % 41) / 41
+        rise = 3.06 - 5.83 * f + layout.uniform(-0.32, 0.32)
+        reach = layout.uniform(3.58, 4.46) * (0.48 + 0.62 * math.sin(f * 2.76))
         t = np.linspace(0, 1, [20, 12, 8, 5][level])
         axis, side = unit(a), unit(a + math.pi / 2)
         path = top + np.outer(t, axis) * reach + np.outer(t * rise + t * (1 - t) * 5.82, UP)
-        path += np.outer(t * t, side) * rng.uniform(-0.33, 0.33)
+        path += np.outer(t * t, side) * layout.uniform(-0.33, 0.33)
         if level < 3:
-            b.tube(path, np.linspace(0.066, 0.008, len(t)), [0.8, 0.69, 0.33], 5 if level == 0 else 3, caps=False)
-        color = np.array([0.36, 0.48, 0.51]) * rng.uniform(0.54, 1.21)
+            b.tube(path, np.linspace(0.066, 0.008, len(t)), [0.396, 0.352, 0.126], 5 if level == 0 else 3, caps=False)
+        color = np.array([0.269, 0.362, 0.281]) * rng.uniform(0.54, 1.21)
         if level <= 1:
             # Two ranks of irregular, drooping pinnae on each side.
-            pairs = 102 if level == 0 else 36
+            pairs = 97 if level == 0 else 30
             for j in range(pairs):
-                k = 0.085 + 0.905 * j / pairs
+                k = 0.108 + 0.89 * j / (pairs - 1)
                 p = (
                     top
                     + k * reach * axis
@@ -191,14 +175,27 @@ def palm(level, seed):
                     + (path[-1] - top - reach * axis - UP * rise) * k * k
                 )
                 for sign in (-1, 1):
-                    length = (0.98 - 0.57 * k**3) * rng.uniform(0.73, 1.09)
-                    shoulder = sign * side * length * 0.59 + axis * (0.14 + 0.25 * k)
+                    length = (0.83 - 0.49 * k**3) * rng.uniform(0.73, 1.09)
+                    shoulder = sign * side * length * 0.77 + axis * (0.09 + 0.17 * k)
                     mid = p + shoulder * 0.69 + UP * (0.115 * (j % 2) - 0.03)
-                    tip = p + shoulder - UP * length * rng.uniform(0.54, 0.96)
-                    w = axis * rng.uniform(0.012, 0.026) * (1 if level == 0 else 2.02)
+                    tip = p + shoulder - UP * length * rng.uniform(0.36, 1.02)
+                    w = (
+                        (axis * (1 - 0.43 * k) + side * (-sign * 0.23 * k) - UP * k * 0.89)
+                        * rng.uniform(0.012, 0.026)
+                        * (1 if level == 0 else 2.02)
+                    )
                     g.grid(
                         [[p - w, p + w], [mid - w, mid + w], [tip - 0.06 * w, tip + 0.06 * w]], color, uv(BLADE, 2, 3)
                     )
+        # A second rank of folded leaflets grows closer to the rachis.
+        # In the distance that rank carries the whole frond.
+        if level < 2:
+            fold = path[::2] if level == 0 else path
+            g.grid(
+                [[p + sign * side * 0.54 - UP * (0.39 * abs(sign)) for sign in (-1, 0, 1)] for p in fold],
+                color,
+                uv(FROND, 3, len(fold)),
+            )
         else:
             width = 0.85 + 0.09 * level
             g.grid(
@@ -206,37 +203,35 @@ def palm(level, seed):
                 color,
                 uv(FROND, 3, len(t)),
             )
-    # Old fronds hang from separate heels. Some have lost their tips
-    # or an entire rank of leaflets. Leave the gaps open to the light.
+    # A few old fronds are still attached below the fruit.
     dry = np.random.default_rng(seed + 305)
-    for i in range([8, 7, 5, 3][level]):
+    for i in range([4, 4, 3, 2][level]):
         angle = i * 2.4 + dry.uniform(-0.42, 0.42)
         axis, side = unit(angle), unit(angle + math.pi / 2)
-        span = dry.uniform(0.57, 1.5)
+        span = dry.uniform(0.62, 1.41)
         drop = dry.uniform(1.7, 3.6)
-        stop = (1, 0.31, 0.73, 0.48, 1, 0.93, 0.28, 0.61)[i]
+        stop = (0.77, 0.58, 0.92, 0.66)[i]
         t = np.linspace(0, stop, 8 - level)
         spine = top + np.outer(0.18 + t * (2.9 - 1.84 * t) * span, axis) - np.outer(0.34 + drop * t**1.39, UP)
         spine += np.outer(t**2 * dry.uniform(-0.63, 0.63), side)
         b.tube(spine, 0.036 * (1.03 - 0.88 * t), [0.63, 0.38, 0.21], 4, caps=False)
         for hand in (-1, 1):
-            if i == 6 or (i in (1, 3, 5) and hand > 0):
-                continue
             edge = spine + np.outer(0.29 + 0.34 * np.sin(math.pi * t), hand * side) - np.outer(t * 0.42, UP)
             edge += np.outer(dry.uniform(-0.13, 0.16, len(t)), axis)
             coords = uv(FROND, 3, len(t))[:, :2].copy()
             coords[:, :, 0] = coords[:, ::-1, 0]
             coords[:, :, 1] *= stop
             g.grid(np.stack((spine, edge), axis=1), np.array([0.49, 0.226, 0.132]) * dry.uniform(0.57, 1.21), coords)
-    for i in range([180, 90, 45, 16][level]):
+    rng = np.random.default_rng(seed + 411)
+    for i in range([155, 64, 41, 16][level]):
         a = 2.4 * i
-        h = (i + 0.5) / [180, 90, 45, 16][level]
-        p = top + [0.28, -0.24, -0.85] + UP * 0.65 * h + unit(a) * (0.24 * math.sin(h * math.pi) ** 0.5)
-        r = [0.042, 0.057, 0.076, 0.108][level]
+        h = (i + 0.5) / [155, 64, 41, 16][level]
+        p = top + [0.34, -0.34, -0.99] + UP * 0.76 * h + unit(a) * (0.31 * math.sin(h * math.pi) ** 0.5)
+        r = [0.058, 0.083, 0.089, 0.127][level]
         fruit.tube(
             [p - 0.038 * UP, p, p + 0.04 * UP],
             [r * 0.44, r, 0.43 * r],
-            srgb(rng.choice(["c86715", "8d3514", "ee8827", "5f1b0e"])),
+            srgb(rng.choice(["ec6416", "b43309", "f79912", "ac2409"])),
             5,
         )
     return b, g, fruit
@@ -248,10 +243,10 @@ def rosette(g, p, size, seed, level):
         a = i * 2.4
         n = [9, 6, 4, 2][level]
         t = np.linspace(0, 1, n)
-        length = size * rng.uniform(0.63, 1.19)
+        length = size * rng.uniform(0.77, 1.34)
         reach = unit(a) * length * (0.92 - 0.048 * i)
         path = p + np.outer(t, reach) + np.outer(t * (1 - t) * 1.29 + t * (0.074 * i - 0.032), UP) * length
-        side = unit(a + 1.57) * length * rng.uniform(0.129, 0.241)
+        side = unit(a + 1.57) * length * rng.uniform(0.078, 0.159)
         path += np.outer(t * t, side) * rng.uniform(-0.98, 0.98)
         # A blade twists about its rib. A few have torn margins or a dead tip.
         angle = rng.uniform(-1.1, 1.1) * t + rng.uniform(-0.42, 0.42)
@@ -291,7 +286,7 @@ def vine(b, g, p, size, seed, level, support=None):
         g.grid(rows, np.array([0.61, 0.86, 0.39]) * rng.uniform(0.63, 1.19), uv(BLADE, 3, len(rows)))
 
 
-FRUIT = np.array([0.10, -0.07, 7.975])
+FRUIT = np.array([0.16, -0.17, 7.89])
 
 
 class Grove:

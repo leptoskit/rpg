@@ -8,7 +8,8 @@ from mathutils.bvhtree import BVHTree
 from place import plants as kit
 from place.geometry import Batch, unit
 from place.materials import BARK, material
-from plan import TREE, UP, buttresses, ground
+from plan import TREE, UP, buttresses, grade, ground
+from woodland import stand, verge
 
 
 def great_tree(out, level):
@@ -129,44 +130,9 @@ def village(out, level):
 
     grove.put(kit.palm, "path_palm", at(54, 1046), 41, 1.105, 0.12)
     grove.put(kit.palm, "far_palm", at(76, 1390), 41, 1.02, -0.23)
-    rng = np.random.default_rng(221)
-    for i, (d, c, scale) in enumerate(
-        [(41, -32, 0.92), (62, 364, 1.31), (66, 671, 1.21), (63, 775, 0.94), (65, 1690, 0.97), (33, 1774, 0.82)]
-    ):
-        grove.put(kit.tree, f"grove_{i}", at(d, c), 64 + i % 2, scale, rng.uniform(0, 6.28), 1)
-    for i, col in enumerate(range(-160, 1850, 77)):
-        d = rng.uniform(96, 116)
-        grove.put(kit.tree, f"forest_{i}", at(d, col), 31 + i % 3, rng.uniform(1.08, 1.49), rng.uniform(0, 6.28), 2)
-    for i, (d, col, scale) in enumerate(
-        [
-            (33, -176, 0.76),
-            (42, 231, 1),
-            (47, 525, 0.72),
-            (53, 669, 0.71),
-            (68, 899, 0.84),
-            (58, 1702, 0.85),
-            (19, -524, 0.44),
-            (24, 1950, 0.48),
-        ]
-    ):
-        grove.put(kit.tree, f"edge_{i}", at(d, col), 51 + i % 2, scale, rng.uniform(0, 6.28))
-    # The forest has a second, lower storey where the road bends. Keep
-    # back from both the court and the sight line between the compounds.
-    for i in range(60):
-        a = i * 2.4
-        xy = unit(a) * rng.uniform(45, 68)
-        if xy[1] > 15 and xy[0] > 1:
-            continue
-        scale = rng.uniform(0.34, 0.91)
-        grove.put(kit.tree, f"outer_{i}", xy - 0.15 * UP, 31 + i % 3, scale, a, 2)
-    for i in range(32):
-        x, y = noon.along(rng.uniform(58, 76), rng.uniform(-155, 849))
-        grove.put(kit.tree, f"green_wall_{i}", [x, y, -0.69], 31 + i % 3, rng.uniform(0.36, 0.82), i, 2)
-    # Smaller gallery trees fill the gaps below the high canopy.
-    for i in range(11):
-        d = rng.uniform(49, 66)
-        col = rng.uniform(-230, 965)
-        grove.put(kit.tree, f"gallery_{i}", at(d, col), 31 + i % 3, rng.uniform(0.72, 1.17), i, 2)
+    grove.put(kit.palm, "west_palm", np.array([-12.13, 12.6, -0.11]), 41, 0.48, 0.46)
+    stand.build(out, level, grove.bark, grade)
+    verge.build(out, level, grove, ground)
     # Keep the same random stream for the upper canopy in both near levels.
     # Lower the tessellation of individual blades without moving the branches.
     cover = 0 if level == 1 else level
@@ -180,40 +146,14 @@ def village(out, level):
         (39, 953, 0.85),
         (49, 1280, 0.62),
         (52, 1335, 0.54),
-        (46, 360, 1.2),
     ]:
+        rng = np.random.default_rng([221, d, col + 200])
         base = at(d, col)
         for i in range([9, 6, 4, 2][cover]):
             p = base + unit(i * 2.4) * rng.uniform(0.01, 1.2) * s
             p[2] = ground(*p[:2])
             kit.rosette(greens, p, s * rng.uniform(0.48, 1.21), i + 70, min(3, level + (d > 18)))
-    for i, (d, c, r) in enumerate(
-        [(21, -49, 1.34), (32, 89, 2.1), (45, 306, 1.48), (45, 838, 1.83), (41, 944, 1.28), (40, 1470, 1.41)]
-    ):
-        p = at(d, c)
-        stems.tube([p, p + UP * r], [0.056, 0.027], 0.72, 5)
-        kit.crown(stems, greens, p + UP * r, r, rng, cover, spread=0.39, forest=True, twigs=level != 1)
-    for i in range([75, 46, 29, 14][cover]):
-        d = rng.uniform(48, 64)
-        col = rng.uniform(-140, 874)
-        p = at(d, col)
-        kit.crown(stems, greens, p, 0.98 + rng.uniform(0, 0.9), rng, 3, forest=True, twigs=level != 1)
-    # Slender upper storey over the two houses. Each crown has a visible
-    # bole. Neighbouring trees lean in different directions.
-    for i in range([26, 18, 12, 6][cover]):
-        p = at(rng.uniform(94, 115), rng.uniform(850, 1620))
-        foot = p.copy()
-        lean = unit(i * 2.4)
-        span = rng.uniform(4.2, 6.4)
-        base = p + UP * rng.uniform(6.8, 13.6) + lean * rng.uniform(-1.5, 1.5)
-        knee = (p + base) / 2 - lean * rng.uniform(0.04, 0.43)
-        stems.tube(
-            [foot, knee, base, base + UP * span * 0.73], [0.31, 0.184, 0.117, 0.04], [0.79, 0.78, 0.67], 6 - level
-        )
-        kit.crown(stems, greens, base, span, rng, min(3, 2 + cover), spread=0.68, forest=True, twigs=level != 1)
-    for i in range([22, 16, 11, 6][cover]):
-        p = at(rng.uniform(94, 117), 788 + 828 * rng.uniform(0, 1))
-        kit.crown(stems, greens, p, rng.uniform(3.74, 6.83), rng, 3, spread=0.79, forest=True, twigs=level != 1)
+    rng = np.random.default_rng(984)
     # The west stand reaches over the upper roof. Its branches are high
     # enough to leave the clay apron and the front of the Shed in the sun.
     trunk = np.array([-11.6, -5.85, 0])
@@ -235,6 +175,7 @@ def village(out, level):
     # Branches from the near edge droop across the path. Each spray has
     # a twig and individual blades, so the edge also holds up from below.
     for d, c, hand in [(12.6, -94, 1), (16.7, 1780, -1)]:
+        rng = np.random.default_rng(212 + hand)
         root = at(d, c) + 4.9 * UP
         toward = noon.RIGHT * hand
         foot = root - 1.53 * toward
@@ -267,6 +208,7 @@ def village(out, level):
     # high overhead, leaving the path and the space below clear.
     for i in range(22):
         a = math.tau * i / 22
+        rng = np.random.default_rng([252, i])
         v = unit(a)
         p = np.array([-5.2, -17.6, 0.0]) + v * (17.4 + 1.12 * np.cos(4 * a))
         if p[1] > -10 and p[0] > -9:
@@ -301,75 +243,10 @@ def village(out, level):
             forest=True,
             twigs=level != 1,
         )
-    # Exposed shafts at three depths in the space above the compounds.
-    for i, (depth, col) in enumerate([(99, 862), (112, 1288), (118, 1128), (105, 1540), (109, 1210), (102, 971)]):
-        p = at(depth, col)
-        lean = unit(i * 2.4)
-        top = p + UP * (14.7 + 3.87 * np.sin(1.5 * i)) + lean * 0.67
-        stems.tube([p, (p + top) / 2 - lean * 0.57, top], [0.24, 0.136, 0.079], [0.67, 0.62, 0.48], 7 - level)
-        for hand in (-1, 1):
-            end = top + hand * lean * 1.53 + 2.2 * UP
-            stems.tube([top - UP, end], [0.093, 0.036], 0.86, 5)
-            kit.crown(stems, greens, end, 3.21, rng, 3, spread=0.67, forest=True, twigs=False)
     for i, (x, y) in enumerate(
         [(-4.53, -22.16), (-3.96, -23.61), (-2.35, -26.47), (-9.23, -25.55), (-9.84, -23.48), (-3.12, -25.98)]
     ):
         p = np.array([x, y, ground(x, y)])
         kit.rosette(greens, p, 0.19 + 0.063 * (i % 3), 325 + i, min(3, level + 1))
-    # The forest continues behind the eye and beyond both ends of the
-    # road. Leave the buildings clear. Saplings fill below the first fork.
-    edge = np.random.default_rng(147)
-    centre = np.array([-4.2, -16.1, 0])
-    for i in range(128):
-        a = math.tau * (i + edge.uniform(-0.37, 0.37)) / 128
-        direction = unit(a)
-        normal = unit(a + math.pi / 2)
-        distant = 0.29 < a < 1.81
-        radius = edge.uniform(86, 104) if distant else edge.uniform(29, 48)
-        pos = centre + direction * radius
-        pos[2] = ground(*pos[:2]) - 0.19
-        grove.put(kit.tree, f"margin_{i}", pos, 31 + i % 3, edge.uniform(0.83, 1.64), a, 3)
-        for j in range(4):
-            w = edge.uniform(2.08, 4.88)
-            low = pos + normal * edge.uniform(-2.1, 2.1) - direction * j * 1.08 - UP * edge.uniform(0.4, 1.37)
-            top = (
-                low
-                + UP * edge.uniform(9.8 if distant else 5.6, 13.9 if distant else 10.7)
-                + normal * edge.uniform(-1.7, 1.7)
-            )
-            # The low tier meets the raised roots, even on the far ridge.
-            if j % 2:
-                low -= UP * (3.1 if distant else 1.63)
-                top -= UP * 2.8
-            side = normal * w + direction * edge.uniform(-1.85, 1.85)
-            greens.grid(
-                [[low - side, low + side], [top - side, top + side]],
-                np.array([0.23, 0.32, 0.21]) * edge.uniform(0.61, 1.15),
-                kit.uv(kit.THICKET, 2, 2),
-            )
-        # Uneven brush between the trunks leaves a winding edge to the road.
-        if 0.29 < a < 0.82:
-            for j in range(7):
-                shrub = centre + direction * (43 + 4 * math.sin(i * 1.2) + j * 1.3) + normal * (j - 3)
-                shrub[2] = ground(*shrub[:2]) - 0.38
-                top = shrub + UP * (1.64 + 0.65 * math.sin(2.4 * j + i))
-                for k in range(3):
-                    side = unit(a + k * 1.05) * 1.47
-                    greens.grid(
-                        [[shrub - side, shrub + side], [top - side, top + side]],
-                        [0.36, 0.43, 0.24],
-                        kit.uv(kit.THICKET, 2, 2),
-                    )
-        # Loose shrubs break up the foot of the tall forest.
-        for j in range(3):
-            base = pos - direction * (5.8 + 1.3 * j) + normal * (2.7 * (j - 1))
-            base[2] = ground(*base[:2]) - 0.32
-            h = 1.79 + 0.46 * math.cos(2.4 * i + j)
-            side = normal * h
-            greens.grid(
-                [[base - side, base + side], [base + UP * h * 1.35 - side, base + UP * h * 1.35 + side]],
-                [0.29, 0.37, 0.23],
-                kit.uv(kit.THICKET, 2, 2),
-            )
     stems.make("understorey_stems", grove.bark)
     kit.wind(greens.make("understorey", grove.green))
