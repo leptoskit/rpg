@@ -9,11 +9,13 @@ The repository is public, so every asset must allow anyone to pass it on. Start 
 
 ## 1. Decide what you need
 
+The game is photoreal. For ground, bark, wood, mud, sand, stone and leaves, **look for a scan before making anything**.
+
 Write down the object, the place and the time: "round-bottomed cooking pot, Nigerian coast, 1600s", not "African pot". If the object says something about a culture, plan to make it and use the outside asset as a start or a reference.
 
 ## 2. Search
 
-Start with sources that share our look: Quaternius MegaKits, Mesh2Motion, 3DTextures.me "Stylized" textures. Then Poly Haven, ambientCG, Kenney, OpenGameArt, Freesound with the CC0 filter, and Sketchfab with the CC0 and CC BY filters.
+Start with scans: Poly Haven, then ambientCG, then photogrammetry on Sketchfab with the CC0 and CC BY filters, and museum scans for objects. For movement, Mesh2Motion and the Quaternius animation libraries. For sound, Freesound with the CC0 filter, and Kenney. Stylised packs are for blocking out only.
 
 Put no names, emails, paths or project details in a search or a request.
 
@@ -43,8 +45,9 @@ Known traps:
 
 ## 4. Check the fit
 
-- **Look.** Put it beside a MegaKit prop under the same light. Realistic scans and flat toys both stand out.
-- **Weight.** Note triangles, texture sizes and download size. The whole game has 40 MB on desktop and 20 MB on mobile before play.
+- **Look.** Render it in Cycles beside a photograph of the real thing, under the same light. Reject anything hand-painted, toy-like or smoothed over.
+- **Scan quality.** Height, normal and roughness maps, not colour alone. At least 2K for each two metres of ground. No sun or shadow left in the colour.
+- **Weight.** Note triangles, texture sizes and download size. What a player downloads before playing is limited: see the [targets](../../../docs/plan.md#targets).
 - **People.** Would someone from the place recognise it and be content with how it is used? "Tribal" is not a design direction.
 - **Sacred, royal or looted objects** are `use = "reference"`. Do not put them in the game as props. Benin court works, masks, shrine figures and ritual pots are all in this group. Ask the owner before showing one in a scene written for it.
 
@@ -69,4 +72,4 @@ Sketchfab and Freesound downloads need an account. Do not sign up. Ask the owner
 
 ## 7. Credit it
 
-Use the catalogue's `credit` line: title, author, licence, link. For CC BY, add what we changed: "retextured and reduced". If the asset was built on someone else's, credit both. We credit CC0 authors too.
+Use the catalogue's `credit` line: title, author, licence, link. For CC BY, add what we changed: "relit, retextured and reduced". If the asset was built on someone else's, credit both. We credit CC0 authors too.

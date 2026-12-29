@@ -2,6 +2,21 @@
 
 Models are written as code, in Blender's Python. These scripts write to `out/`, and no model or texture is committed.
 
+**The goal is photoreal**, and the scripts below were not written for it. Use them for what still holds, and replace the rest:
+
+| Scripts | Keep | Replace |
+| --- | --- | --- |
+| `village.py` and `home.py` | Layouts, room and door sizes, the kit's half-metre grid, how parts join | Shapes that are rounder, thicker or more bent than a real house. Every surface. |
+| `surfaces.py`, `painted_wall.py`, `pot.py`, `dress.py` | What is painted on the wall, the strip layout, the wet versions, the baking code | Colour, height and roughness made from noise. Start from scanned materials. |
+| `shed.py`, `board.py`, `landing.py`, `craft.py` | Everything in [What a rebuild must keep](../docs/places.md#what-a-rebuild-must-keep), the named nodes, the family marks and the ground's `wet` channels | Shapes, every surface, and what the old budgets forced, listed on the same page |
+| `forest*.py` | Species, sizes, spacing, wind channels, the shy leaf's movement | Leaves, bark and triangle counts |
+| `goat*.py`, `quadruped.py` | Rig, gaits, clips and checks | Body shape, face and coat |
+| `scene.py`, `places.py` | **The sky, which the owner likes**, the cameras, the haze and the map | The yard, the forest balls, the grey figures and the flat water. They render in EEVEE, so their pictures pass no gate until they can use Cycles. |
+| `house.py` | Nothing but the example of a pipeline | The design |
+| `kit.py`, `shapes.py`, `gpu_textures.py` | All of it | — |
+
+How to judge a picture is in the [art direction](../docs/art-direction.md#draw-the-target-then-match-it).
+
 | Script | Makes |
 | --- | --- |
 | `village_home.py` | Everything for the family home, from nothing to one contact sheet, in about two minutes |
@@ -33,4 +48,4 @@ python3 art/village_home.py out/art/home --draft    # needs ImageMagick for the 
 
 Tested with Blender 5.1.1. The commands from here to a picture in the engine are in the [modelling-pipeline skill](../.agents/skills/modelling-pipeline/SKILL.md).
 
-The round house was modelled before the village was set on the Nigerian coast, where rectangular, mud-plastered, palm-thatched houses are common. It proves the pipeline. It is not a design for the village.
+`house.py` makes a round house, which is the wrong shape for this coast, where rectangular, mud-plastered, palm-thatched houses are common.
