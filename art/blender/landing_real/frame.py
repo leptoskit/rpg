@@ -1,0 +1,267 @@
+"""Camera, stand-ins and reference water. Only the sun and the visible sky light the set."""
+
+import time
+from math import cos, radians, sin
+
+import bpy
+import layout as plan
+import numpy as np
+import scene
+from handover import (
+    ELEV,
+    EXPOSURE,
+    EYE,
+    FOV,
+    LOOK,
+    PITCH,
+    SKY_POWER,
+    SUN,
+    SUN_COLOUR,
+    SUN_POWER,
+)
+from kit import srgb
+from mathutils import Vector
+
+AZ = 0
+
+
+def direction(az, elev):
+    a, h = radians(az), radians(elev)
+    return Vector((sin(a) * cos(h), cos(a) * cos(h), sin(h)))
+
+
+def lighting(s):
+    light = scene.LIGHT["gold"]
+    sun = direction(SUN, ELEV)
+    bpy.ops.object.light_add(type="SUN")
+    lamp = bpy.context.object
+    lamp.rotation_euler = sun.to_track_quat("Z", "Y").to_euler()
+    lamp.data.energy = SUN_POWER
+    lamp.data.color = SUN_COLOUR
+    lamp.data.angle = radians(0.48)
+    w = s.world = scene.sky(light)
+    n, l = w.node_tree.nodes, w.node_tree.links
+    bg = n["Background"]
+    ramp = next(node for node in n if node.type == "VALTORGB")
+    ramp.color_ramp.elements[1].position = 0.192
+    tex = next(node for node in n if node.type == "TEX_COORD")
+    # A small disc and its aureole on the same cloud gradient at every bounce.
+    dot = n.new("ShaderNodeVectorMath")
+    dot.operation = "DISTANCE"
+    dot.inputs[1].default_value = sun
+    l.new(tex.outputs["Generated"], dot.inputs[0])
+    col = bg.inputs[0].links[0].from_socket
+    for radius, strength in ((0.45, 0.40), (0.18, 0.6), (0.079, 2.2), (0.007, 21)):
+        fall = n.new("ShaderNodeMapRange")
+        fall.interpolation_type = "SMOOTHERSTEP"
+        fall.inputs[1].default_value = radius
+        fall.inputs[2].default_value = 0 if radius > 0.01 else 0.006
+        l.new(dot.outputs["Value"], fall.inputs[0])
+        add = n.new("ShaderNodeMixRGB")
+        add.blend_type = "ADD"
+        add.inputs[2].default_value = (strength, 0.57 * strength, 0.26 * strength, 1)
+        l.new(fall.outputs[0], add.inputs[0])
+        l.new(col, add.inputs[1])
+        col = add.outputs[0]
+    l.new(col, bg.inputs[0])
+    bg.inputs[1].default_value = SKY_POWER
+    l.new(bg.outputs[0], next(node for node in n if node.type == "OUTPUT_WORLD").inputs[0])
+
+
+def creek():
+    bpy.ops.mesh.primitive_cube_add(size=2, location=(0, 65, plan.WATER - 1.6), scale=(110, 90, 1.6))
+    o = bpy.context.object
+    o.name = "cycles_creek"
+    if bpy.data.objects.get("canoe_long"):
+        import boats
+
+        boats.bail(o)
+    mat = scene.flat("creek", (0.458, 0.354, 0.173), 0.016)
+    o.data.materials.append(mat)
+    n, l = mat.node_tree.nodes, mat.node_tree.links
+    shader = n["Principled BSDF"]
+    shader.inputs["IOR"].default_value = 1.333
+    shader.inputs["Specular IOR Level"].default_value = 0.24
+    shader.inputs["Transmission Weight"].default_value = 0.871
+    absorb = n.new("ShaderNodeVolumeAbsorption")
+    absorb.inputs[0].default_value = (0.56, 0.447, 0.152, 1)
+    absorb.inputs[1].default_value = 14
+    l.new(absorb.outputs[0], n["Material Output"].inputs["Volume"])
+    p = n.new("ShaderNodeNewGeometry").outputs["Position"]
+    # Two rings die away within a handspan of the pile.
+    distance = n.new("ShaderNodeVectorMath")
+    distance.operation = "DISTANCE"
+    distance.inputs[1].default_value = (*plan.SECOND, plan.WATER)
+    l.new(p, distance.inputs[0])
+
+    def math_node(op, source, const):
+        m = n.new("ShaderNodeMath")
+        m.operation = op
+        l.new(source, m.inputs[0])
+        m.inputs[1].default_value = const
+        return m.outputs[0]
+
+    radius = distance.outputs["Value"]
+    decay = math_node("EXPONENT", math_node("MULTIPLY", radius, -13), 0)
+    rings = math_node("SINE", math_node("MULTIPLY", radius, 304), 0)
+    ripple = n.new("ShaderNodeMath")
+    ripple.operation = "MULTIPLY"
+    l.new(rings, ripple.inputs[0])
+    l.new(decay, ripple.inputs[1])
+    normal = n.new("ShaderNodeBump")
+    l.new(ripple.outputs[0], normal.inputs["Height"])
+    normal.inputs["Distance"].default_value = 0.0049
+    l.new(normal.outputs[0], shader.inputs["Normal"])
+    for scale, distance in [((1.6, 3.4, 1), 0.047), ((21, 46, 1), 0.0025)]:
+        stretch = n.new("ShaderNodeVectorMath")
+        stretch.operation = "MULTIPLY"
+        stretch.inputs[1].default_value = scale
+        l.new(p, stretch.inputs[0])
+        noise = n.new("ShaderNodeTexNoise")
+        noise.inputs["Scale"].default_value = 1
+        noise.inputs["Detail"].default_value = 2
+        l.new(stretch.outputs[0], noise.inputs[0])
+        bump = n.new("ShaderNodeBump")
+        bump.inputs["Distance"].default_value = distance
+        l.new(noise.outputs[0], bump.inputs["Height"])
+        if shader.inputs["Normal"].links:
+            l.new(shader.inputs["Normal"].links[0].from_socket, bump.inputs["Normal"])
+        l.new(bump.outputs[0], shader.inputs["Normal"])
+
+
+def figures():
+    mat = scene.flat("grey figures", (0.118, 0.118, 0.118), 0.65)
+
+    def oval(a, b, r, w=None):
+        axis = Vector(b) - Vector(a)
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=18, ring_count=12, location=(Vector(a) + Vector(b)) / 2)
+        o = bpy.context.object
+        o.scale = (r, w or r, axis.length / 2)
+        o.rotation_euler = axis.to_track_quat("Z", "Y").to_euler()
+        o.data.materials.append(mat)
+        o.data.polygons.foreach_set("use_smooth", np.ones(len(o.data.polygons), bool))
+
+    # The paddle spans the seated proxy's hands.
+    from geometry import Batch
+
+    oar = Batch()
+    p = np.array([-2.39, 4.99, 0.41])
+    u = np.array([1.17, 0.35, 0.34])
+    oar.tube([p, p + u * 0.78, p + u], [0.019, 0.022, 0.018], 0.21, 10)
+    t = np.linspace(0.73, 1.12, 19)
+    v = np.array([-0.26, 0, 0.96])
+    w = 0.121 * np.sin(np.linspace(0, np.pi, 19)) ** 0.66
+    oar.grid([p + u * s + np.outer([-r, 0, r], v) for s, r in zip(t, w)], 0.21)
+    oar.make("cycles_paddle", mat)
+    for boy, (x, y) in enumerate([plan.DAD, plan.BOY]):
+        z = float(plan.ground(x, y))
+
+        def at(u, v, h, x=x, y=y, z=z):
+            return Vector((x, y, z)) + direction(AZ + 90, 0) * u + direction(AZ, 0) * v + Vector((0, 0, h))
+
+        hip = 0.58 if boy else 0.45
+        shoulder = hip + (0.37 if boy else 0.51)
+        f = 1 if boy else -1
+        width = 0.14 if boy else 0.21
+        oval(at(0, 0, hip - 0.1), at(0, 0.08 * f, shoulder + 0.066), width, 0.76 * width)
+        oval(at(0, 0.10 * f, shoulder - 0.02), at(0, 0.13 * f, shoulder + 0.16), 0.066)
+        oval(at(0, 0.12 * f, shoulder + 0.09), at(0, 0.15 * f, 1.25 if boy else 1.27), 0.092 if boy else 0.111)
+        for side in [-1, 1]:
+            u = width * 0.52 * side
+            knee = at(u * 1.18, side * 0.11 if boy else -0.37, 0.29 if boy else 0.44)
+            foot = at(u * 1.4, side * 0.13 if boy else -0.47, 0.019)
+            oval(at(u, 0, hip + 0.055), knee, 0.068 if boy else 0.099)
+            oval(knee + Vector((0, 0, 0.027)), foot, 0.05 if boy else 0.066)
+            oval(foot, foot + direction(AZ, 0) * 0.16 * f, 0.04)
+            elbow = at(side * width * 1.27, -side * 0.067 if boy else -0.2, shoulder - 0.22)
+            oval(at(side * width, 0.03 * f, shoulder + 0.008), elbow, 0.044 if boy else 0.071)
+            oval(
+                elbow + Vector((0, 0, 0.025)),
+                at(side * width * 1.32 if boy else u, -side * 0.15 if boy else -0.435, hip - 0.1 if boy else 0.645),
+                0.038 if boy else 0.058,
+            )
+
+
+def setup(gpu):
+    s = bpy.context.scene
+    s.render.engine = "CYCLES"
+    s.render.threads_mode = "FIXED"
+    s.render.threads = 4
+    s.cycles.use_adaptive_sampling = True
+    s.cycles.adaptive_threshold = 0.035
+    s.cycles.use_denoising = True
+    s.cycles.max_bounces = 8
+    s.cycles.sample_clamp_direct = 22.0
+    s.cycles.diffuse_bounces = 4
+    if gpu:
+        prefs = bpy.context.preferences.addons["cycles"].preferences
+        prefs.compute_device_type = "METAL"
+        prefs.refresh_devices()
+        for device in prefs.devices:
+            device.use = device.type == "METAL"
+        s.cycles.device = "GPU"
+    s.render.resolution_percentage = 100
+    s.render.image_settings.file_format = "PNG"
+    s.view_settings.view_transform = "AgX"
+    s.view_settings.look = LOOK
+    s.view_settings.exposure = EXPOSURE
+    air = scene.haze_group("AFBED0", 2810)
+    nodes = air.nodes
+    # In-scatter tends to the colour of the low sun only along its bearing.
+    emission = next(n for n in nodes if n.type == "EMISSION")
+    dot = nodes.new("ShaderNodeVectorMath")
+    dot.operation = "DOT_PRODUCT"
+    dot.inputs[1].default_value = -direction(SUN, ELEV)
+    air.links.new(nodes.new("ShaderNodeNewGeometry").outputs["Incoming"], dot.inputs[0])
+    cone = nodes.new("ShaderNodeMapRange")
+    cone.inputs[1].default_value = 0.947
+    cone.inputs[2].default_value = 1
+    air.links.new(dot.outputs["Value"], cone.inputs[0])
+    import materials
+
+    air.links.new(materials.mix(air, (*srgb("B6C3D6"), 1), (*srgb("FFDFAD"), 1), cone.outputs[0]), emission.inputs[0])
+    mix = next(n for n in nodes if n.type == "MIX_SHADER")
+    factor = nodes.new("ShaderNodeMath")
+    factor.operation = "MULTIPLY"
+    air.links.new(mix.inputs[0].links[0].from_socket, factor.inputs[0])
+    path = nodes.new("ShaderNodeLightPath")
+    view = nodes.new("ShaderNodeMath")
+    view.operation = "MAXIMUM"
+    air.links.new(path.outputs["Is Camera Ray"], view.inputs[0])
+    air.links.new(path.outputs["Is Glossy Ray"], view.inputs[1])
+    air.links.new(view.outputs[0], factor.inputs[1])
+    air.links.new(factor.outputs[0], mix.inputs[0])
+    for m in bpy.data.materials:
+        if m.users and m.use_nodes:
+            scene.through_haze(m, air)
+    lighting(s)
+    creek()
+    bpy.ops.object.camera_add()
+    s.camera = bpy.context.object
+    return s
+
+
+def shoot(s, path, width, samples, eye=EYE, look=None, fov=FOV):
+    cam = s.camera
+    cam.location = eye
+    aim = direction(AZ, -PITCH) if look is None else Vector(look) - Vector(eye)
+    cam.rotation_euler = aim.to_track_quat("-Z", "Y").to_euler()
+    cam.data.sensor_fit = "VERTICAL"
+    cam.data.angle = radians(fov)
+    s.render.resolution_x = width
+    s.render.resolution_y = round(width * 9 / 16)
+    s.cycles.samples = samples
+    s.render.filepath = str(path)
+    t = time.monotonic()
+    bpy.ops.render.render(write_still=True)
+    print(
+        "Cycles",
+        path.name,
+        width,
+        s.render.resolution_y,
+        samples,
+        s.cycles.device,
+        round(time.monotonic() - t, 2),
+        "s",
+        flush=True,
+    )

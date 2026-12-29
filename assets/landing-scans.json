@@ -1,0 +1,121 @@
+{
+  "checked_on": "2026-12-29",
+  "scans": {
+    "red_dirt_mud_01": {
+      "id": "polyhaven-red-dirt-mud-01",
+      "author": "Rob Tuytel (Poly Haven)",
+      "licence": "CC0-1.0",
+      "source_url": "https://polyhaven.com/a/red_dirt_mud_01",
+      "credit": "\"Red Dirt Mud 01\" by Rob Tuytel (Poly Haven), CC0 1.0, https://polyhaven.com/a/red_dirt_mud_01",
+      "files": [
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/red_dirt_mud_01/red_dirt_mud_01_diff_4k.jpg",
+          "sha256": "53825517060aae1591bb278c10e65e18f9432c1dc3f6b1d3dad319e413d45e4b",
+          "bytes": 9959051
+        },
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/red_dirt_mud_01/red_dirt_mud_01_nor_gl_4k.jpg",
+          "sha256": "595ad5e320ad577596c75887d738c63fcc5dea52104a955571e8f179b10bdef1",
+          "bytes": 9196532
+        },
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/red_dirt_mud_01/red_dirt_mud_01_arm_4k.jpg",
+          "sha256": "c2cbdfc90cc6a9a1b41d4c78e9ef2d1214c3d6e154d149b9701ac68fcd93174f",
+          "bytes": 5722089
+        },
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/red_dirt_mud_01/red_dirt_mud_01_disp_4k.jpg",
+          "sha256": "71d8d05847191e1d5ce27fa25d6cf1cb4f4bb835fc84bf50180cb6a079411d41",
+          "bytes": 1910299
+        }
+      ]
+    },
+    "brown_mud_02": {
+      "id": "polyhaven-brown-mud-02",
+      "author": "Rob Tuytel (Poly Haven)",
+      "licence": "CC0-1.0",
+      "source_url": "https://polyhaven.com/a/brown_mud_02",
+      "credit": "\"Brown Mud 02\" by Rob Tuytel (Poly Haven), CC0 1.0, https://polyhaven.com/a/brown_mud_02",
+      "files": [
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/brown_mud_02/brown_mud_02_diff_4k.jpg",
+          "sha256": "9477cb889f26c131c411a771cf057319738f857c6b7288747430122779106da5",
+          "bytes": 8266671
+        },
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/brown_mud_02/brown_mud_02_nor_gl_4k.jpg",
+          "sha256": "c8fc0f7828489268fd588401fe370ed38e3729215ef144c8a969987946859099",
+          "bytes": 12041635
+        },
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/brown_mud_02/brown_mud_02_arm_4k.jpg",
+          "sha256": "c5e28a9a2f26dc2e8ff5992d336093ea213e869764433b2e9a03245c5a32f42d",
+          "bytes": 3778893
+        },
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/brown_mud_02/brown_mud_02_disp_4k.jpg",
+          "sha256": "ce632f3e5cbe12ea84c090ded6b7cb4136a806b7bbd9ca30bd1d20c04a68fbb4",
+          "bytes": 1777513
+        }
+      ]
+    },
+    "tree_bark_03": {
+      "id": "polyhaven-tree-bark-03",
+      "author": "Rob Tuytel (Poly Haven)",
+      "licence": "CC0-1.0",
+      "source_url": "https://polyhaven.com/a/tree_bark_03",
+      "credit": "\"Tree Bark 03\" by Rob Tuytel (Poly Haven), CC0 1.0, https://polyhaven.com/a/tree_bark_03",
+      "files": [
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/tree_bark_03/tree_bark_03_diff_2k.jpg",
+          "sha256": "8e8e2f2f4cf3fb09d91203e688c4f5fd3e14b3044d45236ad1f192452f55b34c",
+          "bytes": 3807797
+        },
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/tree_bark_03/tree_bark_03_nor_gl_2k.jpg",
+          "sha256": "b970d0f1dda9565680540d6ade9ad791fc30a126865e318606d70676027f79d7",
+          "bytes": 4726777
+        },
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/tree_bark_03/tree_bark_03_arm_2k.jpg",
+          "sha256": "e6cff94431a52a55d9a276556226679935d4b74ab034f9a87594cc84bf3d7d20",
+          "bytes": 3205046
+        },
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/tree_bark_03/tree_bark_03_disp_2k.jpg",
+          "sha256": "82f77e7ac6b8b2a8b2d04ded670125d3521471864be9d4e39c7e393d83a03919",
+          "bytes": 1027696
+        }
+      ]
+    },
+    "rough_wood": {
+      "id": "polyhaven-rough-wood",
+      "author": "Rob Tuytel (Poly Haven)",
+      "licence": "CC0-1.0",
+      "source_url": "https://polyhaven.com/a/rough_wood",
+      "credit": "\"Rough Wood\" by Rob Tuytel (Poly Haven), CC0 1.0, https://polyhaven.com/a/rough_wood",
+      "files": [
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rough_wood/rough_wood_diff_2k.jpg",
+          "sha256": "0bd2b3195db9b54d55aa0f842801220ec5e1d389f5fc1e670b378bdaca3f8e7b",
+          "bytes": 2223327
+        },
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rough_wood/rough_wood_nor_gl_2k.jpg",
+          "sha256": "b75cb1e989407e442c3255f3e05ea8c40162c0e5dc2efc9ef2515fce61319194",
+          "bytes": 2520021
+        },
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rough_wood/rough_wood_arm_2k.jpg",
+          "sha256": "bd7597ff0d2d6682e6990a0204b67260c001cdffe01acf95e8f8b43881edb4af",
+          "bytes": 575486
+        },
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rough_wood/rough_wood_disp_2k.jpg",
+          "sha256": "f41a9053cd5404e439edc6b2f901b322e9d6e43c1d775abfc7ae70439a96f522",
+          "bytes": 418227
+        }
+      ]
+    }
+  }
+}

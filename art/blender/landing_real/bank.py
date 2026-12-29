@@ -1,0 +1,295 @@
+"""The same tidal bed as the simulation plan, refined locally under bare feet."""
+
+import math
+
+import layout as plan
+import materials
+import numpy as np
+import scene
+from geometry import Batch, mesh, unit
+from kit import noise, smoothstep
+
+
+def steps():
+    rng = np.random.default_rng(117)
+    for start, angle, count, stride in [((0.427, 2.89), 1.45, 9, 0.398), ((3.41, 6.88), 2.21, 5, 0.35)]:
+        for i in range(count):
+            side = (-1) ** i
+            p = np.array(start) + unit(angle)[:2] * (stride * i + rng.normal(0, 0.028))
+            p += unit(angle + np.pi / 2)[:2] * (side * 0.081 + rng.normal(0, 0.018))
+            yield (*p, angle + side * rng.uniform(0.03, 0.25), side, rng.uniform(0.79, 0.94), rng.uniform(0.54, 1))
+
+
+PRINTS = list(steps()) + [(-0.984, 23.91, 1.85, 1, 1.32, 1.1), (-1.168, 24.42, 1.61, -1, 1.23, 1.12)]
+POOLS = (7.29, 8.1, 8.81, 10.1, 11.45, 13.4)
+
+
+def layout(level):
+    # A dyadic lattice. Split cells with a single finer neighbour into a fan
+    # so even the boundaries of the footprint patches have shared vertices.
+    x, y = np.meshgrid(np.arange(-18, 14, 0.5), np.arange(-5, 35, 0.5))
+    cells = np.column_stack([x.ravel(), y.ravel()])
+    corners = np.array([[0, 0], [1, 0], [1, 1], [0, 1]])
+    tiles = []
+    for depth in range(8):
+        size = 0.5 / 2**depth
+        x, y = (cells + size / 2).T
+        dist = np.abs(x - plan.shore(y))
+        near = np.maximum(abs(x) - 3.25, abs(y - 5.1) - 2.64)
+        detail = np.minimum(near, np.maximum(abs(x - 3.67) - 1.0, abs(y - 7.35) - 1.1))
+        step = np.where((dist < 1.0 + size * 2) | (detail < size * 2), 0.03125, 0.125)
+        step = np.where((dist < 0.3 + size * 2) & (abs(y) < 10), 0.015625, step)
+        step = np.where((dist > 10) & (detail > size * 2), 0.25, step)
+        for px, py, angle, *_ in PRINTS:
+            ca, sa = math.cos(angle), math.sin(angle)
+            u = (x - px) * ca + (y - py) * sa
+            v = (y - py) * ca - (x - px) * sa
+            step = np.where(
+                (abs(u) < 0.128 + 2 * size) & (abs(v) < 0.066 + 2 * size),
+                (0.001953125 if py > 23 else 0.00390625),
+                step,
+            )
+        split = size > step * 2**level
+        tiles.append((size, cells[~split]))
+        if not split.any():
+            break
+        cells = (cells[split, None, :] + corners * size / 2).reshape(-1, 2)
+
+    # Integer keys for exact shared corners. A half-cell is 1/512 m at LOD0.
+    def key(p):
+        q = np.rint((p + [18, 5]) * 512).astype(np.int64)
+        return q[..., 0] * 32768 + q[..., 1]
+
+    corners_by_size = [key(c[:, None, :] + corners * s) for s, c in tiles if len(c)]
+    keys = np.unique(np.concatenate(corners_by_size))
+    faces = []
+    extra = []
+    for q in corners_by_size:
+        ends = np.roll(q, -1, axis=1)
+        mids = (q + ends) // 2
+        split = np.isin(mids, keys, kind="sort")
+        regular = q[~split.any(1)]
+        faces.extend([regular[:, [0, 1, 2]], regular[:, [0, 2, 3]]])
+        border = split.any(1)
+        centre = (q[:, 0] + q[:, 2]) // 2
+        extra.append(centre[border])
+        for i in range(4):
+            a, b, m = q[:, i], ends[:, i], mids[:, i]
+            for use, u, v in ((border & ~split[:, i], a, b), (split[:, i], a, m), (split[:, i], m, b)):
+                faces.append(np.column_stack([u[use], v[use], centre[use]]))
+    keys = np.unique(np.concatenate([keys, *extra]))
+    xy = np.column_stack([keys // 32768, keys % 32768]) / 512 - [18, 5]
+    return xy, np.searchsorted(keys, np.concatenate(faces))
+
+
+def press(x, y, z):
+    depth = np.zeros_like(x)
+    for px, py, a, side, scale, force in PRINTS:
+        mask = (abs(x - px) < 0.19) & (abs(y - py) < 0.19)
+        u, v = (
+            np.column_stack([x[mask] - px, y[mask] - py]) @ np.array([unit(a)[:2], unit(a + np.pi / 2)[:2]]).T / scale
+        ).T
+        v *= side
+
+        # Heel, outside arch, forefoot and a fan of toes, big toe inboard.
+        def ellipse(cx, cy, rx, ry, u=u, v=v):
+            return np.hypot((u - cx) / rx, (v - cy) / ry)
+
+        d = np.minimum.reduce(
+            [
+                ellipse(-0.069, 0.004, 0.049, 0.033),
+                ellipse(-0.011, 0.019, 0.059, 0.016),
+                ellipse(0.033, 0, 0.044, 0.044),
+            ]
+        )
+        for i in range(5):
+            r = 0.0117 - i * 0.00151
+            d = np.minimum(d, ellipse(0.099 - 0.00125 * i * i, -0.037 + 0.022 * i, r * 1.08, r * 0.93))
+        depth[mask] += force * (
+            (0.010 + 0.005 * smoothstep(-0.015, -0.065, u)) * smoothstep(1.08, 0.56, d)
+            - 0.006 * np.exp(-(((d - 1.16) / 0.235) ** 2))
+        )
+    return depth
+
+
+def tile_name(i, j):
+    return "landing_ground" if (i, j) == (4, 2) else f"landing_ground_{i}_{j}"
+
+
+class Bank:
+    def __init__(self, out):
+        self.dry = materials.relief(out, materials.CLAY)
+        self.wet = materials.relief(out, materials.MUD)
+
+    def surface(self, xy, prints=True):
+        x, y = xy.T
+        base = plan.ground(x, y)
+        p = np.column_stack([xy, base])
+        ragged = noise(p, 2.4, 915) * 0.035 + noise(p, 11, 91) * 0.014
+        uv = xy / 2.0 + np.column_stack([noise(p, 0.49, 70), noise(p, 0.55, 80)]) * 0.08
+
+        def sample(height):
+            i, j = ((uv % 1) * height.shape[0]).astype(int).T
+            return height[-1 - j, i] - 0.5
+
+        a, b = sample(self.dry), sample(self.wet)
+        depth = press(x, y, base) if prints else np.zeros_like(base)
+        tide = smoothstep(-0.07, 1.15, x + ragged * 5 + 0.15 * (y - 5)) * smoothstep(2.15, 3.17, y)
+        mud = np.maximum(tide * 0.87, smoothstep(-0.06, -0.39, base + ragged + (a - b) * 0.07))
+        grit = noise(p, 24, 84)
+        wear = plan.trodden(x, y)
+        z = (
+            base
+            + mud * (grit * 0.0015 + 0.003 * noise(p, 9.8, 103))
+            + (0.014 * (a * (1 - mud) + b * mud) + 0.0026 * grit) * (1 - 0.79 * wear)
+            + ragged * 0.082
+            - depth
+        )
+        edge = plan.shore(y) - x
+        patch = smoothstep(1.87, 1.13, abs(y - 24.21))
+        z = base - depth + (z - base + depth) * (1 - 0.83 * patch)
+        mud = mud * (1 - patch) + patch * smoothstep(0.43, 0.116, edge + ragged)
+        for y0 in POOLS:
+            x0 = float(plan.shore(y0)) - 0.68
+            bowl = ((x - x0 + 0.63 * (y - y0)) / 0.23) ** 2 + ((y - y0) / 0.16) ** 2
+            z -= 0.043 * smoothstep(1, 0.37, bowl)
+        # Water collects where the press or a slow dragging keel left a hollow.
+        wet = np.maximum(smoothstep(plan.HIGH, plan.WATER + 0.028, z + ragged), smoothstep(0.001, 0.010, depth) * 0.67)
+        wet = np.maximum(wet, tide * np.clip(0.40 + ragged * 6 - grit * 0.21, 0, 1))
+        wet = wet * (1 - patch) + patch * np.maximum(
+            smoothstep(0.44, 0.058, edge + 0.48 * ragged), smoothstep(0.001, 0.01, depth)
+        )
+        return z, uv, wet, mud, depth
+
+    def build(self, out, level):
+        xy, faces = layout(level + 1)
+        z, uv, wet, mud, depth = self.surface(xy)
+        worn = np.maximum(plan.trodden(*xy.T), smoothstep(0.002, 0.014, depth))
+        tint = np.ones(3)
+        tint = np.broadcast_to(tint, (len(worn), 3))
+        mat = materials.material("laterite and mud", out, materials.CLAY)
+        points = np.column_stack([xy, z])
+        wetness = np.column_stack([wet, mud, worn])
+        vectors = points[faces]
+        face_normals = np.cross(vectors[:, 1] - vectors[:, 0], vectors[:, 2] - vectors[:, 0])
+        normals = np.zeros_like(points)
+        for indices in faces.T:
+            np.add.at(normals, indices, face_normals)
+        normals /= np.linalg.norm(normals, axis=1, keepdims=True).clip(1e-12)
+        tiles = ((vectors[:, :, :2].mean(axis=1) + [18, 5]) // 4).astype(int)
+        for i in range(8):
+            for j in range(10):
+                tris = faces[(tiles[:, 0] == i) & (tiles[:, 1] == j)]
+                ids, local = np.unique(tris, return_inverse=True)
+                obj = mesh(tile_name(i, j), mat, points[ids], local.reshape(-1, 3), uv[ids], tint[ids], wetness[ids])
+                local_uv = (xy[ids] - [-18 + 4 * i, -5 + 4 * j]) / 4
+                tile = obj.data.uv_layers.new(name="tile")
+                tile.data.foreach_set("uv", local_uv[local.ravel()].astype(np.float32).ravel())
+                obj.data.uv_layers.active_index = 0
+                obj.data.normals_split_custom_set_from_vertices(normals[ids].tolist())
+        print("bank", len(faces), "triangles", flush=True)
+        pools = Batch()
+        for px, py, a, _, scale, force in PRINTS:
+            if force < 0.61:
+                continue
+            # Submerge a continuous patch beneath the unpressed bank. The
+            # impression alone exposes it. The raised toes stay above it.
+            u, v = np.meshgrid(np.linspace(-0.129, 0.083, 18), np.linspace(-0.062, 0.062, 11))
+            xy = np.array([px, py]) + scale * (u[..., None] * unit(a)[:2] + v[..., None] * unit(a + np.pi / 2)[:2])
+            unpressed = self.surface(xy.reshape(-1, 2), prints=False)[0].reshape(u.shape)
+            waterline = unpressed - 0.007 - 0.006 * smoothstep(-0.04, 0.062, u)
+            pools.grid(np.dstack([xy, waterline]), 1)
+        # Trapped pockets sit a little above the retreating tide.
+        for y0 in POOLS:
+            x0 = float(plan.shore(y0)) - 0.68
+            u = np.linspace(-0.24, 0.24, 12)
+            v = np.linspace(-0.2, 0.2, 13)
+            rows = []
+            for j in v:
+                rows.append(
+                    [
+                        [
+                            x0 + i - 0.63 * j,
+                            y0 + j,
+                            plan.WATER + 0.025 - 0.067 * smoothstep(0.7, 1, (i / 0.23) ** 2 + (j / 0.16) ** 2),
+                        ]
+                        for i in u
+                    ]
+                )
+            pools.grid(rows, 1)
+        silt = scene.flat("silt in prints", (0.45, 0.32, 0.17), 0.065)
+        puddle = silt.node_tree.nodes["Principled BSDF"]
+        puddle.inputs["IOR"].default_value = 1.333
+        puddle.inputs["Transmission Weight"].default_value = 0.89
+        pools.make("cycles_pools", silt)
+
+    def scatter(self, level):
+        rng = np.random.default_rng(742)
+        n = 1730 // (1 + level) ** 2
+        xy = rng.uniform([-4, 2], [3, 10], (n, 2))
+        y = rng.uniform(4.6, 20, n)
+        edge = np.column_stack([plan.shore(y) - rng.normal(0.59, 0.50, n), y])
+        xy = np.concatenate((xy, edge, rng.uniform([-1.75, 22.67], [-0.76, 25.16], (n // 12, 2))))
+        z, _, wet, _, depth = self.surface(xy)
+        worn = plan.trodden(*xy.T)
+        batch = Batch()
+        for k, (x, y) in enumerate(xy):
+            if depth[k] > 0.001 or rng.random() < 0.9 * worn[k]:
+                continue
+            r = rng.lognormal(-4.35, 0.54) * (0.34 if y > 22 else 1.0)
+            a = rng.uniform(0, 6.28)
+            d = unit(a) * r
+            b = unit(a + 1.57) * r * rng.uniform(0.38, 0.91)
+            center = np.array([x, y, z[k] - 0.003])
+            tint = np.array([0.103, 0.062, 0.032]) * rng.uniform(0.45, 1.5) * (1 - wet[k] * 0.58)
+            ring = np.linspace(0, 2 * np.pi, 6)
+            base = np.cos(ring)[:, None] * d + np.sin(ring)[:, None] * b
+            crag = base * rng.uniform(0.61, 1.1, (6, 1))
+            crag[-1] = crag[0]
+            batch.grid(
+                [
+                    center + base - [0, 0, r * 0.5],
+                    center + crag + [0, 0, r * 0.23],
+                    center + 0.015 * crag + [0, 0, r * 0.65],
+                ],
+                tint,
+            )
+        batch.make("crumbs", materials.material("clods"))
+
+
+def wrack(bank, level):
+    from kit import srgb
+
+    # Leaves collect in the bends and under the painter, never across open water.
+    rng = np.random.default_rng(1171)
+    y = rng.uniform(5.5, 19.4, 144 // (level + 1))
+    y = np.r_[y, rng.uniform(6.52, 7.68, 8 // (level + 1))]
+    y = np.r_[y, rng.uniform(22.9, 25.2, 23 // (level + 1))]
+    x = plan.shore(y) - rng.normal(0.126, 0.168, len(y))
+    x[y > 22] = plan.shore(y[y > 22]) + rng.normal(0.044, 0.085, (y > 22).sum())
+    xy = np.column_stack([x, y])
+    heights = bank.surface(xy)[0]
+    leaves = Batch()
+    twigs = Batch()
+    for (x, y), z in zip(xy, heights):
+        if any(abs(x - px) < 0.144 and abs(y - py) < 0.20 for px, py, *_ in PRINTS):
+            continue
+        a = rng.uniform(0, 6.28)
+        p = np.array([x, y, max(z + 0.004, plan.WATER + 0.002)])
+        u = unit(a) * rng.uniform(0.047, 0.106)
+        v = unit(a + 1.57) * rng.uniform(0.008, 0.024)
+        rows = []
+        curl = rng.uniform(0.002, 0.025)
+        for t in np.linspace(0, 1, 8):
+            w = 0.005 + math.sin(math.pi * t) ** 0.7
+            q = p + (t - 0.5) * u + [0, 0, curl * (t * 2 - 1) ** 2]
+            rows.append([q - v * w + [0, 0, 0.006 * w], q, q + v * w + [0, 0, 0.008 * w]])
+        leaves.grid(
+            rows, srgb(rng.choice(["aa721b", "956227", "bd8c24", "715c23", "a3852e"])) * rng.uniform(0.66, 1.26)
+        )
+        if level == 0:
+            twigs.tube([row[1] + [0, 0, 0.002] for row in rows], 0.0009, [0.44, 0.34, 0.11], 3, caps=False)
+        if rng.random() < 0.19:
+            twigs.tube([p - u * 0.6, p + v, p + u * 0.85], [0.0034, 0.004, 0.002], srgb("583b21"), 4)
+    leaves.make("wrack", materials.material("spent leaves", rough=0.46, transmission=0.12))
+    twigs.make("twigs", materials.material("petioles"))

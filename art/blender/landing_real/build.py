@@ -1,0 +1,86 @@
+"""Build one level of the Landing with Blender's embedded Python."""
+
+import argparse
+import sys
+from pathlib import Path
+
+import bpy
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE.parent)]
+import audit
+import boats
+import deliver
+import frame
+import handover
+import layout
+import shelter
+import trees
+import workshop
+from bank import Bank, wrack
+
+
+def build(out, level):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bank = Bank(out)
+    bank.build(out, level)
+    bank.scatter(level)
+    wrack(bank, level)
+    shelter.roof(out, level)
+    shelter.sweepings(bank, level)
+    trees.forest(out, level)
+    trees.overhang(out, level)
+    boats.build(out, level)
+    workshop.build(out, level)
+    layout.nodes()
+
+
+def pictures(out, args):
+    frame.figures()
+    boats.caught_leaf()
+    s = frame.setup(args.gpu)
+
+    def shoot(name, *camera):
+        frame.shoot(s, out / ("cycles_" + name + ".png"), args.width, args.samples, *camera)
+
+    if not args.edge:
+        shoot("draft")
+    shoot("edge", handover.EDGE_EYE, handover.EDGE_TARGET, handover.EDGE_FOV)
+    if args.details:
+        shoot("spray", (0.41, 5.88, 1.88), (0.91, 7.27, 2.38), 29)
+        shoot("clue", (-0.78, 7.36, 0.91), (-1.83, 8.65, 0.48), 39)
+        s.world = bpy.data.worlds.new("neutral")
+        s.world.use_nodes = True
+        s.world.node_tree.nodes["Background"].inputs[0].default_value = (0.83, 0.83, 0.83, 1)
+        for obj in s.objects:
+            if obj.type == "LIGHT":
+                obj.data.color = (1, 1, 1)
+                obj.data.energy = 2.4
+                obj.rotation_euler = frame.direction(155, 32).to_track_quat("Z", "Y").to_euler()
+        s.view_settings.exposure = 0
+        frame.shoot(s, out / "cycles_neutral.png", args.width, 8)
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("out", type=Path)
+    p.add_argument("--width", type=int, default=1664)
+    p.add_argument("--samples", type=int, default=24)
+    p.add_argument("--level", type=int, choices=range(4), default=0)
+    p.add_argument("--edge", action="store_true")
+    p.add_argument("--details", action="store_true")
+    p.add_argument("--export", action="store_true")
+    p.add_argument("--only-model", action="store_true")
+    p.add_argument("--gpu", action="store_true")
+    args = p.parse_args(sys.argv[sys.argv.index("--") + 1 :])
+    out = args.out.resolve()
+    build(out, args.level)
+    if args.export or args.only_model:
+        deliver.export(out, args.level)
+        audit.inspect(out / f"landing_lod{args.level}.glb")
+    if not args.only_model:
+        pictures(out, args)
+
+
+if __name__ == "__main__":
+    main()

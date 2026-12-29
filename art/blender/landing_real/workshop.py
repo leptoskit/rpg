@@ -1,0 +1,250 @@
+"""Dressing for the working bank. All lengths are metres."""
+
+import math
+
+import layout as plan
+import numpy as np
+from geometry import Batch, unit
+from kit import srgb
+from materials import BARK, WOOD, material
+from shelter import pole, wrap
+
+UP = np.array([0.0, 0.0, 1.0])
+
+
+def mesh_net(batch, surface, nx, ny, level, rng, scale=1):
+    """The two runs meet at every second intersection. Knot the visible crossings."""
+    nx = max(6, nx // (1 + level))
+    ny = max(6, ny // (1 + level))
+    colour = srgb("c5ad82")
+    radius = 0.0026 * scale * (1 + level * 0.42)
+    nodes = np.array([[surface(i / nx, j / ny) for i in range(nx + 1)] for j in range(ny + 1)])
+    for direction in (-1, 1):
+        for start in range(-ny if direction == 1 else 0, nx + 1 + (ny if direction == -1 else 0), 2):
+            points = [nodes[j, start + j * direction] for j in range(ny + 1) if 0 <= start + j * direction <= nx]
+            if len(points) > 1:
+                runs = [points]
+                if len(points) > 20 and start % 17 == 0:
+                    gap = len(points) * 2 // 3
+                    runs = [points[:gap], points[gap + 2 :]]
+                for run in runs:
+                    batch.tube(run, radius, colour * rng.uniform(0.71, 1.31), 3, caps=False)
+    for edge in (nodes[0], nodes[-1], nodes[:, 0], nodes[:, -1]):
+        batch.tube(edge, radius * 1.98, colour, 4, caps=False)
+    if level == 0:
+        for j in range(1, ny, 2):
+            for p in nodes[j, 1:nx:2]:
+                batch.tube(
+                    [p - 0.004 * UP, p + 0.005 * UP], [radius * 2.3, radius * 1.68], colour * 0.67, 3, caps=False
+                )
+
+
+def nets(out, level, rng):
+    wood = material("net poles", out, BARK)
+    fibre = material("tied meshes", rough=0.87)
+    for name, x, y, width, h in [("rack_a", -3.18, 4.72, 1.22, 1.72), ("rack_b", -2.47, 10.11, 1.56, 1.37)]:
+        rack, net = Batch(), Batch()
+        for sign in (-1, 1):
+            base = x + width * sign * 0.5
+            pole(rack, (base + sign * 0.26, y - 0.2, -0.08), (base - sign * 0.045, y, h + 0.21), 0.036, rng, level)
+            wrap(net, (base, y, h), 0.046, level, 3, 0.007)
+        pole(
+            rack,
+            (x - width * 0.5 - 0.18, y - 0.047, h),
+            (x + width * 0.5 + 0.11, y - 0.047, h + 0.04),
+            0.034,
+            rng,
+            level,
+        )
+
+        def hanging(u, v, x=x, y=y, width=width, h=h):
+            a = math.sin(27 * u + 0.73 * v)
+            bunch = 0.122 * math.sin(11 * u + 1.2 * v) + 0.067 * a
+            return [
+                x + width * (u - 0.5) * (1 - 0.12 * v) + 0.05 * a * v,
+                y - 0.086 + bunch * (v + 0.42),
+                h + 0.032 * u - 0.166 * math.sin(math.pi * u) - v * (h - 0.22 + 0.061 * a),
+            ]
+
+        mesh_net(net, hanging, 38, 52, level, rng)
+        rack.make(name, wood)
+        net.make(name + "_nets", fibre)
+    x, y, angle = plan.SPEAR
+    root = np.array([x, y, float(plan.ground(x, y))])
+    rail = unit(math.radians(angle))
+    cross = unit(math.radians(angle + 90))
+    rest, shaft, net = Batch(), Batch(), Batch()
+    for side in [-1, 1]:
+        p = root + rail * (side * 0.455)
+        pole(rest, p - UP * 0.09, p + UP * (plan.REST - 0.014), 0.026, rng, level)
+        for sign in (-1, 1):
+            rest.tube([p + UP * 0.52, p + UP * 0.69 + cross * 0.053 * sign], [0.021, 0.012], [0.61, 0.58, 0.4])
+    rest.make("rest", wood)
+    centre = root + UP * plan.REST
+    shaft.tube(
+        [centre - 0.61 * rail, centre + 0.64 * rail, centre + 0.71 * rail],
+        [0.017, 0.022, 0.025],
+        [2.06, 1.66, 1.24],
+        12,
+        scale=1.25,
+    )
+    shaft.tube([centre + 0.66 * rail, centre + 0.718 * rail], 0.0256, [3.8, 3.25, 2.4], 14)
+    for side in (-1, 0, 1):
+        shaft.tube(
+            [centre - 0.59 * rail, centre - 0.78 * rail + cross * side * 0.04], [0.011, 0.002], [0.78, 0.55, 0.31], 6
+        )
+    shaft.make("spear", material("spear wood", out, WOOD))
+
+    def drape(u, v):
+        # A taut ridge follows the spear exactly. Below it the two skirts
+        # fall under their own weight and concertina against the clay.
+        s = 2 * v - 1
+        r = abs(s)
+        fold = math.sin(31 * u + 5 * r) * 0.052 + math.sin(15 * u - 2 * r) * 0.047
+        hem = max(0, r - 0.7)
+        return (
+            centre
+            + (1.17 * (u - 0.5) + fold * r) * rail
+            + cross * (s * (0.23 + fold + hem * 1.24) + 0.028 * math.tanh(44 * s))
+            + UP * (0.026 - min(0.604, max(0, r - 0.02) * 0.89) + r * fold * 0.51 + 0.04 * math.sin(49 * hem))
+        )
+
+    mesh_net(net, drape, 46, 64, level, rng, 1.36)
+    net.make("spear_net", fibre)
+    stowed = Batch()
+    x, y, z, angle, _, _ = plan.place_of("canoe_dad")
+
+    def bundle(u, v):
+        return (
+            np.array([x, y, z + 0.27])
+            + unit(math.radians(angle)) * (u - 0.5) * 1.27
+            + unit(math.radians(angle + 90)) * (v - 0.5) * 0.51
+            + UP * (0.16 * math.sin(math.pi * v) + 0.082 * math.cos(22 * u + 3 * v))
+        )
+
+    mesh_net(stowed, bundle, 23, 13, level, rng)
+    stowed.make("canoe_dad_net", fibre)
+
+
+def trap(out, level, rng):
+    # Curved collecting pen and two wings. Give the lifting gate its own pivot.
+    reed = material("split cane", out, WOOD)
+    wall, gate = Batch(), Batch()
+    origin = np.array([*plan.TRAP, plan.WATER])
+
+    def screen(batch, path, top):
+        for i, p in enumerate(path):
+            post = i % 6 == 0
+            radius = 0.036 if post else 0.012 + level * 0.003
+            d = p + UP * (top + rng.uniform(-0.058, 0.07) + 0.18 * post)
+            start = p - UP * 0.72
+            colour = np.array([1.17, 0.88, 0.56]) * rng.uniform(0.61, 1.38)
+            batch.tube(
+                [start, p + UP * 0.08, d],
+                [radius * 1.18, radius, radius * 0.78],
+                colour * np.array([0.19, 0.46, 1.0])[:, None, None],
+                6 if post else 4,
+                scale=1.52,
+            )
+        for z in np.linspace(0.04, top - 0.06, max(3, 7 - level * 2)):
+            batch.tube([p + UP * (z + 0.018 * math.sin(p[0] * 5 + p[1])) for p in path], 0.017, [1.67, 1.14, 0.73], 4)
+
+    n = [138, 91, 65, 42][level]
+    screen(
+        wall,
+        [origin + np.array([2 * math.sin(a), 1.29 * math.cos(a), 0]) for a in np.linspace(0.14, 2 * math.pi - 0.14, n)],
+        0.89,
+    )
+    for sign in (-1, 1):
+        screen(
+            wall,
+            [origin + np.array([sign * (0.284 + 2.13 * t), 1.29 + 2.29 * t, 0]) for t in np.linspace(0, 1, n // 3)],
+            0.64,
+        )
+        wall.tube(
+            [origin + [sign * 0.34, 1.325, -0.48], origin + [sign * 0.34, 1.325, 1.51]], 0.036, [0.94, 0.77, 0.56]
+        )
+    screen(gate, [np.array([x, 0, 0]) for x in np.linspace(-0.287, 0.287, max(5, 14 - level * 3))], 0.91)
+    gate.tube([[-0.21, 0, 0.87], [0, 0.02, 1.19], [0.21, 0, 0.89]], 0.012, [1.71, 1.24, 0.91])
+    gate.make("trap_door", reed).location = origin + [0, 1.284, 0]
+    wall.make("trap", reed)
+
+
+def basket(b, at, radius, height, level, rng):
+    count = [30, 22, 16, 12][level]
+
+    def point(angle, t, delta):
+        radial = radius * (0.87 + 0.132 * math.sin(math.pi * 0.79 * t) + 0.023 * math.sin(angle * 3))
+        return at + unit(angle) * (radial + delta) + UP * (height * t + 0.007 * math.sin(angle * 2))
+
+    for a in np.arange(count) * 2 * math.pi / count:
+        b.tube([point(a, t, 0) for t in (0, 0.32, 0.69, 1)], 0.007, [1.23, 0.91, 0.59], 4, caps=False)
+    rows = max(5, int(height / (0.014 + level * 0.008)))
+    for j, t in enumerate(np.linspace(0, 1, rows)):
+        p = [point(i * 2 * math.pi / count, t, (-1) ** (i + j) * 0.006) for i in range(count + 1)]
+        b.tube(
+            p,
+            (0.012 if j in (0, rows - 1) else 0.0069) + level * 0.002,
+            np.array([1.62, 1.08, 0.63]) * rng.uniform(0.68, 1.47),
+            5 if level == 0 else 3,
+            caps=False,
+        )
+    b.tube([at, at + UP * 0.016], radius * 0.85, [0.57, 0.44, 0.33], count)
+
+
+def build(out, level):
+    rng = np.random.default_rng(292)
+    nets(out, level, rng)
+    trap(out, level, rng)
+    brown = material("hewn wood", out, WOOD)
+    worn = material("working timber", out, BARK)
+    bins, work, stool, log = Batch(), Batch(), Batch(), Batch()
+
+    def floor(x, y):
+        return np.array([x, y, float(plan.ground(x, y))])
+
+    for x, y, r, h in [
+        (-2.62, 5.06, 0.213, 0.32),
+        (-3.1, 6.99, 0.265, 0.61),
+        (-2.87, 9.27, 0.24, 0.66),
+        (-0.78, 9.7, 0.17, 0.54),
+    ]:
+        basket(bins, floor(x, y), r, h, level, rng)
+    bins.make("catch baskets", brown)
+    p = floor(-2.13, 4.3)
+    stool.tube([p + UP * 0.265, p + UP * 0.321], [0.168, 0.162], [1.64, 1.36, 1.14], 23, rough=0.046)
+    for a in [0, 2.18, 4.07]:
+        stool.tube(
+            [p + unit(a) * 0.156 - UP * 0.016, p + unit(a) * 0.091 + UP * 0.291],
+            [0.033, 0.041],
+            [1.12, 0.85, 0.66],
+            8,
+            rough=0.067,
+        )
+    stool.make("stool", brown)
+    p = floor(*plan.DAD)
+    work.tube([p - UP * 0.04, p + UP * 0.21, p + UP * 0.41], [0.227, 0.195, 0.186], [0.73, 0.53, 0.42], 19, rough=0.07)
+    p = floor(-1.93, 4.77) + UP * 0.136
+    work.tube(
+        [p + unit(0.72) * d for d in [-0.37, -0.17, 0.12, 0.48]],
+        [0.135, 0.156, 0.159, 0.16],
+        [1.2, 0.91, 0.69],
+        19,
+        rough=0.072,
+    )
+    work.make("trunk", worn)
+    p = floor(*plan.LOG[:2]) + UP * 0.205
+    along = unit(math.radians(plan.LOG[2]))
+    t = np.linspace(-1.275, 1.275, 49)
+    wear = sum(np.exp(-(((t - x) / 0.215) ** 2)) for x in (-0.52, 0.46))
+    log.tube(
+        p + np.outer(t, along),
+        0.219 - 0.014 * wear,
+        (0.68 + 0.87 * wear[:, None, None]) * [1, 0.84, 0.67],
+        21,
+        rough=0.031,
+    )
+    for a in np.linspace(0, 2 * math.pi, 31, endpoint=False):
+        q = p + along * 1.26 + 0.17 * (unit(math.radians(plan.LOG[2] + 90)) * math.cos(a) + UP * math.sin(a))
+        log.tube([q, q + along * rng.uniform(0.055, 0.197)], [0.029, 0.004], [1.57, 1.25, 0.74], 5)
+    log.make("log", worn)

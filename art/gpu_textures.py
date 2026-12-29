@@ -100,4 +100,5 @@ def main():
     print(f"{options.output}: {os.path.getsize(options.output)} bytes")
 
 
-main()
+if __name__ == "__main__":
+    main()
