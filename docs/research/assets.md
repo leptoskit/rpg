@@ -24,7 +24,7 @@ The slice should use about a dozen sources, not all 79 the catalogue marks for i
 
 1. **Paid Quaternius versions.** The free zips hold part of each pack. The Source version of the second animation library ($14.99) should add a bow set, and the Source version of the base characters ($19.99 or more) adds ordinary and teenage bodies. Both pages still say CC0.
 2. **A Sketchfab account.** 82 of the entries need one to download. The 19 Freesound clips need an account there.
-3. **Coconut and cassava.** From general knowledge, not checked here: the Portuguese brought both to this coast. If the village has never met a European ship, a careful player may notice. Oil palm, raffia palm, yam and plantain are safe.
+3. **Coconut and cassava: settled.** Both are allowed where they make the game better, because the owner prefers an interesting game to strict accuracy. Europeans brought coconut to this side of Africa, and cassava is American, so [say why](../art-direction.md#out-of-period-by-default) when you use one. Oil palm, raffia palm, yam and plantain need no reason.
 
 ## What we must make
 

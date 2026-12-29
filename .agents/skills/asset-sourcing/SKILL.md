@@ -44,7 +44,7 @@ Known traps:
 ## 4. Check the fit
 
 - **Look.** Put it beside a MegaKit prop under the same light. Realistic scans and flat toys both stand out.
-- **Weight.** Note triangles, texture sizes and download size. The whole game has 40 MB on desktop and 25 MB on mobile before play.
+- **Weight.** Note triangles, texture sizes and download size. The whole game has 40 MB on desktop and 20 MB on mobile before play.
 - **People.** Would someone from the place recognise it and be content with how it is used? "Tribal" is not a design direction.
 - **Sacred, royal or looted objects** are `use = "reference"`. Do not put them in the game as props. Benin court works, masks, shrine figures and ritual pots are all in this group. Ask the owner before showing one in a scene written for it.
 
