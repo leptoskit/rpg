@@ -6,7 +6,7 @@ Read and tested on 29 December 2026. **Measured** means we ran it, **computed** 
 
 1. **Runtime: short clips, inertial blending, and corrections on top** for feet, hands, eyes, breath and hits. Label foot contacts in every clip now, so motion matching can come later without redoing the data.
 2. **Data: [RoboMoCap](https://huggingface.co/datasets/BitRobot/robomocap) for adults and [Kinder-Gator](https://zenodo.org/records/4079507) for the child**, both CC BY 4.0. The owner films what they lack, and [GEM-X](https://github.com/NVlabs/GEM-X) turns it into motion.
-3. **Skeleton: keep the Quaternius names and axes, drop the 16 cloth bones, add 8 twist bones.**
+3. **Skeleton: one for everyone, with 64 bones.** Keep the Quaternius names and axes, drop the 16 cloth bones, add 8 twist bones. A clip may contain no other bone.
 
 ## The proof
 
@@ -68,10 +68,12 @@ A blend tree with inertial blending is the first column without corrections. Pho
 
 One 64-bone skeleton carried the same clip on the adult and the eight-year-old. RoboMoCap's 23 joints map onto it, GEM-X's 77 should, and the free Quaternius clips keep the names they need.
 
-- **Twist bones:** one in each upper arm, forearm, thigh and calf. The engine works them out after IK, so clips do not store them.
+- **Clip bones:** no clip may contain a bone outside these 64. Clips store 53 of them: 23 for the body and 30 for the fingers.
+- **Helpers:** the other 11 are 8 twist bones, the jaw and two eyes. The engine or the face drives them on top of the clip, so clips do not store them. **Our test exports still do, so strip them before a clip ships.** A person seen close may have more helpers, such as a second forearm twist or corrective joints. Lower levels of detail drop them. The [people budgets](people.md#budgets) give the numbers.
+- **Twist bones:** one in each upper arm, forearm, thigh and calf, worked out after IK.
 - **Why:** turn a wrist 90° and skin on a single forearm bone thins to 71% of its width. One twist bone keeps 92%, two keep 97% (**computed**). Give people seen close a second in the forearm.
 - **Adult and child** share names, axes and clips, not bone lengths. An adult's walk on him must play about 1.25 times faster, and he still reads as a small adult. Use children's takes for his walk, run and play.
-- **Other bodies:** `docs/realistic-people` had nothing pushed when this was written. Bind whatever it picks to these bones. [MHR](https://github.com/facebookresearch/MHR) already uses extra twist joints, which can be folded into ours.
+- **The real bodies:** [people.md](people.md) picks [MHR](https://github.com/facebookresearch/MHR), which has its own 127 joints. Bind it to these bones instead. Its extra twist joints become helpers.
 
 ## Motion data we may ship
 

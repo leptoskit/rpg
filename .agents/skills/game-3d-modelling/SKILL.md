@@ -12,7 +12,7 @@ The goal is photoreal. Shapes, colours and proportions come from [docs/art-direc
 1. **Find the target picture**, and its camera and light.
 2. **Collect real references** for this place and object, with sources and with measurements. At least five photographs. "African village" is not a reference. The home village is on the Nigerian coast. Each people is invented and may blend several real cultures, but they must not blur into one look. Keep patterns, carving, hair and dress in separate parts, and mark them provisional until the peoples are named. Read [how they are told apart](../../../docs/art-direction.md#telling-the-peoples-apart).
 3. **Say what it is for.** Say too what happens when it is touched, carried, hit or rained on. Seen from 2 m or 50 m? Moving? One copy or two hundred?
-4. **Look for a scan** of each material it is made of, under CC0 or CC BY ([asset-sourcing](../asset-sourcing/SKILL.md)).
+4. **Look for a scan** of each material it is made of, under an [allowed licence](../asset-sourcing/SKILL.md).
 5. **Block it out in grey at true scale** beside a 1.7 m adult and the boy. Look at it from the game camera. Go on only when the silhouette is right.
 
 ## Shape
@@ -71,7 +71,7 @@ The goal is photoreal. Shapes, colours and proportions come from [docs/art-direc
 - Teeth are separate meshes, slightly uneven and right for the age, set in gums, with a wet highlight. Model the tongue and the dark inside of the mouth. Render every speaking head smiling, talking and neutral.
 - Spend time on the roughness map. It is what makes dark skin read.
 - Hair is strands, drawn as cards with real partings, edges and regrowth. Read [Code My Crown](https://www.unilever.com/files/code-my-crown-dove-unilever-guide.pdf) before you begin.
-- **Rig:** at most 75 bones for main characters and 55 for villagers. Same bone names and A-pose for everyone, so that they can share animation.
+- **Rig:** everyone uses the [one shared skeleton](../../../docs/research/motion.md#the-skeleton), with the same names, axes and A-pose, so that they can share animation. Clips hold only its bones. Twist, corrective and face joints are helpers, and lower levels of detail drop them. The [budgets](../../../docs/research/people.md#budgets) say how many.
 - **Weights:** at most four bones per vertex, adding up to 1. Test in deep squat, arms overhead, twisted torso and clenched fist. The boy will do all of them.
 - **Blend shapes** on the head mesh only. Start with blink, brows, smile, frown, jaw and about twelve mouth shapes for speech.
 - Cloth moves with a few extra bones and the shared wind. No simulation.
@@ -93,7 +93,7 @@ Do this from the first character, even before fighting exists. It is cheap now a
 
 - glTF binary (`.glb`), meshopt-compressed, with names that mean something: `village_house_a_lod0`.
 - **Nothing binary goes into Git.** Add the asset to the manifest with URL, SHA-256, licence and author.
-- **CC0 or CC BY only, or made for this game.** Read the licence on the asset's own page and record the credit line. Nothing ripped or copied from a game.
+- **Openly licensed, or made for this game.** CC0 and CC BY for anything; MIT, Apache-2.0 and BSD also for models, rigs and data. Read the licence on the asset's own page and record the credit line. For MIT, Apache-2.0 and BSD, save the notices in `assets/notices/<catalogue id>.txt`. Nothing that forbids delivery to a browser, and nothing ripped or copied from a game.
 - For bought or generated work, check topology, scale, texel density and colour as strictly as for your own. Rework it until it belongs on this coast.
 
 ## Before you say it is done
@@ -108,5 +108,5 @@ Do this from the first character, even before fighting exists. It is cheap now a
 - [ ] A speaking head was judged smiling as well as neutral, close up.
 - [ ] Characters have the second UV set and the cut loops.
 - [ ] Period and place were checked against [the "never" list](../../../docs/art-direction.md#never-on-this-coast): no savanna, zinc or plastic in the home village, and no wave-pattern pavement in Lisbon. Anything [out of period](../../../docs/art-direction.md#out-of-period-by-default) is there on purpose, and you said why.
-- [ ] Source, licence, author and hash are in the manifest.
+- [ ] Source, licence, author and hash are in the manifest, and any notice is in `assets/notices/`.
 - [ ] You said what is still wrong with it.

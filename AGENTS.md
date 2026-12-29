@@ -12,7 +12,8 @@ Read [docs/brief.md](docs/brief.md) and [docs/plan.md](docs/plan.md) first. This
 - **Performance is measured, not assumed.** Give the machine, resolution, scene and frame time.
 - **No binaries in Git.** Models, textures, audio, images and video live outside the repository, named in a manifest with a URL, a SHA-256, a licence and an author.
 - **Scanned materials and models are the first choice** for ground, bark, wood, mud, stone and leaves (Poly Haven, ambientCG and others). Work by hand goes on top, for what belongs only to this place.
-- **Only CC0 and CC BY assets**, or work made for this game. No NC, ND, SA or "free for personal use", and nothing ripped from a game. Read the licence on the asset's own page. Record the author's credit line for CC BY.
+- **Only openly licensed assets**, or work made for this game. CC0 and CC BY are allowed for anything. MIT, Apache-2.0 and BSD are also allowed for models, rigs and data. No NC, ND, SA or "free for personal use", nothing that forbids delivery to a browser, and nothing ripped from a game. Read the licence on the asset's own page. Record the author's credit line for CC BY.
+- **MIT, Apache-2.0 and BSD notices ship with the game.** Keep each asset's licence text, copyright lines and any `NOTICE` file, word for word, in `assets/notices/<catalogue id>.txt`. An asset without that file does not ship.
 - **The repository is Apache-2.0.** Every new crate sets `license = "Apache-2.0"`, through the workspace once there is one. Do not copy in code under GPL, AGPL or another licence that Apache-2.0 cannot include.
 - **Never copy another game.** *Grand Theft Auto VI* is a bar for fidelity. *Red Dead Redemption* and *The Witcher* are references for feel. No place, person, prop, interface or mission of ours comes from any of them.
 - **The simulation is deterministic** and knows nothing about rendering.
