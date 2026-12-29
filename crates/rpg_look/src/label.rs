@@ -6,24 +6,33 @@ use image::{Rgba, RgbaImage};
 const INK: [u8; 3] = [255, 246, 220];
 const PLATE: Rgba<u8> = Rgba([18, 23, 18, 255]);
 
-/// A face and a size.
-pub(crate) struct Pen {
+/// Writes words on a picture, in one face and size.
+#[derive(Debug)]
+pub struct Pen {
     font: FontRef<'static>,
     size: f32,
 }
 
 impl Pen {
-    pub(crate) fn new(size: f32) -> Result<Self, String> {
+    /// `size` is in pixels.
+    ///
+    /// # Errors
+    ///
+    /// Its face cannot be read.
+    pub fn new(size: f32) -> Result<Self, String> {
         let font = FontRef::try_from_slice(epaint_default_fonts::UBUNTU_LIGHT).map_err(|error| error.to_string())?;
         Ok(Self { font, size })
     }
 
     /// From one line to the next, in pixels.
-    pub(crate) fn line(&self) -> u32 {
+    #[must_use]
+    pub fn line(&self) -> u32 {
         pixels(self.size * 1.45)
     }
 
-    fn width(&self, text: &str) -> f32 {
+    /// How wide `text` is, in pixels.
+    #[must_use]
+    pub fn width(&self, text: &str) -> f32 {
         let font = self.font.as_scaled(PxScale::from(self.size));
         text.chars().map(|letter| font.h_advance(font.glyph_id(letter))).sum()
     }
@@ -47,9 +56,29 @@ impl Pen {
     }
 
     /// Writes one line with its top left corner at (`x`, `y`).
-    pub(crate) fn write(&self, image: &mut RgbaImage, x: u32, y: u32, text: &str) {
+    pub fn write(&self, image: &mut RgbaImage, x: u32, y: u32, text: &str) {
+        self.lay(image, (x as f32, y as f32), text, INK, 1.0);
+    }
+
+    /// The same with a soft shadow behind the letters, to be read over a picture.
+    pub fn write_over(&self, image: &mut RgbaImage, x: u32, y: u32, text: &str) {
+        const AROUND: u8 = 12;
+        let (x, y) = (x as f32, y as f32);
+
+        for far in [0.05, 0.11, 0.18] {
+            for part in 0..AROUND {
+                let (down, across) = (std::f32::consts::TAU * f32::from(part) / f32::from(AROUND)).sin_cos();
+                let at = (x + across * far * self.size, y + (down * far + 0.03) * self.size);
+                self.lay(image, at, text, [0; 3], 0.09);
+            }
+        }
+
+        self.lay(image, (x, y), text, INK, 1.0);
+    }
+
+    fn lay(&self, image: &mut RgbaImage, (x, y): (f32, f32), text: &str, ink: [u8; 3], strength: f32) {
         let font = self.font.as_scaled(PxScale::from(self.size));
-        let (mut across, base) = (x as f32, y as f32 + self.size);
+        let (mut across, base) = (x, y + self.size);
 
         for letter in text.chars() {
             let id = font.glyph_id(letter);
@@ -65,8 +94,9 @@ impl Pen {
                         && y >= 0.0
                         && let Some(pixel) = image.get_pixel_mut_checked(pixels(x), pixels(y))
                     {
-                        for (under, ink) in pixel.0.iter_mut().zip(INK) {
-                            *under = byte(f32::from(*under) + (f32::from(ink) - f32::from(*under)) * cover.min(1.0));
+                        for (under, ink) in pixel.0.iter_mut().zip(ink) {
+                            let cover = cover.min(1.0) * strength;
+                            *under = byte(f32::from(*under) + (f32::from(ink) - f32::from(*under)) * cover);
                         }
                     }
                 });

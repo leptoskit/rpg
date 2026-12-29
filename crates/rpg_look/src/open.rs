@@ -54,7 +54,8 @@ pub(crate) fn open(mut look: Look, camera: &str, size: Size) -> Result<(), Strin
     let mut app = GameApp::new();
     let world = app.world_mut();
     let (models, files) = stage::load(&look)?;
-    stage::fill(world, &look, &models, start, settings.switches)?;
+    stage::fill(world, &look, &models, settings.switches)?;
+    let _ = world.spawn(stage::eye(start));
     world.insert(flight);
     world.insert(settings);
     stage::report(&look, &files)?;

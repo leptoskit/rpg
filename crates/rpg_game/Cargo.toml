@@ -1,0 +1,28 @@
+[package]
+name = "rpg_game"
+description = "rpg-game: walk about in the village, and touch things"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+license = "Apache-2.0"
+repository = "https://github.com/leptoskit/rpg"
+publish = false
+workspace = "../rpg_look"
+
+[[bin]]
+name = "rpg-game"
+path = "src/main.rs"
+
+[dependencies]
+rpg_core = { path = "../rpg_core" }
+rpg_look = { path = "../rpg_look" }
+
+leptoskit_game.workspace = true
+leptoskit_native.workspace = true
+
+clap.workspace = true
+image.workspace = true
+gilrs = "0.11.2"
+
+[lints]
+workspace = true

@@ -103,18 +103,13 @@ pub(crate) fn load(look: &Look) -> Result<(Vec<Placed>, Files), String> {
 /// The scene as the game would hold it, with one camera.
 pub(crate) fn world(look: &Look, models: &[Placed], camera: &Camera, switches: Switches) -> Result<World, String> {
     let mut world = World::new();
-    fill(&mut world, look, models, camera, switches)?;
+    fill(&mut world, look, models, switches)?;
+    let _ = world.spawn(eye(camera));
     Ok(world)
 }
 
-/// Puts the scene in a world that is there already.
-pub(crate) fn fill(
-    world: &mut World,
-    look: &Look,
-    models: &[Placed],
-    camera: &Camera,
-    switches: Switches,
-) -> Result<(), String> {
+/// Puts the scene in a world that is there already, without a camera.
+pub(crate) fn fill(world: &mut World, look: &Look, models: &[Placed], switches: Switches) -> Result<(), String> {
     world.insert(settings(look, switches)?);
     let _ = world.spawn((sun(look),));
 
@@ -126,7 +121,6 @@ pub(crate) fn fill(
         }
     }
 
-    let _ = world.spawn(eye(camera));
     Ok(())
 }
 

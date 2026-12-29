@@ -9,39 +9,28 @@ repository = "https://github.com/leptoskit/rpg"
 publish = false
 
 # A workspace of its own, so that building, testing and locking the simulation
-# never fetches or compiles the engine.
+# never fetches or compiles the engine. The game is in it too, so that both are
+# always drawn by the same one.
 [workspace]
 resolver = "3"
-
-[[bin]]
-name = "rpg-look"
-path = "src/main.rs"
+members = ["../rpg_game"]
 
 # The engine: `feat/rpg-engine`, at one commit. Move all of its `rev`s together.
 # The README says how to use a checkout of your own instead.
-[dependencies]
-leptoskit_game = { git = "https://github.com/leptoskit/leptoskit", rev = "548a994e1c1eb8b5e583f949f75c0b551e99f135", features = ["window"] }
-leptoskit_native = { git = "https://github.com/leptoskit/leptoskit", rev = "548a994e1c1eb8b5e583f949f75c0b551e99f135" }
+[workspace.dependencies]
+leptoskit_game = { git = "https://github.com/leptoskit/leptoskit", rev = "fd026b9b0aebef1eacb51ab5897b8ac38b93c393", features = ["window"] }
+leptoskit_native = { git = "https://github.com/leptoskit/leptoskit", rev = "fd026b9b0aebef1eacb51ab5897b8ac38b93c393" }
 
-ab_glyph = "0.2.33"
 clap = { version = "4.6.10", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
-epaint_default_fonts = "0.38.1"
-half = "2.7.1"
-humantime = "2.4.0"
-indexmap = { version = "2", features = ["serde"] }
 image = { version = "0.25.10", default-features = false, features = ["exr", "png"] }
-serde = { version = "1.0.230", features = ["derive"] }
-serde_ignored = "0.1"
-serde_json = "1.0.157"
-serde_path_to_error = "0.1.20"
 
 # The same lints as the rest of the repository.
-[lints.rust]
+[workspace.lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"
 unreachable_pub = "warn"
 
-[lints.clippy]
+[workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 cast_possible_truncation = "warn"
 cast_sign_loss = "warn"
@@ -49,3 +38,30 @@ dbg_macro = "warn"
 semicolon_if_nothing_returned = "warn"
 todo = "warn"
 unwrap_used = "warn"
+
+# The tests play whole games, and take minutes without this.
+[profile.dev.package.rpg_core]
+opt-level = 1
+
+[[bin]]
+name = "rpg-look"
+path = "src/main.rs"
+
+[dependencies]
+leptoskit_game.workspace = true
+leptoskit_native.workspace = true
+
+ab_glyph = "0.2.33"
+clap.workspace = true
+epaint_default_fonts = "0.38.1"
+half = "2.7.1"
+humantime = "2.4.0"
+indexmap = { version = "2", features = ["serde"] }
+image.workspace = true
+serde = { version = "1.0.230", features = ["derive"] }
+serde_ignored = "0.1"
+serde_json = "1.0.157"
+serde_path_to_error = "0.1.20"
+
+[lints]
+workspace = true
