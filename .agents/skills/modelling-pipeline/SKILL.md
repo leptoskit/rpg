@@ -41,7 +41,16 @@ blend art/blender/dress.py -- shape.glb out/cannon/cannon.glb
 
 It unwraps the model and bakes worn iron or oiled wood on to it, chosen by each material's metallic value.
 
-**Sculta is under security review.** Run it only through the sandbox wrapper that the owner's machine provides. Its colours are sRGB, but Blender's and glTF's are linear: `0.2` in Blender is `0.485` in Sculta.
+**Run Sculta only through `tools/sandbox/run`**, and only in [the reviewed version](../../../docs/research/tool-safety.md). The runner starts it inside the folder you name and lets it read only that folder, so copy the script there first. This makes `out/cannon/shape.glb`, ready for `dress.py`:
+
+```bash
+mkdir -p out/cannon && cp art/sculta/cannon.sculta out/cannon/
+tools/sandbox/run sculta out/cannon eval --strict --scene --out shape.glb cannon.sculta
+```
+
+Without `--scene` it exports only the last part. If `sculta` is not on your `PATH`, put `TOOL_BIN=<path to sculta>` in front of the second command.
+
+Sculta's colours are sRGB, but Blender's and glTF's are linear: `0.2` in Blender is `0.485` in Sculta.
 
 ## 2. Look
 
