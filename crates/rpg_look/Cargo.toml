@@ -20,8 +20,8 @@ path = "src/main.rs"
 # The engine: `feat/rpg-engine`, at one commit. Move all of its `rev`s together.
 # The README says how to use a checkout of your own instead.
 [dependencies]
-leptoskit_game = { git = "https://github.com/leptoskit/leptoskit", rev = "18da7d197", features = ["window"] }
-leptoskit_native = { git = "https://github.com/leptoskit/leptoskit", rev = "18da7d197" }
+leptoskit_game = { git = "https://github.com/leptoskit/leptoskit", rev = "c951bbca5bd3aecaf9b64d9290fe67d726a50251", features = ["window"] }
+leptoskit_native = { git = "https://github.com/leptoskit/leptoskit", rev = "c951bbca5bd3aecaf9b64d9290fe67d726a50251" }
 
 ab_glyph = "0.2.33"
 clap = { version = "4.6.10", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
