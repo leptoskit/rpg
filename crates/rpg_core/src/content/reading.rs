@@ -146,6 +146,8 @@ struct ObstacleEntry {
     outline: Option<Vec<[f64; 2]>>,
     #[serde(default)]
     water: bool,
+    #[serde(default)]
+    seats: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -386,7 +388,7 @@ pub(super) fn read_place(entry: PlaceFile, report: &mut Report<'_>) -> (Place, V
             }
         };
 
-        obstacles.push(Obstacle { name: obstacle.name, shape, water: obstacle.water });
+        obstacles.push(Obstacle { name: obstacle.name, shape, water: obstacle.water, seats: obstacle.seats });
     }
 
     let paths = entry.paths.into_iter().map(|path| (path.id, path.spots)).collect();

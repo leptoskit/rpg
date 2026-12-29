@@ -45,7 +45,7 @@ beats = [
   { order = "mum", route = ["west_wall"], look = "painted_wall", doing = "painting, white to the elbow", why = "To finish one wall, exactly as she sees it, before the rains take it." },
   { order = "uyai", enters = "under_the_paint", route = ["under_the_paint"], look = "mum", doing = "sitting against the wall with a painted nose", why = "It is the best place to watch from." },
   { order = "dad", enters = "by_the_net", route = ["by_the_net"], look = "gift", doing = "carving something long, with his thumb along the wood", why = "It was promised for yesterday." },
-  { order = "efiong", enters = "efiong_canoe", route = ["path_bend", "shed_turn", "shed_corner", "home_south_east", "home_south_west", "nearly_home", "path_home", "dad_seat", "efiong_canoe"], doing = "singing, off key", why = "Nobody has ever told him." },
+  { order = "efiong", enters = "efiong_canoe", route = ["path_bend", "shed_turn", "shed_corner", "home_south_east", "home_south_west", "nearly_home", "path_home", "by_the_net", "end_of_the_rack", "dad_seat", "efiong_canoe"], doing = "singing, off key", why = "Nobody has ever told him." },
 ]
 
 # ---------------------------------------------------------------- Speaking to Mum
@@ -484,7 +484,7 @@ beats = [
   { line = "Q2-530", who = "hero", says = "To do what?" },
   { line = "Q2-540", who = "dad", says = "To come down." },
   { quest = "q2", step = "log" },
-  { order = "dad", route = ["dad_seat"], look = "hero", doing = "sitting on the log, and patting the place beside him", why = "The boy never sits." },
+  { order = "dad", route = ["end_of_the_rack", "dad_seat"], look = "hero", doing = "sitting on the log, and patting the place beside him", why = "The boy never sits." },
 ]
 
 # He says it as the boy comes over, so that the question is already in the air when he sits.

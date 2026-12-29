@@ -13,11 +13,13 @@ use serde::{Deserialize, Serialize};
 
 use self::reading::{QuestFile, read, read_beats, read_changes, read_conditions, read_place, read_verbs};
 use crate::action::COMPASS;
+use crate::bodies::Body;
 use crate::change::Change;
 use crate::condition::Test;
-use crate::geometry::Shape;
+use crate::geometry::{BODY_RADIUS, Shape};
 use crate::scene::{Beat, Hold, Line, Scene};
 use crate::verb::Verb;
+use crate::{Character, Going, Heading};
 use crate::{HERO, Pace, Ripple, Shown, State, TICKS_PER_SECOND, TimeOfDay, Vec3};
 
 /// Something wrong with a content or scenario file.
@@ -94,6 +96,10 @@ pub struct Content {
     pub(crate) changes: Vec<Change>,
 }
 
+/// The most that a body can be from its middle to its edge, in metres. Two of them still fit beside each other where
+/// people stop to talk.
+const WIDEST: f64 = 0.4;
+
 /// One member of the cast.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -109,6 +115,8 @@ pub struct Person {
     pub trot: Option<f64>,
     /// Metres a second.
     pub run: f64,
+    /// From the middle of their body to its edge, in metres. Nobody walks through anybody.
+    pub body: f64,
     /// What they do when they have no orders.
     pub habit: String,
     /// Why.
@@ -271,6 +279,33 @@ pub struct Obstacle {
     pub shape: Shape,
     /// Whether it is water, for maps.
     pub water: bool,
+    /// The spots and things to sit on that it has. It doesn't stop whoever goes to one of them, or gets up from it.
+    pub seats: Vec<String>,
+}
+
+impl Obstacle {
+    /// Whether it stops somebody at all.
+    pub(crate) fn is_in_the_way_of(&self, person: &Character) -> bool {
+        // Somebody at its edge is off it. Rounding must not put them back on.
+        const ON: f64 = BODY_RADIUS - 1e-6;
+
+        let is_going_there =
+            || matches!(&person.going, Some(Going { heading: Heading::Toward(to), .. }) if self.seats.contains(to));
+
+        self.seats.is_empty() || !(is_going_there() || self.shape.is_between(person.at, person.at, ON))
+    }
+
+    /// A post, as a body that never moves. People go round one, and slide along anything wider.
+    pub(crate) fn post(&self) -> Option<Body> {
+        const WIDEST: f64 = 0.5;
+
+        match self.shape {
+            Shape::Circle { centre: [east, north], radius } if radius <= WIDEST => {
+                Some(Body { at: Vec3::new(east, north, 0.0), radius, is_going: false })
+            }
+            _ => None,
+        }
+    }
 }
 
 /// A quest and its steps.
@@ -390,6 +425,11 @@ impl Content {
             if !(person.walk > 0.0 && trot >= person.walk && person.run >= trot) {
                 let problem =
                     "walk must be more than 0, and trot and run must each be no slower than the last".to_owned();
+                problems.push(Problem { file: "cast.toml".to_owned(), at: Some(id.clone()), problem });
+            }
+
+            if !(person.body > 0.0 && person.body <= WIDEST) {
+                let problem = format!("body must be more than 0, and no more than {WIDEST} m");
                 problems.push(Problem { file: "cast.toml".to_owned(), at: Some(id.clone()), problem });
             }
         }
