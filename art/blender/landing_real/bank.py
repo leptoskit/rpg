@@ -2,7 +2,6 @@
 
 import math
 
-import blades
 import clods
 import layout as plan
 import numpy as np
@@ -10,7 +9,7 @@ import scene
 import silt
 from handover import BANK_RELIEF
 from kit import noise, smoothstep
-from place import materials
+from place import blades, materials
 from place.earth import press, tiles_mesh
 from place.geometry import Batch, unit
 

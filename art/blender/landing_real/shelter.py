@@ -2,14 +2,14 @@
 
 import math
 
-import blades
 import bpy
 import numpy as np
 from kit import srgb
 from layout import FRONT
+from place import blades
 from place.geometry import Batch, link, unit
 from place.materials import BARK, material
-from place.palm import mat_of_leaves, pole, wrap
+from place.palm import folded_end, mat_of_leaves, pole, wrap
 
 
 def roof(out, level):
@@ -116,33 +116,7 @@ def roof(out, level):
             y = rng.uniform(5.43, 5.66)
             x = -1.23 + side * reach * t - 0.49 * (y - 6.16)
             z = 3.53 - 1.57 * t + rng.uniform(-0.043, 0.036)
-            # Stagger the tied ends as well as the loose tips.
-            stagger = 0.083 * math.sin(103 * t + side) + 0.031 * math.sin(741 * t)
-            z += stagger
-            tip = rng.uniform(0.15, 0.395) + 0.61 * stagger
-            width = rng.uniform(0.009, 0.024) * (level + 1)
-            rows = []
-            for q in np.linspace(0, 1, 6):
-                p = np.array([x + side * tip * 0.45 * q, y - 0.153 * q, z - tip * (0.49 * q + 0.71 * q * q)])
-                taper = 1 - 0.94 * q**3
-                roll = q * math.sin(761 * t) * 1.25
-                v = np.array([width * math.cos(roll), width * math.sin(roll), 0.007]) * taper
-                p += [0.022 * math.sin(t * 487) * q**2, 0, 0.039 * math.cos(t * 314) * q**3]
-                rows.append([p - v, p - np.array([0, 0.008, 0.003]) * taper, p + v])
-            tint = srgb(rng.choice(["967248", "ad8859", "765432", "cda36c", "644326"])) * rng.uniform(0.72, 1.24)
-            if level == 0:
-                # Curl the cut ends over the top batten. A few of the
-                # fibres peel a little way clear of the main strip.
-                rows.insert(0, np.array(rows[0]) + [-side * 0.032, 0.083, -0.037])
-                if math.sin(t * 197) > 0:
-                    thread = np.array(rows[2:])[:, :2]
-                    u = np.linspace(0, 1, len(thread))[:, None]
-                    thread[:, 1] = thread[:, 0] * 0.87 + thread[:, 1] * 0.13
-                    thread += (u**2 * [0.028 * math.sin(t * 529), -0.018, -0.074])[:, None]
-                    verge.grid(thread, tint * 0.81, blades.straw_uv(thread, int(t * 93)))
-            verge.grid(
-                rows, tint * np.linspace(0.48, 1.1, len(rows))[:, None, None], blades.straw_uv(rows, int(t * 741))
-            )
+            folded_end(verge, rng, level, t, side, (x, y, z))
     verge.make("palm verge", straw)
     # A last course hangs loose of the final batten. The cut ends turn
     # down, exposing their pale backs to the low sun.

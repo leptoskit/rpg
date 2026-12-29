@@ -154,13 +154,13 @@ def village(out, level):
             p[2] = ground(*p[:2])
             kit.rosette(greens, p, s * rng.uniform(0.48, 1.21), i + 70, min(3, level + (d > 18)))
     rng = np.random.default_rng(984)
-    # The west stand reaches over the upper roof. Its branches are high
-    # enough to leave the clay apron and the front of the Shed in the sun.
+    # The west stand reaches over the ridge. Its lower forks end short
+    # of the near eave, leaving the sun on the straw between branches.
     trunk = np.array([-11.6, -5.85, 0])
-    elbow = trunk + [1.81, 0.73, 11.37]
+    elbow = trunk + [1.81, 2.49, 11.95]
     stems.tube([trunk - 0.23 * UP, trunk + 5.13 * UP, elbow], [0.44, 0.25, 0.168], [0.72, 0.64, 0.52], 9)
     for i in range(5):
-        tip = np.array([-7.7 + i * 1.87, -6.12 + 0.61 * np.cos(i), 11.9 + 0.67 * np.sin(i)])
+        tip = np.array([-9.38 + i * 1.78, -3.37 + 0.61 * np.cos(i), 12.35 + 0.67 * np.sin(i)])
         # The limbs sweep north over the ridge. Keep an opening between
         # the low sprays and the end forks so the sun can reach the game.
         crook = (elbow + tip) / 2 + unit(i * 2.4) * 0.71 + [0, 1.14, 0.48 + 0.62 * np.cos(i)]
@@ -169,9 +169,9 @@ def village(out, level):
             pivot = crook + (tip - crook) * (j / 9)
             end = pivot + unit(2.4 * j) * 0.61 + [0, 0.48, 0.43 * math.cos(i + j * 1.2)]
             stems.tube([pivot, end], [0.043, 0.009], [0.56, 0.55, 0.44], 3, caps=False)
-            for k in range(7):
-                kit.fan(greens, end, k * 2.4 + j, 0.73, np.sin(j + k * 2.4), [0.21, 0.33, 0.19])
-        kit.crown(stems, greens, tip, 2.62, rng, min(3, cover + 1), spread=0.173, forest=True, twigs=level != 1)
+            for k in range(3):
+                kit.fan(greens, end, k * 2.4 + j, 0.32, np.sin(j + k * 2.4), [0.21, 0.33, 0.19])
+        kit.crown(stems, greens, tip, 2.62, rng, min(3, cover + 1), spread=0.111, forest=True, twigs=level != 1)
     # Branches from the near edge droop across the path. Each spray has
     # a twig and individual blades, so the edge also holds up from below.
     for d, c, hand in [(12.6, -94, 1), (16.7, 1780, -1)]:
@@ -239,7 +239,7 @@ def village(out, level):
             4.3,
             rng,
             min(3, cover + 2),
-            spread=0.19 if v[1] < -0.68 else 0.54,
+            spread=0.19 if v[1] < -0.68 or i == 7 else 0.54,
             forest=True,
             twigs=level != 1,
         )

@@ -5,6 +5,7 @@ import math
 import numpy as np
 from kit import srgb
 
+from . import blades
 from .geometry import Batch, unit
 
 UP = np.array([0.0, 0.0, 1.0])
@@ -95,31 +96,52 @@ def split_tip(batch, points, colour, uv, seed):
         batch.grid(strip, colour[root:, half], uv[root:, half])
 
 
-def mat_of_leaves(rng, level, variant, *, long_strips=False):
+def folded_end(verge, rng, level, t, side, base, *, samples=6):
+    """Fold one split end over a batten running along local X."""
+    x, y, z = base
+    # Stagger the tied ends as well as the loose tips.
+    stagger = 0.083 * math.sin(103 * t + side) + 0.031 * math.sin(741 * t)
+    z += stagger
+    tip = rng.uniform(0.15, 0.395) + 0.61 * stagger
+    width = rng.uniform(0.009, 0.024) * (level + 1)
+    rows = []
+    for q in np.linspace(0, 1, samples):
+        p = np.array([x + side * tip * 0.45 * q, y - 0.153 * q, z - tip * (0.49 * q + 0.71 * q * q)])
+        taper = 1 - 0.94 * q**3
+        roll = q * math.sin(761 * t) * 1.25
+        v = np.array([width * math.cos(roll), width * math.sin(roll), 0.007]) * taper
+        p += [0.022 * math.sin(t * 487) * q**2, 0, 0.039 * math.cos(t * 314) * q**3]
+        rows.append([p - v, p - np.array([0, 0.008, 0.003]) * taper, p + v])
+    tint = srgb(rng.choice(["967248", "ad8859", "765432", "cda36c", "644326"])) * rng.uniform(0.72, 1.24)
+    if level == 0:
+        # Curl the cut ends over the top batten. A few of the
+        # fibres peel a little way clear of the main strip.
+        rows.insert(0, np.array(rows[0]) + [-side * 0.032, 0.083, -0.037])
+        if math.sin(t * 197) > 0:
+            thread = np.array(rows[2:])[:, :2]
+            u = np.linspace(0, 1, len(thread))[:, None]
+            thread[:, 1] = thread[:, 0] * 0.87 + thread[:, 1] * 0.13
+            thread += (u**2 * [0.028 * math.sin(t * 529), -0.018, -0.074])[:, None]
+            verge.grid(thread, tint * 0.81, blades.straw_uv(thread, int(t * 93)))
+    verge.grid(rows, tint * np.linspace(0.48, 1.1, len(rows))[:, None, None], blades.straw_uv(rows, int(t * 741)))
+
+
+def mat_of_leaves(rng, level, variant, *, count=None, overlap=30, tints=None):
     leaves = Batch()
-    count = ([12, 5, 5, 3] if long_strips else [18, 11, 5, 2])[level]
+    if count is None:
+        count = [18, 11, 5, 2][level]
     for i in range(count):
         x = 0.32 * ((i + rng.uniform(-0.34, 0.34)) / count - 0.5)
-        if long_strips:
-            width = rng.uniform(0.013, 0.018) * 12 / count
-            length = rng.uniform(0.717, 0.844)
-        else:
-            width = rng.uniform(0.016, 0.025) * 30 / count
-            length = rng.uniform(0.35, 0.49)
+        width = rng.uniform(0.016, 0.025) * overlap / count
+        length = rng.uniform(0.35, 0.49)
         split = rng.uniform(-0.014, 0.014)
         fall = rng.uniform(0.016, 0.058)
         roll = rng.uniform(-0.23, 0.23)
-        if long_strips:
-            roll *= 3.5
-            split *= 3.2
-            fall *= 0.79
         t = np.linspace(0, 1, [5, 4, 3, 2][level])
-        colours = (
-            ["a27345", "744b28", "623d26", "88562f", "7b5231", "c2a071"]
-            if long_strips
-            else ["a57d4e", "bc8749", "80572f", "d6a865", "bc9465", "744e30"]
-        )
+        colours = ["a57d4e", "bc8749", "80572f", "d6a865", "bc9465", "744e30"]
         tint = srgb(rng.choice(colours)) * rng.uniform(0.74, 1.1)
+        if tints is not None:
+            tint *= tints[i]
         v = np.array([-1, 0, 1] if level < 2 else [-1, 1])
         tt, vv = np.meshgrid(t, v, indexing="ij")
         half = width * (1 - rng.uniform(0.05, 0.83) * tt**6)
@@ -130,20 +152,17 @@ def mat_of_leaves(rng, level, variant, *, long_strips=False):
                 0.002 * np.sin(7 * tt + i)
                 - fall * tt**4
                 + roll * vv * half
-                + (1 - abs(vv)) * (0.009 if long_strips else 0.0032)
+                + (1 - abs(vv)) * 0.0032
                 + rng.uniform(-0.008, 0.008),
             ],
             -1,
         )
-        if long_strips:
-            # The tied butt lies flat. The open end stands proud of the mat below.
-            p[:, :, 2] += 0.17 * tt**1.4
-        uv = np.stack([vv * width * 1.5 + rng.random(), tt * length * 0.81 + rng.random()], -1)
-        if not long_strips:
-            # Keep each leaflet on one run of the Landing's parallel fibres.
-            uv[..., 0] = ((variant + i) % 16 + 0.5 + 0.456 * vv) / 32
-            uv[..., 1] = 0.012 + 0.976 * tt
-            p[:, :, 2] += half * vv * tt**2 * math.sin(2.81 * i + variant) * 0.94
+        # Retain the Landing seed sequence after switching to fixed UVs.
+        rng.random(2)
+        uv = np.empty((*tt.shape, 2))
+        uv[..., 0] = ((variant + i) % 16 + 0.5 + 0.456 * vv) / 32
+        uv[..., 1] = 0.012 + 0.976 * tt
+        p[:, :, 2] += half * vv * tt**2 * math.sin(2.81 * i + variant) * 0.94
         colour = tint * (0.76 + 0.24 * tt[..., None]) * (1 + 0.12 * vv[..., None])
         if level < 2 and (i + variant) % 4:
             split_tip(leaves, p, colour, uv, 8820 + variant * 32 + i)

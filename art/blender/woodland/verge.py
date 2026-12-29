@@ -54,7 +54,7 @@ def build(out, level, grove, ground):
                 greens[k % 3],
                 [5, 3, 3, 2][level],
             )
-    for i, (x, y, h) in enumerate([(-15.7, 10.5, 7.8), (-8.24, 13.8, 9.1), (-5.67, 11.4, 10.05), (-20, 17.4, 8.7)]):
+    for i, (x, y, h) in enumerate([(-15.7, 10.5, 7.8), (-8.24, 13.8, 9.1), (-11.93, 11.4, 10.05), (-20, 17.4, 8.7)]):
         foot = np.array([x, y, -0.11])
         axis = unit(i * 2.4)
         t = np.linspace(0, 1, 11)
@@ -77,6 +77,8 @@ def build(out, level, grove, ground):
             )
             wood.tube(strand, 0.015, [0.36, 0.4, 0.17], 3, caps=False)
         for j in range(6):
+            if i == 1 and j in (3, 5):
+                continue
             a = 2.4 * j + i
             start = path[5 + j]
             arc = (
@@ -116,7 +118,7 @@ def build(out, level, grove, ground):
     overhead(level, sprays, wood, ground)
     # Upper boughs of the trees by the track. Each side shoot carries
     # several small sprays, with open sky between adjoining limbs.
-    for i, (x, y) in enumerate([(-6.3, 10.2), (-2.3, 8.8), (1.23, 11.91), (4.8, 9.7), (7.2, 12)]):
+    for i, (x, y) in enumerate([(-10.16, 10.2), (-2.3, 8.8), (1.23, 11.91), (4.8, 9.7), (7.2, 12)]):
         base = np.array([x, y, -0.11])
         fork = base + UP * 6.1 + unit(i * 2.4) * 0.81
         head = fork + UP * 5.87 + unit(i * 2.4 + 1.3) * 1.72
@@ -167,6 +169,8 @@ def thickets(level, leaves, wood, sprays):
         (0.97, 13.7, 3.3),
         (4.2, 12.5, 3.7),
         (6.5, 14, 3.18),
+        (-9.19, -7.8, 4.42),
+        (-8.48, 2.21, 6.24),
     ]
     for i, (x, y, h) in enumerate(sites):
         origin = np.array([x, y, -0.11])

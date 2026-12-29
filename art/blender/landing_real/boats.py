@@ -2,12 +2,12 @@
 
 from math import radians
 
-import blades
 import bpy
 import layout as L
 import numpy as np
 from kit import noise, smoothstep
 from mathutils import Euler
+from place import blades
 from place.geometry import Batch, link
 from place.geometry import colour as vertex_colour
 from place.materials import BARK, HULL, material

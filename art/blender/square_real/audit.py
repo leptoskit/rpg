@@ -40,6 +40,20 @@ def check_nodes(document, nodes, meshes):
     straw = document["materials"][lining["material"]]
     if not straw.get("doubleSided") or straw.get("alphaMode", "OPAQUE") != "OPAQUE":
         raise ValueError("Roof lining must block the sky from either side")
+    for node in document["nodes"]:
+        if "mesh" not in node:
+            continue
+        bundle = meshes[node["mesh"]]
+        if not bundle["name"].startswith("split_palm_"):
+            continue
+        if bundle["primitives"][0]["material"] != lining["material"]:
+            raise ValueError("Palm bundles and lining must use the same dry fibres")
+        # In glTF local X runs across the bundle and -Z runs from heel to tip.
+        # Their vertical components give the angle from the steepest descent.
+        x, y, z, w = node["rotation"]
+        angle = math.atan2(x * y + w * z, y * z - w * x)
+        if abs(angle) > math.radians(15):
+            raise ValueError(f"{node['name']} is {math.degrees(angle):.1f} degrees off the fall line")
     lo, hi = bounds("seed_board")
     size = [b - a for a, b in zip(lo, hi, strict=True)]
     if any(abs(a - b) > 0.007 for a, b in zip(size, [0.69, 0.07, 0.19], strict=True)):
@@ -99,6 +113,7 @@ def check_nodes(document, nodes, meshes):
     if surface.DIFFUSE_TRANSMISSION not in document["extensionsUsed"]:
         raise ValueError("Missing diffuse transmission on foliage")
     for name in (
+        "palm_underlay",
         "ceiba_crown",
         "path_palm_leaves",
         "west_palm_leaves",
@@ -113,7 +128,9 @@ def check_nodes(document, nodes, meshes):
         prim = meshes[node["mesh"]]["primitives"][0]
         mat = document["materials"][prim["material"]]
         pbr = mat["pbrMetallicRoughness"]
-        leaf_name = {"woodland": "tree profiles", "verge_plants": "broad leaves"}.get(name, "backlit leaves")
+        leaf_name = {"palm_underlay": "dried palm", "woodland": "tree profiles", "verge_plants": "broad leaves"}.get(
+            name, "backlit leaves"
+        )
         if mat["name"] != leaf_name + " PBR" or not mat.get("doubleSided"):
             raise ValueError(f"Wrong leaf material on {name}")
         transmission = mat["extensions"][surface.DIFFUSE_TRANSMISSION]
@@ -121,6 +138,10 @@ def check_nodes(document, nodes, meshes):
             transmission["diffuseTransmissionFactor"], surface.TRANSLUCENCY[leaf_name], abs_tol=1e-6
         ):
             raise ValueError(f"Wrong transmitted light on {name}")
+        if name == "palm_underlay":
+            if image_name(pbr["baseColorTexture"]) != "split_fibre":
+                raise ValueError("The roof lost its dry palm fibres")
+            continue
         if name == "woodland":
             for slot, role in [
                 (pbr["baseColorTexture"], "colour"),

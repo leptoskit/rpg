@@ -5,10 +5,11 @@ from pathlib import Path
 import bpy
 import numpy as np
 import OpenImageIO as oiio
-from place import materials
+
+from . import materials
 
 
-def pigment(path):
+def pigment(path, *, straw_only=False):
     rng = np.random.default_rng(685)
     # The left half carries 16 parallel runs of raffia. Split fibres
     # wander across the width but follow the blade all the way to its tip.
@@ -24,6 +25,12 @@ def pigment(path):
     # Mildew collects at the tips and in the longitudinal crease.
     straw -= 0.17 * (np.abs(grain % 64 - 32) < 1.7) + 0.25 * y**8
     dry = straw[..., None] * [1.06, 0.979, 0.88]
+
+    if straw_only:
+        # The Square needs just the split palm. Keep the full fibre width
+        # and average along the grain for the shorter pieces on the Shed.
+        write(path, dry.reshape(512, 4, 1024, 3).mean(axis=1))
+        return
 
     # Four blades across. Remap the width of each cross section onto a
     # curved midrib, with branching veins staggered on either side.
@@ -41,16 +48,19 @@ def pigment(path):
         r = rng.uniform(0.9, 7.4)
         d = np.hypot(*np.ogrid[-10:11, -10:11]) / r
         live[i - 10 : i + 11, j - 10 : j + 11] *= 1 - np.exp(-(d[..., None] ** 4)) * [0.22, 0.59, 0.4]
-    pixels = np.concatenate((dry, live), axis=1)
+    write(path, np.concatenate((dry, live), axis=1))
+
+
+def write(path, pixels):
     image = oiio.ImageBuf(np.ascontiguousarray(pixels.clip(0, 1), np.float32))
     if not image.write(str(path), oiio.UINT8):
         raise RuntimeError(image.geterror())
 
 
-def material(out, name, rough):
-    path = out / "leaf_grain.png"
+def material(out, name, rough, *, straw_only=False):
+    path = out / ("split_fibre.png" if straw_only else "leaf_grain.png")
     if not path.exists() or path.stat().st_mtime < Path(__file__).stat().st_mtime:
-        pigment(path)
+        pigment(path, straw_only=straw_only)
     mat = materials.material(name, rough=rough)
     tree = mat.node_tree
     tex = tree.nodes.new("ShaderNodeTexImage")

@@ -5,6 +5,7 @@ import math
 import numpy as np
 import shed
 from kit import noise, smoothstep
+from place import blades
 from place.geometry import Batch, unit
 
 TREE = np.array([0.0, -24.0, 0.0])
@@ -59,9 +60,9 @@ def roof_base(b, level):
     for side in [-1, 1]:
         for hip in (False, True):
             rows = []
-            for t in np.linspace(0, 1, [32, 19, 11, 7][level]):
+            for t in np.linspace(0, 1, [23, 19, 11, 7][level]):
                 if not hip:
-                    row = [roof(u, t, side) for u in np.linspace(0, 1, [98, 57, 32, 17][level])]
+                    row = [roof(u, t, side) for u in np.linspace(0, 1, [69, 57, 32, 17][level])]
                 else:
                     edge = roof(1, t, side)
                     row = [edge + [0.046 * t * (1 - q * q), edge[1] * (q - 1), 0] for q in np.linspace(1, 0, 9)]
@@ -69,11 +70,10 @@ def roof_base(b, level):
             points = np.array(rows)
             if side < 0:
                 points = points[:, ::-1]
-            b.grid(
-                points,
-                [0.12, 0.066, 0.034],
-                np.stack((points[..., 0] * 0.8 + points[..., 1] * 0.2, points[..., 2]), -1),
-            )
+            # Bleached inner faces run from the ridge to the wall plate.
+            uv = blades.straw_uv(points, 0, 16)
+            uv *= [2 if hip else 15, 3]
+            b.grid(points, [0.55, 0.295, 0.12], uv)
 
 
 def buttresses(b, level):
