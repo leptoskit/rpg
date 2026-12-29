@@ -1,5 +1,6 @@
 """ICT displacement fields shared by the portrait and the runtime mesh."""
 
+import bases
 import face
 import numpy as np
 from mathutils import Matrix
@@ -8,6 +9,13 @@ from sculpt import smooth
 
 
 def paired(**amounts):
+    for name in amounts:
+        for side in "LR":
+            key = f"{name}_{side}"
+            if not (bases.ICT / f"{key}.obj").is_file():
+                raise ValueError(
+                    f"Unknown paired ICT shape {key}. Check the name or supply {name} as a single weight."
+                )
     return {
         f"{name}_{side}": weight
         for name, value in amounts.items()
@@ -43,7 +51,8 @@ POSES = {
     },
     "surprise": {
         "jawOpen": 0.5,
-        **paired(eyeWide=0.95, browInnerUp=0.9, browOuterUp=0.85, mouthFunnel=0.27),
+        "mouthFunnel": 0.27,
+        **paired(eyeWide=0.95, browInnerUp=0.9, browOuterUp=0.85),
     },
     "anger": {
         **paired(
@@ -55,13 +64,13 @@ POSES = {
         )
     },
     "grief": {
+        "mouthShrugLower": 0.46,
         **paired(
             browInnerUp=(0.94, 0.86),
             browDown=0.31,
             eyeBlink=0.44,
             mouthFrown=0.9,
-            mouthShrugLower=0.46,
-        )
+        ),
     },
 }
 
