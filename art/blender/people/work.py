@@ -38,6 +38,18 @@ def reach(body, joints):
         joints[key] = np.array([x, z, -y])
 
 
+def fit_rig(joints, bind, coefficients):
+    """Move only the pivots. Keep the sculpt, UVs and nail beds in bind space."""
+    import bases
+
+    fitted = bases.body(coefficients, joints="fitted")[2]
+    # The fitted ICT globes and jaw already have their own pivots. Apply
+    # each arm joint's authored translation on top of its new MHR pivot.
+    for name, pivot in fitted.items():
+        if name not in {"l_eye", "r_eye", "c_jaw"}:
+            joints[name] = pivot + (joints[name] - bind[name])
+
+
 def sculpt(body, joints, landmarks):
     me = body.data
     p = np.array([v.co for v in me.vertices])
@@ -146,9 +158,11 @@ def prepare(sc, o, H, L, joints, out, size):
     import skin_from_target
     import strands
 
+    bind = joints.copy()
     reach(o, joints)
     sculpt(o, joints, L)
     nails = hands.build(sc, o, joints)
+    fit_rig(joints, bind, dad.BODY)
     skin.masks(o.data, L, L[8, 2] - 0.060, dad)
     dust = o.data.attributes["dust"]
     for v, a in zip(o.data.vertices, dust.data):

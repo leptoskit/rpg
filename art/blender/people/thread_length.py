@@ -28,6 +28,16 @@ def strain(points, flat):
         yield np.linalg.norm(np.diff(points, axis=axis), axis=2) / pitch - 1
 
 
+def warp_deviation(points):
+    """Maximum perpendicular distance in metres from each warp's end-to-end line."""
+    line = points[-1] - points[0]
+    length = np.linalg.norm(line, axis=-1)
+    if np.any(length < 1e-6):
+        raise ValueError("Collapsed warp")
+    area = np.linalg.norm(np.cross(points - points[0], line), axis=-1)
+    return float(np.max(area / length))
+
+
 def constrain(points, flat):
     """Resolve the residual stretch after contact, keeping all UVs fixed.
 

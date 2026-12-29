@@ -149,7 +149,13 @@ def create(sc, out, joints, profile, *, retarget=True):
         for key in curves['pose.bones["pelvis"].location', k].keyframe_points:
             key.co.y *= at["pelvis"].z / hip_height
     action["strides"] = transfer_contacts(
-        curves, old, old_ankles, bones, at["pelvis"].z / hip_height, profile.SOLE
+        curves,
+        old,
+        old_ankles,
+        bones,
+        at["pelvis"].z / hip_height,
+        profile.SOLE,
+        step_scale=getattr(profile, "STEP_SCALE", 1.0),
     )
     for channel in list(bag.fcurves):
         if "_twist_" in channel.data_path or any(
@@ -188,7 +194,37 @@ def lock_feet(frames, bones, sole):
             ankle += offset * (t * t * (3 - 2 * t))
 
 
-def transfer_contacts(curves, old, ankles, bones, scale, sole):
+def short_step(frames, motion, pelvis, bones, factor):
+    """Shorten travel and swing together while keeping the toe pad on the ground."""
+    origin = pelvis @ Vector([k[0].co.y for k in motion])
+    for i, (world, targets) in enumerate(frames):
+        centre = pelvis @ Vector([k[i].co.y for k in motion])
+        shift = (centre - origin) * (factor - 1)
+        shift.z = 0
+        for k, value in zip(motion, pelvis.to_3x3().inverted() @ shift):
+            k[i].co.y += value
+        for side in "lr":
+            chain, hip, ankle, _ = targets[side]
+            # Preserve the spacing of the hips. Reduce the heel angle
+            # around the lower contact point, keeping the foot heading.
+            foot = chain[2]
+            basis = bones[foot].matrix_local
+            rot = world[foot] @ basis.to_quaternion().inverted()
+            toe = rot @ Vector((0, -1, 0))
+            heading = Matrix.Rotation(np.arctan2(toe.x, -toe.y), 3, "Z").to_quaternion()
+            tilted = heading.slerp(rot, factor)
+            pads = [Vector((0, y, -basis.translation.z)) for y in (-0.12, 0.06)]
+            pad = min(pads, key=lambda p: (rot @ p).z)
+            old = ankle + rot @ pad
+            span = old - hip
+            span.z = 0
+            ankle += shift + (factor - 1) * span + (rot @ pad - tilted @ pad)
+            ankle.z -= (1 - factor) * max(0, old.z)
+            hip += shift
+            world[foot] = tilted @ basis.to_quaternion()
+
+
+def transfer_contacts(curves, old, ankles, bones, scale, sole, *, step_scale=1.0):
     """Match the cleaned ankle paths with Dad's leg lengths and the captured knee poles."""
 
     def keys(name, prop, n):
@@ -229,6 +265,8 @@ def transfer_contacts(curves, old, ankles, bones, scale, sole):
             lengths = [bind[k].translation.length for k in chain[1:]]
             targets[side] = chain, hip, ankle, lengths
         frames.append((world, targets))
+    if step_scale != 1.0:
+        short_step(frames, motion, pelvis, bones, step_scale)
     if sole is not None:
         lock_feet(frames, bones, sole)
     for frame, (world, targets) in enumerate(frames):
@@ -414,9 +452,11 @@ def sit(rig, cut=(0, 0, 0)):
     b = bones["pelvis"]
     m = b.matrix.copy()
     m = Matrix.Rotation(0.112, 4, "Z") @ m
-    m.translation = Vector((0, 0, 0.465))
+    # Leave 13 mm between the clothed seat and the stump during
+    # descent. Lean into the work to keep the left elbow off its limit.
+    m.translation = Vector((0, 0, 0.527))
     b.matrix = m
-    rotate("spine_02", 0.245)
+    rotate("spine_02", 0.36)
     rotate("spine_03", 0.136)
     bones["spine_03"].rotation_quaternion @= Quaternion((0, 0, 1), 0.145)
     bones["spine_03"].rotation_quaternion @= Quaternion((0, 1, 0), -0.09)
@@ -429,7 +469,7 @@ def sit(rig, cut=(0, 0, 0)):
         aim(
             "thigh_" + s,
             "calf_" + s,
-            (sign * 0.194, -0.402, 0.48 if s == "l" else 0.492),
+            (sign * 0.194, -0.402, 0.485 if s == "l" else 0.487),
         )
         aim(
             "calf_" + s,

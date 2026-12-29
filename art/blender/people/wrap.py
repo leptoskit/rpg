@@ -256,7 +256,9 @@ def standing(sc, collision, material, out):
     v, u = np.mgrid[0 : 1 : complex(h), 0 : 1 : complex(w)]
     start = place(u, v)
     tied, pin = tie(u, v, start.copy())
-    stamp = hashlib.sha256(Path(cloth.__file__).read_bytes())
+    # Weighting the finished cloth cannot change the unbound simulation.
+    solver = Path(cloth.__file__).read_bytes().split(b"\n\ndef bridge(")[0]
+    stamp = hashlib.sha256(solver)
     for values in (
         start,
         tied,
@@ -886,23 +888,23 @@ def gather_lap(rest, u, v):
     piece = 0.28
     guide = rest.copy()
     for i, d in enumerate(v[:, 0] * LENGTH - 0.06):
-        hip = smooth(0.0, 0.235, d)
+        hip = smooth(0.0, 0.108, d)
         shin = smooth(0.23, 0.74, d)
         # A single convex section across both hips bridges the hollow.
-        x = (0.149 + 0.036 * hip + 0.072 * shin) * s
+        x = (0.149 + 0.063 * hip + 0.060 * shin) * s
         y = (
             -0.022
             + 0.038 * hip
             + 0.024 * shin
-            - (0.107 + 0.041 * hip + 0.019 * shin) * c
+            - (0.107 + 0.051 * hip + 0.022 * shin) * c
         )
         dist = np.r_[0, np.cumsum(np.hypot(np.diff(x), np.diff(y)))]
-        open_fold = smooth(0.012, 0.370, d)
+        open_fold = smooth(0.012, 0.255, d)
         take = 0.188 * (1 - open_fold)
         # Keep the outer selvedge inside the last pleat. Ease the
         # gathered length into the front crossing, then release it.
         arc = np.interp(0.95 - 0.17 * open_fold, angle, dist)
-        arc += shin * (np.interp(-np.pi + 0.052, angle, dist) + 0.5 * WIDTH - arc)
+        arc += hip * (np.interp(-np.pi + 0.052, angle, dist) + 0.5 * WIDTH - arc - take)
         arc = arc - along + take * np.minimum(along / piece, 1)
         a = np.interp(arc, dist, angle)
         layer = smooth(0.49, 0.79, u[i])
@@ -928,6 +930,23 @@ def gather_lap(rest, u, v):
         guide[i, :, 1] = np.interp(arc, dist, y) - r * np.cos(a)
         guide[i, :, 2] = z
     return guide
+
+
+def straight_warp(points, flat):
+    """Alternate the falling warp and the cross-thread length constraints."""
+    import thread_length
+
+    # Leave the first ten centimetres free to gather under the knot.
+    start = np.searchsorted(flat[:, 0, 1], flat[0, 0, 1] + 0.10)
+    hanging = points[start:]
+    t = np.linspace(0, 1, len(hanging))[:, None, None]
+    for _ in range(64):
+        hanging[:] = (1 - t) * hanging[0] + t * hanging[-1]
+        thread_length.constrain(points, flat)
+        deviation = thread_length.warp_deviation(hanging)
+        if deviation <= 0.005:
+            return
+    raise ValueError(f"Resting warp still bends by {deviation * 1000:.1f} mm")
 
 
 def shape_hem(rest, lift, sign):
@@ -965,7 +984,11 @@ def shape_hem(rest, lift, sign):
                 * smooth(0.245, 0.123, abs(x0))
                 * smooth(0.025, -0.09, y0)
             )
-            y0 += 0.010 * smooth(0.08, 0.18, y0)
+            # Allow the back panel to follow the trailing calf. Keep
+            # the front opening and the pocket on either side intact.
+            pull = np.clip((0.86 - centre[i]) / 0.57, 0, 1)
+            y0 -= 0.042 * np.sin(np.pi * pull) * smooth(0.022, 0.168, y0)
+            y0 += (0.010 + 0.038 * smooth(0.18, 0.07, abs(x0))) * smooth(0.08, 0.18, y0)
         guide[i, :, 2] += shin[i] * (lift * 0.022 + sign * 0.018 * np.sin(2 * a))
     return rest + hem[:, None, None] * (guide - rest)
 
@@ -1002,7 +1025,8 @@ def game_cut(lower, pattern, sitting, level, out):
         binding = shape_hem(rest, -0.08, 0)
         thread_length.constrain(binding, flat)
         cuts = [("Rest", gather_lap(rest, u, v)), *walking_cuts(rest)]
-        for _, points in cuts:
+        straight_warp(cuts[0][1], flat)
+        for _, points in cuts[1:]:
             thread_length.constrain(points, flat)
         rest = cuts[0][1]
     label = "seat" if sitting else "walk"
@@ -1036,7 +1060,10 @@ def game_cut(lower, pattern, sitting, level, out):
             int
         )
         base = np.array([v.co for v in me.vertices])
-        binding = base + (binding - rest)[row, col]
+        # One weight split for each warp from knot to fringe. Keep
+        # the bind height for release at the waist and the knee.
+        height_at_root = base[:, 2] + (binding - rest)[row, col, 2]
+        binding = np.column_stack((binding[-1, col, :2], height_at_root))
         lower.shape_key_add(name="Basis")
         for name, points in cuts[1:]:
             block = lower.shape_key_add(name=name, from_mix=False)
@@ -1111,9 +1138,11 @@ def outfit(
         sash.vertex_groups.clear()
         rig.attach(sash, arm, (shoulder(v) for v in sash.data.vertices))
 
+        import cloth as cotton_solver
+
         def hem(co):
             x, y, z = co
-            a = smooth(1.01, 0.66, z) * 0.975
+            a = smooth(1.01, 0.85, z) * 0.975
             # The free ends cross the midline on a turn. Share the load
             # over the whole front, but keep the rear near the flexing knee.
             reach = 0.155 + 0.19 * smooth(0.03, -0.09, y)
@@ -1123,13 +1152,7 @@ def outfit(
                 0.81 * smooth(0.61, 0.30, z) * (1 - turn)
                 + 0.96 * smooth(0.615, 0.43, z) * turn
             )
-            return {
-                "pelvis": 1 - a,
-                "thigh_l": a * b * (1 - calf),
-                "thigh_r": a * (1 - b) * (1 - calf),
-                "calf_l": a * b * calf,
-                "calf_r": a * (1 - b) * calf,
-            }
+            return cotton_solver.bridge(co, a, b, calf)
 
         rig.attach(lower, arm, (hem(co) for co in binding))
         hem_motion = swing(walk["strides"])

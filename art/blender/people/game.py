@@ -1077,7 +1077,7 @@ def build(
             import travelling
 
             travelling.add(
-                pending, arm, walk, body, profile.NAME, finish_clips=finish_clips
+                pending, arm, walk, body, profile, finish_clips=finish_clips
             )
         inspect(pending, expected_clips=clips, profile=profile)
         pending.replace(path)
