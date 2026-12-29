@@ -116,7 +116,8 @@ impl State {
     }
 
     /// Everything the button could do now. A thing with several verbs has
-    /// several, in the order the content lists them.
+    /// several, in the order the content lists them. What can be done with the
+    /// thing in his hands comes last.
     #[must_use]
     pub fn prompts(&self, content: &Content) -> Vec<Prompt> {
         if let Some(choice) = self.choice(content) {
@@ -129,18 +130,16 @@ impl State {
         };
         let on_offer: Vec<&Verb> = content.verbs.iter().filter(on_offer).collect();
         // Whatever he can do nothing with is never in the way.
-        let Some(target) = self.facing(content, HERO, |id| on_offer.iter().any(|verb| verb.on == id)) else {
-            return Vec::new();
-        };
+        let faced = self.facing(content, HERO, |id| on_offer.iter().any(|verb| verb.on == id));
+        let with = |target| on_offer.iter().filter(move |verb| Some(verb.on.as_str()) == target);
 
-        on_offer
-            .into_iter()
-            .filter(|verb| verb.on == target)
+        with(faced)
+            .chain(with(self.in_hand(HERO)))
             .map(|verb| Prompt {
                 id: verb.id.clone(),
                 verb: verb.verb.clone(),
                 text: verb.prompt.clone(),
-                target: target.to_owned(),
+                target: verb.on.clone(),
                 hold_ticks: verb.ticks,
             })
             .collect()
@@ -154,7 +153,11 @@ impl State {
 
     /// Whether this is a moment for it.
     pub(crate) fn is_wanted(&self, content: &Content, verb: &Verb) -> bool {
-        let has_what_it_takes = verb.verb != "throw" || self.in_hand(HERO).is_some();
+        let has_what_it_takes = match verb.verb.as_str() {
+            "throw" => self.in_hand(HERO).is_some(),
+            "carry" => self.in_hand(HERO) != Some(verb.on.as_str()),
+            _ => true,
+        };
 
         has_what_it_takes && verb.when.iter().all(|condition| condition.holds(self, content))
     }

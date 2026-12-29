@@ -10,21 +10,24 @@ use std::rc::Rc;
 
 use gilrs::Gilrs;
 use leptoskit_game::glam::Vec3;
+use leptoskit_game::leptoskit_3d::AntiAliasing;
 use leptoskit_game::{
-    Camera3d, CharacterPlugin, CloseWindow, Entity, GameApp, GameWindow, Gaze, Interpolation, Render3dSettings,
-    RenderStats, Stage, Time, Transform3d, World,
+    Camera3d, CharacterPlugin, CloseWindow, Entity, GameApp, GameWindow, Gaze, Interpolation, Pointer,
+    Render3dSettings, RenderStats, Stage, Time, Transform3d, World,
 };
 use rpg_core::{HERO, TICKS_PER_SECOND};
 use rpg_look::{Place, Size};
 
+use crate::boy::Boy;
 use crate::camera::{Camera, Subject, turn_between, yaw_of};
 use crate::gaze::{Attention, Sees};
-use crate::ground::Ground;
+use crate::ground::{Ground, top};
 use crate::hands::{Does, Hands};
 use crate::map::Map;
 use crate::people::{DAD, People, put, stand};
 use crate::rules::{Rules, Who};
-use crate::time::Timing;
+use crate::things::{MOVES, Things};
+use crate::time::{Part, Timing};
 use crate::words;
 
 /// The model in the content that this draws, and the camera its lens is from.
@@ -41,9 +44,8 @@ const TOO_CLOSE: f32 = 0.6;
 /// How far apart two people can be and still be in one picture as they talk, in metres.
 const FAR_TO_TALK: f32 = 4.5;
 
-/// How far it is possible to see, in metres, until there is water in the creek. The ground ends 15 to 20 m away, and
-/// without this it ends in nothing. The bench has it as clear as the target.
-const VISIBILITY: f32 = 220.0;
+/// How much quicker or slower the mouse turns the camera with each press.
+const QUICKER: f32 = 1.2;
 
 /// How far a thing can be from its node and still be where the model has it, in metres.
 const AT_HOME: f32 = 0.7;
@@ -52,7 +54,8 @@ pub(crate) struct Game {
     pub(crate) rules: Rules,
     map: Map,
     ground: Ground,
-    people: People,
+    pub(crate) people: People,
+    things: Things,
     attention: Attention,
     pub(crate) camera: Camera,
     eye: Entity,
@@ -72,16 +75,30 @@ pub(crate) struct Game {
 }
 
 impl Game {
-    fn new(app: &mut GameApp, rules: Rules, map: Map, ground: Ground, people: People, lens: Camera3d) -> Self {
+    fn new(
+        app: &mut GameApp,
+        rules: Rules,
+        (map, ground): (Map, Ground),
+        (people, things): (People, Things),
+        lens: Camera3d,
+    ) -> Self {
         let hero = &rules.scenario.state.cast[HERO];
         let feet = stand(&map, &ground, hero.at, f32::NAN, TICK);
-        let camera = Camera::new(Subject { at: feet, facing: map.direction(hero.facing), leads: true, partner: None });
+        let camera = Camera::new(Subject {
+            at: feet,
+            facing: map.direction(hero.facing),
+            leads: true,
+            partner: None,
+            near: None,
+            low: None,
+        });
         let eye = app.world_mut().spawn((Transform3d::from_translation(camera.eye), lens));
         Self {
             rules,
             map,
             ground,
             people,
+            things,
             attention: Attention::default(),
             camera,
             eye,
@@ -99,22 +116,31 @@ impl Game {
 
     /// One tick of the rules, and of everything that follows them.
     fn tick(&mut self, world: &mut World) {
+        if let Some(pointer) = world.get_mut::<Pointer>() {
+            self.hands.follow_pointer(pointer);
+        }
+
         let turn = self.hands.take_turn(TICK);
         self.camera.turn(turn, TICK);
 
         // What is not about him.
-        while let Some(does) =
-            self.hands.take(|does| matches!(does, Does::Panel | Does::Free | Does::Quit).then_some(does))
-        {
+        while let Some(does) = self.hands.take(|does| does.is_for_the_game().then_some(does)) {
             match does {
                 Does::Panel => self.has_panel = !self.has_panel,
                 Does::Free => self.camera.is_free = !self.camera.is_free,
+                Does::TurnSlower => self.hands.turns = (self.hands.turns / QUICKER).max(0.2),
+                Does::TurnQuicker => self.hands.turns = (self.hands.turns * QUICKER).min(5.0),
                 _ => world.insert(CloseWindow),
             }
         }
 
+        let timing = Rc::clone(&self.timing);
+        let timed = |part| timing.borrow_mut().begin(part);
+        timed(Part::Rules);
         let _ = self.rules.step(&mut self.hands, &self.camera, &self.map);
-        self.people.follow(world, &self.rules, &self.map, &mut self.ground, TICK);
+        timed(Part::People);
+        self.people.follow(world, (&self.rules, &self.things), &self.map, &self.ground, TICK);
+        self.things.follow(world, &self.rules, (&self.map, &self.ground), TICK);
 
         self.attention.follow(&self.rules.view, TICK);
 
@@ -126,7 +152,10 @@ impl Game {
 
         let hero = &self.rules.scenario.state.cast[HERO];
         let before = self.feet;
-        self.feet = stand(&self.map, &self.ground, hero.at, before.y, TICK);
+        // Where he is drawn. He can be a step behind the rules.
+        let drawn = self.people.boy.as_ref().map(|boy| boy.at);
+        self.feet = drawn.unwrap_or_else(|| stand(&self.map, &self.ground, hero.at, before.y, TICK));
+        timed(Part::Camera);
 
         if self.camera.is_free {
             let hands = &self.hands;
@@ -134,16 +163,20 @@ impl Game {
             let up = axis(Does::Rise) - axis(Does::Sink);
             self.camera.fly(hands.way(), up, hands.holds(Does::Run), TICK);
         } else {
-            let facing = self.map.direction(hero.facing).with_y(0.0).normalize_or(self.camera.ahead());
+            let body = self.people.boy.as_ref().and_then(Boy::faces);
+            let facing = body.unwrap_or_else(|| self.map.direction(hero.facing));
+            let facing = facing.with_y(0.0).normalize_or(self.camera.ahead());
             // It goes round behind him as he walks. If he comes toward it, that is where the player wants to see him.
             let away = turn_between(yaw_of(self.camera.ahead()), yaw_of(facing)).abs();
+            let low = self.people.boy.as_ref().and_then(Boy::bends_for).and_then(|what| self.things.lies(what));
             let leads = match self.rules.who {
-                Who::Player(_) => true,
-                Who::Hands => hero.going.is_some() && away < 2.2,
+                Who::Player(_) | Who::Recording(_) => true,
+                Who::Hands => low.is_some() || self.partner().is_some() || hero.going.is_some() && away < 2.2,
             };
-            let partner = self.partner();
+            let (partner, near) = (self.partner(), self.near());
             let others: Vec<_> = self.people.others().collect();
-            self.camera.follow(Subject { at: self.feet, facing, leads, partner }, &self.ground, &others, TICK);
+            let subject = Subject { at: self.feet, facing, leads, partner, near, low };
+            self.camera.follow(subject, &self.ground, &others, TICK);
         }
 
         let is_seen = self.camera.is_free || self.camera.distance() > TOO_CLOSE;
@@ -156,6 +189,14 @@ impl Game {
         if let Some(lens) = world.get_component::<Camera3d>(self.eye) {
             put(world, self.eye, Camera3d { fov_y: self.fov(), ..*lens });
         }
+
+        timed(Part::Rest);
+    }
+
+    /// Once a frame.
+    fn shift(&mut self, world: &mut World) {
+        let seconds = world.get::<Time>().map_or(TICK, |time| time.delta);
+        self.things.shift(world, &self.rules, &self.map, seconds);
     }
 
     /// From the top of the picture to the bottom, in radians.
@@ -178,8 +219,25 @@ impl Game {
     /// The top of Dad's head, while he and the boy are talking and not far apart.
     fn partner(&self) -> Option<Vec3> {
         let who = self.rules.view.scene.as_ref()?.who.as_deref()?;
-        let head = self.people.head_of(DAD)?;
-        (matches!(who, HERO | DAD) && head.distance(self.feet) < FAR_TO_TALK).then_some(head)
+        matches!(who, HERO | DAD).then(|| self.near())?
+    }
+
+    /// The top of Dad's head, while the boy is near enough to talk with him.
+    fn near(&self) -> Option<Vec3> {
+        self.people.head_of(DAD).filter(|head| head.distance(self.feet) < FAR_TO_TALK)
+    }
+
+    /// Where the faces are in the picture, his and Dad's: the left, the top, the right and the bottom of each, from 0 to 1.
+    pub(crate) fn faces_on_screen(&self, aspect: f32) -> impl Iterator<Item = [f32; 4]> {
+        const HALF: f32 = 0.16;
+        const LONG: f32 = 0.34;
+        let right = self.camera.rotation() * Vec3::X * HALF;
+        let boy = Some(self.feet + Vec3::Y * 1.3);
+        [boy, self.people.head_of(DAD)].into_iter().flatten().filter_map(move |head| {
+            let (left, top) = self.on_screen(head - right, aspect)?;
+            let (right, bottom) = self.on_screen(head + right - Vec3::Y * LONG, aspect)?;
+            Some([left, top, right, bottom])
+        })
     }
 
     /// The boy in the picture: his left, his right, and his head, from 0 to 1.
@@ -225,34 +283,55 @@ fn with(world: &mut World, work: impl FnOnce(&mut Game, &mut World)) {
 }
 
 /// The game, ready to run.
-pub(crate) fn app(rules: Rules, place: &Place, art: &Path, has_panel: bool) -> Result<GameApp, String> {
+pub(crate) fn app(
+    rules: Rules,
+    place: &Place,
+    art: &Path,
+    has_panel: bool,
+    (edges, visibility): (AntiAliasing, Option<f32>),
+) -> Result<GameApp, String> {
     let map = Map::new(rules.content.place(&rules.scenario.state), MODEL)?;
-    let mut ground = Ground::new(place.model());
+    let ground = Ground::new(place.model())?;
     let mut app = GameApp::new();
     app.add_plugin(CharacterPlugin);
-    place.fill(app.world_mut())?;
+    let scenery = place.fill(app.world_mut())?;
+    ground.lay(app.world_mut());
 
-    if let Some(sky) = app.world_mut().get_mut::<Render3dSettings>().and_then(|settings| settings.sky.as_mut()) {
-        sky.visibility = VISIBILITY;
+    if let Some(water) = place.water(|at| ground.height(Vec3::new(at.x, 0.0, at.y)))? {
+        app.world_mut().insert(water);
     }
 
-    let people = People::new(&mut app, art, place, &rules, &map, &mut ground)?;
+    if let Some(settings) = app.world_mut().get_mut::<Render3dSettings>() {
+        settings.post_process.anti_aliasing = edges;
+
+        if let Some(sky) = &mut settings.sky {
+            sky.visibility = visibility.unwrap_or(sky.visibility);
+        }
+    }
+
+    let things = Things::new(app.world_mut(), art, (&rules.content, &rules.scenario.state), scenery)?;
+    let people = People::new(&mut app, art, place, (&rules, &things), &map, &ground)?;
     let (_, lens) = place.camera(LENS)?;
-    let mut game = Game::new(&mut app, rules, map, ground, people, lens);
+    let mut game = Game::new(&mut app, rules, (map, ground), (people, things), lens);
     game.has_panel = has_panel;
     game.not_drawn = place.not_drawn();
-    game.not_drawn
-        .push("What he touches does not move yet. The engine cannot move part of a model in a game.".to_owned());
+    game.not_drawn.push(format!(
+        "Of what he touches, only stones, mangoes and the parts of these move: {}. No marks are left on anything.",
+        MOVES.join(", ")
+    ));
     game.not_drawn.push("The place and the people have one level of detail each, at every distance.".to_owned());
-    game.not_drawn
-        .push(format!("The haze is thicker than the target's: {VISIBILITY} m. It hides where the ground ends."));
+
+    if let Some(metres) = visibility {
+        game.not_drawn.push(format!("The haze is not the scene's own: one sees {metres} m through it."));
+    }
+
     let things = &game.rules.content.place(&game.rules.scenario.state).things;
     let nodes = things.iter().filter_map(|(id, thing)| Some((id, thing.node.as_ref()?)));
     // Some of them are in Dad's model, and not in the place's.
     let nodes = nodes.filter_map(|(id, node)| {
         let at = place.node(node).ok()?.w_axis.truncate();
         // On top of it, where a hand would go. A node is often on the ground under its thing.
-        Some((id.clone(), at.with_y(game.ground.top(node, at).unwrap_or(at.y))))
+        Some((id.clone(), at.with_y(top(place.model(), node, at).unwrap_or(at.y))))
     });
     let nodes = nodes.collect();
     game.nodes = nodes;
@@ -265,14 +344,16 @@ fn run(app: &mut GameApp, game: Game) {
     app.insert_resource(Interpolation::default());
     app.insert_resource(game);
     app.add_fn(Stage::FixedUpdate, "tick", |world| with(world, Game::tick));
+    app.add_fn(Stage::Update, "shift", |world| with(world, Game::shift));
 }
 
 /// Opens a window, and gives what the frames took once it is closed.
-pub(crate) fn open(mut app: GameApp, size: Size, seconds: Option<f32>) -> Result<(), String> {
+pub(crate) fn open(mut app: GameApp, size: Size, seconds: Option<f32>, turns: f32) -> Result<(), String> {
     let timing = Rc::new(RefCell::new(Timing::default()));
 
     if let Some(game) = app.world_mut().get_mut::<Game>() {
         game.timing = Rc::clone(&timing);
+        game.hands.turns = turns;
         // Without one there is still the keyboard.
         game.pads = Gilrs::new().map_err(|error| eprintln!("no controllers: {error}")).ok();
     }
@@ -303,8 +384,8 @@ pub(crate) fn open(mut app: GameApp, size: Size, seconds: Option<f32>) -> Result
             words::screen(world.get::<Game>().map(|game| words::words(game, aspect)).unwrap_or_default())
         })
         .on_event(|world, event| {
-            let width = world.get::<RenderStats>().map_or(1280, |stats| stats.surface.0);
-            with(world, |game, _| game.hands.follow(event, width));
+            let is_captured = world.get::<Pointer>().is_some_and(Pointer::is_captured);
+            with(world, |game, _| game.hands.follow(event, is_captured));
         })
         .run()
         .map_err(|error| error.to_string())?;
@@ -318,8 +399,6 @@ pub(crate) fn open(mut app: GameApp, size: Size, seconds: Option<f32>) -> Result
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use std::sync::Arc;
-
     use leptoskit_game::glam::Vec2;
     use leptoskit_game::leptoskit_3d::Asset;
     use leptoskit_game::winit::keyboard::KeyCode;
@@ -331,16 +410,21 @@ pub(crate) mod tests {
 
     /// Level ground, and maybe a wall across it, two metres high.
     pub(crate) fn yard(wall: Option<Vec3>) -> Ground {
+        yard_with(wall.map(|at| (at, Vec3::new(9.0, 2.0, 0.1))))
+    }
+
+    /// Level ground, and maybe a box on it: where its middle is, and its size.
+    pub(crate) fn yard_with(wall: Option<(Vec3, Vec3)>) -> Ground {
         let corner = |index: usize, bit: usize| if index >> bit & 1 == 1 { 0.5_f32 } else { -0.5 };
         let corners = (0..8).flat_map(|index| [0, 1, 2].map(|bit| corner(index, bit)));
         let sides: [[u16; 4]; 6] = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]];
         let triangles = sides.iter().flat_map(|[a, b, c, d]| [a, b, c, a, c, d]);
         let mut bytes: Vec<u8> = corners.flat_map(f32::to_le_bytes).collect();
         bytes.extend(triangles.flat_map(|index| index.to_le_bytes()));
-        let wall = wall.map_or_else(String::new, |at| {
+        let wall = wall.map_or_else(String::new, |(at, size)| {
             format!(
-                r#", {{"name": "shelter", "mesh": 0, "translation": [{}, {}, {}], "scale": [9, 2, 0.1]}}"#,
-                at.x, at.y, at.z
+                r#", {{"name": "shelter", "mesh": 0, "translation": [{}, {}, {}], "scale": [{}, {}, {}]}}"#,
+                at.x, at.y, at.z, size.x, size.y, size.z
             )
         });
         let file = format!(
@@ -361,7 +445,7 @@ pub(crate) mod tests {
             if wall.is_empty() { "" } else { ", 1" },
         );
         let model = Asset::from_slice_with(file.as_bytes(), |_| Ok::<_, String>(bytes.clone()));
-        Ground::new(&Arc::new(model.expect("it is a model")))
+        Ground::new(&model.expect("it is a model")).expect("it has ground")
     }
 
     /// A game on level ground, with nobody to look at.
@@ -371,7 +455,8 @@ pub(crate) mod tests {
         let rules = Rules::new(library.content, scenario, who);
         let map = Map::new(rules.content.place(&rules.scenario.state), MODEL).expect("the landing has a model");
         let mut app = GameApp::new();
-        let game = Game::new(&mut app, rules, map, yard(None), People::none(), Camera3d::default());
+        let game =
+            Game::new(&mut app, rules, (map, yard(None)), (People::none(), Things::default()), Camera3d::default());
         run(&mut app, game);
         app
     }

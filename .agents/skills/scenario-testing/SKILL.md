@@ -53,7 +53,7 @@ A scene is a `[[scene]]` in a quest's file. It starts when everything in `when` 
 | `nudge = { seconds = 6, again = 7, turns = [[ … ], [ … ]] }`, in a wait | What happens if he is slow: the first turn after 6 seconds, the next 7 seconds later, and then the last one over and over. With `when = [ … ]` the time only counts while that is true, so it can also answer a mistake |
 | `{ holds = "mum 2" }` | From here on it needs this much of him |
 | `{ quest = "q1", step = "fetch" }` · `{ set = "flag" }` | The quest moves on · the world remembers |
-| `{ give = "item" }` · `{ take = "item" }` | Into his hands · out of them |
+| `{ give = "item" }` · `{ take = "item" }` | Into his hands · out of them, whether he was given it or picked it up |
 | `{ order = "goat", route = [ … ], doing = "…", why = "…" }` | Somebody has something to do. `pace` is `walk`, `trot` or `run`, `look` is what they look at when they get there, `follow` is whom they stay close to, and `enters` is where they come in if a scenario left them out |
 | `{ becomes = "wet", on = "wall_clay" }` | A thing is different now. With `at = [26, 80.6]` it is somewhere else, too |
 | `{ startle = "leaf_patch" }` | Something has frightened the shy leaves, or the one in his hands. If there is none, nothing happens |
@@ -112,6 +112,7 @@ becomes = "upright"
 
 - **Say what the hands do.** Somebody will animate it from `hands` and nothing else: which hand, how fast, where he is looking. `rpg verbs` lists them all.
 - **One entry can be for several things**: `on = ["brown_hen", "grey_hen"]`. In `when`, and in the beats of a `then`, the word `it` is whichever one he is at.
+- **What he can do with the thing in his hand is a verb on that thing**, with `when = ["has hero it"]`. It is offered wherever he looks, after whatever he is looking at. `{ take = "it" }` in its `then` means that the thing is gone: eaten, or given away.
 - **Make sure somebody notices.** Whatever he does has to leave something behind and come up again: somebody mentions it, time or the tide changes it, or it makes something else possible. `rpg check` names a verb that nothing ever asks about. The world counts what he does, so `did hero kick_a_pod 2` can start a scene.
 - **Uyai copies him** from the moment she follows him in Quest 2, if the verb has `copied`. She watches for two seconds, waits until nobody is speaking, goes to where he stood and does it her way. Nothing else in the content needs to know. She can't move a quest on.
 - **None of it may stop the story.** Give a scene that answers him no `holds`, and let nothing in a quest wait for it.

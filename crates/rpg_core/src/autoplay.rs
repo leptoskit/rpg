@@ -11,7 +11,7 @@
 use std::collections::BTreeSet;
 
 use crate::condition::{Condition, Test};
-use crate::geometry::Shape;
+use crate::geometry::{Shape, settle};
 use crate::scene::{Beat, Choice, Hold, Scene};
 use crate::verb::Verb;
 use crate::{Action, Character, Content, Going, HERO, Heading, Highlight, Pace, State, Vec3, ticks};
@@ -21,7 +21,7 @@ const PATH: &str = "shed_to_spring";
 const STEP: &str = "shed_step";
 
 /// How far out of his way something is worth going to, in metres.
-const DETOUR: f64 = 6.0;
+const DETOUR: f64 = 5.0;
 
 /// How far from a wall a straight line has to stay, in metres. A little less
 /// than half a body, which slides past the rest.
@@ -349,11 +349,13 @@ impl Player {
         // there he steps round whoever is in the way.
         let is_at_the_end = next.and_then(|next| state.distance(content, HERO, next)).is_none_or(|far| far <= 1.0);
 
-        if is_at_the_end || (is_straight && !is_on_the_path) {
-            return go(state, pace, to);
-        }
+        let to = if is_at_the_end || (is_straight && !is_on_the_path) { to } else { next? };
 
-        go(state, pace, next?)
+        // Square on to a wall there is nothing to slide along.
+        match round_the_wall(state, content, state.locate(content, to)?) {
+            Some(corner) => set_off(state, Going { heading: Heading::Point(corner), pace }),
+            None => go(state, pace, to),
+        }
     }
 }
 
@@ -411,9 +413,49 @@ fn is_up_to_him(condition: &Condition) -> bool {
 
 /// Asks to go somewhere, unless he is already on his way.
 fn go(state: &State, pace: Pace, to: &str) -> Option<Action> {
-    let going = Going { heading: Heading::toward(to), pace };
+    set_off(state, Going { heading: Heading::toward(to), pace })
+}
 
+fn set_off(state: &State, going: Going) -> Option<Action> {
     (state.hero().going.as_ref() != Some(&going)).then_some(Action::Go(going))
+}
+
+/// The corner to make for when he is up against a wall on his way somewhere: the
+/// one that is the least out of his way.
+fn round_the_wall(state: &State, content: &Content, to: Vec3) -> Option<Vec3> {
+    /// How far off a wall is close enough to be in the way, how far from a
+    /// corner to go round it, and how far one step goes, in metres.
+    const AHEAD: f64 = 0.5;
+    const ROOM: f64 = 0.45;
+    const STEP: f64 = 0.1;
+
+    let here = state.hero().at;
+    let ahead = here.along(here.direction_to(to)?, AHEAD.min(here.distance(to)));
+    let walls = || {
+        let obstacles = content.place(state).obstacles.iter();
+        obstacles.filter(|obstacle| obstacle.post().is_none() && obstacle.is_in_the_way_of(state.hero()))
+    };
+    let wall = walls().find(|wall| !wall.water && wall.shape.is_between(here, ahead, 0.0))?;
+    let far = |corner: &Vec3| here.distance(*corner) + corner.distance(to);
+    let corners = wall.shape.off_its_corners(ROOM).into_iter();
+    // Between the wall and somebody beside him there is only one way out.
+    let is_hemmed_in = |corner: &Vec3| {
+        let shapes = content.place(state).obstacles.iter().map(|obstacle| &obstacle.shape);
+        let next = here.direction_to(*corner).map_or(here, |way| here.along(way, STEP));
+        let next = settle(next, shapes, content.place(state).size);
+        let body = |who: &str| content.cast.get(who).map_or(0.0, |entry| entry.body);
+
+        state.cast.iter().any(|(who, person)| {
+            let apart = next.distance(person.at);
+
+            who != HERO && apart < body(who) + body(HERO) && apart < here.distance(person.at)
+        })
+    };
+
+    corners
+        .filter(|corner| !walls().any(|wall| wall.shape.is_between(here, *corner, 0.0)))
+        .filter(|corner| !is_hemmed_in(corner))
+        .min_by(|one, other| far(one).total_cmp(&far(other)))
 }
 
 /// Looks at something, unless he already is.
@@ -509,6 +551,8 @@ fn is_clear(content: &Content, state: &State, from: Vec3, to: Vec3) -> bool {
         obstacle.post().is_none()
             && obstacle.is_in_the_way_of(state.hero())
             && obstacle.shape.is_between(from, nearly, room)
+            // What he is going to is not in the way of itself, however long it is.
+            && !obstacle.shape.is_between(to, to, 0.0)
     });
     // Somebody who stands between two posts leaves no way through.
     let is_in_the_way = |(who, person): (&String, &Character)| {

@@ -3,8 +3,8 @@
 //! A new way to play is new rows here. Nothing past this file knows what a key is.
 
 use gilrs::{Axis, Button, EventType, Gilrs};
+use leptoskit_game::Pointer;
 use leptoskit_game::glam::Vec2;
-use leptoskit_game::winit::dpi::PhysicalPosition;
 use leptoskit_game::winit::event::{ElementState, KeyEvent, MouseButton, WindowEvent};
 use leptoskit_game::winit::keyboard::{KeyCode, PhysicalKey};
 
@@ -34,7 +34,17 @@ pub(crate) enum Does {
     /// Up and down, while flying.
     Rise,
     Sink,
+    /// How far the mouse turns the camera.
+    TurnSlower,
+    TurnQuicker,
     Quit,
+}
+
+impl Does {
+    /// Whether it is about the game and not about him.
+    pub(crate) const fn is_for_the_game(self) -> bool {
+        matches!(self, Panel | Free | TurnSlower | TurnQuicker | Quit)
+    }
 }
 
 /// Where a press comes from.
@@ -45,12 +55,15 @@ pub(crate) enum Input {
     Pad(Button),
 }
 
-use Does::{Ahead, Back, Down, Free, Left, Next, Panel, Pick, PutDown, Quit, Right, Rise, Run, Sink, Touch, Up};
+use Does::{
+    Ahead, Back, Down, Free, Left, Next, Panel, Pick, PutDown, Quit, Right, Rise, Run, Sink, Touch, TurnQuicker,
+    TurnSlower, Up,
+};
 use Input::{Key, Mouse, Pad};
 
 /// Everything the player can press. The names of the buttons are gilrs's: on an Xbox controller `South` is A, `East` is
 /// B, `North` is Y, `Select` is View, and the second triggers are LT and RT. The sticks are in [`Hands::poll`].
-pub(crate) const TABLE: [(Input, Does); 34] = [
+pub(crate) const TABLE: [(Input, Does); 36] = [
     (Key(KeyCode::KeyW), Ahead),
     (Key(KeyCode::KeyS), Back),
     (Key(KeyCode::KeyA), Left),
@@ -83,16 +96,18 @@ pub(crate) const TABLE: [(Input, Does); 34] = [
     (Pad(Button::RightTrigger), Rise),
     (Key(KeyCode::KeyF), Sink),
     (Pad(Button::LeftTrigger), Sink),
+    (Key(KeyCode::Minus), TurnSlower),
+    (Key(KeyCode::Equal), TurnQuicker),
     (Key(KeyCode::Escape), Quit),
     (Pad(Button::Start), Quit),
 ];
 
 /// The keys, in a line, for whoever has the window open.
-pub(crate) const HELP: &str =
-    "WASD walk   Shift run   Mouse look   E touch   Q put down   Space next   Tab panel   C fly   Esc quit";
+pub(crate) const HELP: &str = "WASD walk   Shift run   Mouse look, - and = for how far   E touch   Q put down   Space next   Tab panel   \
+     C fly   Esc lets go of the mouse, and then quits";
 
-/// How far the whole width of the window turns him, in radians.
-const ACROSS: f32 = std::f32::consts::PI;
+/// How far the mouse turns him for each of its own units, about a pixel, in radians.
+const MOUSE_TURNS: f32 = 0.0022;
 
 /// How fast a stick turns him, in radians a second.
 const STICK_TURNS: f32 = 2.4;
@@ -101,14 +116,30 @@ const STICK_TURNS: f32 = 2.4;
 const SLACK: f32 = 0.16;
 
 /// What is held, and what has happened since the rules last asked.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct Hands {
     down: Vec<Input>,
     pressed: Vec<Does>,
     /// Radians to turn, left and up.
     turned: Vec2,
     sticks: [Vec2; 2],
-    pointer: Option<PhysicalPosition<f64>>,
+    /// Whether he has clicked in the window and wants the mouse to be his eyes.
+    wants_pointer: bool,
+    /// How far the mouse turns him, beside what is usual.
+    pub(crate) turns: f32,
+}
+
+impl Default for Hands {
+    fn default() -> Self {
+        Self {
+            down: Vec::new(),
+            pressed: Vec::new(),
+            turned: Vec2::ZERO,
+            sticks: [Vec2::ZERO; 2],
+            wants_pointer: false,
+            turns: 1.0,
+        }
+    }
 }
 
 impl Hands {
@@ -131,25 +162,27 @@ impl Hands {
         }
     }
 
-    /// Follows the window. `width` is in pixels.
-    pub(crate) fn follow(&mut self, event: &WindowEvent, width: u32) {
+    /// Follows the window. The first click in it only takes the mouse.
+    pub(crate) fn follow(&mut self, event: &WindowEvent, is_captured: bool) {
         match event {
             WindowEvent::KeyboardInput {
                 event: KeyEvent { physical_key: PhysicalKey::Code(key), state, .. }, ..
             } => self.set(Key(*key), *state == ElementState::Pressed),
+            WindowEvent::MouseInput { state: ElementState::Pressed, .. } if !is_captured => self.wants_pointer = true,
             WindowEvent::MouseInput { state, button, .. } => self.set(Mouse(*button), *state == ElementState::Pressed),
-            WindowEvent::CursorMoved { position, .. } => {
-                if let Some(from) = self.pointer.replace(*position) {
-                    let (from, to) = (from.cast::<f32>(), position.cast::<f32>());
-                    self.turned += Vec2::new(from.x - to.x, from.y - to.y) * ACROSS / width.max(1) as f32;
-                }
-            }
-            // It comes back somewhere else, and he should not spin round.
-            WindowEvent::CursorLeft { .. } => self.pointer = None,
             // Keys can be let go where this window cannot see it.
             WindowEvent::Focused(false) => self.down.clear(),
             _ => {}
         }
+    }
+
+    /// Reads the mouse, and takes hold of it once if he has clicked.
+    pub(crate) fn follow_pointer(&mut self, pointer: &mut Pointer) {
+        if std::mem::take(&mut self.wants_pointer) {
+            pointer.capture();
+        }
+
+        self.turned -= pointer.motion() * MOUSE_TURNS * self.turns;
     }
 
     /// Reads the controllers.
@@ -165,7 +198,7 @@ impl Hands {
                     Axis::RightStickY => self.sticks[1].y = value,
                     _ => {}
                 },
-                EventType::Disconnected => *self = Self::default(),
+                EventType::Disconnected => *self = Self { turns: self.turns, ..Self::default() },
                 _ => {}
             }
         }

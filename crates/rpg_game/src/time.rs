@@ -1,14 +1,35 @@
 //! What frames take, as the engine counts it in the window.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use leptoskit_game::RenderStats;
 
 /// Frames left out at the start, while the engine makes its pipelines.
 const WARM: u64 = 60;
 
+/// What the game itself does in a tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Part {
+    Rules,
+    People,
+    Camera,
+    /// Not the game's any more.
+    Rest,
+}
+
+const PARTS: [(Part, &str); 3] =
+    [(Part::Rules, "The rules"), (Part::People, "Everybody's place"), (Part::Camera, "The camera")];
+
 #[derive(Debug, Default)]
 pub(crate) struct Timing {
+    /// What each of [`PARTS`] has taken since the last frame, and in every frame before.
+    ours: [Duration; PARTS.len()],
+    parts: [Vec<Duration>; PARTS.len()],
+    now: Option<(Part, Instant)>,
+    /// What the first frame took, with everything that is loaded in it.
+    first: Duration,
+    /// The longest of the others while the engine made its pipelines, and which it was.
+    longest: (Duration, u64),
     gpu: Vec<Duration>,
     cpu: Vec<Duration>,
     apart: Vec<Duration>,
@@ -23,8 +44,20 @@ impl Timing {
         self.picture = stats.picture;
         self.triangles = stats.triangles;
 
+        let ours = std::mem::take(&mut self.ours);
+
         if stats.frames < WARM {
+            match stats.frames {
+                0 | 1 => {}
+                2 => self.first = stats.interval,
+                frame => self.longest = self.longest.max((stats.interval, frame)),
+            }
+
             return;
+        }
+
+        for (times, took) in self.parts.iter_mut().zip(ours) {
+            times.push(took);
         }
 
         self.cpu.push(stats.cpu);
@@ -34,6 +67,17 @@ impl Timing {
         if let Some(gpu) = stats.gpu.filter(|gpu| gpu.frame > self.counted) {
             self.counted = gpu.frame;
             self.gpu.push(gpu.duration);
+        }
+    }
+
+    /// Says what the game does from now on.
+    pub(crate) fn begin(&mut self, part: Part) {
+        let now = Instant::now();
+
+        if let Some((before, since)) = self.now.replace((part, now))
+            && let Some(at) = PARTS.iter().position(|(one, _)| *one == before)
+        {
+            self.ours[at] += now - since;
         }
     }
 
@@ -55,11 +99,18 @@ impl Timing {
     /// Everything since it opened.
     pub(crate) fn report(&self) -> Vec<String> {
         let (width, height) = self.picture;
-        let mut lines = vec![format!("{} frames at {width}×{height}", self.apart.len())];
+        let (longest, which) = self.longest;
+        let mut lines = vec![
+            format!("{} frames at {width}×{height}", self.apart.len()),
+            format!("The first took {:.1} ms", self.first.as_secs_f64() * 1e3),
+            format!("The longest of the next {WARM} was {:.1} ms, before frame {which}", longest.as_secs_f64() * 1e3),
+        ];
+        let all = [("GPU", &self.gpu), ("CPU", &self.cpu), ("From one frame to the next", &self.apart)];
+        let ours = PARTS.iter().zip(&self.parts).map(|((_, what), times)| (*what, times));
 
-        for (what, times) in [("GPU", &self.gpu), ("CPU", &self.cpu), ("From one frame to the next", &self.apart)] {
+        for (what, times) in all.into_iter().chain(ours) {
             if let (Some(middle), Some(slow)) = (middle(times), at(times, 0.95)) {
-                lines.push(format!("{what}: {middle:.1} ms in the middle, {slow:.1} ms for the slowest twentieth"));
+                lines.push(format!("{what}: {middle:.2} ms in the middle, {slow:.2} ms for the slowest twentieth"));
             }
         }
 

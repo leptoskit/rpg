@@ -7,7 +7,7 @@ use common::{
     act, content, finish, has_done, is, lines, on_the_way, player, put, reload, scenario, touch, wait, wait_until,
 };
 use rpg_core::autoplay::{Player, Style};
-use rpg_core::{Event, HERO, TimeOfDay, Vec3, ticks};
+use rpg_core::{Content, Event, HERO, Scenario, TimeOfDay, Vec3, ticks};
 
 // ---------------------------------------------------------------- The general pieces
 
@@ -73,6 +73,80 @@ fn there_is_never_more_than_one_thing_in_his_hand() {
     common::play_until(&mut game, &content, &player(Style::Careful, &[]), "has hero shy_leaf");
     assert_eq!(game.state.in_hand(HERO), None);
     assert!(is(&game, &content, "near hero path_stone 1"), "it is at his feet, by the leaves");
+}
+
+/// The words by the button, with the thing in his hand last.
+fn offered(game: &Scenario, content: &Content) -> Vec<(String, String)> {
+    game.state.prompts(content).into_iter().map(|prompt| (prompt.verb, prompt.target)).collect()
+}
+
+#[test]
+fn what_is_in_his_hand_can_be_eaten_or_given_away() {
+    let content = content();
+    let eat = ("eat".to_owned(), "bush_mango_ripe".to_owned());
+    let mut game = scenario("quest2-parcel", &content);
+    put(&mut game, HERO, 39.6, 95.2);
+    put(&mut game, "uyai", 39.0, 95.9);
+    act(&mut game, &content, "look at bush_mango_ripe");
+    assert!(!offered(&game, &content).contains(&eat), "it is on the ground");
+
+    touch(&mut game, &content, "carry", "bush_mango_ripe");
+    assert_eq!(game.state.in_hand(HERO), Some("bush_mango_ripe"));
+    let now = offered(&game, &content);
+    assert!(now.contains(&eat), "{now:?}");
+    assert!(!now.iter().any(|(verb, on)| verb == "carry" && *on == eat.1), "he has it already");
+
+    // Whatever he looks at comes first.
+    put(&mut game, HERO, 38.6, 94.6);
+    act(&mut game, &content, "look at beach_stone");
+    let now = offered(&game, &content);
+    assert_eq!(now.first().map(|(_, on)| on.as_str()), Some("beach_stone"), "{now:?}");
+    assert!(now.iter().skip(1).any(|one| *one == eat), "{now:?}");
+
+    act(&mut game, &content, "use eat");
+    assert_eq!(game.state.in_hand(HERO), None);
+    assert!(is(&game, &content, "is bush_mango_ripe eaten"));
+    let stone = game.state.locate(&content, "bush_mango_ripe").expect("a stone");
+    assert!(stone.distance(Vec3::new(38.6, 94.6, 0.0)) < 0.01, "it is where he stood: {stone:?}");
+    let shown = game.state.view(&content).things.into_iter().find(|thing| thing.id == "bush_mango_ripe");
+    assert!(shown.expect("a stone").shows.iter().any(|shown| shown.hidden));
+    assert!(!offered(&game, &content).iter().any(|(_, on)| *on == eat.1), "nobody picks up a stone with hair on it");
+    wait(&mut game, &content, 12.0);
+    assert_eq!(lines(&game), ["Q2-451", "Q2-452", "Q2-453"]);
+
+    // The other one is for her.
+    let give = ("give".to_owned(), "bush_mango_bruised".to_owned());
+    put(&mut game, HERO, 39.2, 93.9);
+    touch(&mut game, &content, "carry", "bush_mango_bruised");
+    put(&mut game, "uyai", 37.0, 93.9);
+    assert!(!offered(&game, &content).contains(&give));
+    put(&mut game, "uyai", 38.2, 93.9);
+    assert!(offered(&game, &content).contains(&give));
+    act(&mut game, &content, "use give");
+    assert_eq!(game.state.in_hand(HERO), None);
+    wait(&mut game, &content, 6.0);
+    assert_eq!(lines(&game)[3..], ["Q2-465", "Q2-466"]);
+    assert!(finish(&mut game, &content, &player(Style::Careful, &[])));
+}
+
+#[test]
+fn a_green_mango_stays_in_his_hand() {
+    let content = content();
+    let mut game = scenario("quest2-parcel", &content);
+    put(&mut game, HERO, 38.8, 95.2);
+    touch(&mut game, &content, "carry", "bush_mango_green");
+    act(&mut game, &content, "use eat");
+    assert!(is(&reload(&game, &content), &content, "has hero bush_mango_green"));
+    assert!(is(&game, &content, "is bush_mango_green bitten"));
+    assert!(!offered(&game, &content).iter().any(|(verb, _)| verb == "eat"), "once is enough");
+    wait(&mut game, &content, 4.0);
+    assert_eq!(lines(&game), ["Q2-454"]);
+
+    // The goat has no such trouble.
+    put(&mut game, "goat", 39.3, 96.0);
+    act(&mut game, &content, "use give");
+    assert!(is(&game, &content, "is bush_mango_green eaten"));
+    assert_eq!(game.state.in_hand(HERO), None);
 }
 
 #[test]
@@ -498,6 +572,29 @@ fn she_goes_to_where_he_stood() {
 
     assert_eq!(game.state.locate(&content, "home_pod"), pod, "she missed");
     assert!(game.state.cast["uyai"].at.distance(Vec3::new(53.2, 113.0, 0.0)) <= 1.0);
+}
+
+/// The automatic player no longer has her do these two. Somebody at the keyboard
+/// does: he goes up to the thing on his own feet, does it, and waits to see.
+fn walks_up_and_waits(at: (f64, f64), word: &str, thing: &str, her_turn: &str) {
+    let content = content();
+    let mut game = on_the_way(&content, at.0, at.1);
+    act(&mut game, &content, &format!("walk to {thing}"));
+    wait_until(&mut game, &content, &format!("near hero {thing} 1.1"));
+    act(&mut game, &content, "stop");
+    touch(&mut game, &content, word, thing);
+    wait_until(&mut game, &content, her_turn);
+    assert_eq!(game.state.copying.as_ref().map(|copying| copying.done), Some(true));
+}
+
+#[test]
+fn she_kicks_a_pod_after_somebody_at_the_keyboard_does() {
+    walks_up_and_waits((49.5, 109.5), "kick", "home_pod", "did uyai kick_a_pod 1");
+}
+
+#[test]
+fn she_shoos_a_hen_after_somebody_at_the_keyboard_does() {
+    walks_up_and_waits((52.0, 110.0), "shoo", "grey_hen", "did uyai shoo_a_hen 1");
 }
 
 #[test]

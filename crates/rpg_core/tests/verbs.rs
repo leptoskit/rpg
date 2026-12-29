@@ -10,21 +10,21 @@ use rpg_core::{Content, Event, HERO, Scenario, Vec3};
 
 const STOOL_DOOR_AND_LAMP: &str = r#"
 [[thing]]
-id = "stool"
+id = "mums_stool"
 name = "Mum's stool"
 at = [58.0, 122.7, 0.3]
 loose = true
 
 [[verb]]
-id = "push_the_stool"
-on = "stool"
+id = "push_mums_stool"
+on = "mums_stool"
 verb = "push"
 prompt = "Push it."
 hands = "He leans on it with both hands."
 
 [[verb]]
-id = "sit_on_the_stool"
-on = "stool"
+id = "sit_on_mums_stool"
+on = "mums_stool"
 verb = "sit"
 prompt = "Sit down."
 hands = "He drops onto it."
@@ -85,7 +85,7 @@ fn content() -> Content {
 
 fn did(verb: &str, on: &str, is: Option<&str>) -> Event {
     let at = match on {
-        "stool" => Vec3::new(58.0, 122.7, 0.3),
+        "mums_stool" => Vec3::new(58.0, 122.7, 0.3),
         _ => Vec3::new(57.8, 123.5, 0.9),
     };
 
@@ -140,14 +140,14 @@ fn a_lamp_has_to_be_held_to_and_can_hand_something_over() {
 fn one_thing_can_have_several_verbs() {
     let content = content();
     let mut game = scenario("quest2-wall", &content);
-    act(&mut game, &content, "look at stool");
+    act(&mut game, &content, "look at mums_stool");
     assert_eq!(verbs(&game, &content), ["push", "sit"]);
 
     let wrong = act(&mut game, &content, "use open");
     assert!(format!("{wrong:?}").contains("there is nothing to open here"), "{wrong:?}");
 
     act(&mut game, &content, "use sit");
-    assert_eq!(game.state.hero().sits_on.as_deref(), Some("stool"));
+    assert_eq!(game.state.hero().sits_on.as_deref(), Some("mums_stool"));
     act(&mut game, &content, "walk south");
     assert_eq!(game.state.hero().sits_on, None);
 }
@@ -159,17 +159,17 @@ fn a_moved_stool_stays_moved() {
     let content = content();
     let start = scenario("quest2-wall", &content);
     let mut game = start.clone();
-    act(&mut game, &content, "look at stool");
-    assert!(act(&mut game, &content, "use push").contains(&did("push", "stool", None)));
+    act(&mut game, &content, "look at mums_stool");
+    assert!(act(&mut game, &content, "use push").contains(&did("push", "mums_stool", None)));
 
-    let rest = act(&mut game, &content, "rest stool 56.25,130.5");
+    let rest = act(&mut game, &content, "rest mums_stool 56.25,130.5");
     let at = Vec3::new(56.25, 130.5, 0.0);
-    assert!(rest.contains(&Event::CameToRest { thing: "stool".to_owned(), at }));
-    assert_eq!(game.state.locate(&content, "stool"), Some(at));
+    assert!(rest.contains(&Event::CameToRest { thing: "mums_stool".to_owned(), at }));
+    assert_eq!(game.state.locate(&content, "mums_stool"), Some(at));
     assert_eq!(verbs(&game, &content), Vec::<String>::new(), "it is out of reach now");
 
     let loaded = reload(&game, &content);
-    assert_eq!(loaded.state.locate(&content, "stool"), Some(at));
+    assert_eq!(loaded.state.locate(&content, "mums_stool"), Some(at));
 
     let mut replayed = start;
     replayed.replay(&content, &game.recording()).expect("a recording of the same scenario");
@@ -183,7 +183,7 @@ fn a_thing_that_is_fixed_cannot_have_moved() {
 
     for (action, why) in [
         ("rest door 60,110", "the street door is not `loose`"),
-        ("rest stool 300,10", "that is off the map"),
+        ("rest mums_stool 300,10", "that is off the map"),
         ("rest moon 60,110", "there is no thing called \"moon\" here"),
     ] {
         let events = act(&mut game, &content, action);

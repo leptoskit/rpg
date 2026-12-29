@@ -3,10 +3,12 @@
 
 use leptoskit_native::Element;
 use leptoskit_native::components::{Text, View};
-use rpg_core::HERO;
+use rpg_core::{HERO, Shown};
 
+use crate::boy::Boy;
 use crate::people::DAD;
 use crate::play::Game;
+use crate::things::MOVES;
 
 /// The longest line, in letters.
 const LONGEST: usize = 64;
@@ -59,7 +61,7 @@ pub(crate) fn words(game: &Game, aspect: f32) -> Vec<Words> {
 
 /// What drew this, and what is not what it seems.
 fn label(game: &Game) -> Vec<String> {
-    let mut lines = vec!["ENGINE, the game. The boy and Dad are early models.".to_owned()];
+    let mut lines = vec!["ENGINE, the game. Dad is an early model.".to_owned()];
 
     if game.has_panel {
         lines.extend(wrap(&format!("Not drawn: {}, and all below.", undrawn(game).join(", "))));
@@ -83,6 +85,11 @@ fn prompt(game: &Game, aspect: f32) -> Option<Words> {
         return None;
     }
 
+    // His hands are not free yet, whatever the rules say.
+    if game.people.boy.as_ref().is_some_and(Boy::is_busy) {
+        return None;
+    }
+
     let prompt = view.prompts.get(game.rules.picked)?;
     let how = if prompt.hold_ticks > 0 { "hold E" } else { "E" };
     let words = if prompt.text.is_empty() { &prompt.verb } else { &prompt.text };
@@ -93,9 +100,23 @@ fn prompt(game: &Game, aspect: f32) -> Option<Words> {
     }
 
     let thing = game.place_of(&prompt.target).and_then(|at| game.on_screen(at, aspect));
-    let (at, has_mark, is_left) = beside(thing, line.chars().count(), game.boy_on_screen(aspect));
+    let long = line.chars().count();
+    let (at, has_mark, is_left) = beside(thing, long, game.boy_on_screen(aspect));
+    let at = (at.0, below(at, long, is_left, game.faces_on_screen(aspect)));
     let held = view.held_seconds.map(|[held, long]| part(held, long));
     Some(Words::Prompt { at, has_mark, line, is_left, held })
+}
+
+/// How far down the line goes so that it is not over a face: where it is, or right under the face. `faces` are the left,
+/// the top, the right and the bottom of each.
+#[expect(clippy::cast_precision_loss, reason = "lines are short")]
+fn below((across, down): (f32, f32), letters: usize, is_left: bool, faces: impl IntoIterator<Item = [f32; 4]>) -> f32 {
+    let long = (letters + 3) as f32 * LETTER;
+    let (left, right) = if is_left { (across - long, across) } else { (across, across + long) };
+    faces.into_iter().fold(down, |down, [face_left, top, face_right, bottom]| {
+        let is_over = left < face_right && right > face_left && down - LINE < bottom && down + LINE > top;
+        if is_over { bottom + LINE } else { down }
+    })
 }
 
 #[expect(clippy::cast_possible_truncation, reason = "it is from 0 to 1")]
@@ -129,8 +150,16 @@ fn spoken(game: &Game) -> Vec<String> {
     if let (Some(who), Some(says)) = (&scene.who, &scene.says) {
         let cast = &game.rules.view.cast;
         let name = cast.iter().find(|person| person.id == *who).map_or(who.as_str(), |person| &person.name);
-        let is_drawn = who == HERO || who == DAD;
-        lines.extend(wrap(&format!("{name}{}: {says}", if is_drawn { "" } else { " (not drawn)" })));
+        let is_drawn = who == DAD;
+        // The stress is for whoever speaks it. There is one kind of letters here.
+        let says = says.replace('*', "");
+        // Nobody has given the boy a name yet.
+        let speaker = match (who == HERO, is_drawn) {
+            (true, _) => String::new(),
+            (false, true) => format!("{name}: "),
+            (false, false) => format!("{name} (not drawn): "),
+        };
+        lines.extend(wrap(&format!("{speaker}{says}")));
     }
 
     for (number, option) in (1..).zip(scene.options.iter().filter(|option| option.words.is_some())) {
@@ -168,8 +197,8 @@ fn panel(game: &Game) -> Vec<String> {
                 thing.is.as_deref().unwrap_or("as it was"),
             ));
 
-            // Until the engine can move part of a model, this is the only place it shows.
-            for shown in &thing.shows {
+            // For what the game does not draw yet, this is the only place it shows.
+            for shown in thing.shows.iter().filter(|shown| !is_drawn(&thing.id, shown)) {
                 let mut what: Vec<_> = shown.node.iter().cloned().collect();
                 what.extend(shown.moved.map(|by| format!("moved {:.2}, {:.2}, {:.2}", by.x, by.y, by.z)));
                 what.extend(shown.turned.map(|by| format!("turned {:.0}, {:.0}, {:.0}", by.x, by.y, by.z)));
@@ -195,6 +224,11 @@ fn panel(game: &Game) -> Vec<String> {
 
     lines.extend(wrap(crate::hands::HELP));
     lines
+}
+
+/// Whether the picture has it. No mark is drawn yet, and nothing gets wet.
+fn is_drawn(thing: &str, shown: &Shown) -> bool {
+    shown.mark.is_none() && !shown.wet && (MOVES.contains(&thing) || shown.hidden && shown.node.is_none())
 }
 
 /// Breaks a line between words.
@@ -235,7 +269,7 @@ fn drawn(words: Words) -> Element {
             } else {
                 format!("absolute left-[{:.2}%] {at} flex-row", across * 100.0)
             };
-            let line = View().class("flex-col").child(shaded(line));
+            let line = View().class("flex-col px-2 rounded-md bg-black/50").child(shaded(line));
             let line = match held {
                 Some(held) => line.child(View().class(format!("h-[2px] w-[{:.0}px] bg-white", held * 96.0))),
                 None => line,
@@ -285,6 +319,15 @@ mod tests {
             let (at, has_mark, is_left) = beside(thing, 12, boy);
             assert_eq!((at.0, has_mark, is_left), (0.42, false, false), "{thing:?}");
         }
+    }
+
+    #[test]
+    fn a_line_goes_under_a_face() {
+        let face = [0.5, 0.2, 0.6, 0.35];
+        assert_eq!(below((0.45, 0.3), 12, false, [face]), 0.35 + LINE);
+        assert_eq!(below((0.65, 0.3), 12, false, [face]), 0.3, "beside it");
+        assert_eq!(below((0.65, 0.3), 12, true, [face]), 0.35 + LINE, "it ends there");
+        assert_eq!(below((0.45, 0.6), 12, false, [face]), 0.6, "far under it");
     }
 
     #[test]

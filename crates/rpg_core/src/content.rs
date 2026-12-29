@@ -220,9 +220,33 @@ pub struct Thing {
     /// The node that shows it in the model of its place, if it has one yet.
     #[serde(default)]
     pub node: Option<String>,
+    /// Its own model, if it is a thing by itself.
+    #[serde(default)]
+    pub prop: Option<Prop>,
     /// How it looks in each state. See [`Thing::shown`].
     #[serde(default)]
     pub shows: BTreeMap<String, Vec<Shown>>,
+}
+
+/// A model of one small thing, for whoever draws the game. The simulation never
+/// reads it.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Prop {
+    /// The file, without its ending.
+    pub model: String,
+    /// The part of it to draw. Other things may share the file.
+    pub node: String,
+    /// How high it is as it lies there, in metres.
+    pub high: f64,
+    /// How wide his fingers close round it, in metres from its middle. Half of
+    /// how high it is, unless this says so.
+    #[serde(default)]
+    pub grip: Option<f64>,
+    /// How far his palm stays off it, in metres. Less than 0 is nearer than his
+    /// fingers alone would bring it.
+    #[serde(default)]
+    pub above: f64,
 }
 
 impl Thing {
@@ -625,7 +649,8 @@ impl Content {
                 }
                 Beat::Quest { quest, step } => report.check(at, self.check_step(quest, step)),
                 Beat::Remember(flag) => report.check(at, self.check_flag(flag)),
-                Beat::Give(item) | Beat::Take(item) => report.check(at, self.check_item(item)),
+                Beat::Give(item) => report.check(at, self.check_item(item)),
+                Beat::Take(item) => report.check(at, self.check_holdable(item)),
                 Beat::Becomes { on, .. } => report.check(at, self.check_findable(on)),
                 Beat::Startle(plant) => report.check(at, self.check_plant(plant)),
                 Beat::Hear { from: place, .. }

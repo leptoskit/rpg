@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use rpg_core::{Content, Scenario};
+use rpg_core::{Content, Recording, Scenario};
 
 /// The content folder, and what is in it.
 pub(crate) struct Library {
@@ -34,6 +34,11 @@ impl Library {
         Scenario::parse(&path.display().to_string(), &read(&path)?, &self.content)
             .map_err(|problems| problems.to_string())
     }
+}
+
+/// What somebody did, as `rpg record` prints it.
+pub(crate) fn recording(path: &Path) -> Result<Recording, String> {
+    serde_json::from_str(&read(path)?).map_err(|error| format!("{}: {error}", path.display()))
 }
 
 fn find() -> Result<PathBuf, String> {

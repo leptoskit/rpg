@@ -15,7 +15,7 @@
 name = "the boy"
 glyph = "@"
 walk = 1.4
-run = 3.3
+run = 3.0
 body = 0.18
 habit = "looking for something to do"
 wants = "To see what is behind things."

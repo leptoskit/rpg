@@ -1,13 +1,12 @@
-//! Films the automatic player, without a window and through the same code.
+//! Films whoever plays, without a window and through the same code.
 
 use std::io::Write as _;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 
 use image::RgbaImage;
-use leptoskit_game::{GameApp, GameSession};
+use leptoskit_game::{GameApp, GameSession, propagate_transforms};
 use leptoskit_native::components::View;
-use rpg_core::autoplay::Player;
 use rpg_core::{Content, Scenario};
 use rpg_look::{Pen, Size};
 
@@ -17,12 +16,12 @@ use crate::words::{Words, words};
 /// Frames a second.
 const FPS: u16 = 30;
 
-/// Writes `seconds` of it to `out`, or less if the player finishes. Then checks that the drawing changed nothing.
+/// Writes `seconds` of it to `out`, starting `from` seconds in, or less if the player finishes. Then checks that the drawing changed nothing.
 pub(crate) fn film(
-    app: GameApp,
-    (content, mut undrawn, player): (&Content, Scenario, &Player),
+    mut app: GameApp,
+    (content, mut undrawn): (&Content, Scenario),
     size: Size,
-    seconds: f32,
+    (from, seconds): (f32, f32),
     out: &Path,
 ) -> Result<(), String> {
     #[expect(clippy::cast_precision_loss, reason = "pictures are small")]
@@ -32,12 +31,18 @@ pub(crate) fn film(
         middle: Pen::new((high / 36.0).max(10.0))?,
         large: Pen::new((high / 27.0).max(12.0))?,
     };
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a film is a few minutes")]
+    let frames = |seconds: f32| (seconds * f32::from(FPS)).round() as u32;
+
+    for _ in 0..frames(from) {
+        app.update(1.0 / f32::from(FPS));
+        propagate_transforms(app.world_mut());
+    }
+
     let mut session = GameSession::new(app, size.width, size.height);
     let mut projector = Projector::open(out, size)?;
-    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a film is a few minutes")]
-    let frames = (seconds * f32::from(FPS)).round() as u32;
 
-    for _ in 0..frames {
+    for _ in 0..frames(seconds) {
         let picture = session.step_and_render(1.0 / f32::from(FPS), |_| View()).map_err(|error| error.to_string())?;
         let mut picture = RgbaImage::from_raw(size.width, size.height, picture).ok_or("half a picture")?;
         let game = session.app().world().get::<Game>().ok_or("the game is gone")?;
@@ -56,11 +61,7 @@ pub(crate) fn film(
     projector.close()?;
     let game = session.app().world().get::<Game>().ok_or("the game is gone")?;
     let drawn = &game.rules.scenario.state;
-
-    while undrawn.state.tick < drawn.tick {
-        let action = player.decide(&undrawn.state, content);
-        undrawn.step(content, action.as_ref());
-    }
+    undrawn.replay(content, &game.rules.scenario.recording())?;
 
     let (drawn, tick, undrawn) = (drawn.hash(), drawn.tick, undrawn.state.hash());
 
@@ -122,6 +123,7 @@ impl Pens {
                 let long = middle.width(line);
                 let left = if *is_left { x - round * 3.0 - long } else { x + round * 3.0 }.max(0.0);
                 let top = (y - middle.line() as f32 * 0.45).max(0.0);
+                shade(picture, (left, top), (long, middle.line() as f32), 0.5);
                 middle.write_over(picture, left as u32, top as u32, line);
 
                 if let Some(held) = held {
@@ -160,6 +162,22 @@ fn each(picture: &mut RgbaImage, (x, y): (u32, u32), (across, down): (u32, u32),
 #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "it gets smaller")]
 fn darken(picture: &mut RgbaImage, at: (u32, u32), size: (u32, u32), by: f32) {
     each(picture, at, size, |part| *part = (f32::from(*part) * (1.0 - by)) as u8);
+}
+
+/// Darkens what is under a line, and less and less around it.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss, reason = "it is small")]
+fn shade(picture: &mut RgbaImage, (left, top): (f32, f32), (across, down): (f32, f32), by: f32) {
+    let soft = down * 0.6;
+
+    for y in (top - soft).max(0.0) as u32..=(top + down + soft) as u32 {
+        for x in (left - soft).max(0.0) as u32..=(left + across + soft) as u32 {
+            let (right, below) = (x as f32 + 0.5, y as f32 + 0.5);
+            let aside = (left - right).max(right - left - across).max(0.0);
+            let above = (top - below).max(below - top - down).max(0.0);
+            let near = (1.0 - aside.hypot(above) / soft).clamp(0.0, 1.0);
+            darken(picture, (x, y), (1, 1), by * near * near * (3.0 - 2.0 * near));
+        }
+    }
 }
 
 fn lighten(picture: &mut RgbaImage, at: (u32, u32), size: (u32, u32)) {
