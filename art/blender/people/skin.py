@@ -85,6 +85,8 @@ def masks(me, L, ringz, profile):
         d = np.linalg.norm((p - p[i])[:, 1:], axis=1)
         ear = (1 - ss(0.027, 0.034, d)) * ss(0.071, 0.076, s * p[:, 0])
         scalp *= 1 - ear
+    if hasattr(profile, "hairline"):
+        scalp = profile.hairline(p, L, scalp)
     jaw = (1 - ss(0.012, 0.038, seg(p, L[1:16] + [0, 0, 0.006]))) ** 1.6
     mou = 1 - ss(
         0.0035,
@@ -405,7 +407,11 @@ def skin(L, profile, projection=()):
     if projection:
         import skin_from_target
 
-        col, h, ro = skin_from_target.apply(g, projection, col, h, ro)
+        pigment, height, roughness = skin_from_target.apply(g, projection, col, h, ro)
+        if hasattr(profile, "project_colour"):
+            col = profile.project_colour(g, v, L, col, pigment)
+        else:
+            col, h, ro = pigment, height, roughness
     tear = g.at("tear_line")
     ro = g.add(ro, g.mul(tear, -0.36))
     h = g.add(h, g.mul(tear, 0.28))

@@ -102,6 +102,12 @@ the pictures in the teeth and the creases.
    3.43 px on 22 front marks and 3.29 px on 16 profile marks. Check
    cheek and jaw surfaces under side light too. A close fit at the marks
    can still leave ridges between them.
+   Fit the four portrait cameras before correcting the contours. In the
+   neutral pose keep the original cheek depth where the surface faces the
+   lens. Apply the width correction as it turns away. To test the result,
+   cast rays along the front axis at 1 mm intervals, 26–46 mm each side
+   of centre and 22–51 mm below the eyes. The cheek at each point should
+   lie in front of the midpoint between samples 6 mm above and below.
 2. In [mixed_teeth.py](../art/blender/people/mixed_teeth.py) keep six
    teeth per quadrant. The new upper centrals have three shallow ridges
    and a small gap. Their neighbours sit higher in the gum. The milk
@@ -123,6 +129,12 @@ the pictures in the teeth and the creases.
    and roughness from the same broken pattern. The object's `laugh`
    value brings up fine creases below the lids, across the nose and
    beside the mouth. Check them at rest and in the full laugh.
+   For [projected skin](#projecting-skin-from-an-invented-turnaround),
+   use `--person boy` in both commands. Compare at 478 px wide and map
+   the results back to the turnaround pixels. At native resolution the
+   detector can mistake his near ear for a second face. Use only the
+   colour channel outside the scratch. The procedural skin supplies
+   pores and roughness at a finer scale than the reference.
 5. Compare `shade` with `angle` from the same camera. The first has a
    soft key at camera left and warm bounce from the ground. The second
    uses the daylight studio. Keep one skin material for these views and

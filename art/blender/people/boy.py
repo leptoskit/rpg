@@ -176,15 +176,19 @@ TURNAROUND = "target_04-boy-turnaround.png"
 LAUGH = "target_04-boy-laughing.png"
 LAUGH_FACE = "516x619+405+0"
 LAUGH_LIPS = "220x173+680+379"
-BROW_DENSITY = 0.48
+BROW_DENSITY = 0.92
+# Match at the same resolution as the four dense checks. At native size
+# the detector also mistakes the near ear for a second face.
+MATCH_WIDTH = 478
 # The two laugh crops share a camera in the original laughing target.
 CAMERAS = {
+    "front": (4.68, 1.02, 2.10, 2.099, 227.9, 384.5),
+    "three": (38.83, -1.07, 2.01, 2.053, 731.96, 382.59),
     "side": (87.69, 0.495, 3.626, 2.039, 1185.3, 379.2),
-    "angle": boy_laugh.ANGLE,
-    "shade": boy_laugh.ANGLE,
-    "straight": boy_laugh.FRONT,
-    "detail": boy_laugh.ANGLE,
+    "angle": (35.035, -1.45, 6.85, 2.664, 786.58, 341.55),
+    "straight": (6.928, -0.84, 1.03, 4.743, 598.83, 560.15),
 }
+CAMERAS["shade"] = CAMERAS["detail"] = CAMERAS["angle"]
 TARGETS = {
     "angle": LAUGH,
     "shade": LAUGH,
@@ -493,15 +497,22 @@ def complexion(g, v, landmarks, colour, height, roughness):
     return skin_detail.pores(g, v, colour, height, roughness)
 
 
-def crown(sc, o, landmarks):
-    """Small irregular groups of tight coils, interrupted by fine regrowth."""
-    from materials import hairmat
-    from sculpt import smooth
-    from strands import curves, ringlets, scatter, surface
+def project_colour(g, v, landmarks, base, pigment):
+    """Keep pore relief procedural and project only colour outside the healing scratch."""
+    eye = landmarks[36:42].mean(0)
+    x, z = (g.n("SeparateXYZ", i, Vector=v) for i in (0, 2))
+    across = g.ma("SUBTRACT", x, eye[0] - 0.014)
+    line = g.add(eye[2] - 0.037, g.mul(across, 0.49))
+    width = g.ma("ABSOLUTE", across)
+    height = g.ma("ABSOLUTE", g.ma("SUBTRACT", z, line))
+    scratch = g.mul(g.step(0.026, 0.014, width), g.step(0.015, 0.007, height))
+    return g.mix(scratch, pigment, base)
 
-    rng = np.random.default_rng(62)
-    scalp = surface(o)
-    p = scalp[0]
+
+def hairline(p, landmarks, scalp):
+    """The portrait fibres and game shells grow from the same soft perimeter."""
+    from sculpt import smooth
+
     eye = landmarks[36:48].mean(0)
     x, y, z = (p - eye).T
     # The front edge rises in the centre, with an irregular temple on each side.
@@ -511,14 +522,25 @@ def crown(sc, o, landmarks):
         + 0.0024 * np.sin(460 * x + 320 * y)
         + 0.0015 * np.sin(750 * x - 419 * y)
     )
-    mask = scalp[3]["scalp"] * smooth(
-        edge - 0.012, edge + 0.009, z + smooth(0.014, 0.06, y) * 0.13
-    )
-    mask *= smooth(-0.006, 0.016, z + 0.061 * smooth(0.093, 0.129, y))
+    mask = scalp * smooth(edge - 0.021, edge + 0.014, z + smooth(0.014, 0.06, y) * 0.13)
+    return mask * smooth(-0.008, 0.018, z + 0.061 * smooth(0.093, 0.129, y))
+
+
+def crown(sc, o, landmarks):
+    """Small irregular groups of tight coils, interrupted by fine regrowth."""
+    from materials import hairmat
+    from sculpt import smooth
+    from strands import curves, ringlets, scatter, surface
+
+    rng = np.random.default_rng(62)
+    scalp = surface(o)
+    eye = landmarks[36:48].mean(0)
+    x, y, z = (scalp[0] - eye).T
+    mask = scalp[3]["scalp"]
     patch = 0.79 + 0.16 * np.sin(x * 328 + y * 259) + 0.13 * np.cos(z * 438 - y * 267)
     for fringe, count, group, radius, width in (
         (False, 3580, 13, 0.00238, 0.000050),
-        (True, 1970, 2, 0.0018, 0.000037),
+        (True, 2800, 2, 0.0018, 0.000037),
     ):
         density = (mask * (1 - mask) if fringe else mask**2) * patch
         roots, normal = scatter(rng, scalp, density, count)
@@ -557,14 +579,88 @@ def resting():
     # Narrow the upper aperture by about 1 mm. The paired blink also
     # follows the curve of the eyeball.
     changes += 0.14 * (face.delta("eyeBlink_L") + face.delta("eyeBlink_R"))
-    # Carry fullness down to the jaw corner. The cheekbone remains behind
-    # the rounded lower cheek in three-quarter view.
+    # At rest, shorten the seam and unroll the two lips without moving
+    # the contact line. Both motions release before the laugh solve.
+    margin = smooth(39, 21, u) * smooth(0, 9, z) * np.exp(-((line / 12) ** 4))
+    changes[:11248, 0] -= margin * 0.072 * x
+    changes[:11248, 1] += margin * 1.18 * np.tanh(line / 4.7)
+    changes[:11248, 2] += margin * 0.85
     side = smooth(24, 55, u) * smooth(-108, -50, z)
     jaw = np.exp(-(((y + 80) / 27) ** 2))
     cheek = np.exp(-(((y + 19) / 24) ** 2))
     changes[:11248, 0] += np.sign(x) * side * (1.75 * jaw - 2.45 * cheek)
     changes[:11248, 2] += side * (1.15 * jaw - 1.50 * cheek)
+    # Roll the cheek into the mouth corners over a 40 mm span.
+    cushion = np.exp(-(((u - 32) / 12) ** 2) - ((y + 67) / 20) ** 2)
+    changes[:11248, 2] += 2 * cushion * smooth(-19, 5, z)
+    changes[:11248] += contours(False)
+    blink = face.delta("eyeBlink_L") + face.delta("eyeBlink_R")
+    changes[:11248] += blink[:11248] * (0.085 * smooth(-35, -12, y))[:, None]
     return changes
+
+
+def contours(laughing):
+    """Smooth corrections fitted together across four views, in template millimetres.
+
+    Use the same material coordinates for both poses. The fixed interior
+    lets the laugh release the rest field without refitting the bite.
+    """
+    import face
+    from sculpt import smooth
+
+    x, y, z = (face.V[:11248] - face.V[face.L[36:48]].mean(0)).T
+    u = abs(x)
+    front = smooth(-75, -34, z)
+    mask = smooth(-55, -12, z)
+    side = smooth(26, 53, u) * front
+    neck = smooth(-84, -122, y) * smooth(-10, -48, z)
+
+    def patch(a, b, w, h):
+        return np.exp(-(((u - a) / w) ** 2) - ((y - b) / h) ** 2)
+
+    d = np.zeros((len(x), 3))
+    for a, b, w, h, wide, deep, smile in (
+        (53, 14, 28, 35, -0.6, 0.75, 0.6),
+        (59, -26, 26, 27, -1.0, -2.55, 2.3),
+        (56, -58, 25, 27, -6.25, -0.4, 2.75),
+        (44, -86, 22, 23, -2.85, 0.2, 0.5),
+        (20, -104, 26, 20, 0.72, 0.4, -0.3),
+    ):
+        k = patch(a, b, w, h) * side
+        d[:, 0] += k * np.sign(x) * (wide + smile * laughing)
+        d[:, 2] += k * deep
+    chin = patch(0, -110, 38, 21) * front * smooth(-83, -100, y)
+    d[:, 1] -= (1.4 - 1.95 * laughing) * chin
+    nose = mask * patch(0, -25, 17, 19) * smooth(-55, -45, y)
+    d[:, 1] -= nose * (1.8 + 1.3 * laughing)
+    d[:, 2] += nose * (2.05 - 1.75 * laughing)
+    if laughing:
+        pad = mask * patch(41, -25, 20, 21)
+        d[:, 2] -= pad * 1.65
+        d[:, 1] += pad * 0.6
+    else:
+        # Fit the silhouette on the turn away from the camera. Preserve
+        # the original child surface from the cheekbone down to the jaw.
+        rim = smooth(-7, -47, z)
+        d[:, 0] *= rim
+        d[:, 2] *= 1 - smooth(19, 31, u) * (1 - rim)
+    d[:, 0] += neck * (x * 0.135 - 0.1)
+    d[:, 2] += neck * (-2.45 + 7.85 * (z + 78) / 45)
+    d[:, 0] -= smooth(-92, -115, y) * smooth(-50, -90, z) * 1.5
+    if laughing:
+        d[:, 2] -= neck * smooth(-92, -55, z) * 15.0
+        d[:, 0] += smooth(-93, -117, y) * smooth(-55, -88, z) * 1.9
+    else:
+        d[:, 2] += neck * smooth(-82, -47, z) * 3.7
+        d[:, 0] += smooth(12, 42, x) * neck * 2.2
+    d *= smooth(
+        0,
+        1,
+        np.maximum(
+            smooth(26, 36, u), np.maximum(smooth(-55, -45, y), smooth(-84, -96, y))
+        ),
+    )[:, None]
+    return d
 
 
 def laugh(head):
@@ -610,4 +706,13 @@ def laugh(head):
         delta -= 0.12 * face.delta("cheekSquint_" + side)
     posed = neutral + delta
     delta[:11248] += boy_laugh.outline(posed[:11248])
+    locked = delta[:11248].copy()
+    delta[:11248] += contours(True)
+    boy_laugh.cheeks(neutral[:11248], delta[:11248])
+    # Use the pre-expression coordinates to hold the full vermilion
+    # border and commissures still, including their inner margins.
+    free = np.maximum(
+        smooth(22, 33, u), np.maximum(smooth(-42, -32, y), smooth(-64, -73, y))
+    )
+    delta[:11248] = locked + (delta[:11248] - locked) * free[:11248, None]
     return model.swap(delta - release) / 1000

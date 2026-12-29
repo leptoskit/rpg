@@ -211,6 +211,49 @@ def bite(head, bounds):
         )
 
 
+def cheeks(p, delta):
+    """Redistribute volume from the lower lid to the sides of the smile."""
+    from sculpt import smooth
+
+    x, y, z = (p + delta).T.copy()
+    u = abs(x)
+
+    def pad(a, b, w, h):
+        return np.exp(-(((u - a) / w) ** 2) - ((y - b) / h) ** 2)
+
+    side = smooth(12, 24, u) * smooth(-42, -15, z)
+    lift = pad(36, -28, 20, 20)
+    high = pad(33, -10, 20, 12)
+    lower = smooth(-56, -29, y)
+    delta[:, 2] += side * (3.6 * lift - 4.65 * high) * lower
+    delta[:, 1] -= side * 0.64 * high
+    delta[:, 0] += np.sign(x) * side * (2.6 * pad(44, -31, 15, 14) - 0.95 * high)
+    # Smooth the change of direction on the nose wing and cheeks on
+    # the actual surface, with fixed boundaries at the lips and eyelids.
+    import bases
+
+    faces = bases.topology()[:11144]
+    a, b = np.array([(i, j) for f in faces for i, j in zip(f, f[1:] + f[:1])]).T
+    degree = np.maximum(1, np.bincount(a, minlength=len(p)))
+    zone = smooth(-35, -7, z) * smooth(-1, -11, y)
+    nose = smooth(22, 14, u) * smooth(-37, -29, y)
+    cheek = smooth(10, 23, u) * smooth(-56, -36, y) * smooth(60, 43, u)
+    weight = zone * np.maximum(nose, cheek)
+    v = p + delta
+    for _ in range(16):
+        avg = np.stack(
+            [np.bincount(a, c[b], minlength=len(p)) / degree for c in v.T], 1
+        )
+        v += 0.42 * weight[:, None] * (avg - v)
+    delta[:] = v - p
+    # A narrow nasolabial line runs to the commissure. Restore the
+    # cushion under the eye and arc the lower lid over the globe.
+    t = np.clip((-y - 23) / 24, 0, 1)
+    crease = 15 + 14 * t + 2.8 * np.sin(t * np.pi)
+    delta[:, 2] -= smooth(-32, -4, z) * pad(crease, -35, 2.05, 11) * 0.93
+    delta[:, 1] += smooth(-15, 0, z) * pad(29, -2, 10, 4) * 0.77
+
+
 def outline(p):
     """Fit one broad cheek-to-jaw roll to the two visible silhouettes."""
     from sculpt import smooth

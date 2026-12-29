@@ -103,7 +103,7 @@ def prepare(profile, folder):
         )
 
 
-def register(folder, target, model):
+def register(folder, target, model, width=0):
     """Compute the inverse pixel correspondence with the pinned offline matcher."""
     import face_match
     from PIL import Image
@@ -118,7 +118,13 @@ def register(folder, target, model):
             if view != "side":
                 actual = Image.open(folder / f"cycles_{view}_guide.png")
                 ref = image.crop((x, y, x + w, y + h))
-                b, a, _ = face_match.detect(model, [ref, actual])
+                size = (width, round(width * h / w)) if width else (w, h)
+                b, a, _ = face_match.detect(
+                    model,
+                    [im.resize(size, Image.Resampling.LANCZOS) for im in (ref, actual)],
+                )
+                b *= np.array([w, h]) / size
+                a *= np.array([w, h]) / size
                 # Use the measured ears and temples beyond the detector's oval.
                 peripheral = guide[:, 0] < a[:, 0].min() - 3
                 peripheral |= guide[:, 0] > a[:, 0].max() + 3
@@ -343,6 +349,7 @@ def main():
             str(folder),
             str(target),
             str(matcher / "face_landmarker.task"),
+            str(getattr(profile, "MATCH_WIDTH", 0)),
         ],
         check=True,
         timeout=90,
@@ -352,6 +359,6 @@ def main():
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--register"]:
-        register(*map(Path, sys.argv[2:]))
+        register(*map(Path, sys.argv[2:5]), int(sys.argv[5]))
     else:
         main()
