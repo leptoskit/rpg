@@ -1,8 +1,8 @@
 """Lower a dressed figure onto the Landing's chopping block in Blender."""
 
 import hashlib
+import inspect
 import math
-from pathlib import Path
 from time import monotonic
 
 import bpy
@@ -67,9 +67,13 @@ def settle(sc, arm, body, wrap, pattern, out):
 
     fps = round(sc.render.fps / sc.render.fps_base)
     end = 1 + 3 * fps
-    height, width = pattern.shape
+    width = pattern.shape[1]
     source = np.array([v.co[:] for v in wrap.data.vertices], dtype="f")
-    stamp = hashlib.sha256(Path(__file__).read_bytes())
+    # Only simulation inputs and code determine the raw positions.
+    # Permit inspection and retuning of the reduction without a new descent.
+    stamp = hashlib.sha256()
+    for function in (block, descent, settle):
+        stamp.update(inspect.getsource(function).encode())
     stamp.update(source.tobytes())
     # The cache includes the actual seated collider, so a change in
     # proportions or knee spacing invalidates the result.
@@ -79,7 +83,7 @@ def settle(sc, arm, body, wrap, pattern, out):
         np.array([v.co[:] for v in support.data.vertices], dtype="f").tobytes()
     )
     stamp.update(np.array([*bpy.app.version, fps]).tobytes())
-    cache = out / f"seated_cotton_{stamp.hexdigest()[:16]}.npy"
+    cache = out / f"seated_raw_{stamp.hexdigest()[:16]}.npy"
     if cache.exists():
         points = np.load(cache, allow_pickle=False)
     else:
@@ -89,7 +93,7 @@ def settle(sc, arm, body, wrap, pattern, out):
         descent(arm, fps)
         body.modifiers.new("Thighs and knees", "COLLISION")
         body.collision.thickness_outer = 0.004
-        body.collision.cloth_friction = 18
+        body.collision.cloth_friction = 12
         rig.attach(wrap, arm, "pelvis")
         tie = wrap.vertex_groups.new(name="Folded waist")
         for row in range(1 + int(0.11 / pattern.spacing)):
@@ -99,9 +103,12 @@ def settle(sc, arm, body, wrap, pattern, out):
         sim = wrap.modifiers.new("Sit down", "CLOTH")
         cfg = sim.settings
         cfg.vertex_group_mass = tie.name
-        cfg.quality = 6
+        cfg.quality = 8
         cfg.mass = pattern.gsm * pattern.width * pattern.height / len(source)
-        cfg.tension_stiffness = 32
+        cfg.tension_stiffness = 64
+        cfg.tension_damping = 8
+        cfg.compression_damping = 6
+        cfg.shear_damping = 5
         cfg.compression_stiffness = 22
         cfg.shear_stiffness = 14
         cfg.bending_stiffness = pattern.bending
@@ -133,18 +140,46 @@ def settle(sc, arm, body, wrap, pattern, out):
         rig.sit(arm)
     if points.shape != source.shape or not np.isfinite(points).all():
         raise ValueError("Seated simulation lost part of the cotton grid")
-    grid = points.reshape(height, width, 3)
-    for axis in (0, 1):
-        edges = np.linalg.norm(np.diff(grid, axis=axis), axis=2)
-        print(
-            "Seated spacing mm",
-            axis,
-            np.percentile(edges * 1000, [1, 50, 99]),
-            flush=True,
-        )
-        if np.percentile(edges, 99) > 1.4 * pattern.spacing:
-            raise ValueError("Stretch exceeds 40 percent on the seated lap")
     if not cache.exists():
         np.save(cache, points)
-    wrap.data.vertices.foreach_set("co", points.ravel())
+    resolve(body, wrap, pattern, points)
+
+
+def resolve(body, wrap, pattern, points):
+    import thread_length
+    from mathutils.bvhtree import BVHTree
+
+    height, width = pattern.shape
+    # The seat, the underside of the thighs and the folded tie all
+    # compete for the same few centimetres. Resolve contact and the
+    # original yarn lengths together before sampling this cut.
+    support = BVHTree.FromObject(body, bpy.context.evaluated_depsgraph_get())
+    grid = points.reshape(height, width, 3).astype(float)
+    v, u = np.mgrid[0 : 1 : complex(height), 0 : 1 : complex(width)]
+    flat = np.stack((u * pattern.width, v * pattern.height), 2)
+    for axis, strain in enumerate(thread_length.strain(grid, flat)):
+        quantiles = np.percentile(strain, [1, 50, 99])
+        print(
+            "Raw seated strain",
+            axis,
+            quantiles,
+            "pitch mm",
+            (1 + quantiles) * 1000 * pattern.spacing,
+            flush=True,
+        )
+    for _ in range(4):
+        thread_length.constrain(grid, flat)
+        for p in grid.reshape(-1, 3):
+            hit, n, _, _ = support.find_nearest(Vector(p), 0.025)
+            if hit is not None and (Vector(p) - hit).dot(n) < 0.005:
+                p[:] = hit + 0.006 * n
+            if p[0] ** 2 + p[1] ** 2 < 0.173**2 and p[2] < 0.413:
+                p[2] = 0.413
+    thread_length.constrain(grid, flat)
+    for axis, strain in enumerate(thread_length.strain(grid, flat)):
+        peak = np.max(abs(strain))
+        print("Seated strain", axis, peak, flush=True)
+        if peak > 0.03:
+            raise ValueError("Seated thread strain exceeds 3%")
+    wrap.data.vertices.foreach_set("co", grid.astype("f").ravel())
     wrap.data.update()

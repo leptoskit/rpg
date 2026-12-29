@@ -12,6 +12,7 @@ import math
 import bpy
 import numpy as np
 import studio
+from clip_proof import select_clip
 from mathutils import Vector
 
 
@@ -145,20 +146,6 @@ def render(sc, arm, out, frame, width, seat, side=False, close=False):
     bpy.data.objects.remove(camera, do_unlink=True)
 
 
-def select_clip(sc, arm, name):
-    """Activate matching slots for the skeleton and all animated shape keys."""
-    for obj in [arm, *bpy.data.shape_keys]:
-        data = obj.animation_data
-        if data is None:
-            continue
-        track = data.nla_tracks[name]
-        strip = track.strips[0]
-        data.action = strip.action
-        data.action_slot = strip.action_slot
-    sc.frame_set(0)
-    return arm.animation_data.action.frame_range[1]
-
-
 def threads(sc, file):
     """Check the imported panel itself, after budgeting, joining and export."""
     from thread_length import edge_strain
@@ -222,6 +209,54 @@ def threads(sc, file):
         raise ValueError(f"Exported thread strain exceeds three percent in {file.name}")
 
 
+def lap_grid(mesh):
+    """Return the whole warp grid in UV order, excluding facings and fringe."""
+    # UV1 separates the two panels and belt. The folded hems and
+    # frayed ends duplicate the root UVs and have zero area.
+    mesh.calc_loop_triangles()
+    columns = {}
+    for tri in mesh.loop_triangles:
+        loops = list(tri.loops)
+        if mesh.uv_layers[1].data[loops[0]].uv.y > 0.66:
+            continue
+        coords = [mesh.uv_layers[0].data[i].uv for i in loops]
+        a, b, c = coords
+        if abs((b - a).cross(c - a)) < 1e-7:
+            continue
+        for loop, (s, t) in zip(loops, coords):
+            columns.setdefault(round(s, 4), {})[round(t, 4)] = mesh.loops[
+                loop
+            ].vertex_index
+    rows = sorted(columns[0])
+    grid = np.array([[columns[s][t] for s in sorted(columns)] for t in rows])
+    return grid, np.array(rows)
+
+
+def rear_pull(points, pelvis):
+    """Intersect the drape with horizontal planes in the actor's side view.
+
+    Measure the outermost point at each height against the line from
+    the seat to the trailing edge of the hem. Follow the pelvis in turns.
+    """
+    x = np.asarray(pelvis.col[0])
+    back = np.array([-x[1], x[0]]) / np.linalg.norm(x[:2])
+    depth = points[:, :, :2] @ back
+    height = points[:, :, 2]
+    hem = depth[-1].argmax()
+    top = (pelvis @ Vector((0, 0.158, 0.905))).z
+    bottom = height[-1, hem]
+    dz = np.diff(height, axis=0)
+    levels = np.linspace(top, bottom, 33)
+    f = (levels[:, None, None] - height[:-1]) / np.where(abs(dz) > 1e-7, dz, 1e-7)
+    cuts = depth[:-1] + np.diff(depth, axis=0) * f
+    edge = np.where((f >= -1e-6) & (f <= 1.000001), cuts, -np.inf).max(axis=(1, 2))
+    if not np.isfinite(edge).all() or top <= bottom:
+        raise ValueError("No continuous rear edge between seat and hem")
+    line = np.linspace(edge[0], edge[-1], len(levels))
+    slope = (edge[0] - edge[-1]) / (top - bottom)
+    return float(abs(edge - line).max() / np.hypot(1, slope))
+
+
 def contacts(sc, arm, file, cycle=False):
     """Measure actual sole vertices during flat-foot holds in the imported take."""
     body = next(
@@ -259,6 +294,8 @@ def contacts(sc, arm, file, cycle=False):
         if any(skirt.data.vertices[i].co.z < 0.66 for i in p.vertices)
     ]
     intersections = {}
+    panel, _ = lap_grid(skirt.data)
+    deviation = []
 
     def tree(obj, faces):
         points = np.empty((len(obj.data.vertices), 3), dtype="f")
@@ -281,6 +318,15 @@ def contacts(sc, arm, file, cycle=False):
         obj = body.evaluated_get(graph)
         verts = obj.data.vertices
         cloth = skirt.evaluated_get(graph)
+        points = np.empty((len(cloth.data.vertices), 3), dtype="f")
+        cloth.data.vertices.foreach_get("co", points.ravel())
+        pelvis_bind = (
+            cloth.matrix_world.inverted()
+            @ arm.matrix_world
+            @ pelvis.matrix
+            @ pelvis.bone.matrix_local.inverted()
+        )
+        deviation.append(1000 * rear_pull(points[panel], pelvis_bind))
         overlaps = tree(obj, calf_faces).overlap(tree(cloth, cloth_faces))
         if overlaps:
             intersections[frame] = len(overlaps)
@@ -335,6 +381,8 @@ def contacts(sc, arm, file, cycle=False):
     report = {
         "checks": marked,
         "calf_intersections": intersections,
+        "rear_pull_mm": max(deviation),
+        "rear_pull_sample": int(np.argmax(deviation)),
         "flat_plants": spells,
         "lowest_mm": round(float(min(heights) * 1000), 2),
     }
@@ -357,6 +405,10 @@ def contacts(sc, arm, file, cycle=False):
                 raise ValueError(
                     f"Unstable {foot} foot across three strides: {plants} mm"
                 )
+    if max(deviation) > 25:
+        raise ValueError(
+            f"Back edge bends by {max(deviation):.1f} mm at {np.argmax(deviation)}"
+        )
     if intersections:
         raise ValueError(f"Lap wrap crosses a calf at samples {sorted(intersections)}")
 

@@ -214,12 +214,22 @@ def short_step(frames, motion, pelvis, bones, factor):
             heading = Matrix.Rotation(np.arctan2(toe.x, -toe.y), 3, "Z").to_quaternion()
             tilted = heading.slerp(rot, factor)
             pads = [Vector((0, y, -basis.translation.z)) for y in (-0.12, 0.06)]
-            pad = min(pads, key=lambda p: (rot @ p).z)
-            old = ankle + rot @ pad
-            span = old - hip
-            span.z = 0
-            ankle += shift + (factor - 1) * span + (rot @ pad - tilted @ pad)
-            ankle.z -= (1 - factor) * max(0, old.z)
+            # A single horizontal anchor avoids a jump of one sole length
+            # when the heel and toe swap which one is lowest.
+            centre_pad = Vector((0, 0, -basis.translation.z))
+            ground = ankle.z + min((rot @ p).z for p in pads)
+            offset = heading @ Vector((0.105 if side == "l" else -0.105, 0, 0))
+            fixed = origin + offset
+            ankle[:] = (
+                fixed
+                + factor * (ankle + rot @ centre_pad - fixed)
+                - tilted @ centre_pad
+            )
+            ankle.z = (
+                min(0, ground)
+                + factor * max(0, ground)
+                - min((tilted @ p).z for p in pads)
+            )
             hip += shift
             world[foot] = tilted @ basis.to_quaternion()
 

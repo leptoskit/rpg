@@ -891,7 +891,7 @@ def gather_lap(rest, u, v):
         hip = smooth(0.0, 0.108, d)
         shin = smooth(0.23, 0.74, d)
         # A single convex section across both hips bridges the hollow.
-        x = (0.149 + 0.063 * hip + 0.060 * shin) * s
+        x = (0.149 + 0.041 * hip + 0.082 * shin) * s
         y = (
             -0.022
             + 0.038 * hip
@@ -926,6 +926,7 @@ def gather_lap(rest, u, v):
         z = 1.018 - 0.019 * np.cos(a) + 0.006 * np.sin(2 * a) - d
         z += smooth(0.01, 0.285, d) * (0.043 + 0.012 * np.sin(a + 2 * d))
         z += 0.005 * pleats * np.sin(phase)
+        z += 0.021 * smooth(0.13, 0.0, d) * smooth(0.05, 0.9, np.cos(a))
         guide[i, :, 0] = np.interp(arc, dist, x) + r * np.sin(a)
         guide[i, :, 1] = np.interp(arc, dist, y) - r * np.cos(a)
         guide[i, :, 2] = z
@@ -940,7 +941,7 @@ def straight_warp(points, flat):
     start = np.searchsorted(flat[:, 0, 1], flat[0, 0, 1] + 0.10)
     hanging = points[start:]
     t = np.linspace(0, 1, len(hanging))[:, None, None]
-    for _ in range(64):
+    for _ in range(160):
         hanging[:] = (1 - t) * hanging[0] + t * hanging[-1]
         thread_length.constrain(points, flat)
         deviation = thread_length.warp_deviation(hanging)
@@ -959,6 +960,10 @@ def shape_hem(rest, lift, sign):
     ry = 0.16 + shin * 0.023 + lift * 0.038 * hem
     # Use arc length along a rounded section, so the outer selvedge can
     # slide over the inner one instead of stretching at the side seams.
+    if sign:
+        # The returning foot can be beside the other one or out to the
+        # side during a turn. Trade depth for width in the passing cut.
+        rx += 0.032 * (1 - lift) * hem * shin
     theta = np.linspace(-1.4, 8.2, 401)
     s, c = np.sin(theta), np.cos(theta)
     radius = (np.abs(s) ** 2.8 + np.abs(c) ** 2.8) ** (-1 / 2.8)
@@ -967,7 +972,7 @@ def shape_hem(rest, lift, sign):
     for i in np.nonzero(hem)[0]:
         x = rx[i] * radius * s
         y = ry[i] * radius * (-c) + 0.038 + shin[i] * 0.012
-        y -= sign * 0.020 * shin[i] * np.tanh(x / 0.115)
+        y -= sign * 0.017 * shin[i] * np.tanh(x / 0.115)
         y -= 0.056 * hem[i] * smooth(0.15, 0.02, abs(x)) * smooth(0.0, -0.084, y)
         arc = np.r_[0, np.cumsum(np.hypot(np.diff(x), np.diff(y)))]
         t = (u - 0.5) * WIDTH + np.interp(np.pi + 0.052, theta, arc)
@@ -980,17 +985,46 @@ def shape_hem(rest, lift, sign):
             y0 = guide[i, :, 1]
             x0 = guide[i, :, 0]
             y0 -= (
-                (0.110 + 0.114 * lift)
+                (0.145 * lift - 0.063)
                 * smooth(0.245, 0.123, abs(x0))
                 * smooth(0.025, -0.09, y0)
             )
             # Allow the back panel to follow the trailing calf. Keep
             # the front opening and the pocket on either side intact.
             pull = np.clip((0.86 - centre[i]) / 0.57, 0, 1)
-            y0 -= 0.042 * np.sin(np.pi * pull) * smooth(0.022, 0.168, y0)
-            y0 += (0.010 + 0.038 * smooth(0.18, 0.07, abs(x0))) * smooth(0.08, 0.18, y0)
+            y0 -= 0.023 * np.sin(np.pi * pull) * smooth(0.022, 0.168, y0)
+            y0 += (0.020 + 0.038 * smooth(0.18, 0.07, abs(x0))) * smooth(0.08, 0.18, y0)
         guide[i, :, 2] += shin[i] * (lift * 0.022 + sign * 0.018 * np.sin(2 * a))
-    return rest + hem[:, None, None] * (guide - rest)
+    result = rest + hem[:, None, None] * (guide - rest)
+    if sign:
+        _, y, z = result.transpose(2, 0, 1)
+        # Ease over the seat and the leading knee, before enforcing
+        # yarn length. The cut at rest remains the same width.
+        y += (
+            0.009
+            * smooth(0.028, 0.105, y)
+            * smooth(1.01, 0.90, z)
+            * smooth(0.715, 0.90, z)
+        )
+        y -= (
+            0.052
+            * smooth(0.035, -0.094, y)
+            * smooth(0.813, 0.59, z)
+            * smooth(0.32, 0.55, z)
+        )
+        y -= (
+            0.009
+            * smooth(0.017, -0.10, y)
+            * smooth(0.9, 0.63, z)
+            * smooth(0.55, 0.68, z)
+        )
+        # Let the inner selvedge clear the knee before the outer edge
+        # catches up. At passing, let both panels hang near the calf.
+        lap = 0.004 * smooth(0.64, 0.94, u) - 0.012 * smooth(0.30, 0.023, u)
+        y += lap * smooth(0, -0.135, y) * smooth(0.834, 0.49, z)
+        y -= 0.044 * (1 - lift) * smooth(0.03, 0.19, y) * smooth(0.84, 0.21, z)
+        y += 0.018 * (1 - lift) * smooth(0.016, -0.10, y) * smooth(0.48, 0.24, z)
+    return result
 
 
 def walking_cuts(rest):

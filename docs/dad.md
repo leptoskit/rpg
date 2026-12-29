@@ -155,10 +155,10 @@ approximates the softness of the sun.
 ## Inside the Landing
 
 The roof comparison uses the raw Landing and its sky from
-`out/art/landing-real/terms-03`. It puts all the roots of the actor at
+`out/art/landing-real/terms-07`. It puts all the roots of the actor at
 `dad_carve` and writes the corresponding engine shot beside the GLB.
 For the compressed scene the shared textures and terrain must also be
-present, with the water settings in `landing-terms-02-real/look.json`.
+present. The shared scene includes its water settings.
 
 ```sh
 timeout 880 blender -b -t 4 --factory-startup --python-exit-code 1 \
@@ -247,10 +247,72 @@ both walking clips drives them. Recompute those weights if the stride or cadence
 The shoulder piece is a separate rectangle, 46.5 × 121 cm, gathered over
 the left clavicle. Its ends tuck behind the waist.
 
+## One seated shape for the adult library
+
+Use the four walking exports above as inputs. Keep each input intact so
+that its four walking cuts can be measured in the bind pose. The fifth
+cut is fitted to the mean of `sit`. It uses the same panel and UVs as
+the walk. The carving scene has its own pose, tools and drape.
+
+Settle the front overlap over both knees with the hands clear. Then press
+the palms and fingers into it. Save that one grid and the five joint
+transforms at the fit. The smaller levels interpolate the grid and
+restore the 154 × 85 cm thread lengths below the tie before undoing
+the skinning transform. Measuring this fifth cut in bind space would
+include the inverse thigh rotation in the error.
+
+The sash test casts from the skinned torso in the bind pose, both embedded
+clips and every full-body action in the shared library. It removes a
+triangle only if all three corners stay at least 30 mm inside the cloth
+edge throughout. Small protrusions in the retained band are inset.
+Rebuild the coverage for each level and whenever the actions change.
+
+```sh
+dad_tool() {
+  script=$1
+  shift
+  timeout 2400 blender -b -t 4 --factory-startup --python-exit-code 1 \
+    -P "art/blender/people/$script.py" -- "$@"
+}
+raw=out/art/dad-real
+release=out/art/dad-levels
+motion=out/motion/ready/adult_4.glb
+mkdir -p "$release"
+dad_tool lap_pose "$raw/dad_L0.glb" "$motion" "$raw/seat.npz"
+for level in 0 1 2 3; do
+  source="$raw/dad_L$level.glb"
+  cover="$raw/sash$level.npz"
+  dad_tool sash_cover "$source" "$motion" "$cover"
+  dad_tool lap_shape "$source" "$raw/seat.npz" "$release/dad_L$level.glb" --cover "$cover"
+done
+dad_tool wrap_clips "$release/dad_L0.glb" "$motion" "$release/dad_clips.glb"
+dad_tool motion_proof "$release/dad_L0.glb" "$release/dad_clips.glb"
+dad_tool standing_proof "$release/dad_L0.glb" \
+  --library "$release/dad_clips.glb" --clip walk_wrapped
+dad_tool standing_proof "$release/dad_L0.glb" \
+  --library "$release/dad_clips.glb" --clip sit --frames 0 270 --hands
+```
+
+Use one copy of the resulting motion library for all four levels. Its
+single triangle names the five controls. The mesh in each character file
+carries the actual fabric. The ankle positions in the pelvis frame drive
+the four walking controls. As both ankles rise toward the pelvis, the seated cut fades in. Joint
+channels and the four additive hand clips retain their source samples.
+Keep the credits, manifests and licence texts from the build beside
+the final files.
+
+The proof reimports the tracks on the dressed mesh. Its `.motion.json`
+records the samples with shin intersections, the depth at the crossing
+triangles and the maximum bend of the back edge. It samples equal blends
+over 0.2 seconds from idle to the wrapped walk, that walk to stop, and
+stop to a left turn or a seat. For sitting actions it also records the
+range of the nearest palm distances. A small gap alone cannot prove the
+hand is resting naturally. Inspect the pose under the roof.
+
 After resampling each cut, restore the warp and weft distances without
 moving their UVs. The proof reopens the GLB and measures the lengths of
-both sets of edges against the flat pattern on each shape, including the
-basis. UV1 identifies the cut. The folded edge and loose yarn copy their
+both sets of edges against the flat pattern on the original walking
+cuts and basis. UV1 identifies the cut. The folded edge and loose yarn copy their
 roots' coordinates and have no UV area. A missing set of threads or any
 change over 3% fails the proof. See the adjacent `.threads.json` for the
 edge counts and the worst compression and extension of each cut. This

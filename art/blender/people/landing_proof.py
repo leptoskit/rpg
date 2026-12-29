@@ -17,12 +17,10 @@ import studio
 
 def engine_scene(art, file, views, clip, seconds, offset):
     """Reference the shared compressed scene without changing its placement."""
-    shared = art / "landing-real/terms-03/shared"
+    shared = art / "landing-real/terms-07/shared"
     folder = file.parent / ("landing_" + file.stem)
     folder.mkdir(exist_ok=True)
     look = json.loads((shared / "look.json").read_text())
-    terms = json.loads((art / "landing-terms-02-real/look.json").read_text())
-    look["water"]["draw"] = terms["water"]["draw"]
     look["terrain"] = os.path.relpath(shared / look["terrain"], folder)
     look["sky"]["file"] = os.path.relpath(shared / look["sky"]["file"], folder)
     model = shared / look["model"]
@@ -47,7 +45,7 @@ def main():
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
     file = args.file.resolve()
     art = file.parent.parent
-    folder = art / "landing-real/terms-03"
+    folder = art / "landing-real/terms-07"
     seated = "seated" in file.stem
     clip, frame = ("Carve", 24) if seated else ("Walk", 0)
     views = (
@@ -138,7 +136,7 @@ def main():
         sc.render.filepath = str(path)
         bpy.ops.render.render(write_still=True)
         caption = "Cycles / " + name
-        caption += " / Landing terms-03"
+        caption += " / Landing terms-07"
         panels.extend(["(", str(path), "-annotate", "+5+5", caption, ")"])
     subprocess.run(
         [
