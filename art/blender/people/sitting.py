@@ -92,8 +92,8 @@ def settle(sc, arm, body, wrap, pattern, out):
         body.collision.cloth_friction = 18
         rig.attach(wrap, arm, "pelvis")
         tie = wrap.vertex_groups.new(name="Folded waist")
-        for row in range(1 + int(0.08 / pattern.spacing)):
-            strength = min(1, max(0, (0.083 - row * pattern.spacing) / 0.04))
+        for row in range(1 + int(0.11 / pattern.spacing)):
+            strength = min(1, max(0, (0.112 - row * pattern.spacing) / 0.04))
             tie.add(list(range(row * width, (row + 1) * width)), strength, "REPLACE")
         sc.frame_set(1)
         sim = wrap.modifiers.new("Sit down", "CLOTH")

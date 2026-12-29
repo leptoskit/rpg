@@ -21,18 +21,22 @@ def cotton(out):
     # No solid bands. The colour comes from the dyed warp.
     stripe = np.zeros_like(s)
     for centre, width, strength in [
-        (0.038, 0.0022, 0.38),
-        (0.081, 0.0016, 0.3),
+        (0.038, 0.0102, 0.94),
+        (0.076, 0.0068, 0.76),
         (0.318, 0.0031, 0.54),
         (0.644, 0.0022, 0.41),
         (0.961, 0.0032, 0.46),
     ]:
         shift = 0.0018 * np.sin(y / 22 + centre * 17)
-        broken = 0.36 + 0.64 * (np.sin(y * 0.47 + centre * 100) > -0.27)
+        broken = 0.64 + 0.36 * (np.sin(y * 0.47 + centre * 100) > -0.27)
         stripe += strength * broken * np.exp(-(((s - centre + shift) / width) ** 4))
     for centre in [0.115, 0.435, 0.907]:
         pick = (y + 1.25 * np.sin(x / 34 + centre * 8)) / n
-        stripe += 0.22 * np.exp(-(((pick - centre) / 0.003) ** 4)) * (x % 17 < 11)
+        stripe += 0.36 * np.exp(-(((pick - centre) / 0.003) ** 4)) * (x % 17 < 11)
+    # Short lengths of thicker, unevenly spun yarn catch the light.
+    for _ in range(52):
+        i, j = rng.integers(n, size=2)
+        stripe[i : i + rng.integers(4, 16), j : j + 2] += rng.uniform(0.22, 0.64)
     grain = (
         1
         + 0.18 * rng.normal(size=s.shape)
@@ -95,7 +99,7 @@ def drape(body, m, sitting):
         - 0.515 * t**1.36
         - 0.134 * (1 - u) * np.sin(t * np.pi)
     )
-    fold = 2 * np.pi * (4.35 * u + 0.13 * np.cos(3.9 * t + 3 * u) + 0.24 * t)
+    fold = 2 * np.pi * (6.1 * u + 0.17 * np.cos(3.9 * t + 3 * u) + 0.26 * t)
     r = (
         0.006 * np.sin(fold)
         + 0.003 * np.sin(2.33 * fold + 0.9 * t)
@@ -121,11 +125,25 @@ def drape(body, m, sitting):
         drape = smooth(0.08, 0.3, t) * smooth(0.94, 0.69, t)
         z -= 0.039 * np.sin(np.pi * u) * drape
         y += np.sign(v) * (0.015 + 1.28 * r) * drape
-        x *= 1 - 0.14 * smooth(0.25, 0.78, t)
+        x *= 1 - 0.045 * smooth(0.25, 0.78, t)
         y *= 1 - 0.091 * smooth(0.18, 0.74, t)
         z -= 0.029 * fall
         # Draw in the fabric where it tucks into the opposite hip.
-        x += 0.042 * (1 - u) ** 3 * smooth(0.37, 0.65, t)
+        x += 0.012 * (1 - u) ** 3 * smooth(0.37, 0.65, t)
+    # The broad end turns around the ribs. Parallel rays at the chest
+    # would stop short of the side seams, leaving an open strip of skin.
+    around = smooth(0.42, 0.79, t)
+    azimuth = (u - 0.5) * (np.pi + 0.14) + 0.16 * (1 - fall)
+    for i, j in zip(*np.nonzero(around)):
+        angle = azimuth[i, j]
+        dx = np.sin(angle)
+        dy = np.sign(v[i, j]) * np.cos(angle)
+        hit = tree.ray_cast((0, 0.01, z[i, j]), (dx, dy, 0), 0.26)[0]
+        if hit is None:
+            raise ValueError("Shoulder drape missed the torso")
+        gap = 0.012 + 0.005 * np.sin(fold[i, j])
+        x[i, j] += around[i, j] * (hit.x + dx * gap - x[i, j])
+        y[i, j] += around[i, j] * (hit.y + dy * gap - y[i, j])
     return panel(
         "Shoulder cloth", np.stack((x, y, z), 2), np.stack((u * 4, v * 6), 2), m
     )
@@ -138,7 +156,7 @@ def standing(sc, collision, material, out, *, sitting):
 
     import cloth
 
-    length = 0.94
+    length = 0.91
     turn = 0.06
     start_angle = -1.09
     sweep = math.tau + 2.12
@@ -147,10 +165,12 @@ def standing(sc, collision, material, out, *, sitting):
         # The top six centimetres wind back around the waist. The roll
         # twists as it runs round the hip and dips where the ends cross.
         phase = np.clip(1 - distance / turn, 0, 1) * 4.15
-        depth = 0.011 + 0.002 * np.sin(7 * angle)
+        depth = 0.009 + 0.0025 * np.sin(7 * angle + 1.6 * phase)
         radius = depth * (1 - np.cos(phase))
         z = 1.022 - 0.019 * np.cos(angle) + 0.006 * np.sin(2 * angle)
-        z += 0.016 * np.sin(phase) - np.maximum(distance - turn, 0)
+        z += 0.018 * np.sin(phase + 0.23 * np.sin(4 * angle)) - np.maximum(
+            distance - turn, 0
+        )
         return radius, z
 
     def place(u, v):
@@ -183,7 +203,7 @@ def standing(sc, collision, material, out, *, sitting):
                 raise ValueError("Open waist on the cloth collider")
             over = smooth(0.59, 0.77, u[j, i])
             gather = np.sin(15 * angle + top[j, i] * 24)
-            radius = 0.009 + (0.015 + 0.5 * lip) * over + lip + 0.003 * gather
+            radius = 0.006 + (0.011 + 0.32 * lip) * over + lip + 0.002 * gather
             xyz[j, i] = np.asarray(hit) + radius * np.asarray(axis)
         return xyz, weights
 
@@ -202,7 +222,7 @@ def standing(sc, collision, material, out, *, sitting):
         [v.co[:] for v in collision.data.vertices],
         [loop.vertex_index for loop in collision.data.loops],
         [
-            sc.render.fps,
+            60,
             sc.render.fps_base,
             *bpy.app.version,
             pattern.width,
@@ -221,7 +241,12 @@ def standing(sc, collision, material, out, *, sitting):
         if grid.shape != (h, w, 3) or not np.isfinite(grid).all():
             raise ValueError("Invalid cached cotton grid")
     else:
-        surface = cloth.settle(sc, collision, material, pattern)
+        original = sc.render.fps
+        sc.render.fps = 60
+        try:
+            surface = cloth.settle(sc, collision, material, pattern)
+        finally:
+            sc.render.fps = original
         grid = np.empty((h, w, 3), dtype="f")
         surface.data.vertices.foreach_get("co", grid.ravel())
         data = surface.data
@@ -233,7 +258,7 @@ def standing(sc, collision, material, out, *, sitting):
     )
     if not sitting:
         clear_calves(grid.reshape(-1, 3))
-    return panel("Lap wrap", grid, np.stack((u * 14, 7 * v), 2), material), pattern
+    return panel("Lap wrap", grid, np.stack((u * 14, 8 * v), 2), material), pattern
 
 
 def fold_map(skirt):
@@ -243,7 +268,7 @@ def fold_map(skirt):
     uv = np.empty((len(me.loops), 2), dtype="f")
     me.uv_layers[0].data.foreach_get("uv", uv.ravel())
     w, h = [len(np.unique(axis.round(5))) for axis in uv.T]
-    xy = np.rint(uv * [(w - 1) / 14, (h - 1) / 7]).astype(int)
+    xy = np.rint(uv * [(w - 1) / 14, (h - 1) / 8]).astype(int)
     x, y = xy.T
     grid = np.zeros((h, w, 3))
     grid[y, x] = [me.vertices[loop.vertex_index].co[:] for loop in me.loops]
@@ -288,7 +313,7 @@ def cloth_maps(lower, sash, level):
         uv = np.empty((len(me.loops), 2), dtype="f")
         me.uv_layers[0].data.foreach_get("uv", uv.ravel())
         if obj == lower:
-            uv /= [14, 7]
+            uv /= [14, 8]
             uv[:] = uv * [0.98, 0.64] + [0.01, 0.01]
         else:
             uv /= [4, 12]
@@ -686,8 +711,10 @@ def clearance(o, body, sitting):
         if not sitting and vertex.co.y > 0:
             # Keep the back selvedge on the rib cage, away from the arm.
             x, y, z = vertex.co
-            reach = -0.095 + 0.4 * (y - 0.07)
-            vertex.co.x += max(reach - x, 0) * smooth(1.32, 1.19, z)
+            reach = -0.155 + 0.3 * (y - 0.07)
+            vertex.co.x += (
+                max(reach - x, 0) * smooth(1.32, 1.19, z) * smooth(1.10, 1.18, z)
+            )
         hit, n, _, _dist = tree.find_nearest(vertex.co, 0.066 if sitting else 0.14)
         if hit is None:
             continue
@@ -699,7 +726,7 @@ def clearance(o, body, sitting):
             slack = smooth(1.018, 1.16, z) * smooth(1.43, 1.35, z)
             line = x - 0.78 * (z - 1.17) + 0.036 * np.sin(9.4 * z + 5 * x)
             fold = 0.53 + 0.38 * np.cos(line * 89) + 0.09 * np.sin(line * 149)
-            gap = 0.007 + (0.009 + 0.032 * fold) * slack
+            gap = 0.007 + (0.006 + 0.021 * fold) * slack
             pull = smooth(1.455, 1.359, z)
             vertex.co = vertex.co.lerp(hit + n * gap, pull)
         elif 0.68 < vertex.co.z < 0.98:

@@ -197,6 +197,11 @@ def build(folder, path, level, close, size):
     import work
 
     mat, growth, _ = work.prepare(sc, body, H, L, joints, folder, size)
+    import skin
+
+    shader = mat.node_tree.nodes["Principled BSDF"]
+    shader.inputs["IOR"].default_value = skin.IOR
+    shader.inputs["Specular IOR Level"].default_value = skin.specular(dad)
     parts.extend(eye for eye, _ in game.eyes(H, min(level, 1), dad))
     body.data.materials[0] = mat
     import materials

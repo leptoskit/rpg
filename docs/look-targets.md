@@ -36,6 +36,12 @@ Use perceptual roughness from 0 to 1. Start at 512 texels per metre on buildings
 
 **Turnarounds.** Align ears to brows first. Dad's profile ear rides slightly high and his nose projects more than the three-quarter view suggests. The boy's full-length profile rounds his forehead. Use the head row for his hairline and nose, the lower row for the wrapper. Tie it on his left shoulder even though 01 reverses the knot.
 
+**Dad standing.** Use `target_05-dad-standing.png` for the clothed front, back and side.
+Keep the face from the head turnaround. The indigo hangs from his left shoulder and
+wraps the ribs on both sides. The roll dips across the belly. Folds run diagonally
+from the left hip, then fall straight to a frayed edge about 12% of his height above
+the ground. Pairs of pale threads follow the warp at intervals of about 11 cm.
+
 ## What fits in a frame
 
 These 8-bit sRGB references cannot prove HDR. In 05, 06, 08 and 09, 2.1–3.8% of pixels fall below L* 5. Keep the [daylight limit](art-direction.md#rules-to-check-against-a-screenshot) of 2% when matching them.
