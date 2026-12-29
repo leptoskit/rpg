@@ -488,9 +488,9 @@ def fair(head, faces):
 
 
 PORE_SPACING = 0.00072
-SPECULAR = 0.228
-FOREHEAD_SPECULAR = 0.139
-NOSE_SPECULAR = 0.214
+SPECULAR = 0.254
+FOREHEAD_SPECULAR = 0.112
+NOSE_SPECULAR = 0.145
 GRAIN_ROUGHNESS = -2.0
 SCATTER_DEPTH = 0.00074
 LIP_TINT = 0.16
@@ -565,7 +565,7 @@ def complexion(g, v, landmarks, colour, height, roughness):
     height = g.add(
         g.mul(height, g.add(1, g.mul(g.at("face"), -0.89))),
         g.mul(mark, 0.15),
-        g.mul(g.mul(grain, uncovered), 0.27),
+        g.mul(g.mul(grain, uncovered), 0.35),
     )
     roughness = g.add(
         roughness,
@@ -574,7 +574,7 @@ def complexion(g, v, landmarks, colour, height, roughness):
         g.mul(g.at("lip"), 0.15),
         g.mul(t_zone, -0.084),
         g.mul(g.at("cheek"), -0.017),
-        g.mul(g.mul(vermilion, g.mul(lower, roll)), -0.145),
+        g.mul(g.mul(vermilion, g.mul(lower, roll)), -0.092),
         g.mul(philtrum, 0.21),
     )
     return colour, height, roughness
@@ -658,8 +658,9 @@ def closeup(folder, view, warp, matte):
             marks = np.maximum(marks, 1 - outside(mx / 1040, my / 1512, 0.006, 0.0045))
         # High frequencies vary the gloss as well as the normal. Rounding
         # their extremes keeps the tips of pores from forming sharp ridges.
-        relief = grain * (clean * 1.08 + lip * 0.19) * (1 - marks)
-        result[:, :, 3] = 0.5 + 0.10 * np.tanh(relief * 10)
+        lower = lip * smooth(0.76, 0.79, v)
+        relief = grain * (clean * 1.22 + lower * 1.65) * (1 - marks)
+        result[:, :, 3] = 0.5 + (0.103 + 0.074 * lower) * np.tanh(relief * 9.6)
         # Normalize by local brightness so the wet highlight moves
         # independently of the painted colour.
         chroma = detail / np.maximum(intensity, 0.022)[:, :, None]
@@ -758,7 +759,7 @@ def resting():
     # The 350 px seam in the front portrait spans about 41 mm. Spread
     # both loops together, tapering continuously across the cheeks.
     margin = smooth(43, 22, u) * smooth(-2, 9, z) * np.exp(-((line / 14) ** 4))
-    changes[:11248, 0] += margin * (0.044 * x + 0.31)
+    changes[:11248, 0] += margin * (0.005 * x + 0.64)
     # Fit both lip loops together. Dip at the centre, turn the line up at
     # each side of the bow and tuck the corners back.
     bow = np.exp(-(((u - 7.3) / 4.9) ** 2))
