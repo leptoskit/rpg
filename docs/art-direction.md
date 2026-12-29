@@ -194,16 +194,16 @@ So the village's noon sun is always high, never below 62° and close to overhead
 ### The light is physical
 
 - **One sun and one sky light everything.** The sky the player sees is the sky that lights the ground. Shade is filled by that sky and by sunlight that has bounced off red earth, not by a colour someone chose.
-- **Brightness is in real units**, and the camera's exposure turns it into a picture. Noon sun is about 500,000 times brighter than moonlight, and the frame has to carry both.
+- **Brightness is in real units**, and the camera's exposure turns it into a picture. Noon sun is about 450,000 times brighter than moonlight, and the frame has to carry both.
 - **One curve turns light into a picture,** in Blender and in the engine: [AgX with Medium High Contrast](engine-steps.md#one-curve-for-every-picture). Two pictures made through different curves cannot be compared.
 - **Highlights keep their range.** The sun, fire, wet mud and brass are far brighter than white paper. On an HDR screen they should be, and on a standard screen they should roll off gently.
 - **Do not flatten the light to make it easier.** Outdoors at noon, sun and sky together give about five times the light of open shade, computed from [Filament](https://google.github.io/filament/Filament.md.html)'s measured 105,000 lux of sun and 25,000 of sky. Photographers live with that, using exposure, placement and bounce. So do we.
 
 ### How to read the tables
 
-- *Sun* is the light on a surface that faces it. **Computed** from sun height with a clear-sky extinction of 0.21, using the [IES daylight model](https://www.brikbase.org/sites/default/files/ies_027.pdf). Haze and cloud take it lower.
+- *Sun* is the light on a surface that faces it. **Computed** from sun height with a clear-sky extinction of 0.21, using the [IES daylight model](https://www.brikbase.org/sites/default/files/ies_027.pdf). Haze and cloud take it lower. The village's noon is set lower already, for a humid coast with thin cloud.
 - *Sky* is light from the whole sky on open ground. Starting values.
-- *Exposure* is EV100 for a surface in the key light, **computed** from lux = 2.5 × 2^EV and rounded.
+- *Exposure* is EV100. We set it so that the approved sky looks as approved, then check that sunlit pale cloth and dry clay keep their detail. The village's golden hour is set this way. **Its noon is a starting value** until the noon picture of the new sky confirms it. The other rows are still **computed** the old way, for a surface in the key light, from lux = 2.5 × 2^EV and rounded.
 - *Sun colour*, *sky* and *haze* are how they look on screen. **The owner likes the sky in our Blender pictures, and these are its colours**, so a new sky has to match them.
 - *Visibility* is where haze hides 98% of contrast. Fog density is 3.912 divided by that distance.
 
@@ -212,9 +212,9 @@ So the village's noon sun is always high, never below 62° and close to overhead
 | | Dawn | Noon | **Golden hour** (the slice) | Night |
 | --- | --- | --- | --- | --- |
 | Sun height | 4° | 64°; 85° in March and October | 8° | Moon 45° |
-| Sun | 9,500 lux | 101,000 lux | 30,000 lux | 0.2 lux |
-| Sky | 4,000 lux | 20,000 lux | 6,000 lux | Starlight |
-| Exposure | 11.5 | 15 | 13 | −1; 4 beside a fire |
+| Sun | 9,500 lux | 90,000 lux | 30,000 lux | 0.2 lux |
+| Sky | 4,000 lux | 28,000 lux | 6,000 lux | Starlight |
+| Exposure | 11.5 | 13.9, to confirm | 12.1 | −1; 4 beside a fire |
 | Sun colour | `#FFC9A0` | `#FFF4E2` | `#FFB066` | `#9DB4D8` |
 | Sky overhead | `#8FA6B8` | `#5E93C4` | `#6C86AE` | `#141B33` |
 | Sky at horizon | `#F2D3B8` | `#DCE3DE` | `#FFCF8A` | `#2B3350` |

@@ -48,10 +48,11 @@ pub(crate) fn open(look: Look, camera: &str, size: Size) -> Result<(), String> {
 
     let mut app = GameApp::new();
     let world = app.world_mut();
-    stage::fill(world, &look, &stage::load(&look)?, start, settings.switches)?;
+    let (models, files) = stage::load(&look)?;
+    stage::fill(world, &look, &models, start, settings.switches)?;
     world.insert(flight);
     world.insert(settings);
-    stage::report(&look)?;
+    stage::report(&look, &files)?;
     app.add_fn(Stage::Update, "fly", fly);
 
     let help = help(&cameras);

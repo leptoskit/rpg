@@ -65,6 +65,8 @@ To stand other models in the scene, list them. `at` is a node of the scene's mod
 ]
 ```
 
+A model can hold its textures and geometry, or name files beside it, in PNG, JPEG or KTX2. Only files inside the model's own folder are read. The sheet gives the size of everything that was loaded.
+
 `hold` poses the figure as its clip has it at that moment, and keeps it there. Without it, the figure rests as its file says.
 
 The Landing's seat nodes face along +X at the height of the seat. A person exported with their feet at the origin, facing +Z, needs the turn and the drop above.

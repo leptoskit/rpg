@@ -110,7 +110,7 @@ From its `look.json`, turned into our units (**computed**). Its sun has a streng
 | `sky_illuminance` | 3,160, added up from its saved sky, `cycles_sky.exr` |
 | `ev100` | 10.2, for Blender's +0.62 |
 
-**Not EV 13.** The [light table](art-direction.md#village) sets that for a surface that faces an 8° sun. Here the ground gets about 4,400 lux, and EV 13 would draw it seven times too dark. For any place: `ev100` = log2(lux per Blender unit ÷ 1.2) − Blender's exposure.
+**Not EV 12.1.** The [light table](art-direction.md#village) sets that for golden hour, with the sun at 8° and twice the light. Here the ground gets about 4,400 lux, and EV 12.1 would draw it nearly four times too dark. For any place: `ev100` = log2(lux per Blender unit ÷ 1.2) − Blender's exposure.
 
 ### One curve for every picture
 
@@ -212,7 +212,7 @@ The [limits](#two-machines) of 6 and 3 million include every shadow. Half is for
 9. **Haze takes the colour of the sky behind it,** near the horizon, or the far bank gets an outline. Use 900 m for the Landing, as `scene.py` does. The light table's 2 km is too clear for the target.
 10. **Write "far away" once,** as a constant. Step 4 turns depth round.
 
-**Proof.** The ported `sky()`, with Blender's own colours, within 2% of Blender's linear values at noon, afternoon and gold, and of the Landing's `cycles_sky.exr`, which is linear and can be read directly. The owner's yes to the sheet. π × `irradiance(up)` within 5% of 6,000 lux at gold, 20,000 at noon and 3,160 at the Landing. Then the Landing, and every old test picture unchanged.
+**Proof.** The ported `sky()`, with Blender's own colours, within 2% of Blender's linear values at noon, afternoon and gold, and of the Landing's `cycles_sky.exr`, which is linear and can be read directly. The owner's yes to the sheet. π × `irradiance(up)` within 5% of 6,000 lux at gold, 28,000 at noon and 3,160 at the Landing. Then the Landing, and every old test picture unchanged.
 
 ## Brief 2: sun shadows
 

@@ -58,7 +58,8 @@ impl Part {
 pub(crate) fn time(look: &Look, name: &str, asked: &[Size], without: Option<Part>, seconds: u64) -> Result<(), String> {
     let camera = look.camera(name)?;
     let gpu = Gpu::headless().map_err(|error| error.to_string())?;
-    let mut renderer = scene(&gpu, look, &stage::load(look)?, camera)?;
+    let (models, files) = stage::load(look)?;
+    let mut renderer = scene(&gpu, look, &models, camera)?;
 
     if !renderer.set_gpu_timing(true) {
         return Err("this GPU cannot time its passes".to_owned());
@@ -87,6 +88,7 @@ pub(crate) fn time(look: &Look, name: &str, asked: &[Size], without: Option<Part
     let caps = bench.gpu.capabilities();
     println!("Times for `{name}`, on {} with {:?}.", caps.adapter_name, caps.backend);
     println!("Export: {}", look.export()?);
+    println!("Loaded: {files}");
     println!(
         "Drawn off screen, so no display holds it back. One dim lamp stands at the camera's target: without a lamp \
          the engine skips its lamp pass."
