@@ -73,12 +73,13 @@ def main():
             plants.village(out, level)
             if args.action == "export":
                 import audit
-                import occlusion
+                from place import occlusion
                 from place.export import export
+                from props import MOVABLE
 
-                occlusion.bake()
+                occlusion.bake(MOVABLE)
                 export(out, level, "square", yard.GROUND, compact=True)
-                occlusion.bind(out / f"square_lod{level}.glb")
+                occlusion.bind(out / f"square_lod{level}.glb", MOVABLE)
                 audit.inspect(out / f"square_lod{level}.glb")
                 return
             if args.action == "meter":
