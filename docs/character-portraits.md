@@ -123,18 +123,34 @@ the pictures in the teeth and the creases.
    behind the lip. A separate tongue motion follows the jaw. Release the
    resting lip roll and lid adjustment as the laugh comes in. The cheek
    and jaw outline fit stops outside the mouth corners.
-4. The scratch follows his right cheek in rest space. Check individual
-   short coils and softer regrowth along the temples in both lights.
+4. The scratch follows his right cheek in rest space. Look for single
+   6–8 mm coils outside the shorter, denser curls and finer regrowth
+   along the temples in both lights. Check for gaps between brow hairs.
    [Skin detail](../art/blender/people/skin_detail.py) adds fine relief
    and roughness from the same broken pattern. The object's `laugh`
    value brings up fine creases below the lids, across the nose and
    beside the mouth. Check them at rest and in the full laugh.
    For [projected skin](#projecting-skin-from-an-invented-turnaround),
-   use `--person boy` in both commands. Compare at 478 px wide and map
-   the results back to the turnaround pixels. At native resolution the
-   detector can mistake his near ear for a second face. Use only the
-   colour channel outside the scratch. The procedural skin supplies
-   pores and roughness at a finer scale than the reference.
+   use `--person boy` in both commands. Register the turnaround at
+   478 × 573 per view. At native resolution the detector can mistake
+   his near ear for a second face. Keep these approved neutral close-ups
+   in `out/art/targets/` beside the turnaround.
+
+   | Face target | Crop in the 478 × 573 panel | Mean landmark error |
+   | --- | --- | --- |
+   | `target_boy_face_front.png` | 296 × 417 at (103, 129) | 0.55% |
+   | `target_boy_face_three.png` | 296 × 391 at (142, 149) | 0.35% |
+
+   Only accept a sharper target of the same invented child if the face
+   spans at least 1,000 pixels and the mean error against its source crop
+   is below 1.5% of face height. For a direct comparison resize the
+   close-up to the crop's size before running `face_match.detect`.
+   The front supplies the moles, fine relief and the one scratch.
+   The three-quarter supplies broad colour at the near temple, cheek
+   and jaw. Mask out the hair, brows, eyes and lips. Keep positive
+   highlights out of pigment. Render with `--stage hair --project-skin
+   --views front three --width 1600` and compare the same fractions
+   of each frame side by side with the close-ups.
 5. Compare `shade` with `angle` from the same camera. The first has a
    soft key at camera left and warm bounce from the ground. The second
    uses the daylight studio. Keep one skin material for these views and
@@ -244,6 +260,19 @@ The final upper lip and skin above gave median display luma 41.1 and
 71.1 (ratio 0.58, reference 0.55). The lower lip and chin gave 68.6 and
 51.9 (1.32, reference 1.32). Blue to green was 0.735 and 0.896 for the
 upper and lower lip, against 0.711 and 0.899 in the reference.
+
+## Exporting expressions
+
+The engine processes every vertex of a mesh for each active shape.
+Split the head from the body after computing the smooth normals. Keep
+the same skeleton, weights and normals on both sides of the seam. Hide
+the split under the cord or the cloth and check it with the neck turned.
+
+Keep expression shapes on the head, including the teeth, lashes, brows
+and any moving eye surfaces. The body, hands and clothes carry none.
+Use sparse position targets and omit displacements shorter than 0.05 mm.
+Turn the eyes with `eye_l` and `eye_r` where present. Inspect the exported
+meshes and check that a smile leaves the seam closed throughout the walk.
 
 ## Short coils in the game
 

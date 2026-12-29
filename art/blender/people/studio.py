@@ -82,16 +82,22 @@ def shoot(profile, sc, centre, view, px, out, light="soft"):
     sc.collection.objects.link(co)
     co.location = target + back * dist
     aim(co, target)
-    if view + "_axes" in sc or view in (
-        "front",
-        "three",
-        "side",
-        "eyes",
-        "mouth",
-        "landing",
-        "lid",
-        "cheek",
-        "lip",
+    detail = view in getattr(profile, "DETAIL_VIEWS", ())
+    if (
+        detail
+        or view + "_axes" in sc
+        or view
+        in (
+            "front",
+            "three",
+            "side",
+            "eyes",
+            "mouth",
+            "landing",
+            "lid",
+            "cheek",
+            "lip",
+        )
     ):
         from mathutils import Matrix
 
@@ -125,6 +131,7 @@ def shoot(profile, sc, centre, view, px, out, light="soft"):
     )
     sun = None
     bounce = None
+    fill = None
     sc.view_settings.exposure = 0.95
     if light == "soft":
         sc.view_settings.exposure = 1.32
@@ -132,6 +139,14 @@ def shoot(profile, sc, centre, view, px, out, light="soft"):
         soft.data.energy = 42
         soft.location = target + 1.15 * back - 0.7 * right + Vector((0, 0, 1.2))
         aim(soft, target)
+        if (detail or view in ("front", "three", "side", "eyes", "lip")) and hasattr(
+            profile, "turnaround_light"
+        ):
+            fill = profile.turnaround_light(sc, soft, target, back, right)
+            bg = sc.world.node_tree.nodes["Background"].inputs[0]
+            backdrop = bg.links[0].from_node.inputs[2]
+            original = tuple(backdrop.default_value)
+            backdrop.default_value = (1, 1, 1, 1)
         if view == "landing":
             key = bpy.data.lights.new("Creek sunset", "SUN")
             key.energy = 6.4
@@ -155,6 +170,10 @@ def shoot(profile, sc, centre, view, px, out, light="soft"):
         )
         horizon.data.shape = "RECTANGLE"
         horizon.data.size_y = 0.51
+        if fill:
+            horizon.data.size_y = 0.19
+            horizon.location.z += 0.16
+            aim(horizon, target)
         if view == "shade":
             # A gap in the thatch at camera left and earth below the chin.
             # Keep the rest of the hemisphere in the shade.
@@ -204,6 +223,9 @@ def shoot(profile, sc, centre, view, px, out, light="soft"):
     )
     if sun:
         bpy.data.objects.remove(sun, do_unlink=True)
+    if fill:
+        bpy.data.objects.remove(fill, do_unlink=True)
+        backdrop.default_value = original
     if bounce:
         bpy.data.objects.remove(bounce, do_unlink=True)
         bg.default_value = ambient

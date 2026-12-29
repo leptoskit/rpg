@@ -143,7 +143,9 @@ def masks(me, L, ringz, profile):
     dust = ss(0.53, 0.17, p[:, 2]) * 0.66
     border = ss(0.002, 0.0001, abs(dO)) * lipf * getattr(profile, "LIP_TINT", 1.0)
     lower = np.minimum(seg(p, L[[36, 41, 40, 39]]), seg(p, L[[42, 47, 46, 45]]))
+    upper = np.minimum(seg(p, L[36:40]), seg(p, L[42:46]))
     for nme, a in {
+        "lash_line": 1 - ss(0.0008, 0.0039, upper),
         "tear_line": 1 - ss(0.00065, 0.0024, lower),
         "ear": ear,
         "elbows": elbows,
@@ -230,6 +232,8 @@ def skin(L, profile, projection=()):
         "SeparateColor", 0, Color=g.n("TexVoronoi", 1, Vector=wv, Scale=1 / 0.0085)
     )
     spot = g.mul(inv(g.step(0.06, 0.17, pc)), g.step(0.80, 0.82, pcol))
+    if projection and hasattr(profile, "closeup"):
+        spot = g.mul(spot, inv(A["face"]))
     pit = g.mul(spot, g.mul(A["cheek"], -0.07))
     sep = lambda k: g.n("SeparateXYZ", k, Vector=v)
     wr = g.n(
@@ -358,6 +362,8 @@ def skin(L, profile, projection=()):
         ),
     )
     col = g.mix(g.mul(spot, 0.54), col, (0.060, 0.024, 0.017))
+    if projection and hasattr(profile, "closeup"):
+        mole = g.mul(mole, inv(A["face"]))
     col = g.mix(g.mul(mole, 0.8), col, (0.030, 0.013, 0.010))
     col = g.mix(g.mul(g.mul(pore, po), 0.44), col, (0.055, 0.022, 0.014))
     lipc = g.mix(
@@ -407,15 +413,13 @@ def skin(L, profile, projection=()):
     if projection:
         import skin_from_target
 
-        pigment, height, roughness = skin_from_target.apply(g, projection, col, h, ro)
-        if hasattr(profile, "project_colour"):
-            col = profile.project_colour(g, v, L, col, pigment)
-        else:
-            col, h, ro = pigment, height, roughness
+        col, h, ro = skin_from_target.apply(g, projection, col, h, ro)
     tear = g.at("tear_line")
+    lash = g.at("lash_line")
+    col = g.mix(g.mul(lash, 0.88), col, (0.029, 0.012, 0.009))
     ro = g.add(ro, g.mul(tear, -0.36))
     h = g.add(h, g.mul(tear, 0.28))
-    col = g.mix(g.mul(tear, 0.42), col, (0.145, 0.059, 0.036))
+    col = g.mix(g.mul(tear, 0.48), col, (0.093, 0.045, 0.037))
     nrm = g.bump(g.add(h, g.mul(laugh_folds(g, v, L), -0.19)), 0.95)
     b = g.n(
         "BsdfPrincipled",
@@ -425,8 +429,10 @@ def skin(L, profile, projection=()):
         Roughness=ro,
         IOR=1.42,
         Normal=nrm,
-        Specular_IOR_Level=g.add(0.47, g.mul(A["fore"], -0.24)),
-        Subsurface_Weight=0.64,
+        Specular_IOR_Level=g.add(
+            0.47, g.mul(A["fore"], getattr(profile, "FOREHEAD_SPECULAR", -0.24))
+        ),
+        Subsurface_Weight=g.add(0.64, g.mul(lash, -0.47)),
         Subsurface_Radius=(1.0, 0.34, 0.19),
         Subsurface_Scale=g.add(0.0013, g.mul(g.at("ear"), 0.002)),
         Coat_Weight=g.mul(oil, g.mul(g.step(0.54, 0.63, br), 0.35)),

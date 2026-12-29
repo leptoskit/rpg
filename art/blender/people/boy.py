@@ -3,7 +3,6 @@
 import boy_laugh
 import mixed_teeth as TEETH
 import numpy as np
-import skin_detail
 
 EXTRA = [4853, 5312, 8435, 8315, 1398, 8122, 7395, 7486, 6759, 7670, 6943, 7511, 6784]
 START = np.array(
@@ -176,14 +175,16 @@ TURNAROUND = "target_04-boy-turnaround.png"
 LAUGH = "target_04-boy-laughing.png"
 LAUGH_FACE = "516x619+405+0"
 LAUGH_LIPS = "220x173+680+379"
-BROW_DENSITY = 0.92
+BROW_DENSITY = 0.58
 # Match at the same resolution as the four dense checks. At native size
 # the detector also mistakes the near ear for a second face.
 MATCH_WIDTH = 478
+# Top-left offset and dimensions in each MATCH_WIDTH turnaround panel.
+CLOSEUPS = {"front": (103, 129, 296, 417), "three": (142, 149, 296, 391)}
 # The two laugh crops share a camera in the original laughing target.
 CAMERAS = {
     "front": (4.68, 1.02, 2.10, 2.099, 227.9, 384.5),
-    "three": (38.83, -1.07, 2.01, 2.053, 731.96, 382.59),
+    "three": (38.83, -1.07, 2.01, 2.053, 727.25, 381.05),
     "side": (87.69, 0.495, 3.626, 2.039, 1185.3, 379.2),
     "angle": (35.035, -1.45, 6.85, 2.664, 786.58, 341.55),
     "straight": (6.928, -0.84, 1.03, 4.743, 598.83, 560.15),
@@ -239,12 +240,33 @@ VIEWS = {
     "lid": (113, 331, 108, 108, -5, 225, 384, 2.11),
     "cheek": (92, 383, 124, 124, -5, 225, 384, 2.11),
     "lip": (143, 415, 175, 175, -5, 225, 384, 2.11),
+    "brow": (113, 258, 126, 103, -5, 225, 384, 2.11),
+    "eye": (114, 352, 115, 68, -5, 225, 384, 2.11),
+    "smile": (97, 419, 197, 115, -5, 225, 384, 2.11),
     "eyes": (100, 309, 252, 134, -5, 225, 384, 2.11),
     "front": (0, 99, 418, 501, -5, 225, 384, 2.11),
     "three": (418, 99, 418, 501, -40, 722, 381, 2.10),
     "side": (836, 99, 418, 501, -88, 1186, 381, 2.10),
 }
 VIEWS["landing"] = VIEWS["front"]
+DETAIL_VIEWS = ("brow", "eye", "smile")
+
+
+def turnaround_light(sc, key, target, back, right):
+    """Two soft sources in camera space, calibrated on paired skin patches."""
+    import studio
+    from mathutils import Vector
+
+    key.data.energy = 30.5
+    key.data.color = (0.91, 0.95, 1)
+    return studio.area(
+        sc,
+        target + 1.20 * back + 0.86 * right + Vector((0, 0, 0.83)),
+        34,
+        2.4,
+        target,
+        (0.88, 0.94, 1),
+    )
 
 
 def portrait(scan, fitted, faces, clay):
@@ -449,6 +471,7 @@ def fair(head, faces):
 
 
 PORE_SPACING = 0.00072
+FOREHEAD_SPECULAR = -0.04
 LIP_TINT = 0.16
 LANDING_FILL = 27
 
@@ -472,10 +495,15 @@ def complexion(g, v, landmarks, colour, height, roughness):
         g.step(0.00135, 0.00012, distance),
         g.mul(g.add(*segments), g.step(-0.028, -0.052, y)),
     )
+    # The front owns the one scratch. The analytic line is only for the
+    # unprojected material, where this vector attribute is absent.
+    projected = g.n("SeparateXYZ", 2, Vector=g.at("portrait_front", 1))
+    mark = g.mul(mark, g.step(0.18, 0.01, projected))
     # Start from the same complexion as Dad. Keep bounce light in the
     # lighting setup so the same albedo works on the water at sunset.
-    skin = g.stretch(colour, 1.015, 0.965, 0.98)
+    skin = g.stretch(colour, 1.01, 0.93, 0.98)
     t_zone = g.add(g.at("fore"), g.at("nose"))
+    skin = g.mix(g.at("fore"), skin, g.stretch(skin, 0.88, 0.94, 1.14))
     skin = g.mix(g.mul(0.28, g.at("dark")), skin, (0.047, 0.017, 0.012))
     seam = (landmarks[62, 2] + landmarks[66, 2]) * 0.5
     lower = g.step(seam + 0.0006, seam - 0.0018, z)
@@ -483,30 +511,119 @@ def complexion(g, v, landmarks, colour, height, roughness):
     # than the philtrum. The same broad mask feathers both into the face.
     lips = g.mix(lower, (0.069, 0.027, 0.0165), (0.068, 0.026, 0.0265))
     skin = g.mix(g.mul(g.at("lip"), 0.78), skin, lips)
+    # Fade the extra colour and shape of the rolled resting lip as it
+    # stretches open. The unrolled laugh has its own measured colour.
+    laugh = g.n("Attribute", 2, {"attribute_type": "OBJECT", "attribute_name": "laugh"})
+    rest = g.ma("SUBTRACT", 1, laugh)
+    centre = g.ma("ABSOLUTE", g.add(x, -landmarks[62, 0]))
+    span = g.step(0.022, 0.012, centre)
+    vermilion = g.mul(rest, g.mul(span, g.at("lip")))
+    rose = g.mix(lower, (0.126, 0.045, 0.028), (0.154, 0.046, 0.047))
+    skin = g.mix(g.mul(0.82, vermilion), skin, rose)
+    above = g.mul(
+        g.step(seam + 0.005, seam + 0.009, z), g.step(seam + 0.019, seam + 0.011, z)
+    )
+    philtrum = g.mul(
+        g.mul(above, g.step(0.025, 0.012, centre)),
+        g.mul(rest, g.step(-0.055, -0.084, y)),
+    )
+    skin = g.mix(g.mul(0.37, philtrum), skin, (0.105, 0.041, 0.025))
     colour = g.mix(g.mul(0.70, mark), skin, (0.26, 0.061, 0.037))
-    flecks = g.mul(g.step(0.70, 0.83, g.noise(v, 0.0026)), g.at("cheek"))
-    colour = g.mix(g.mul(0.47, flecks), colour, (0.32, 0.17, 0.085))
-    height = g.add(height, g.mul(mark, 0.25), g.mul(flecks, 0.15))
+    # The large portrait supplies pore normals. Use soft submillimetre
+    # grain beyond its coverage and leave the coarser body relief intact.
+    grain = g.add(g.noise(v, 0.00046, 2.4), -0.50)
+    uncovered = g.step(0.85, 0.04, projected)
+    height = g.add(
+        g.mul(height, g.add(1, g.mul(g.at("face"), -0.84))),
+        g.mul(mark, 0.15),
+        g.mul(g.mul(grain, uncovered), 0.088),
+    )
     roughness = g.add(
         roughness,
         0.012,
         g.mul(mark, 0.047),
         g.mul(g.at("lip"), 0.15),
-        g.mul(t_zone, -0.085),
+        g.mul(t_zone, -0.124),
+        g.mul(g.at("cheek"), -0.051),
+        g.mul(g.mul(vermilion, lower), -0.095),
+        g.mul(philtrum, 0.21),
     )
-    return skin_detail.pores(g, v, colour, height, roughness)
+    return colour, height, roughness
 
 
-def project_colour(g, v, landmarks, base, pigment):
-    """Keep pore relief procedural and project only colour outside the healing scratch."""
-    eye = landmarks[36:42].mean(0)
-    x, z = (g.n("SeparateXYZ", i, Vector=v) for i in (0, 2))
-    across = g.ma("SUBTRACT", x, eye[0] - 0.014)
-    line = g.add(eye[2] - 0.037, g.mul(across, 0.49))
-    width = g.ma("ABSOLUTE", across)
-    height = g.ma("ABSOLUTE", g.ma("SUBTRACT", z, line))
-    scratch = g.mul(g.step(0.026, 0.014, width), g.step(0.015, 0.007, height))
-    return g.mix(scratch, pigment, base)
+def coverage(weights):
+    """Own a mark from the front until that view grazes the surface."""
+    from sculpt import smooth
+
+    front, three, _ = weights.T
+    frontal = smooth(0.17, 0.64, front**0.2)
+    flank = smooth(0.15, 0.63, three**0.2) * (1 - frontal)
+    return np.column_stack((frontal, flank, np.zeros_like(front)))
+
+
+def closeup(folder, view, warp, matte):
+    """Project the two approved portraits. The profile has no matching close-up."""
+    from sculpt import smooth
+    from skin_from_target import blur, pixels, sample, unlight
+
+    if view not in CLOSEUPS:
+        return np.full((2, 2, 4), (1, 1, 1, 0.5), dtype="f")
+    image = pixels(folder / f"target_boy_face_{view}.png")[:, :, :3]
+    x, y, w, h = CLOSEUPS[view]
+    height, width = warp.shape[:2]
+    # Keep the original field of view, UVs and visibility. Sample the
+    # measured warp at the larger texture's texel centres.
+    scale = 4
+    rows, cols = np.indices((height * scale, width * scale), dtype=np.float32)
+    guide = (np.stack((cols, rows), axis=2) + 0.5) / scale - 0.5
+    xy = sample(warp, guide)
+    uv = (
+        (xy + 0.5) * [MATCH_WIDTH / width, round(MATCH_WIDTH * height / width) / height]
+        - [x, y]
+    ) / [w, h]
+    fade = smooth(0.025, 0.105, np.minimum(uv, 1 - uv).min(axis=2))
+    u, v = uv.transpose(2, 0, 1)
+
+    def outside(cx, cy, rx, ry):
+        return smooth(0.84, 1.15, ((u - cx) / rx) ** 2 + ((v - cy) / ry) ** 2)
+
+    # In addition to the 3D mask in bind(), cut holes in the source itself.
+    # A lash can overhang its lid and a coil can hang below its root.
+    if view == "front":
+        fade *= smooth(0.11, 0.17, v - 0.58 * (u - 0.50) ** 2)
+        fade *= outside(0.30, 0.41, 0.225, 0.128) * outside(0.765, 0.39, 0.225, 0.128)
+        fade *= outside(0.54, 0.78, 0.23, 0.095)
+    else:
+        # Far cheek, forehead and every small mark belong to the front.
+        # Keep only low frequencies at the near temple, cheek and jaw.
+        fade *= smooth(0.62, 0.36, u) * smooth(0.215, 0.32, v - 0.42 * (u - 0.42) ** 2)
+        fade *= outside(0.54, 0.40, 0.30, 0.145) * outside(0.42, 0.675, 0.13, 0.083)
+        fade *= outside(0.79, 0.78, 0.22, 0.10)
+    detail = sample(image, uv * image.shape[1::-1] - 0.5)
+    result = unlight(detail, sample(matte, guide))
+    tint = result[:, :, :3]
+    if view == "front":
+        # The log residual removes broad lighting and local skin tone.
+        # Reject bright flecks, pigmented marks and the healing cut as
+        # surface relief. Their colour can stay in the front projection.
+        intensity = detail @ [0.2126, 0.7152, 0.0722]
+        signal = np.log(np.maximum(0.01, intensity))
+        grain = signal - blur(signal, 2)
+        local = signal - blur(signal, 6)
+        scratch = outside(0.205, 0.676, 0.107, 0.056)
+        clean = smooth(0.19, 0.075, abs(local)) * scratch
+        relief = blur(np.clip(grain, -0.12, 0.12) * clean, 1)
+        result[:, :, 3] = 0.5 + np.clip(relief, -0.075, 0.075)
+        # The measured line is redder and deeper than the surrounding skin.
+        tint[:] += (tint - 1) * (1 - scratch)[:, :, None] * 0.82
+    else:
+        tint[:] = blur(np.clip(tint, 0.92, 1.08), 10)
+        result[:, :, 3] = 0.5
+    # A bright point is a change in the normal, never a spot of pale paint.
+    luma = tint @ [0.2126, 0.7152, 0.0722]
+    tint /= np.maximum(1, luma)[:, :, None]
+    neutral = np.array([1, 1, 1, 0.5], dtype="f")
+    return neutral + (result - neutral) * fade[:, :, None].astype("f")
 
 
 def hairline(p, landmarks, scalp):
@@ -517,12 +634,12 @@ def hairline(p, landmarks, scalp):
     x, y, z = (p - eye).T
     # The front edge rises in the centre, with an irregular temple on each side.
     edge = (
-        0.081
-        - 0.022 * (x / 0.058) ** 2
+        0.078
+        - 0.019 * (x / 0.058) ** 2
         + 0.0024 * np.sin(460 * x + 320 * y)
         + 0.0015 * np.sin(750 * x - 419 * y)
     )
-    mask = scalp * smooth(edge - 0.021, edge + 0.014, z + smooth(0.014, 0.06, y) * 0.13)
+    mask = scalp * smooth(edge - 0.019, edge + 0.011, z + smooth(0.014, 0.06, y) * 0.13)
     return mask * smooth(-0.008, 0.018, z + 0.061 * smooth(0.093, 0.129, y))
 
 
@@ -537,21 +654,26 @@ def crown(sc, o, landmarks):
     eye = landmarks[36:48].mean(0)
     x, y, z = (scalp[0] - eye).T
     mask = scalp[3]["scalp"]
-    patch = 0.79 + 0.16 * np.sin(x * 328 + y * 259) + 0.13 * np.cos(z * 438 - y * 267)
-    for fringe, count, group, radius, width in (
-        (False, 3580, 13, 0.00238, 0.000050),
-        (True, 2800, 2, 0.0018, 0.000037),
+    patch = 0.87 + 0.11 * np.sin(x * 328 + y * 259) + 0.10 * np.cos(z * 438 - y * 267)
+    for layer, count, group, radius, pitch, width in (
+        ("Short coils", 3840, 11, 0.00228, 0.00365, 0.000048),
+        ("Open coils", 2450, 3, 0.00355, 0.0059, 0.000055),
+        ("Regrowth", 1610, 2, 0.0031, 0.0064, 0.000038),
     ):
-        density = (mask * (1 - mask) if fringe else mask**2) * patch
+        fringe = layer == "Regrowth"
+        density = (mask * (1 - mask) if fringe else mask**1.45) * patch
         roots, normal = scatter(rng, scalp, density, count)
-        growth = normal + [0.08, 0.26, -0.15] + rng.normal(0, 0.40, normal.shape)
+        growth = normal + [0.08, 0.12, -0.15] + rng.normal(0, 0.44, normal.shape)
         length = 0.008 + 0.007 * smooth(0, 0.07, roots[:, 2] - eye[2])
         if fringe:
-            length *= rng.uniform(0.32, 0.91, count)
-        h = ringlets(rng, roots, normal, growth, length, radius, 0.00365, group, 44)
+            growth[:, 2] -= 0.65
+            length *= rng.uniform(0.35, 0.91, count)
+        elif layer == "Open coils":
+            length *= rng.uniform(1.04, 1.33, count)
+        h = ringlets(rng, roots, normal, growth, length, radius, pitch, group, 44)
         curves(
             sc,
-            "Regrowth" if fringe else "Short coils",
+            layer,
             h,
             width,
             hairmat(0.73 if fringe else 0.93, 0.24),
@@ -582,7 +704,8 @@ def resting():
     # At rest, shorten the seam and unroll the two lips without moving
     # the contact line. Both motions release before the laugh solve.
     margin = smooth(39, 21, u) * smooth(0, 9, z) * np.exp(-((line / 12) ** 4))
-    changes[:11248, 0] -= margin * 0.072 * x
+    changes[:11248, 0] -= margin * 0.089 * x
+    changes[:11248, 1] += margin * smooth(9, 24, u) * (0.57 - 0.24 * np.tanh(x / 8))
     changes[:11248, 1] += margin * 1.18 * np.tanh(line / 4.7)
     changes[:11248, 2] += margin * 0.85
     side = smooth(24, 55, u) * smooth(-108, -50, z)
@@ -595,7 +718,7 @@ def resting():
     changes[:11248, 2] += 2 * cushion * smooth(-19, 5, z)
     changes[:11248] += contours(False)
     blink = face.delta("eyeBlink_L") + face.delta("eyeBlink_R")
-    changes[:11248] += blink[:11248] * (0.085 * smooth(-35, -12, y))[:, None]
+    changes[:11248] += blink[:11248] * (0.074 * smooth(-35, -12, y))[:, None]
     return changes
 
 

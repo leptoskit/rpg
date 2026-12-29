@@ -226,7 +226,7 @@ def unlight(ref, white):
     return np.dstack((colour, 0.5 + relief * valid)).astype("f")
 
 
-def process(folder, target):
+def process(folder, target, profile):
     from sculpt import smooth
 
     image = pixels(target)
@@ -235,10 +235,14 @@ def process(folder, target):
     for view in VIEWS:
         with np.load(folder / f"{view}_mesh.npz") as mesh:
             x, y, w, h = mesh["crop"]
-            with np.load(folder / f"{view}_warp.npz") as warp:
-                aligned = sample(image[y : y + h, x : x + w, :3], warp["xy"])
             matte = pixels(folder / f"cycles_{view}_matte.exr")
-            fields[view + "_map"] = unlight(aligned, matte)[::-1]
+            with np.load(folder / f"{view}_warp.npz") as warp:
+                ref = image[y : y + h, x : x + w, :3]
+                if hasattr(profile, "closeup"):
+                    result = profile.closeup(target.parent, view, warp["xy"], matte)
+                else:
+                    result = unlight(sample(ref, warp["xy"]), matte)
+            fields[view + "_map"] = result[::-1]
             if "source" in fields and not np.array_equal(
                 fields["source"], mesh["source"]
             ):
@@ -252,7 +256,11 @@ def process(folder, target):
                 smooth(0.002, 0.04, edge) * np.maximum(mesh["cosine"], 0) ** 5
             )
     w = np.stack(weights, axis=1)
-    fields["weights"] = (w / np.maximum(w.sum(1, keepdims=True), 0.23)).astype("f")
+    if hasattr(profile, "coverage"):
+        w = profile.coverage(w)
+    else:
+        w = w / np.maximum(w.sum(1, keepdims=True), 0.23)
+    fields["weights"] = w.astype("f")
     print("Projected points by view", (w > 0.1).sum(0), flush=True)
     np.savez_compressed(folder / "skin.npz", **fields)
 
@@ -354,7 +362,7 @@ def main():
         check=True,
         timeout=90,
     )
-    process(folder, target)
+    process(folder, target, profile)
 
 
 if __name__ == "__main__":
