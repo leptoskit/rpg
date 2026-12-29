@@ -4,19 +4,49 @@ import numpy as np
 from sculpt import smooth
 from strands import norm, ringlets, scatter
 
-# The two inner layers fill the volume under the tips. Farther away,
-# a few cards still break the outline before the last level loses them.
-DEPTHS = ((0.60, 0.70), (0.60, 0.70), (0.75,), (0.82,))
+# Keep the whole silhouette budget in one layer at a distance. Only
+# the nearest two levels have enough faces for a separate inner layer.
+DEPTHS = ((0.68, 0.70), (0.68, 0.70), (0.78,), (0.84,))
 SHELL = (1000, 520, 352, 140)
 PAIRS = (2250, 1125, 88)
 TILE = 96
-GROUND = 0.38
+GROUND = 0.47
+HOOK_CUTOFF = 0.214
 
 
-def underlayer(lengths, mask, distance, density):
+def alpha_tiles():
+    """Hook squares in the PNG, top-down. Short cards have half the opacity."""
+    return {
+        str(i): [
+            float(i % 8 * 128),
+            float(256 - (1 + i // 8) * TILE),
+            float(TILE),
+            HOOK_CUTOFF * (2 if i < 8 else 1),
+        ]
+        for i in range(16)
+    }
+
+
+def underlayer(lengths, mask, distance, density, level):
     """Bring the supporting layers down to the skin before their colour fades."""
     taper = smooth(0.003, 0.021, distance) * smooth(0.24, 0.91, mask)
+    if level >= 2:
+        # Carry the dense backing in the outer layer's vertex alpha.
+        # Keep the transition down on the scalp, below the silhouette.
+        density *= 1 + 1.17 * smooth(0.005, 0.015, distance)
     return lengths * taper, density * smooth(0.30, 0.96, mask)
+
+
+def core(x, y, z, height, density, distance):
+    """Keep the sky out of the crown without a solid line above the brow."""
+    # The painted roots extend down the forehead. Limit their reach by
+    # measuring back from the eyes as well as in from the bare skin.
+    distance = np.minimum(distance, y + 0.004)
+    ripple = 0.0048 * np.sin(421 * x + 603 * y - 187 * z)
+    ripple += 0.0027 * np.cos(689 * x - 197 * y + 359 * z)
+    inside = smooth(0.020, 0.036, distance + ripple)
+    loft = height * smooth(0.020, 0.039, distance)
+    return loft, 1.72 * density * inside**2
 
 
 def shade(rgb, height, visibility):
@@ -26,7 +56,7 @@ def shade(rgb, height, visibility):
     rgb[:768] *= [1.08, 0.96, 0.90]
     t = (np.arange(2 * TILE) % TILE) / TILE
     light = smooth(0.16, 0.84, t)
-    rgb[768:960] *= (0.53 + light[:, None] * [0.94, 0.72, 0.60])[:, None, :]
+    rgb[768:960] *= (0.68 + light[:, None] * [0.75, 0.74, 0.73])[:, None, :]
 
 
 def project(alpha, raster):
@@ -36,8 +66,7 @@ def project(alpha, raster):
     rng = np.random.default_rng(945)
     for i in range(16):
         paths = []
-        count = 2 + (i % 4 == 0)
-        for j in range(count):
+        for j in range(2):
             _, _, _, radius, pitch, _ = PORTRAIT_COILS[(i + j) % 2]
             # Take part of one turn. Look obliquely along the spring axis
             # so the projected hook encloses a little clear space.
@@ -57,30 +86,24 @@ def project(alpha, raster):
             x, y = strand[0] - strand.mean(0)
             strand = strand @ np.array([[y, -x], [-x, -y]])
             strand -= strand.min(0)
-            h = rng.uniform(0.51, 0.64)
-            width = rng.uniform(0.43, 0.51)
+            h = rng.uniform(0.55, 0.68)
+            width = rng.uniform(0.47, 0.56)
             strand *= [width, h] / strand.max(0)
-            u = 0.055 if j == 0 else 0.945 - width if j == 1 else 0.25
-            tip = (
-                rng.uniform(0.81, 0.928)
-                if j == 0
-                else rng.uniform(0.65, 0.83)
-                if j == 1
-                else 0.59
-            )
+            u = 0.055 if j == 0 else 0.945 - width
+            tip = rng.uniform(0.81, 0.928) if j == 0 else rng.uniform(0.736, 0.83)
             strand += [u, tip - h]
             start = [strand[0, 0] + rng.uniform(-0.045, 0.045), 0.055]
             stem = np.linspace(start, strand[0], 12, endpoint=False)
             paths.append(np.vstack([stem, strand]))
         line = raster(np.array(paths), TILE)
-        # A lock is about 0.4 mm across on a 5 mm card. Widen the
+        # A lock is about 0.5 mm across on a 6 mm card. Widen the
         # centreline symmetrically, preserving the holes between hooks.
         bundle = np.maximum.reduce(
             [
                 np.roll(line, (x, y), axis=(0, 1))
                 for y in range(-3, 4)
                 for x in range(-3, 4)
-                if x * x + y * y <= 9
+                if x * x + y * y <= 10
             ]
         )
         y, x = divmod(i, 8)
@@ -110,10 +133,12 @@ def cards(append, p, n, faces, mask, distance, level):
     up = norm(normal + lean * tangent)
     a = norm(np.cross(up, rng.normal(size=root.shape)))
     across = np.vstack((a, np.cross(up, a)))
-    height = 0.002 + edge * rng.uniform(0.002, 0.004, count)
+    # Shorter locks above the ears stay close to the tapering ground.
+    height = 0.002 + edge * rng.uniform(0.0017, 0.0026, count)
+    height *= 1 - 0.22 * smooth(0.71, 0.97, abs(normal[:, 0]))
     # Taller cards have broader turns. Keep a few loose 4 mm hooks
     # among the tighter 2 mm ones, even far inside the hairline.
-    width = (height + 0.00095) * rng.uniform(0.87, 1.22, count)
+    width = (height + 0.00105 + edge * 0.0022) * rng.uniform(0.87, 1.22, count)
     size = (1, 1.18, 1.36)[level]
     base = np.tile(root - normal * 0.00039, (2, 1))
     rise = size * np.tile(up * height[:, None], (2, 1))
@@ -124,11 +149,14 @@ def cards(append, p, n, faces, mask, distance, level):
     # A shared smooth normal keeps the two planes from flashing alternately
     # as the camera passes. The atlas supplies the smaller roll of each curl.
     light = norm(np.tile(normal, (2, 1)) + 0.10 * norm(np.cross(across, rise)))
-    index = rng.integers(0, 16, count * 2)
+    # Give the short hooks their own row so they can keep their coverage
+    # at a different alpha threshold from the crown in every mip.
+    short = np.tile(edge < 0.56, 2)
+    index = rng.integers(0, 8, count * 2) + 8 * ~short
     tile = np.column_stack((index % 8 * 128, 768 + index // 8 * TILE))
     uv = (tile[:, None] + TILE * np.array([[0, 0], [1, 0], [1, 1], [0, 1]])) / 1024
     shade = np.tile([0.42, 0.42, 0.85, 0.85], count * 2)
-    coverage = np.repeat(np.tile(0.50 + 0.50 * edge, 2), 4)
+    coverage = np.repeat(np.where(short, 0.5, 1.0), 4)
     append(
         points.reshape(-1, 3),
         np.arange(count * 8).reshape(-1, 4),

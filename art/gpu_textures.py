@@ -106,7 +106,8 @@ def main():
             source = Path(tmp) / ("in.jpg" if image["mimeType"] == "image/jpeg" else "in.png")
             source.write_bytes(chunks[view])
             dest = source.with_suffix(".ktx2")
-            texture_mips.encode(source, dest, role, options.target, options.quality, cutoff)
+            tiles = image.get("extras", {}).get("alphaTiles")
+            texture_mips.encode(source, dest, role, options.target, options.quality, cutoff, tiles=tiles)
             chunks[view] = dest.read_bytes()
             image["mimeType"] = "image/ktx2"
     for texture in document.get("textures", []):

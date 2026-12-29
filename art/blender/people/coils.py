@@ -260,12 +260,23 @@ def atlas(folder, rng, pigment=None, tufts=None):
         (0.064, 0.047, 0.037) if pigment is None else np.array(pigment) * 0.62
     )
     alpha[960:, 960:] = 1
+    if tufts:
+        # Give the brows their own warm strip alongside the darker lashes.
+        rgb[960:, 768:896] = (0.218, 0.134, 0.076)
+        alpha[960:, 768:896] = 1
     relief = alpha.copy()
     relief[:768] += 3.4 * shape
     dy, dx = np.gradient(relief)
     normals = norm(np.stack((-dx * 1.1, -dy * 1.1, np.ones_like(alpha)), 2))
+    if tufts:
+        # Below the outer layer's cutoff, above the dense core's. In the
+        # transition both layers still resolve the individual hooks.
+        np.maximum(alpha[:768], 0.14, out=alpha[:768])
+    fibres = texture("Fibre density", np.dstack((rgb, alpha)), folder)
+    if tufts:
+        fibres["alphaTiles"] = tufts.alpha_tiles()
     return (
-        texture("Fibre density", np.dstack((rgb, alpha)), folder),
+        fibres,
         texture(
             "Fibre normal",
             np.dstack((0.5 + 0.5 * normals, np.ones_like(alpha))),
@@ -433,7 +444,7 @@ def build(
     cutoffs = [
         max(0.055, float(np.quantile(images[2], 1 - cover)))
         for cover in (0.64, 0.32, 0.118)
-    ] + [0.214, 0.124]
+    ] + [tufts.HOOK_CUTOFF if tufts else 0.214, 0.124]
     if batch:
         materials = [material(images, "Curls and fibres", min(cutoffs))]
     else:
@@ -522,7 +533,9 @@ def build(
             density = 0.91 * smooth(0.29, 0.94, w) ** 0.92
         density *= 0.93 + 0.07 * np.cos(611 * x + 309 * y - 87 * z)
         if tufts:
-            height, density = tufts.underlayer(lengths[near], w, distance, density)
+            height, density = tufts.underlayer(
+                lengths[near], w, distance, density, level
+            )
             direction = n
         if chin:
             # Whiskers overhang the vermilion. Keep each root above
@@ -533,12 +546,20 @@ def build(
             fringe *= smooth(-0.0008, 0.0004, above) * smooth(0.0, -0.008, y)
             density = np.maximum(density, 0.91 * fringe)
         for depth in depths:
-            layer = p + direction * (0.00056 + depth * height)[:, None]
+            loft, coverage = height, density
+            core = tufts and len(depths) > 1 and depth == depths[0]
+            if core:
+                # The dense bed stops behind the hairline. Only hooks and
+                # scattered cards carry the last 25 mm down to the temples.
+                loft, coverage = tufts.core(x, y, z, height, density, distance)
+            layer = p + direction * (0.00056 + depth * loft)[:, None]
             if chin:
                 layer[:, 2] -= (0.0015 + depth * 0.0024) * fringe
                 layer[:, 1] -= 0.0009 * fringe
             shift = np.array([np.sin(16 * depth), np.cos(17 * depth)]) * 0.021
             q = base + shift
+            if core:
+                q += [0.26, 0.37]
             q -= np.floor(q.mean(1))[:, None]
             coords = np.clip(q * 0.5 + [0.25, 0.125], [0.003, 0.003], [0.997, 0.747])
             shade = (0.28 + 0.56 * depth) * (0.93 + 0.07 * np.sin(x * 390))
@@ -547,8 +568,8 @@ def build(
             band = np.clip(np.floor(2.52 * depth + 0.14 * chin), 0, 2).astype(int)
             if tufts:
                 band = 0
-                shade *= tufts.GROUND
-            rgba = np.column_stack((shade, shade, shade, density))
+                shade *= tufts.GROUND * (0.62 if core else 1)
+            rgba = np.column_stack((shade, shade, shade, coverage))
             append(
                 layer,
                 f,
@@ -650,7 +671,7 @@ def build(
                 "hair_lashes",
                 180 if close else (116, 46)[level],
                 3 if close else 1,
-                0.00016,
+                0.00032 if tufts else 0.00016,
             ),
         ]:
             if name not in bpy.data.objects:
@@ -665,6 +686,15 @@ def build(
             ].astype(float)
             path[:, :, 1] -= 0.00042
             side = norm(np.cross(np.gradient(path, axis=1), [0, -1, 0]))
+            if tufts and name == "hair_lashes":
+                # The portrait fibres project edge-on in profile. Fan the
+                # ribbons towards both temples and extend the upper lashes.
+                upper = path[:, -1, 2] > path[:, 0, 2]
+                path[upper, 1:, 1] += 0.53 * np.diff(path[upper, :, 1], axis=1)
+                facing = np.zeros_like(path)
+                facing[:, :, 0] = np.sign(path[:, :, 0]) * 0.78
+                facing[:, :, 1] = -1
+                side = norm(np.cross(np.gradient(path, axis=1), facing))
             width = (
                 width
                 * rng.uniform(0.72, 1.24, (len(path), 1))
@@ -694,6 +724,8 @@ def build(
                 (len(quads), 1),
             )
             normals = norm((ribbon - landmarks[27]) * [10, 0, 2] + [0, -1, 0])
+            if tufts and name == "hair_brows":
+                tex[:, 0] -= 0.16
             append(
                 ribbon,
                 quads,

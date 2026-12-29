@@ -529,6 +529,12 @@ def serialize_pose(path, arm, sitting, hem_motion, motion_path=None):
     for mesh in doc["meshes"]:
         if "weights" in mesh:
             mesh["weights"] = [0.0] * len(mesh["weights"])
+    for image in doc.get("images", []):
+        source = bpy.data.images.get(image.get("name", ""))
+        if source is not None and "alphaTiles" in source:
+            image.setdefault("extras", {})["alphaTiles"] = source[
+                "alphaTiles"
+            ].to_dict()
     tail = raw[20 + size :]
     if motion_path is not None:
         import movement

@@ -143,8 +143,13 @@ def build(args, out):
         o.modifiers.clear()
         bpy.context.view_layer.update()
         growth = boy_game.curls(strands.surface(o), L)
-        inner_brow = 0.32
-        coils.undercoat(o, L, growth=growth, inner_brow=inner_brow, tufts=tufts)
+        inner_brow = 0.42
+        brow = L.copy()
+        # Sweep the fine outer ends past the short portrait guide and
+        # use the same arch for the shadow baked into the skin.
+        brow[17:27, 0] += np.array([-6, -4, -2, 1, 2, -2, -1, 2, 4, 6]) * 0.001
+        brow[17:27, 2] += np.array([-1, 1, 0, 0, 2, 2, 0, 0, 1, -1]) * 0.001
+        coils.undercoat(o, brow, growth=growth, inner_brow=inner_brow, tufts=tufts)
         bake.unwrap(o, 14062)
         o.data.materials[0] = bake.maps(o, out, args.size, boy)
         if args.stage == "bake":
@@ -156,10 +161,7 @@ def build(args, out):
 
         arm, _ = rig.create(sc, out, joints, boy, retarget=False)
         eyes.portrait(sc, H, L, f, o, boy)
-        brow = L.copy()
-        # Ease the inner ends up and the high point down.
-        brow[17:27, 2] += np.array([0, 0, -1, 0, 2, 2, 0, -1, 0, 0]) * 0.001
-        strands.brows(sc, o, brow, boy.BROW_DENSITY)
+        strands.brows(sc, o, brow, boy.BROW_DENSITY, swept=True)
         groom = coils.build(
             o,
             L,
@@ -167,7 +169,7 @@ def build(args, out):
             args.level,
             growth=growth,
             batch=True,
-            brow_width=0.50,
+            brow_width=0.60,
             inner_brow=inner_brow,
             tufts=tufts,
             pigment=(0.230, 0.209, 0.207),

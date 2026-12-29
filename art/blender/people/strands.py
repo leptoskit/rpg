@@ -263,7 +263,7 @@ def beard(sc, o, X):
     )
 
 
-def brows(sc, o, X, density=1.0):
+def brows(sc, o, X, density=1.0, *, swept=False):
     import materials
 
     rng = np.random.default_rng(18)
@@ -291,6 +291,8 @@ def brows(sc, o, X, density=1.0):
             * np.clip(u * 3.2, 0.22, 1)
             * np.where(u > 0.85, 0.92, 1)
         )
+        if swept:
+            wd *= 0.76
         c = (
             c
             + np.c_[
@@ -311,13 +313,18 @@ def brows(sc, o, X, density=1.0):
             # Sparse brows have more upright hairs at the nose and a short tail.
             c[:, 0] -= s * (0.0018 + 0.0027 * (1 - u) ** 2)
             c[:, 2] += 0.0016 * (1 - u) ** 2 - 0.0013 * u
-            dr[:, 2] += 1.36 * u**4 + rng.normal(0, 0.15, m)
+            if swept:
+                dr[:, 2] = 0.54 * u - 0.29 + 0.59 * u**5 + rng.normal(0, 0.096, m)
+            else:
+                dr[:, 2] += 1.36 * u**4 + rng.normal(0, 0.15, m)
             dr = norm(dr)
         sz = np.linspace(0, 1, 9)
         hs = np.zeros((m, 9, 3))
         le = rng.uniform(0.004, 0.0076, m)
         if density < 1:
             bend = rng.normal(0.0012, 0.00068, m)
+            if swept:
+                bend *= 0.52
         for a, q in enumerate(sz):
             w = (
                 c
@@ -335,7 +342,8 @@ def brows(sc, o, X, density=1.0):
                 hs[b, a, 1] -= 0.00010 + 0.00067 * math.sin(q * 2.6)
         keep = np.abs(c[:, 0] + 0.037 - (c[:, 2] - X[19, 2]) * 0.38) > 0.0011
         if density < 1:
-            keep = rng.random(m) > 0.49 * u**8 + 0.83 * (1 - u) ** 2
+            tail = 0.33 if swept else 0.83
+            keep = rng.random(m) > 0.49 * u**8 + tail * (1 - u) ** 2
         out.append(hs[keep])
     curves(
         sc,
