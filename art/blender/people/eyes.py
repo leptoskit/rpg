@@ -16,11 +16,16 @@ def lid_shadow(points, lid):
     return smooth(0.57, 0.06, (upper - z) / np.maximum(0.001, upper - lower))
 
 
-def build(sc, side, pts, look, lid, fibre=None, sclera=1.0):
+def sphere(pts):
+    """Fit the rotation centre and radius to the unmodified eyeball vertices."""
     A = np.c_[2 * pts, np.ones(len(pts))]
     x = np.linalg.lstsq(A, (pts**2).sum(1), rcond=None)[0]
     c = x[:3]
-    R = math.sqrt(x[3] + c @ c)
+    return c, math.sqrt(x[3] + c @ c)
+
+
+def build(sc, side, pts, look, lid, fibre=None, sclera=1.0):
+    c, R = sphere(pts)
     print("eye", side, "centre", c.round(4), "radius mm", round(R * 1000, 2))
     gaze = np.array(sc["fixation"]) - c
     gaze /= np.linalg.norm(gaze)

@@ -172,10 +172,4 @@ def prepare(sc, o, H, L, joints, out, size):
     growth = coils.groom(surface, L, dad.BEARD, beard_density=coverage)
     coils.undercoat(o, L, growth=growth, beard=dad.BEARD)
     mat = bake.maps(o, out, size, dad)
-    # Joint locations are still in the body archive's Y-up coordinates.
-    # Match the final bind-space scale on the jaw and both eye pivots.
-    x, y, z = L[36:48].mean(0)
-    eye = np.array([x, z, -y])
-    for name in ("c_jaw", "l_eye", "r_eye"):
-        joints[name] = eye + dad.HEAD_SCALE * (joints[name] - eye)
     return mat, growth, nails
