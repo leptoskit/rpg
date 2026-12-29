@@ -38,7 +38,7 @@ The [ground material](../docs/engine-steps.md#the-grounds-masks-and-layers) uses
 
 The plain glTF material carries the dry value in `KHR_materials_specular.specularFactor`. Thatch, green leaves, fallen leaves and wrack export the share left after their translucent lobe. The creek and pool shaders are Cycles references only.
 
-To reuse these modules from a sibling Blender script, put `art/blender/landing_real` and `art/blender` on `sys.path` in that order, as [build.py](blender/landing_real/build.py) does. Import `geometry`, `materials` and `frame` for meshes, surfaces and lighting. Use `handover.GROUND_RESPONSE` for the wet values and supply the new place's own mask, layers and bounds. Importing `sky` leaves the scene intact. Call `sky.bake(out)` only in a disposable scene because it resets Blender.
+For a new place put `art/blender` and `art` on `sys.path`. Import meshes, scan materials, palm courses and ground layers from [place](blender/place). Use `place.surface.GROUND_RESPONSE` with the new mask and bounds. The Landing keeps its own light in `landing_real/frame.py`. Call `sky.bake(out)` only in a disposable scene because it resets Blender.
 
 ### Shared delivery
 
@@ -72,6 +72,30 @@ To compare again after a renderer change, use Blender's image libraries and the 
 timeout 900 blender -b --factory-startup -t 4 --python-exit-code 1 -P art/blender/landing_real/web.py \
   -- out/art/landing-real --bench crates/rpg_look/target/release/rpg-look
 ```
+
+## The Square
+
+Use the same tools as for the Landing web build, including Python 3.14. Put `target_03-square.png` in `out/art/targets/`. The build verifies the same [CC0 scans](../assets/landing-scans.json). All other shapes and maps come from the project. Keep each place in its own output folder.
+
+```sh
+out=out/art/square-real
+timeout 5400 python3 art/blender/square_real/run.py "$out" --gpu
+python3 art/blender/square_real/audit.py "$out"/shared/square_lod*.glb
+python3 art/blender/square_real/daylight.py out/art/targets/target_03-square.png "$out/cycles_wide_plain.png" "$out/cycles_wide_nobounce_plain.png"
+(cd crates/rpg_look && CARGO_BUILD_JOBS=4 timeout 900 mbx build --release --locked)
+timeout 1200 python3 art/blender/square_real/compare.py "$out" --bench crates/rpg_look/target/release/rpg-look
+(cd "$out" && sha256sum --check --quiet locked.sha256)
+```
+
+Use `shared/look.json` on desktop and `web/look.json` on the web. Both load the same four meshes and 60 tiles. The web set starts at level 1. See [the pivots](../docs/places.md#what-moves-in-the-square) and [the plant kit](../docs/plants.md#square-kit).
+
+The [builder](blender/square_real/build.py) also accepts one stage at a time. Run `sky` and `bake` before rendering. Use `grey` to overlay the layout, `bare` to meter the clay in open sun, `tree` for the ground and crown, and `render` for the whole set. The sky meter integrates the upper half of the actual EXR. There is no change to clay colour for indirect rays. Compare `cycles_wide_sheet.png` and inspect `cycles_post.png`, `cycles_root.png`, `cycles_earth.png` and `cycles_opening.png`.
+
+Run `render --no-bounce` to keep a second wide frame with zero bounces. The engine comparison draws the packed desktop and web models through [the look bench](../crates/rpg_look/README.md). Read `engine_wide_sheet.png`, `engine_post_sheet.png` and `engine_root_sheet.png` at full size. Only the wide camera has target art. The other two sheets keep it for context.
+
+Set the exposure from open clay at noon. Its median luma was 212 at EV 11.7. The `meter` stage turns the sky white and the surfaces black. From 1.6 m above the yard it records a fisheye and a full panorama. Read `sky_share.json` and `sky_share_lod1.json` for the cosine-weighted share of sky overhead and the share within 20 degrees of the horizon. Both use the same holes as the leaves in the model. The engine draws the noon sky with the same colours, sun and exposure. It estimates the light on the air close by from the 40% of sky visible here. Cycles leaves the first 72 m clear.
+
+The daylight check reads a rectangle of earth between the figures and the roots. It reports the 5th, 25th, 50th, 75th and 95th percentiles of luma for the ground, forest, roof, trunk, drum under the roof, gap between roots and open clay. It also reports the share of bright pixels, the median length of bright runs in target pixels and two bark swatches. It fits a brightness threshold per image and also reports the share above a fixed 155 out of 255. These are image measurements. Leaf shadows, litter and pale dust can all affect them.
 
 ## Earlier studies
 

@@ -12,7 +12,7 @@ def specular_factor(mat):
     """Weight of the Principled lobe in the Cycles surface mix."""
     if "ground" in mat.get("extras", {}):
         return SPECULAR["dry"]
-    return 1 - TRANSLUCENCY.get(mat["name"].removesuffix(" PBR"), 0)
+    return 1 - TRANSLUCENCY.get(mat["name"].removesuffix(" movable").removesuffix(" PBR"), 0)
 
 
 def specular(doc):

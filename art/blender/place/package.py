@@ -144,6 +144,8 @@ def models(out, dest, encode, place, inspect):
         tile["normal"] = Path(tile["normal"]).stem + ".ktx2"
     (dest / "ground.json").write_text(json.dumps(ground, indent=2) + "\n")
     look = json.loads((out / "look.json").read_text())
+    if "zero_bounce" in look:
+        look["zero_bounce"] = "../" + look["zero_bounce"]
     for camera in look["cameras"].values():
         for key in ("cycles_image", "target_image"):
             if key in camera:

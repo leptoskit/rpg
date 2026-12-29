@@ -95,18 +95,31 @@ def split_tip(batch, points, colour, uv, seed):
         batch.grid(strip, colour[root:, half], uv[root:, half])
 
 
-def mat_of_leaves(rng, level, variant):
+def mat_of_leaves(rng, level, variant, *, long_strips=False):
     leaves = Batch()
-    count = [18, 11, 5, 2][level]
+    count = ([12, 5, 5, 3] if long_strips else [18, 11, 5, 2])[level]
     for i in range(count):
         x = 0.32 * ((i + rng.uniform(-0.34, 0.34)) / count - 0.5)
-        width = rng.uniform(0.016, 0.025) * 30 / count
-        length = rng.uniform(0.35, 0.49)
+        if long_strips:
+            width = rng.uniform(0.013, 0.018) * 12 / count
+            length = rng.uniform(0.652, 0.894)
+        else:
+            width = rng.uniform(0.016, 0.025) * 30 / count
+            length = rng.uniform(0.35, 0.49)
         split = rng.uniform(-0.014, 0.014)
         fall = rng.uniform(0.016, 0.058)
         roll = rng.uniform(-0.23, 0.23)
+        if long_strips:
+            roll *= 3.5
+            split *= 3.2
+            fall *= 1.63
         t = np.linspace(0, 1, [5, 4, 3, 2][level])
-        tint = srgb(rng.choice(["a69987", "cfb787", "bfbcb1", "debe87", "d6cfbd", "988b7b"])) * rng.uniform(0.74, 1.1)
+        colours = (
+            ["a27345", "744b28", "623d26", "88562f", "7b5231", "c2a071"]
+            if long_strips
+            else ["a69987", "cfb787", "bfbcb1", "debe87", "d6cfbd", "988b7b"]
+        )
+        tint = srgb(rng.choice(colours)) * rng.uniform(0.74, 1.1)
         v = np.array([-1, 0, 1] if level < 2 else [-1, 1])
         tt, vv = np.meshgrid(t, v, indexing="ij")
         half = width * (1 - rng.uniform(0.05, 0.83) * tt**6)
@@ -117,7 +130,7 @@ def mat_of_leaves(rng, level, variant):
                 0.002 * np.sin(7 * tt + i)
                 - fall * tt**4
                 + roll * vv * half
-                + (1 - abs(vv)) * 0.0032
+                + (1 - abs(vv)) * (0.009 if long_strips else 0.0032)
                 + rng.uniform(-0.008, 0.008),
             ],
             -1,
