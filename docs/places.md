@@ -1,0 +1,80 @@
+# The Meeting Shed and the Landing
+
+The sets for the first two quests, next to the family home. `art/blender/shed.py`, `board.py`, `landing.py` and `craft.py` build them and explain each choice where it is made. This page holds what the rest of the game needs: the names to look for, what is true, what we made up, and how the creek should behave.
+
+**These models are now a plan, not the final look.** The game is to be photoreal, so every surface here will be rebuilt. The layout, sizes, story props, names and sources stay. The next section says what a rebuild must keep.
+
+## What a rebuild must keep
+
+Metres. East, north, up, from each place's own origin: the Shed at (100, 124) on the map and the Landing at (32, 92). The scripts named above hold every number.
+
+**The Shed**
+
+- It is 12.6 by 7.8 over the roof and its step, and 8.35 to the tip of the ridge. The hall is 5.0 wide between the low walls. Eaves poles are at 2.9.
+- The west end is open from step to ridge and leans out. The ridge climbs toward it. The east end is round. This outline has to read in solid black from across the Square.
+- Nine posts: eight round the hall, each with one family's mark, and the tall one at (-4.05, 0.16) with all nine, in order. The boy's family's post is the one beside the game. Nine worn hollows in the bench.
+- The board is at (-5.25, -0.78), 0.69 by 0.19 by 0.07, on the 10 cm step. Its pits are 7.8 cm apart, and its seeds stand at the position `POSITION` in `board.py`, reached by legal play.
+- From where the boy lies, (-5.34, -0.13) at 0.42 up, the whole board, both stools and the great tree 24 m south are in one frame. Nothing may stand between them.
+
+**The Landing**
+
+- The bank falls 0.8 from the village's clay to half tide (-0.82). The last high tide stopped at -0.34.
+- The shelter stands at (3.7, -2.1), turned 24 degrees, its ridge at 3.5 and its low eave at about 1.55, so an adult stoops. The boy comes from `path_home` in the north-east and sees shelter, net, canoes, creek and low sun in one look, from (10.4, 3.5).
+- The log is at (-0.55, -6.3), turned 62 degrees, 2.55 long, with two seats 0.98 apart. From them the view runs past the trap to open water and the setting sun, at 247 degrees. Keep it clear.
+- The net lies on two forked sticks at (1.05, 0.75), turned 118 degrees. It must sag everywhere except along one dead straight line, with a pale round butt sticking out of one end. The spear under it is the boy's size.
+- Five canoes: Efiong's 6.3 long, black and new, afloat; Dad's 5.7, with nets in it, half out of the water; the long one 9.4; the mended one 5.2, upside down with its split sewn; the little one 3.7 and old. The new trunk by the shelter is too short for a man.
+- The trap's two wings open to the creek, and its door slides straight up.
+- The ground's `wet` channels: red wet, green mud, blue wear. Wetness follows the height above the water, and mud starts lower than the clay, with ragged edges.
+
+**What the old budgets forced.** None of this is design. Do it properly.
+
+- Everything shares three 2K sheets at 512 texels a metre, in strips. That is why posts, stools, log and poles have the same grain, and why the clay turns to mud along the ground's half-metre squares.
+- Footprints, crab holes, chips, drag marks and the tide line are flat pieces laid on the ground. They should be pressed into it.
+- Nets are sheets with holes in the texture. The one over the spear had 600 triangles, so its folds are wide. It should be cord, and heavier where it heaps up.
+- The waterline has corners every half metre, because the ground does.
+- Canoes are 17 points round and have no tool marks in their outline. The log's broken end has 15 splinters, all simple spikes.
+- Thatch is stepped layers with a painted edge. Lashings are a few turns of flat rope.
+- Seeds are 90 triangles each. The board is seen from 40 cm, and deserves far more.
+
+## Names in the models
+
+Every place is an empty node. Its x axis points where the person or thing faces.
+
+| Model | Nodes |
+| --- | --- |
+| `shed_lod*.glb` | `board` (stand `board.glb` here), `seat_etebom`, `seat_nkoyo`, `lie_boy`, `drum_strike`, `step_top` |
+| `board.glb` | `pit_01` to `pit_12`, anticlockwise from Etebom's left, the end nearest the boy; `store_etebom`, `store_nkoyo`; 48 loose seeds, `seed_01` to `seed_48`, of which the twelfth is called `the_seed` and leaves the board |
+| `landing_lod*.glb` | `dad_kneel`, `seat_dad`, `seat_boy`, `path_home`, `under_net`, `mooring_efiong`, `mooring_dad`, `mooring_long`, `mooring_mended`, `mooring_little`; the mesh `trap_door` slides up from its own origin |
+
+`landing_ground` has a second vertex colour, `wet` (`COLOR_1` in glTF), for the engine's ground blend: red is how wet the ground is, green how much of it is mud and not clay, blue how far feet and keels have worked it.
+
+## The creek's water
+
+A tidal creek is slow and brown, and nearly all of what you see on it is sky. Look down and it is `#5C5A3C`, clear for about a hand's depth and then nothing. Look across and it is a mirror that is never quite still: long, low swells a metre or two apart and a centimetre high, sliding one way with the tide, and small cat's paws where the one wind touches it. It never has waves, foam or a sharp glitter. The tide shows at the edge and not in the middle: a dark wet band as wide as a stride where the water was a minute ago, a line of leaves and husks at the top of it, and water standing in every footprint below. Things tell you which way it runs: a leaf goes past, a moored canoe swings on its rope, a stake in the water trails a small V. At golden hour the sun lays one broken path from the far bank to your feet, and the mangroves' reflections are darker than the mangroves. Rain takes the mirror away: rings first, then a grey skin. One thing the engine must do: never draw water inside a hull. A canoe's floor sits lower than the creek, so the surface needs a mask in the shape of each hull at the waterline (`bail` in `places.py` cuts one for the pictures). The pictures here use a flat plane that traces the screen for its reflection. They show the colour and the mirror, and nothing of the movement.
+
+## What is recorded
+
+| What | Source |
+| --- | --- |
+| The board game: two rows of six, two stores, four seeds each, sown anticlockwise; four in the last pit is a capture; the winner owns a seventh pit next round. Written down among the Oron, on the Cross River estuary, in 1937 | H. J. R. Murray, *A History of Board-Games Other Than Chess* (1951), p. 186, from K. C. Murray. We read [Ludii's summary](https://ludii.games/data.php?gameId=208), not the book |
+| A "very hard grey-green seed" as the counter; boards shaped underneath like rows of cups | K. P. Humpidge, "A Nigerian Game", *Nigeria* 16 (1938), [copy](https://healthy.uwaterloo.ca/museum/Archives/Mancala%20Articles/Nigeria/index.html) |
+| The Shed's plan: a rectangular hall, high gabled roof, ridge on three posts in feet of polished clay, the front one carved, a low wall round the rest, clay couches against it | G. I. Jones, quoted by the [Cambridge museum](https://collections.maa.cam.ac.uk/photographs/306353) |
+| The great slit drum, cut from one block | The same collection, and P. A. Talbot, [*Life in Southern Nigeria*](https://archive.org/details/lifeinsouthernni00talb) (1923) |
+| Dugout canoes, "felled, halved and hollowed"; a trap with a door at the water's edge | Talbot, the same book |
+| Canoes singed black, five to seven thwarts | A fishing-craft study, seen only as a search extract. [Ibani canoes](https://www.emkp.org/ibani-canoes-bonny-island/) for the shape |
+| Woven fish traps among the Ibibio | [setting.md](research/setting.md) |
+
+## What we left out on purpose
+
+- Halls like this also belonged to closed societies that shut women out. We took the building and left the society, its back room and its rules. Here any adult may speak.
+- Great drums often carried figures. Ours is plain.
+- Talbot says the three bosses on some canoes' bows stand for a spirit. Ours have plain bows.
+- Some boards have a carved head. Ours has none.
+
+## What we made up
+
+- The nine family marks, and what each means (`craft.py`). They are not writing, and not copied from nsibidi, uli or any other real system. A reader from the region should confirm that they look like nothing they should not.
+- The Shed's rounded end, and its ridge that climbs like a drawn-up canoe. The sources describe a rectangle.
+- Nine posts and nine hollows for nine families; the position on the board; the notches; the sea bean that replaced a lost seed.
+- That the tide alone fills the trap. We know of the traps and the door, not of how each was worked.
+- Everything Dad left lying about, the spear under the net, and the trunk he has just begun.
