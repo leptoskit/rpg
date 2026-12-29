@@ -8,6 +8,8 @@ Make a [`Grove(out, level)`](../art/blender/place/plants.py) per scene. Call `pu
 
 Levels run from 0 through 3. The oil palm has 24 green fronds and 97 pairs of leaflets per frond. Level 1 has 21 fronds with 30 pairs each. Levels 2 and 3 use folded fronds from `forest_bake.atlas(out)`. Old fronds hang below the fruit. The Square's silk-cotton tree has eight roots. Levels 0 and 1 keep the same crown, gaps and wind.
 
+The Shed and Landing share [split palm](../art/blender/place/palm.py). Lay each bundle with local Y down the slope. Fold loose ends over the last pole. The Shed ties twelve short courses under four poles on each slope. Its 1024 × 512 map keeps the dry half of [the leaf sheet](../art/blender/place/blades.py). Double the first UV coordinate for that map. Light passes through the same fibres on both faces.
+
 [The woodland kit](../art/blender/woodland) uses [two CC0 sources](../assets/woodland.json). Bend individual Pachira leaves along the path. Use `card_bake.bake(out)` to capture a bush, a sapling and an island tree from eight sides. The bush and sapling grow from the same scan, with 10 to 17 cm blades. Two extra views keep the closest sprays sharp. Only the back row uses the island tree.
 
 Place the views with `cards.plant`. The near pair meets at a fork. Leave gaps between groups and give the trunks real depth. Keep the colour, normal and surface maps at 2048 square on the web. Alpha clips both faces. Red in the surface map stores occlusion for the renderer. Cycles traces its own shadows. The three leaf materials pass light using the same colour as the front of the leaf.

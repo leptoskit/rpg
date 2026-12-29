@@ -139,7 +139,11 @@ def build(out, level, bark, grade):
             tip = base + d * rng.uniform(1.1, 3.04) + UP * rng.uniform(0.25, 2.47)
             fork = (base + tip) / 2 - UP * 0.21 + unit(angle + 1.45) * 0.31
             stems.tube([base, fork, tip], [0.09, 0.052, 0.012], [0.155, 0.141, 0.102], 3, caps=False)
-            for k in range(8 if level < 3 else 5):
+            # At the edge the low forks grow out towards the clearing.
+            # Keep just one spray at each joint above them to admit sun.
+            open_edge = -12 < x < 1 and j >= 2
+            sprays = (4 if open_edge else 8) if level < 3 else (3 if open_edge else 5)
+            for k in range(sprays):
                 tilt = unit(k * 2.4 + j) + UP * rng.uniform(-0.47, 1.31)
                 p = fork + (tip - fork) * ((k % 4) / 3)
                 pigment = ([0.38, 0.48, 0.26], [0.97, 0.94, 0.35], [0.39, 0.58, 0.39], [0.22, 0.34, 0.24])[

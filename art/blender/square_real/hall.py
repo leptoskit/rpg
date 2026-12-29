@@ -10,11 +10,11 @@ import shed
 import village
 from kit import noise, smoothstep
 from mathutils import Matrix, Vector
-from place import materials
+from place import blades, materials
 from place.earth import png
 from place.geometry import Batch, link
 from place.materials import CLAY, WOOD, material
-from place.palm import mat_of_leaves, wrap
+from place.palm import folded_end, mat_of_leaves, wrap
 from plan import UP, ridge, roof, roof_base
 
 
@@ -163,36 +163,92 @@ def posts(b, level):
         b.grid(p, tone[..., None] * [0.47, 0.69, 0.87], uv)
 
 
+def straw_mesh(batch, name, material):
+    # The split-fibre map is the dry half of the shared leaf atlas.
+    batch.uv = np.asarray(batch.uv) * [2, 1]
+    return batch.make(name, material)
+
+
+def fringe(lining, rng, level):
+    """Cut leaves fold down over the gable and the two long eaves."""
+    first = len(lining.v)
+    for side in (-1, 1):
+        for t in np.linspace(0, 1, [240, 106, 69, 33][level]):
+            x, y, z = roof(0, t, side)
+            start = len(lining.v)
+            folded_end(
+                lining,
+                rng,
+                level,
+                t,
+                -side,
+                (-y - 0.065 * side, x + rng.uniform(-0.095, 0.037), z + 0.088),
+                samples=[4, 3, 2, 2][level],
+            )
+            for p in lining.v[start:]:
+                p[0], p[1] = p[1], -p[0]
+                p[2] += 0.46 * (p[2] - z)
+        for u in np.linspace(0, 1, [374, 166, 77, 43][level]):
+            x, y, z = roof(u, 1, side)
+            start = len(lining.v)
+            folded_end(
+                lining,
+                rng,
+                level,
+                u,
+                rng.choice([-1, 1]),
+                (-side * x, -side * y + rng.uniform(-0.043, 0.07), z + 0.039),
+                samples=[3, 3, 2, 2][level],
+            )
+            for p in lining.v[start:]:
+                p[:2] *= -side
+                p[2] += 0.19 * (p[2] - z)
+    lining.c[first:] = np.asarray(lining.c[first:]) * [0.64, 0.74, 1.04]
+
+
 def thatch(level, straw, frame):
-    rng = np.random.default_rng(126)
+    rng = np.random.default_rng(75)
     proto = []
     vertices = {}
-    for i in range(12):
-        obj = mat_of_leaves(rng, level, i, long_strips=True).make(f"split_palm_{i}", straw)
+    variants = 8
+    for i in range(2 * variants):
+        # Sun and rain grey the outer leaves. Older strips among them
+        # have darkened or lost more of their colour than their neighbours.
+        n = [5, 3, 3, 2][level]
+        tints = np.tile([0.395, 0.515, 0.843], (n, 1))
+        tints[i % 4 :: 4] *= [0.62, 0.72, 0.89] if i % 3 else [0.59, 0.53, 0.52]
+        # The lower courses take the run-off from the upper ones.
+        if i >= variants:
+            tints *= 0.85
+        bundle = mat_of_leaves(rng, level, i, count=n, overlap=14, tints=tints)
+        obj = straw_mesh(bundle, f"split_palm_{i}", straw)
         proto.append(obj.data)
         vertices[obj.data.name] = np.array([v.co for v in obj.data.vertices])
         bpy.data.objects.remove(obj, do_unlink=True)
-    # Each of four overlapping mats has two runs of dried palm tied to it.
-    courses = 4
-    count = [35, 32, 27, 20][level]
+    courses = 12
+    count = [35, 29, 24, 19][level]
     for side in (-1, 1):
-        for j in range(2 * courses):
-            course, outside = divmod(j, 2)
-            t = max(0, (course - (0.07 if outside else 0.02)) / courses)
-            heel = (course + 1) / courses
+        for j in range(courses):
+            lip = j % 3 == 2
+            offset = variants if j >= courses // 2 else 0
             for k in range(count):
-                u = (k + rng.uniform(0.22, 0.74)) / count
-                pos = roof(u, t, side) + UP * (0.029 * math.sin(55 * u + t) + rng.uniform(-0.022, 0.022))
-                down = Vector(roof(u, heel, side) - pos)
-                along = Vector(roof(u + 0.01, t, side) - roof(u, t, side)).normalized() * side
+                u = (k + rng.uniform(0.30, 0.71)) / count
+                t = (j + 0.055 * math.sin(27 * u + j) + rng.uniform(-0.047, 0.032)) / courses
+                pos = roof(u, t, side)
+                down = Vector(roof(u, t + 1 / courses, side) - pos)
+                along = Vector(roof(u + 0.01, t, side) - pos) * side
                 normal = along.cross(down).normalized()
-                # Bundle local Y runs down the roof and local Z points out.
-                basis = Matrix([down.normalized().cross(normal), down.normalized(), normal]).transposed()
-                o = link("palm_course", proto[rng.integers(len(proto))])
-                o.location = Vector(pos) + normal * (rng.uniform(0.036, 0.071) + 0.118 * outside)
+                # The survey lines run diagonally across the flared hip.
+                # Project gravity onto the roof to find the fall line.
+                fall = (normal * normal.z - Vector(UP)).normalized()
+                basis = Matrix([fall.cross(normal), fall, normal]).transposed()
+                basis @= Matrix.Rotation(rng.uniform(0.105, 0.145) + 0.025 * lip, 3, "X")
+                basis @= Matrix.Rotation(rng.uniform(-0.048, 0.048), 3, "Z")
+                o = link("palm_course", proto[offset + rng.integers(variants)])
+                o.location = Vector(pos) + normal * (rng.uniform(0.041, 0.055) + 0.015 * lip)
                 o.rotation_mode = "QUATERNION"
                 o.rotation_quaternion = basis.to_quaternion()
-                o.scale = (rng.uniform(0.94, 1.13) * 35 / count, down.length * rng.uniform(1.27, 1.34), 1.17)
+                o.scale = (rng.uniform(1, 1.21) * 35 / count, down.dot(fall) * rng.uniform(3.15, 3.44), 0.82)
                 # Pull projecting stalks in under the last binding. This keeps
                 # linked bundles whole and leaves an uneven fringe at all LODs.
                 p = vertices[o.data.name] * np.asarray(o.scale) @ np.asarray(basis).T + np.array(o.location)
@@ -201,29 +257,29 @@ def thatch(level, straw, frame):
                 o.location.x += max(0, -7.08 + margin - lo[0]) - max(0, hi[0] - 5.52 + margin)
                 o.location.y += max(0, -3.90 + margin - lo[1]) - max(0, hi[1] - 3.90 + margin)
                 o.location.z -= max(0, hi[2] - 8.27)
-            if outside:
+            if lip:
                 # The lashing bears across each mat before the loose fringe.
                 path = []
-                for u in np.linspace(0, 1, 67):
-                    row = (course + 0.68 + 0.023 * math.cos(39 * u + j)) / courses
+                for u in np.linspace(0, 1, 43):
+                    row = (j + 0.85 + 0.064 * math.cos(39 * u + j)) / courses
                     bound = roof(u, row, side)
                     along = side * (roof(u + 0.01, row, side) - bound)
                     normal = np.cross(along, roof(u, row + 0.01, side) - bound)
-                    path.append(bound + normal * 0.34 / np.linalg.norm(normal))
-                frame.tube(path, 0.044, [1.0, 0.73, 0.44], 7 - level, rough=0.063)
-                if level == 0:
-                    for knot in range(1, 66, 2):
+                    path.append(bound + normal * 0.119 / np.linalg.norm(normal))
+                frame.tube(path, 0.036, [0.46, 0.37, 0.26], 6 - level, rough=0.063)
+                if level < 2:
+                    for knot in range(1, 42, 4):
                         centre = path[knot]
                         axis = path[knot + 1] - path[knot - 1]
                         axis /= np.linalg.norm(axis)
                         cross = np.cross(axis, UP)
-                        for hand in (-1, 1):
-                            arc = np.linspace(0, 2 * math.pi, 9)
-                            cord = centre + np.outer(np.cos(arc), UP) * 0.052 + np.outer(np.sin(arc), cross) * 0.052
+                        for hand in (-1, 1) if level == 0 else (1,):
+                            arc = np.linspace(0, 2 * math.pi, 9 - 4 * level)
+                            cord = centre + np.outer(np.cos(arc), UP) * 0.043 + np.outer(np.sin(arc), cross) * 0.043
                             cord += np.outer(hand * (arc - math.pi) * 0.012, axis)
-                            frame.tube(cord, 0.011, [1.0, 0.88, 0.59], 4, caps=False)
+                            frame.tube(cord, 0.015, [0.78, 0.63, 0.42], 4 - level, caps=False)
         for u in np.linspace(0.02, 0.98, [16, 14, 11, 7][level]):
-            path = [roof(u, t, side) - UP * 0.09 for t in np.linspace(0, 0.98, 15)]
+            path = [roof(u, t, side) - UP * 0.09 for t in np.linspace(0, 0.98, 10)]
             frame.tube(path, 0.058, [0.82, 0.65, 0.46], 7 - level, rough=0.034)
         # Eaves pole at 2.9 m. Forks above each post carry the taller west rake.
         frame.tube(
@@ -239,7 +295,7 @@ def thatch(level, straw, frame):
         # Open gable. Full length rafters and cross ties show under each mat.
         for u in [0.0, 0.059, 0.123, 0.181]:
             frame.tube(
-                [roof(u, t, side) - UP * 0.14 for t in np.linspace(0, 1, 18)], 0.076, [1.0, 0.71, 0.47], 8, rough=0.016
+                [roof(u, t, side) - UP * 0.14 for t in np.linspace(0, 1, 12)], 0.076, [1.0, 0.71, 0.47], 8, rough=0.016
             )
         for t in np.linspace(0.09, 0.97, 12 - level * 2):
             frame.tube(
@@ -249,29 +305,12 @@ def thatch(level, straw, frame):
                 7,
                 rough=0.021,
             )
-    for u in np.linspace(0, 1, 16):
+    for u in np.linspace(0, 1, 13):
         root = roof(u, 0, -1)
         for sign in (-1, 1):
             start = root + [0, 0.51 * sign, -0.33]
             end = root + [0.28 * sign, -0.47 * sign, 0.39]
             frame.tube([start, end], 0.043, 0.87, 6, rough=0.04)
-    for side in (-1, 1):
-        # A second row droops from the last binding and peels off in strips.
-        for j in range([450, 235, 84, 27][level]):
-            u = rng.uniform(0.002, 0.998)
-            root = roof(u, 0.942, side) + UP * rng.uniform(0.04, 0.13)
-            tip = roof(u, 1, side) + [
-                rng.uniform(-0.09, 0.09),
-                side * rng.uniform(0.03, 0.22),
-                -rng.uniform(0.12, 0.44),
-            ]
-            w = rng.uniform(0.018, 0.039) * (1 + level * 0.54)
-            mid = (root + tip) / 2 + UP * 0.078
-            edge = np.array([w, 0, 0.009])
-            frame.grid(
-                [[p - edge * f, p + edge * f] for p, f in [(root, 0.98), (mid, 0.92), (tip, 0.11)]],
-                np.array([1.0, 0.78, 0.52]) * rng.uniform(0.51, 1.3),
-            )
     frame.tube(
         [roof(u, 0, 1) + UP * 0.16 for u in np.linspace(-0.009, 1.01, 39)], 0.081, [0.83, 0.69, 0.46], 10, rough=0.035
     )
@@ -293,8 +332,9 @@ def build(out, level):
     posts(wood, level)
     wood.make("family_posts", sapwood(out))
     roof_base(lining, level)
-    straw = material("dried palm", rough=0.79)
-    lining.make("palm_underlay", straw)
+    fringe(lining, np.random.default_rng(741), level)
+    straw = blades.material(out, "dried palm", 0.77, straw_only=True)
+    straw_mesh(lining, "palm_underlay", straw)
     thatch(level, straw, frame)
     for x in (-0.3, 1.42):
         frame.tube(

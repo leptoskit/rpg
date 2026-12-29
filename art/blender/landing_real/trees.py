@@ -2,11 +2,11 @@
 
 import math
 
-import blades
 import bpy
 import numpy as np
 from kit import srgb
 from layout import WATER
+from place import blades
 from place.geometry import Batch, link, unit
 from place.materials import BARK, material
 

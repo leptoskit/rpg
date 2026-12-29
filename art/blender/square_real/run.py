@@ -14,8 +14,8 @@ import audit
 from place import footprint, sheets, sources, web
 
 # 60 tile normals, dry clay, leaf atlas, six scan maps, sapwood and self occlusion.
-# Three tree maps and the scanned blade on the verge.
-TEXTURES = 76
+# Three tree maps, the scanned blade on the verge and the dry palm fibres.
+TEXTURES = 77
 FILE_LIMIT = 128_000_000
 WALK = ("approach", "crossing", "step")
 VIEWS = ("wide", "post", "root", "opening", "earth", *WALK)
