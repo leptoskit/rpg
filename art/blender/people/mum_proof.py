@@ -23,14 +23,23 @@ def face_pose(weights):
     bpy.context.view_layer.update()
 
 
-def portrait(sc, out, label, arm):
+def portrait(sc, out, label, arm, *, clay=False):
+    if clay:
+        plaster = studio.simple("Unpainted cast", (0.12,) * 3, 0.65)
+        for obj in sc.objects:
+            if obj.type != "MESH":
+                continue
+            if obj.data.name in ("Face", "Body"):
+                obj.data.materials[0] = plaster
+            elif obj.data.name in ("Coils", "Brass stud"):
+                obj.hide_render = True
     arm.data.pose_position = "REST"
     face_pose(mum.AT_EASE)
     with np.load(out / "views.npz") as data:
         studio.portrait_cameras(
             sc, data["cameras"], data["R"], getattr(mum, "CAMERAS", {})
         )
-        for width in (49, 301):
+        for width in (301,) if clay else (49, 301):
             tag = f"{label}_{width}"
             panels = []
             for view in ("front", "three", "side"):
@@ -68,6 +77,7 @@ def portrait(sc, out, label, arm):
                             "(",
                             str(path),
                             *crop,
+                            *(["-colorspace", "Gray"] if clay else []),
                             "-gravity",
                             "North",
                             "-background",
@@ -389,8 +399,8 @@ def render(args, out):
         [(o.name, o.data.name) for o in sc.objects if o.type == "MESH"],
         flush=True,
     )
-    if args.stage == "portrait":
-        portrait(sc, out, args.label, arm)
+    if args.stage in ("portrait", "likeness"):
+        portrait(sc, out, args.label, arm, clay=args.stage == "likeness")
     elif args.stage == "check":
         moving = check(sc, cycle_frames(arm))
         stand(arm)
@@ -467,6 +477,7 @@ def clay(args, out):
     import bmesh
     import game
     import model
+    import mum_face
 
     sc = studio.new(args.samples)
     sc.cycles.device = "CPU"
@@ -475,6 +486,7 @@ def clay(args, out):
     head, H, L, _, R, *_, cameras, _rest = model.build(mum, plaster)
     eye = L[36:48].mean(0)
     mum.neck(head.data, eye)
+    mum_face.fit(head, H, L)
     bm = bmesh.new()
     bm.from_mesh(head.data)
     bmesh.ops.delete(

@@ -213,6 +213,11 @@ REST = {"mouthSmile": 0.0}
 
 BODY = [-1.25, 1.6, -0.3, 0.4]
 HEAD_SCALE = 1.105
+# Give the braid crossings more rings without changing the vertex order
+# of the fitted face and the soles used to register the walking clips.
+L0_BUDGET = 92000
+L0_HAIR_BUDGET = 22000
+L0_SKIN_BUDGET = 47003
 NECK = (1.275, 0.089, 1.348, 0.081)
 JOIN_BAND = (1.15, 1.47)
 SOLE = {"l": (0.191, -0.058, 0), "r": (-0.189, -0.058, 0)}
@@ -220,8 +225,8 @@ CLIPS = {"walk": ("Walk", "Walk take", "Stand")}
 AT_EASE = {
     "mouthSmile_L": 0.45,
     "mouthSmile_R": 0.40,
-    "eyeBlink_L": 0.095,
-    "eyeBlink_R": 0.095,
+    "eyeBlink_L": 0.045,
+    "eyeBlink_R": 0.045,
     "mouthPress_L": 0.38,
     "mouthPress_R": 0.38,
     "browInnerUp_L": 0.34,
@@ -235,10 +240,10 @@ AT_EASE = {
 # corners of the mouth at every strength, including the half-laugh bake.
 LAUGH_WEIGHTS = {
     "jawOpen": 0.21,
-    "mouthSmile_L": 1.0,
-    "mouthSmile_R": 0.95,
-    "mouthUpperUp_L": 0.34,
-    "mouthUpperUp_R": 0.30,
+    # Keep the lip over the shaded necks of the upper teeth. The lower
+    # lip and jaw still open independently as the cheeks rise.
+    "mouthSmile_L": 0.62,
+    "mouthSmile_R": 0.59,
     "mouthLowerDown_L": 0.16,
     "mouthLowerDown_R": 0.16,
     "mouthStretch_L": 0.18,
@@ -260,7 +265,10 @@ TOOTH_WIDTH = 0.97
 ENAMEL = (0.39, 0.306, 0.219)
 SCLERA = 0.98
 SCLERA_WHITE = (0.249, 0.194, 0.161)
-SCLERA_SHADOW = 0.61
+SCLERA_SHADOW = 0.0
+# The reduced lid at L1 clears a slightly shallower dome at half blink.
+CORNEA_RISE = (0.00115, 0.00096, 0.00115, 0.00115)
+LIMBUS_RECESS = 0.00095
 GAZE = (0.0, -45.0, 0.73)
 HAIR = None
 BEARD = False
@@ -295,7 +303,18 @@ def shapes(H, names, level, out):
     for suffix, sign in (("_L", 1), ("_R", -1)):
         # The fitted aperture is 10.9 mm and the captured blink travels
         # only 7.2 mm at the pupil. Give a full blink the missing travel.
-        delta["eyeBlink" + suffix] *= 1.50
+        blink = delta["eyeBlink" + suffix][:11248]
+        blink *= 1.50
+        # Roll the closing lid over the corneal apex. The shorter
+        # inside margin needs a little extra travel by the tear duct.
+        across = sign * H[:11248, 0]
+        roll = smooth(0.0009, 0.0045, -blink[:, 2])
+        blink[:, 1] -= 0.00076 * roll * np.exp(-(((across - 0.0323) / 0.0069) ** 2))
+        blink[:, 2] *= 1 + 0.12 * np.exp(-(((across - 0.0222) / 0.0046) ** 2))
+        if level == 1:
+            # Reduction straightens the thin inside corner. Keep its
+            # final fraction of vertical travel in the reduced blink.
+            blink[:, 2] *= 1 + 0.12 * np.exp(-(((across - 0.0229) / 0.007) ** 2))
         across = sign * x - 0.021 - 0.010 * smooth(0.006, -0.022, z)
         delta["mouthSmile" + suffix][:11248, 1] += fold * (
             0.0018 * np.exp(-((across / 0.004) ** 2))
@@ -315,11 +334,11 @@ def shapes(H, names, level, out):
 
 
 def sclera_stain(x, centre, corners):
+    """Fade symmetrically at the two corners without a rotating lid shadow."""
     from sculpt import smooth
 
-    inner = smooth(0.008, 0.013, np.sign(centre) * (centre - x))
-    stain = 1 - corners[:, None] * np.array([0.12, 0.17, 0.19])
-    return stain - inner[:, None] * [0.0, 0.31, 0.29]
+    edge = smooth(0.009, 0.014, abs(x - centre))
+    return 1 - edge[:, None] * np.array([0.33, 0.41, 0.48])
 
 
 def relief(p, d):
@@ -337,28 +356,32 @@ def relief(p, d):
 def hair_colour(g, v, colour, L):
     """Paint the pulled hair and brows directly into the baked skin colour."""
     grain = g.noise(v, 0.00125)
-    rim = g.add(g.at("roots"), g.mul(g.add(grain, -0.5), 0.011))
+    rim = g.add(g.at("roots"), g.mul(g.add(grain, -0.5), 0.018))
     drift = g.mul(0.26, g.add(g.noise(v, 0.013), -0.5))
     line = g.ma("ABSOLUTE", g.ma("SINE", g.add(drift, g.mul(np.pi, g.at("row")))))
-    part = g.mul(g.step(0.145, 0.012, line), g.step(0.39, 0.13, g.at("along")))
-    mask = g.mul(g.step(-0.009, 0.013, rim), g.add(1, g.mul(-0.58, part)))
-    # Short fibres run into the middle of each braid on a bias.
-    phase = g.add(g.mul(g.at("along"), 938), g.mul(line, 16), g.mul(grain, 4))
-    stripe = g.ma("SINE", phase)
+    # Short hairs break the partings as they cross from one side to
+    # the next. The exposed scalp keeps the surrounding skin pigment.
+    width = g.add(0.067, g.mul(0.40, g.noise(v, 0.010)))
+    part = g.mul(g.step(width, 0.013, line), g.step(0.82, 0.32, g.at("along")))
+    part = g.mul(part, g.step(0.20, 0.62, g.noise(v, 0.006)))
+    mask = g.step(-0.007, 0.013, rim)
+    phase = g.add(g.mul(g.at("along"), 650), g.mul(line, -27), g.mul(grain, 4))
+    stripe = g.ma("SINE", g.add(phase, g.mul(1.2, g.ma("SINE", g.mul(phase, 0.45)))))
     strand = g.mix(
-        g.add(0.28, g.mul(stripe, 0.12), g.mul(grain, 0.25)),
-        (0.001, 0.0007, 0.0006),
-        (0.016, 0.009, 0.006),
+        g.add(0.18, g.mul(stripe, 0.31), g.mul(grain, 0.30)),
+        (0.002, 0.0015, 0.0013),
+        (0.031, 0.027, 0.026),
     )
-    colour = g.mix(mask, colour, strand)
+    scalp = g.stretch(colour, 0.42, 0.49, 0.53)
+    colour = g.mix(mask, colour, g.mix(part, strand, scalp))
     x = g.ma("ABSOLUTE", g.n("SeparateXYZ", 0, Vector=v))
     y = g.n("SeparateXYZ", 1, Vector=v)
     z = g.add(g.n("SeparateXYZ", 2, Vector=v), -float(L[36:48, 2].mean()))
     brow = g.add(
         0.018,
         g.mul(0.00155, g.step(0.033, 0.018, x)),
-        g.mul(0.0085, g.step(0.011, 0.041, x)),
-        g.mul(-0.009, g.step(0.040, 0.055, x)),
+        g.mul(0.0086, g.step(0.011, 0.038, x)),
+        g.mul(-0.0082, g.step(0.037, 0.055, x)),
     )
     distance = g.ma("ABSOLUTE", g.add(z, g.mul(-1, brow)))
     taper = g.step(0.056, 0.031, x)
@@ -369,12 +392,52 @@ def hair_colour(g, v, colour, L):
         g.mul(g.step(0.007, 0.021, x), g.step(0.056, 0.048, x)),
         g.step(-0.076, -0.106, y),
     )
-    density = g.add(0.21, g.mul(0.46, g.step(0.009, 0.025, x)))
+    density = g.add(0.11, g.mul(0.09, g.step(0.009, 0.025, x)))
+    density = g.mul(density, g.add(0.72, g.mul(0.51, grain)))
     return g.mix(g.mul(g.mul(amount, band), density), colour, (0.009, 0.004, 0.003))
 
 
+def smile_lines(g, v, colour, height, x, down, front):
+    """Fine compression at the outer canthus and broken arcs below the lid."""
+    offset = g.add(x, -0.030)
+    jitter = g.mul(0.00096, g.add(g.noise(v, 0.0039), -0.5))
+    lid = g.add(down, -0.0106, g.mul(14, g.mul(offset, offset)), jitter)
+    arc = g.mul(
+        g.step(0.018, 0.009, g.ma("ABSOLUTE", offset)),
+        g.step(0.0016, 0.00015, g.ma("ABSOLUTE", lid)),
+    )
+    start = g.add(x, -0.044)
+    tail = g.mul(g.step(0.041, 0.047, x), g.step(0.061, 0.048, x))
+    creases = []
+    for level, slope in ((0.0018, -0.26), (0.0042, 0.04), (0.0064, 0.33)):
+        line = g.add(down, -level, g.mul(start, -slope), jitter)
+        creases.append(g.step(0.00128, 0.00010, g.ma("ABSOLUTE", line)))
+    strength = g.mul(
+        g.step(0.21, 0.58, g.noise(v, 0.005)), g.add(arc, g.mul(tail, g.add(*creases)))
+    )
+    strength = g.mul(strength, front)
+    height = g.add(height, g.mul(-0.185, strength))
+    colour = g.mix(g.mul(0.45, strength), colour, g.stretch(colour, 0.43, 0.33, 0.30))
+    # Broad half-tone on the inside of the cheek pad, fading out
+    # before the smile. Its centre follows the sculpted fold.
+    groove = g.add(x, -0.0216, g.mul(-0.0129, g.step(0.030, 0.053, down)), jitter)
+    hollow = g.step(0.0064, 0.0004, g.ma("ABSOLUTE", groove))
+    fade = g.mul(g.step(0.030, 0.041, down), g.step(0.067, 0.051, down))
+    shade = g.mul(front, g.mul(fade, hollow))
+    colour = g.mix(shade, colour, g.stretch(colour, 0.81, 0.78, 0.77))
+    # Sparse pigment on the forehead and cheek pads, independent of
+    # the projection and deformed by the same face shapes as the skin.
+    cheek = g.mul(g.step(0.014, 0.029, x), g.step(0.061, 0.047, x))
+    cheek = g.mul(cheek, g.mul(g.step(0.010, 0.021, down), g.step(0.066, 0.046, down)))
+    forehead = g.mul(g.step(-0.029, -0.041, down), g.step(-0.074, -0.052, down))
+    mask = g.mul(front, g.add(cheek, forehead))
+    flecks = g.mul(mask, g.step(0.114, 0.055, g.vor(v, 0.0117)))
+    colour = g.mix(g.mul(0.82, flecks), colour, (0.019, 0.006, 0.003))
+    return colour, g.add(height, g.mul(flecks, 0.09))
+
+
 def complexion(g, v, L, colour, height, roughness):
-    from skin_detail import pores
+    from skin_detail import grain, pores
 
     colour, height, roughness = pores(g, v, colour, height, roughness)
     colour = g.stretch(colour, 1.49, 1.41, 1.53)
@@ -383,10 +446,9 @@ def complexion(g, v, L, colour, height, roughness):
     shoulder = g.mul(
         shoulder, g.step(0.49, 0.36, g.ma("ABSOLUTE", g.n("SeparateXYZ", 0, Vector=v)))
     )
-    colour = g.mix(g.mul(0.56, shoulder), colour, (0.206, 0.080, 0.040))
+    colour = g.mix(g.mul(0.72, shoulder), colour, (0.206, 0.080, 0.040))
     roughness = g.add(roughness, g.mul(0.091, shoulder))
-    # Local reflectance contrasts measured at the cheek, orbit and chin.
-    # Keep these off the lips, temples and neck.
+    # Local reflectance measured in the soft-light portrait of the baked skin.
     x = g.ma("ABSOLUTE", g.n("SeparateXYZ", 0, Vector=v))
     y = g.n("SeparateXYZ", 1, Vector=v)
     down = g.add(float(L[36:48, 2].mean()), g.mul(-1, z))
@@ -396,25 +458,35 @@ def complexion(g, v, L, colour, height, roughness):
     orbit = g.mul(g.step(0.052, 0.027, x), g.step(0.002, -0.009, down))
     orbit = g.mul(orbit, g.step(0.018, 0.032, x))
     orbit = g.mul(orbit, g.step(-0.025, -0.016, down))
-    chin = g.mul(g.step(0.082, 0.096, down), g.step(0.125, 0.100, down))
+    chin = g.mul(g.step(0.079, 0.090, down), g.step(0.125, 0.100, down))
     chin = g.mul(chin, g.step(0.050, 0.018, x))
+    side = g.mul(g.step(0.031, 0.054, x), g.step(0.077, 0.064, x))
+    side = g.mul(side, g.mul(g.step(-0.003, 0.028, down), g.step(0.090, 0.054, down)))
+    side = g.mul(side, g.step(0.012, -0.042, y))
+    colour = g.mix(side, colour, g.stretch(colour, 1.10, 1.22, 1.17))
+    colour = g.mix(g.at("fore"), colour, g.stretch(colour, 1.14, 1.08, 1.06))
     colour = g.mix(
-        g.mul(front, g.add(orbit, cheek)), colour, g.stretch(colour, 1.37, 1.53, 1.59)
+        g.mul(front, g.add(orbit, cheek)), colour, g.stretch(colour, 1.54, 1.65, 1.69)
     )
-    colour = g.mix(g.mul(front, chin), colour, g.stretch(colour, 0.81, 0.66, 0.52))
+    # The narrow fold near the inner canthus catches less sky than
+    # the brow above. Keep that band close to the cheek in hue.
+    fold = g.mul(g.step(-0.004, -0.008, down), g.step(-0.015, -0.010, down))
+    fold = g.mul(fold, g.mul(g.step(0.012, 0.019, x), g.step(0.044, 0.034, x)))
+    colour = g.mix(g.mul(front, fold), colour, g.stretch(colour, 1.09, 1.24, 1.26))
+    colour = g.mix(g.mul(front, chin), colour, g.stretch(colour, 1.27, 1.10, 0.96))
     under = g.mul(g.step(0.074, 0.080, down), g.step(0.091, 0.082, down))
     under = g.mul(g.mul(front, under), g.step(0.025, 0.009, x))
-    colour = g.mix(under, colour, g.stretch(colour, 1.12, 1.16, 1.16))
+    colour = g.mix(under, colour, g.stretch(colour, 1.22, 1.26, 1.30))
     seam = L[62, 2]
     # Keep the reflected light between the base of the nose and the bow.
     philtrum = g.mul(
         g.step(seam + 0.006, seam + 0.011, z), g.step(seam + 0.024, seam + 0.016, z)
     )
     philtrum = g.mul(philtrum, g.mul(front, g.step(0.019, 0.007, x)))
-    colour = g.mix(philtrum, colour, g.stretch(colour, 0.94, 0.94, 1.21))
+    colour = g.mix(philtrum, colour, g.stretch(colour, 0.94, 0.94, 1.12))
     lower = g.step(seam + 0.00025, seam - 0.0018, z)
     # A darker upper roll and a restrained warm lower lip. Leave the edge soft.
-    pigment = g.mix(lower, (0.156, 0.086, 0.075), (0.105, 0.026, 0.019))
+    pigment = g.mix(lower, (0.119, 0.064, 0.058), (0.114, 0.023, 0.0195))
     colour = g.mix(g.mul(0.73, g.at("lip")), colour, pigment)
     warmth = g.mul(g.at("lip"), g.add(0.044, g.mul(0.212, lower)))
     colour = g.mix(warmth, colour, g.stretch(colour, 2, 2, 2))
@@ -423,6 +495,37 @@ def complexion(g, v, L, colour, height, roughness):
     colour = g.mix(g.mul(g.at("lip"), g.mul(fine, 0.16)), colour, (0.066, 0.020, 0.012))
     wet = g.mul(lower, g.at("lipin"))
     roughness = g.add(roughness, g.mul(g.at("lip"), 0.045), 0.022, g.mul(-0.14, wet))
+    # The projection already contains fine variation. Let the grazing
+    # reflection carry the remaining detail, fading out at the lip margin.
+    strength = g.mul(g.at("face"), g.ma("SUBTRACT", 1, g.at("lip")))
+    freckles, height, roughness = grain(
+        g, v, colour, height, roughness, strength=g.mul(strength, 0.69)
+    )
+    # Keep the specular breakup in raking sunlight without the larger
+    # pigment flecks on the cheek and the side of the chin.
+    tint = g.mul(g.step(0.003, 0.022, down), g.step(0.010, 0.033, x))
+    colour = g.mix(g.mul(tint, 0.76), freckles, colour)
+    # A rounded lower border and short vertical creases, without a painted line.
+    lip = g.at("lip")
+    band = g.mul(lower, g.step(0.23, 0.75, lip))
+    crease = g.mul(band, g.step(0.55, 0.71, fine))
+    height = g.add(height, g.mul(0.14, band), g.mul(-0.16, crease))
+    roughness = g.add(roughness, g.mul(-0.046, band), g.mul(0.16, crease))
+    # The broad reflection beneath the lower lip stays continuous even
+    # when the mip level resolves individual pore normals.
+    matte = g.mul(front, g.mul(g.step(0.071, 0.080, down), g.step(0.119, 0.098, down)))
+    matte = g.mul(matte, g.mul(g.step(0.037, 0.015, x), g.ma("SUBTRACT", 1, lip)))
+    roughness = g.add(roughness, g.mul(matte, g.add(0.46, g.mul(-0.65, roughness))))
+    height = g.mul(height, g.add(1, g.mul(-0.58, matte)))
+    # Reduce contrast only on the forehead, where a low-roughness
+    # patch was scattering pale highlights across the skin.
+    brow = g.mul(
+        front, g.mul(g.step(-0.026, -0.036, down), g.step(-0.078, -0.062, down))
+    )
+    roughness = g.add(
+        roughness, g.mul(g.mul(brow, 1 / 3), g.add(0.59, g.mul(-1, roughness)))
+    )
+    colour, height = smile_lines(g, v, colour, height, x, down, front)
     return hair_colour(g, v, colour, L), height, roughness
 
 

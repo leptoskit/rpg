@@ -28,6 +28,10 @@ CORNEA_IOR = 1.376
 TEAR_ROUGHNESS = 0.04
 
 
+def triangle_limit(profile, level):
+    return BUDGETS[level] if level else getattr(profile, "L0_BUDGET", BUDGETS[0])
+
+
 def triangles(o):
     return sum(len(p.vertices) - 2 for p in o.data.polygons)
 
@@ -292,6 +296,24 @@ def iris_texture(white=SCLERA_WHITE):
     return image
 
 
+def cornea_depth(radius, theta, rim_angle, rise, recess=0.0):
+    """Fit a steeper clear dome without widening the coloured disk or moving the pivot."""
+    base = radius * np.cos(theta)
+    rim = radius * np.sin(rim_angle)
+    r = radius * np.sin(theta)
+    # The fitted globe is broad. Use the curvature of a 29-degree
+    # aperture only across the iris, fading into the existing sclera.
+    lens = rim / np.sin(np.deg2rad(29))
+    sag = radius - lens + np.sqrt(np.maximum(0, lens * lens - r * r))
+    dome = rise * np.maximum(0, 1 - (r / rim) ** 2) ** 2
+    depth = base + smooth(1.66 * rim_angle, rim_angle, theta) * (sag + dome - base)
+    # A single opaque surface stands in for the iris seen through a clear
+    # dome. Recess the coloured rim to keep that depth in profile when
+    # the apex has to sit lower to clear a moving lid.
+    border = np.minimum(1, (r / rim) ** 2) * smooth(1.77 * rim, rim, r)
+    return depth - recess * border * (theta < np.pi / 2)
+
+
 def eyes(H, level, profile):
     image = iris_texture(getattr(profile, "SCLERA_WHITE", SCLERA_WHITE))
     disc = studio.simple("Iris beneath cornea", (1, 1, 1), TEAR_ROUGHNESS)
@@ -336,7 +358,16 @@ def eyes(H, level, profile):
         gaze = norm(np.array([[gx, gy, c[2] + lift]]) - c)[0]
         right = norm(np.cross(gaze, [0, 0, -1]))
         up = np.cross(gaze, right)
-        depth = radius * np.cos(th) + 0.00082 * np.exp(-((th / 0.41) ** 2))
+        if hasattr(profile, "CORNEA_RISE"):
+            depth = cornea_depth(
+                radius,
+                th,
+                u[rim],
+                profile.CORNEA_RISE[level],
+                getattr(profile, "LIMBUS_RECESS", 0.0),
+            )
+        else:
+            depth = radius * np.cos(th) + 0.00082 * np.exp(-((th / 0.41) ** 2))
         verts = (
             c
             + depth[:, :, None] * gaze
@@ -364,6 +395,8 @@ def eyes(H, level, profile):
         if hasattr(profile, "sclera_stain"):
             stain = profile.sclera_stain(x, c[0], corners)
         lid = getattr(profile, "SCLERA_SHADOW", 1.0)
+        if not lid:
+            shadow = np.zeros_like(shadow)
         falloff = 1 - 0.72 * lid * shadow[:, None]
         color = 1 + (profile.SCLERA * falloff * stain - 1) * sclera[:, None]
         rgba = np.column_stack((color, np.ones(th.size)))
@@ -623,7 +656,9 @@ def inspect(path, *, expected_clips, profile=None):
         sizes[image["name"]] = struct.unpack_from(">II", raw, start + 16)
     assert all(max(dims) <= 2048 for dims in sizes.values())
     groom = next(m for m in doc["meshes"] if m["name"] == "Coils")
-    assert totals["Coils"] + totals.get("Whiskers", 0) <= 15000
+    level = int(path.stem[-1])
+    hair_limit = 15000 if level else getattr(profile, "L0_HAIR_BUDGET", 15000)
+    assert totals["Coils"] + totals.get("Whiskers", 0) <= hair_limit
     atlas = set()
     for primitive in groom["primitives"]:
         material = doc["materials"][primitive["material"]]
@@ -734,12 +769,11 @@ def inspect(path, *, expected_clips, profile=None):
             assert names == list(cloth.HEM_SHAPES), names
         elif mesh["name"] != "Lap wrap":
             moving.update(changed)
-    level = int(path.stem[-1])
     assert moving == set(targets.get("Face", [])) | {
         n for n in moving if n.startswith("PupilDilate")
     }
     assert len(moving) == (57, 25, 0, 0)[level]
-    assert result["triangles"] <= BUDGETS[level]
+    assert result["triangles"] <= triangle_limit(profile, level)
     # A seated craft scene can also contain a board, tools and shavings.
     # Report those draws, but budget a walking character by itself.
     if "Walk" in expected_clips:
@@ -935,7 +969,9 @@ def build(
     points = np.array([v.co[:] for v in o.data.vertices])
     original = index(points)
     ids = bake.source_indices(o.data)
-    room = BUDGETS[level] - sum(triangles(item) for item in objects[1:])
+    room = triangle_limit(profile, level) - sum(triangles(item) for item in objects[1:])
+    if level == 0:
+        room = min(room, getattr(profile, "L0_SKIN_BUDGET", room))
     print("Skin target", room, "available", triangles(o), flush=True)
     preserve = None
     if names and hasattr(profile, "preserve_face"):
