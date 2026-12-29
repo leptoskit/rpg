@@ -42,6 +42,7 @@ from scipy.spatial.transform import Rotation
 from sitting import leaned, matched, sat, seated
 from skeleton import SIDES, Body, open_glb, smooth
 from sources import opened
+from turning import carried_over, followed, heading, stepped
 
 HERE = Path(__file__).parent
 FINE = 4  # frames worked on for every one that is stored
@@ -198,6 +199,10 @@ def build(spec, body, people, seat, pose=None):
     whole = who.level(who.take(base["take"]))
     if spec.get("mirror"):
         whole = mirrored(whole)
+    if "pace" in spec:
+        # A smaller turn takes less time than the one recorded.
+        whole = Source(whole.names, whole.at, whole.turn, whole.step * spec["pace"])
+        spec = {**spec, **{k: spec[k] * spec["pace"] for k in ("start", "end")}}
     loop = spec.get("loop", False)
     piece, first, last = performed(spec, people, whole)
     treads = piece  # when a foot is down shows best before anything is changed
@@ -257,7 +262,17 @@ def build(spec, body, people, seat, pose=None):
         there = mid[1] - (who.standing.hip - low) * scale
         middle[:, 1] += (seat + flesh - there) * down
     knees = hinges(piece)
-    if rest:
+    if "steps" in spec:
+        angle, seconds = np.radians(spec["angle"]), stored * step
+        way, round_ = heading(body, turns, first, last, piece.step)
+        share = spec.get("share", 0.6)
+        followed(rest, body, turns, way, round_, angle, share, clock, seconds)
+        weight = stepped(
+            rest, body, feet, knees, spec["steps"], angle, angle * round_, clock
+        )
+        face = about_y(angle * round_)
+        middle = carried_over(rest, feet, weight, face, spec.get("over_foot", 0.5))
+    elif rest:
         seconds = stored * step
         middle = rested(
             rest,
