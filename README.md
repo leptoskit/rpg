@@ -10,3 +10,7 @@ You are an eight-year-old boy in a village on the Nigerian coast. You run errand
 - [The plan](docs/plan.md): architecture, milestones and targets
 - [Engine gaps](docs/engine-gaps.md): what LeptosKit's 3D engine is missing for this game
 - [Notes for agents](AGENTS.md)
+
+## Licence
+
+The code and documentation in this repository are under the [Apache License 2.0](LICENSE). Models, textures, audio and other assets the game downloads are not covered by it and keep their own licences, which are recorded with each asset.
