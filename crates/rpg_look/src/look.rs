@@ -52,6 +52,15 @@ pub(crate) struct Figure {
     /// Metres from the node, along the scene's axes.
     #[serde(default)]
     pub(crate) offset: [f32; 3],
+    /// How it is posed. Without this, as the file has it at rest.
+    pub(crate) hold: Option<Hold>,
+}
+
+/// One moment of a model's clip.
+#[derive(Debug, Deserialize)]
+pub(crate) struct Hold {
+    pub(crate) clip: String,
+    pub(crate) seconds: f32,
 }
 
 #[derive(Debug, Clone, Deserialize)]

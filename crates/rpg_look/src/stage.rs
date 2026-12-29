@@ -8,10 +8,12 @@ use std::path::Path;
 use std::sync::Arc;
 
 use leptoskit_game::glam::{Quat, Vec3};
-use leptoskit_game::leptoskit_3d::{Asset, Backdrop, PostProcessConfig, ShadowConfig, ToneMapper};
-use leptoskit_game::{Camera3d, DirectionalLight3d, Mesh3d, PointLight3d, Render3dSettings, Transform3d, World};
+use leptoskit_game::leptoskit_3d::{Asset, Backdrop, Play, PostProcessConfig, ShadowConfig, ToneMapper};
+use leptoskit_game::{
+    Animation3d, Camera3d, DirectionalLight3d, Mesh3d, PointLight3d, Render3dSettings, Transform3d, World,
+};
 
-use crate::look::{Camera, Look};
+use crate::look::{Camera, Hold, Look};
 use crate::nodes;
 
 /// Luminance of the light the engine's built-in studio puts on level ground, in
@@ -45,6 +47,25 @@ impl Switches {
 pub(crate) struct Placed {
     pub(crate) asset: Arc<Asset>,
     pub(crate) place: Transform3d,
+    /// The clip that poses it, stopped at one moment.
+    pub(crate) pose: Option<Play>,
+}
+
+/// `hold`, as a clip that starts at its moment and does not move on.
+fn pose(asset: &Asset, hold: &Hold) -> Result<Play, String> {
+    let Hold { clip, seconds } = hold;
+    let duration = asset.clip_duration(clip).ok_or_else(|| {
+        let names: Vec<_> = asset.clip_names().collect();
+        format!("no clip `{clip}`: there is {}", if names.is_empty() { "none".to_owned() } else { names.join(", ") })
+    })?;
+
+    if !(0.0..=duration).contains(seconds) {
+        return Err(format!("`{clip}` is {duration} s long, and has no moment at {seconds} s"));
+    }
+
+    // A clip of one key has no length to be part way through.
+    let phase = if duration > 0.0 { seconds / duration } else { 0.0 };
+    Ok(Play::new(clip).once().speed(0.0).phase(phase))
 }
 
 /// Reads the scene's model, and its figures.
@@ -56,15 +77,18 @@ pub(crate) fn load(look: &Look) -> Result<Vec<Placed>, String> {
         Ok::<_, String>((bytes, Arc::new(asset)))
     };
     let (scene, asset) = read(&look.model())?;
-    let mut models = vec![Placed { asset, place: Transform3d::IDENTITY }];
+    let mut models = vec![Placed { asset, place: Transform3d::IDENTITY, pose: None }];
 
     for figure in &look.file.figures {
-        let (_, asset) = read(&look.folder.join(&figure.model))?;
+        let path = look.folder.join(&figure.model);
+        let (_, asset) = read(&path)?;
+        let pose = figure.hold.as_ref().map(|hold| pose(&asset, hold)).transpose();
+        let pose = pose.map_err(|error| format!("{}: {error}", path.display()))?;
         let (_, turn, at) = nodes::place(&scene, &figure.at)?.to_scale_rotation_translation();
         let mut place = Transform3d::IDENTITY;
         place.translation = at + Vec3::from(figure.offset);
         place.rotation = turn * Quat::from_rotation_y(figure.turn_degrees.to_radians());
-        models.push(Placed { asset, place });
+        models.push(Placed { asset, place, pose });
     }
 
     Ok(models)
@@ -89,7 +113,11 @@ pub(crate) fn fill(
     let _ = world.spawn((sun(look),));
 
     for model in models {
-        let _ = world.spawn((model.place, Mesh3d::new(Arc::clone(&model.asset))));
+        let entity = world.spawn((model.place, Mesh3d::new(Arc::clone(&model.asset))));
+
+        if let Some(pose) = &model.pose {
+            world.insert_component(entity, Animation3d(pose.clone()));
+        }
     }
 
     let _ = world.spawn(eye(camera));
@@ -280,7 +308,7 @@ pub(crate) mod tests {
         let white = ProceduralMaterial::new().roughness(1.0).specular(0.0, [1.0; 3]);
         let mut place = Transform3d::IDENTITY;
         place.rotation = Quat::from_rotation_arc(Vec3::Y, normal);
-        let card = Placed { asset: Arc::new(Asset::plane(4.0, 4.0, 1, white)), place };
+        let card = Placed { asset: Arc::new(Asset::plane(4.0, 4.0, 1, white)), place, pose: None };
         let mut world = world(&look, &[card], camera, Switches::ALL).expect("the curve is known");
         world.for_each::<&mut DirectionalLight3d>(|light| {
             light.intensity *= f32::from(u8::from(sun));
@@ -328,5 +356,46 @@ pub(crate) mod tests {
         let sky = facing.dot(luminance) / look.file.sun.sun_to_sky_ratio;
         let shade = seen(&mut renderer, Vec3::Y, false, true, Vec3::splat(sky)).dot(luminance);
         assert_near("sky, level card, luminance", Vec3::splat(shade), Vec3::splat(sky));
+    }
+
+    /// A node that rises 4 m in 4 seconds, as a .glb.
+    fn rising() -> Asset {
+        let json = br#"{"asset": {"version": "2.0"}, "scenes": [{"nodes": [0]}], "nodes": [{"name": "lift"}],
+            "buffers": [{"byteLength": 32}],
+            "bufferViews": [{"buffer": 0, "byteLength": 8}, {"buffer": 0, "byteOffset": 8, "byteLength": 24}],
+            "accessors": [
+                {"bufferView": 0, "componentType": 5126, "count": 2, "type": "SCALAR", "min": [0], "max": [4]},
+                {"bufferView": 1, "componentType": 5126, "count": 2, "type": "VEC3"}
+            ],
+            "animations": [{"name": "Rise", "samplers": [{"input": 0, "output": 1}],
+                "channels": [{"sampler": 0, "target": {"node": 0, "path": "translation"}}]}]}"#;
+        let mut json = json.to_vec();
+        json.resize(json.len().next_multiple_of(4), b' ');
+        let keys: Vec<u8> =
+            [0.0_f32, 4.0, 0.0, 0.0, 0.0, 0.0, 4.0, 0.0].iter().flat_map(|key| key.to_le_bytes()).collect();
+        let length = |bytes: usize| u32::try_from(bytes).expect("it is short").to_le_bytes();
+
+        let mut glb = b"glTF\x02\0\0\0".to_vec();
+        glb.extend(length(12 + 8 + json.len() + 8 + keys.len()));
+        glb.extend(length(json.len()));
+        glb.extend(b"JSON");
+        glb.extend(json);
+        glb.extend(length(keys.len()));
+        glb.extend(b"BIN\0");
+        glb.extend(keys);
+        Asset::from_slice(&glb).expect("it is whole")
+    }
+
+    #[test]
+    fn a_held_clip_stops_at_its_moment() {
+        let asset = rising();
+        let at = |clip: &str, seconds| pose(&asset, &Hold { clip: clip.to_owned(), seconds });
+
+        let play = at("Rise", 1.0).expect("it is part way up");
+        assert_eq!((play.speed, play.phase), (0.0, Some(0.25)));
+        assert_eq!(at("Rise", 4.0).expect("it is at the top").phase, Some(1.0));
+        assert_eq!(at("Fall", 1.0), Err("no clip `Fall`: there is Rise".to_owned()));
+        assert!(at("Rise", 4.1).is_err());
+        assert!(at("Rise", f32::NAN).is_err());
     }
 }
