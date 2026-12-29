@@ -68,9 +68,14 @@ def keys(o, deltas, source):
     base = np.array([v.co for v in o.data.vertices])
     o.shape_key_add(name="Basis")
     for name, delta in deltas.items():
+        # Eye bones steer the globes. Only the lids follow the gaze.
+        if o.data.name != "Face" and name.startswith("eyeLook"):
+            continue
+        if o.data.name in {"Gums and tongue", "Teeth"} and name.startswith("eye"):
+            continue
         displacement = delta[source] * (source >= 0)[:, None]
         displacement[np.linalg.norm(displacement, axis=1) < 0.00006] = 0
-        if o.name != "Skin" and not np.any(displacement):
+        if not np.any(displacement):
             continue
         coords = base + displacement
         block = o.shape_key_add(name=name, from_mix=False)
@@ -113,17 +118,40 @@ def split_groom(groom, H, delta):
     roots = np.empty((len(groom.data.vertices), 3), dtype="f")
     groom.data.attributes["HairRoot"].data.foreach_get("vector", roots.ravel())
     moving = np.any(roots != 0, axis=1)
+    # Store the *split* normals, not the geometric vertex normals. The
+    # latter point out of the cards instead of out of the skin below.
+    normals = np.empty((len(groom.data.loops), 3), dtype="f")
+    groom.data.corner_normals.foreach_get("vector", normals.ravel())
     facial = groom.copy()
     facial.data = groom.data.copy()
     bpy.context.collection.objects.link(facial)
     facial.name = facial.data.name = "Whiskers"
     for item in (facial, groom):
+        original = item.data.attributes.new("Original loop", "INT", "CORNER")
+        original.data.foreach_set("value", np.arange(len(normals), dtype=np.int32))
         bm = bmesh.new()
         bm.from_mesh(item.data)
         discard = [v for v in bm.verts if moving[v.index] == (item == groom)]
         bmesh.ops.delete(bm, geom=discard, context="VERTS")
         bm.to_mesh(item.data)
         bm.free()
+        attr = item.data.attributes["Original loop"]
+        ids = np.empty(len(attr.data), dtype=np.int32)
+        attr.data.foreach_get("value", ids)
+        item.data.attributes.remove(attr)
+        # Re-encode from the original directions. Feeding the compressed
+        # loop normals back into Blender loses precision on narrow cards.
+        direction = item.data.attributes["FibreNormal"]
+        item.data.normals_split_custom_set_from_vertices(
+            [v.vector[:] for v in direction.data]
+        )
+        item.data.attributes.remove(direction)
+        check = np.empty((len(ids), 3), dtype="f")
+        item.data.corner_normals.foreach_get("vector", check.ravel())
+        error = np.max(np.linalg.norm(check - normals[ids], axis=1))
+        print(item.name, "maximum fibre normal change", error)
+        if error > 0.001:
+            raise ValueError("Lost the groom's split normals")
     tree = index(H[:11248])
     source = np.array(
         [tree.find(v.vector)[1] for v in facial.data.attributes["HairRoot"].data]
@@ -154,6 +182,8 @@ def iris_texture():
     colour *= 1 - 0.59 * smooth(0.75, 0.88, r[:, :, None])
     pupil = smooth(0.323, 0.34, r[:, :, None])
     colour = colour * pupil + (1 - pupil) * [0.012, 0.008, 0.005]
+    # The eye white has its own UV island in a corner of the same texture.
+    colour[r > 1] = np.array([0.165, 0.115, 0.075]) ** (1 / 2.2)
     image = bpy.data.images.new("Umber fibres", 512, 512, alpha=False)
     image.pixels.foreach_set(np.dstack((colour, np.ones_like(r))).astype("f").ravel())
     image.pack()
@@ -162,6 +192,22 @@ def iris_texture():
 
 def eyes(H, level, profile):
     image = iris_texture()
+    disc = studio.simple("Iris beneath cornea", (1, 1, 1), 0.064)
+    tree = disc.node_tree
+    tex = tree.nodes.new("ShaderNodeTexImage")
+    tex.image = image
+    shader = tree.nodes["Principled BSDF"]
+    tree.links.new(tex.outputs["Color"], shader.inputs["Base Color"])
+    y, x = (np.mgrid[:64, :64] + 0.5) / 32 - 1
+    gloss = np.where(np.hypot(x, y) > 1, 0.21, 0.064)
+    rough = bpy.data.images.new("Eye roughness", 64, 64, alpha=False, is_data=True)
+    rough.pixels.foreach_set(
+        np.dstack((gloss, gloss, gloss, np.ones_like(gloss))).astype("f").ravel()
+    )
+    rough.pack()
+    tex = tree.nodes.new("ShaderNodeTexImage")
+    tex.image = rough
+    tree.links.new(tex.outputs[0], shader.inputs["Roughness"])
     for side, start in [("l", 21451), ("r", 23021)]:
         p = H[start : start + 770]
         A = np.c_[2 * p, np.ones(len(p))]
@@ -225,20 +271,8 @@ def eyes(H, level, profile):
         o.data.color_attributes.new(
             name="Sclera", type="FLOAT_COLOR", domain="POINT"
         ).data.foreach_set("color", rgba.astype("f").ravel())
-        disc = studio.simple("Iris beneath cornea", (1, 1, 1), 0.064)
-        tree = disc.node_tree
-        tex = tree.nodes.new("ShaderNodeTexImage")
-        tex.image = image
-        tree.links.new(
-            tex.outputs["Color"], tree.nodes["Principled BSDF"].inputs["Base Color"]
-        )
         o.data.materials.append(disc)
-        o.data.materials.append(
-            studio.simple("Warm sclera", (0.165, 0.115, 0.075), 0.21)
-        )
         rim = 1 if level > 1 else 5
-        for poly in o.data.polygons:
-            poly.material_index = int(poly.index // n >= rim)
         uv = (
             np.stack((np.cos(a), np.sin(a)), 2)
             * (0.46 * r[:, :, None] / (radius * np.sin(u[rim])))
@@ -246,11 +280,15 @@ def eyes(H, level, profile):
         )
         indices = np.empty(len(o.data.loops), np.int32)
         o.data.loops.foreach_get("vertex_index", indices)
+        coords = uv.reshape(-1, 2)[indices]
+        coords[4 * n * rim :] = (0.055, 0.055)
         o.data.uv_layers.new(name="Cornea").data.foreach_set(
-            "uv", uv.reshape(-1, 2)[indices].astype("f").ravel()
+            "uv", coords.astype("f").ravel()
         )
         occlusion.visibility(
-            o.data, 1 - 0.89 * shadow * smooth(0.374, 0.49, th.ravel())
+            o.data,
+            1 - 0.89 * shadow * smooth(0.374, 0.49, th.ravel()),
+            materials=[disc] if side == "l" else [],
         )
         yield o, side
 
@@ -273,12 +311,13 @@ def oral_parts(o, H, f, profile, level):
     return parts
 
 
-def mouth_shadows(head, parts):
+def mouth_shadows(head, parts, *, pack=False):
     """Bake indirect visibility against the closed mouth, in bind space."""
     from mathutils import Vector
     from mathutils.bvhtree import BVHTree
 
     objects = [head, *parts]
+    skin = head.data.materials[0]
     points, polygons = [], []
     for obj in objects:
         start = len(points)
@@ -294,7 +333,7 @@ def mouth_shadows(head, parts):
         Vector(d)
         for d in np.stack((r * np.cos(phi), r * np.sin(phi), np.sqrt(1 - r * r)), 1)
     ]
-    for obj in objects:
+    for index, obj in enumerate(objects):
         mesh = obj.data
         slot = int(obj == head)
         keep = {
@@ -318,7 +357,21 @@ def mouth_shadows(head, parts):
             round(float(values[list(keep)].mean()), 3),
             flush=True,
         )
-        occlusion.visibility(mesh, values, materials=[mesh.materials[slot]])
+        if not pack:
+            occlusion.visibility(mesh, values, materials=[mesh.materials[slot]])
+            continue
+        # The lining shares a rim with the lip. Set UVs per corner to
+        # preserve both sides of the seam when they use one material.
+        atlas = mesh.uv_layers.get("Atlas") or mesh.uv_layers.new(name="Atlas")
+        u, v = bake.ORAL[index]
+        for poly in mesh.polygons:
+            if poly.material_index != slot:
+                continue
+            for loop in poly.loop_indices:
+                i = mesh.loops[loop].vertex_index
+                atlas.data[loop].uv = (u + (values[i] - 0.5) * 0.016, v)
+        mesh.materials.clear()
+        mesh.materials.append(skin)
 
 
 def serialize_pose(path, arm, sitting, hem_motion):
@@ -431,6 +484,7 @@ def inspect(path, *, expected_clips):
             "Gums and tongue",
             "Eye l",
             "Eye r",
+            "Eyes",
         }:
             continue
         for part in mesh["primitives"]:
@@ -438,7 +492,7 @@ def inspect(path, *, expected_clips):
             channel = mat["occlusionTexture"]
             uv = channel.get("texCoord", 0)
             assert "TEXCOORD_" + str(uv) in part["attributes"]
-            if mesh["name"] in {"Coils", "Whiskers"} or mesh["name"].startswith("Eye "):
+            if mesh["name"] in {"Coils", "Whiskers"} or mesh["name"].startswith("Eye"):
                 assert uv == 1
             image = doc["textures"][channel["index"]]["source"]
             assert max(sizes[doc["images"][image]["name"]]) <= 1024
@@ -446,6 +500,7 @@ def inspect(path, *, expected_clips):
         "sha256": hashlib.sha256(raw).hexdigest(),
         "triangles": sum(totals.values()),
         "primitives": totals,
+        "draws": sum(len(m["primitives"]) for m in doc["meshes"]),
         "bytes": len(raw),
         "shapes": targets,
         "joints": bones,
@@ -479,21 +534,41 @@ def inspect(path, *, expected_clips):
     # Some shapes (pupil dilation in particular) move just the eyeball.
     # Count the union of *nonzero* deltas, not the labels on the head.
     moving = set()
+    joints = {doc["nodes"][i]["name"] for skin in doc["skins"] for i in skin["joints"]}
     for mesh in doc["meshes"]:
         names = targets.get(mesh["name"], [])
-        if mesh["name"] == "Lap wrap":
-            continue
+        if {"eye_l", "eye_r"} <= joints and mesh["name"] != "Face":
+            assert not any(name.startswith("eyeLook") for name in names), mesh["name"]
+        changed = set()
         for primitive in mesh["primitives"]:
             for name, target in zip(names, primitive.get("targets", []), strict=True):
                 a = acc[target["POSITION"]]
                 if any(a["min"] + a["max"]):
-                    moving.add(name)
+                    changed.add(name)
+        assert changed == set(names), (mesh["name"], set(names) - changed)
+        if mesh["name"] != "Lap wrap":
+            moving.update(changed)
     level = int(path.stem[-1])
-    assert moving == set(targets.get("Face", []))
+    assert moving == set(targets.get("Face", [])) | {
+        n for n in moving if n.startswith("PupilDilate")
+    }
     assert len(moving) == (57, 25, 0, 0)[level]
     assert result["triangles"] <= BUDGETS[level]
+    # A seated craft scene can also contain a board, tools and shavings.
+    # Report those draws, but budget a walking character by itself.
+    if "Walk" in expected_clips:
+        assert result["draws"] <= (12, 6, 6, 6)[level], result["draws"]
     assert not ("Body" in targets or "Coils" in targets)
     return doc
+
+
+def join_parts(base, others):
+    """Keep the base armature and combine matching materials and morph names."""
+    bpy.ops.object.select_all(action="DESELECT")
+    for obj in [base, *others]:
+        obj.select_set(True)
+    bpy.context.view_layer.objects.active = base
+    bpy.ops.object.join()
 
 
 def trim_hidden(obj, bounds):
@@ -573,13 +648,17 @@ def build(
     for eye, side in eyes(H, level, profile):
         objects.append(eye)
         rig.attach(eye, arm, "eye_" + side)
-    keratin = studio.simple("Horn", (0.188, 0.078, 0.052), 0.46)
-    edge = studio.simple("Nail edge", (0.059, 0.025, 0.011), 0.64)
-    for nail in nails if level < 2 else []:
-        nail.data.materials[0] = keratin
-        nail.data.materials.append(edge)
-        for poly in nail.data.polygons:
-            poly.material_index = int(poly.index // 10 == 7)
+    plates = nails if level < 2 else []
+    for nail in plates:
+        nail.data.materials[0] = mat
+        # The 11 columns and 9 rows follow hands.build from cuticle to tip.
+        uv = nail.data.uv_layers.new(name="Atlas")
+        for loop in nail.data.loops:
+            row, col = divmod(loop.vertex_index, 11)
+            uv.data[loop.index].uv = (
+                bake.NAIL[0] + (col - 5) * 0.0015,
+                bake.NAIL[1] + (row - 4) * 0.002,
+            )
         reduce(nail, 76 if not level else 28)
         rig.attach(nail, arm, nail["bone"])
         objects.append(nail)
@@ -622,8 +701,8 @@ def build(
         # The copy already carries the same Head weights and armature.
         objects.append(whiskers)
     for obj in objects:
-        if names and obj.name.startswith("Eye "):
-            eye_targets(obj, names)
+        if level == 0 and obj.name.startswith("Eye "):
+            pupil_target(obj)
     for obj in parts:
         rig.attach(obj, arm, "Head")
         start = obj["start"]
@@ -652,9 +731,20 @@ def build(
     rig.attach(o, arm, weights_by_vertex)
     body, source = split_face(o, ids)
     objects.append(body)
-    mouth_shadows(o, parts)
+    if plates:
+        objects = [item for item in objects if item not in plates]
+        join_parts(body, plates)
+    mouth_shadows(o, parts, pack=level > 0)
     if names:
         keys(o, delta, source)
+    if level:
+        left, right = [item for item in objects if item.name.startswith("Eye ")]
+        objects.remove(right)
+        join_parts(left, [right])
+        left.name = left.data.name = "Eyes"
+        if parts:
+            objects = [item for item in objects if item not in parts]
+            join_parts(o, parts)
     for item in sc.objects:
         if item not in objects + [arm]:
             item.hide_render = True
@@ -703,36 +793,17 @@ def build(
         pending.with_suffix(".json").replace(path.with_suffix(".json"))
 
 
-def eye_targets(o, names):
-    from mathutils import Matrix
-
-    side = o.name[-1].upper()
+def pupil_target(o):
+    """Only the pupil changes shape. Eye rotation is skeletal."""
     p = np.array([v.co for v in o.data.vertices])
     c = (p.min(0) + p.max(0)) * 0.5
+    d = p - c
+    r = np.linalg.norm(d[:, [0, 2]], axis=1)
+    d[:, [0, 2]] *= 1 + 0.58 * (1 - smooth(0.0019, 0.0048, r[:, None]))
+    d = norm(d) * np.linalg.norm(p - c, axis=1)[:, None]
     o.shape_key_add(name="Basis")
-    for name in names:
-        if not name.endswith("_" + side):
-            continue
-        key = name[:-2]
-        if key == "PupilDilate":
-            d = p - c
-            r = np.linalg.norm(d[:, [0, 2]], axis=1)
-            d[:, [0, 2]] *= 1 + 0.58 * (1 - smooth(0.0019, 0.0048, r[:, None]))
-            d = norm(d) * np.linalg.norm(p - c, axis=1)[:, None]
-        elif key.startswith("eyeLook"):
-            sign = 1 if side == "L" else -1
-            axis, angle = {
-                "eyeLookIn": ("Z", -sign * 0.45),
-                "eyeLookOut": ("Z", sign * 0.45),
-                "eyeLookDown": ("X", 0.42),
-                "eyeLookUp": ("X", -0.43),
-            }[key]
-            d = (p - c) @ np.array(Matrix.Rotation(angle, 3, axis)).T
-        else:
-            continue
-        k = o.shape_key_add(name=name, from_mix=False)
-        k.value = 0
-        k.data.foreach_set("co", (c + d).astype("f").ravel())
+    key = o.shape_key_add(name="PupilDilate_" + o.name[-1].upper(), from_mix=False)
+    key.data.foreach_set("co", (c + d).astype("f").ravel())
 
 
 def animate(doc, tail, hem_motion, seated=None):

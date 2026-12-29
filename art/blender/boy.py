@@ -149,7 +149,7 @@ def build(args, out):
         arm, take = rig.create(sc, out, joints, boy)
         eyes.portrait(sc, H, L, f, o, boy)
         strands.brows(sc, o, L, boy.BROW_DENSITY)
-        groom = coils.build(o, L, out, args.level, growth=growth)
+        groom = coils.build(o, L, out, args.level, growth=growth, batch=True)
         scale = 1.27 / max(v.co.z for v in groom.data.vertices)
         walk = stride.clips(
             sc,

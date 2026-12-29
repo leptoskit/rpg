@@ -69,6 +69,7 @@ def main():
         beard=dad.BEARD,
         growth=growth,
         brow_width=dad.BROW_WIDTH,
+        batch=True,
     )
     import game
     import wrap

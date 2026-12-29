@@ -226,7 +226,7 @@ def skirt(m, sit):
     return panel("Lap wrap", np.stack((x, y, z), 2), np.stack((u * 14, 8 * v), 2), m)
 
 
-def fold_map(skirt, sitting):
+def fold_map(skirt, sash, sitting):
     """Keep short folds from the simulated grid when simplifying the lap."""
     me = skirt.data
     # Rebuild the draped grid by pattern coordinates. The two sides of
@@ -254,6 +254,11 @@ def fold_map(skirt, sitting):
     xyz = np.stack([(detail * axis).sum(2) for axis in (tangent, bitangent, normal)], 2)
     xyz[:, :, 2] = np.maximum(xyz[:, :, 2], 0.45)
     rgb = norm(xyz) * 0.5 + 0.5
+    # Reserve a neutral patch at the top for the shoulder. Both lengths
+    # keep their original repeating cotton UVs and use the same material.
+    extra = np.full((5, w, 3), [0.5, 0.5, 1.0])
+    rgb = np.concatenate([rgb, extra])
+    h = len(rgb)
     image = bpy.data.images.new("Cotton folds", w, h, alpha=False, is_data=True)
     image.pixels.foreach_set(np.dstack((rgb, np.ones((h, w)))).astype("f").ravel())
     image.pack()
@@ -262,6 +267,12 @@ def fold_map(skirt, sitting):
     me.uv_layers.active_index = 0
     mat = me.materials[0].copy()
     mat.name = "Gathered cotton"
+    sash.data.materials[0] = mat
+    flat = sash.data.uv_layers.new(name="Drape")
+    flat.data.foreach_set(
+        "uv", np.tile([0.5, (h - 2.5) / h], len(flat.data)).astype("f")
+    )
+    sash.data.uv_layers.active_index = 0
     me.materials[0] = mat
     tree = mat.node_tree
     coords = tree.nodes.new("ShaderNodeUVMap")
@@ -659,7 +670,7 @@ def outfit(
         rig.sit(arm)
     settle(sc, arm, o, lower, sash, offset, joints, indices, weights, sitting, profile)
     if level:
-        fold_map(lower, sitting)
+        fold_map(lower, sash, sitting)
         reduce(sash, [0, 1400 if sitting else 1700, 635, 204][level])
         reduce(lower, [0, 1750, 690, 232][level])
     else:
@@ -700,4 +711,8 @@ def outfit(
 
         rig.attach(lower, arm, (hem(v) for v in lower.data.vertices))
         hem_motion = swing(lower, walk["strides"])
+    from game import join_parts
+
+    objects.remove(sash)
+    join_parts(lower, [sash])
     return objects, hem_motion

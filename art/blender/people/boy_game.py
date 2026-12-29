@@ -160,7 +160,7 @@ def cloth_visibility(obj):
 
 def outfit(clothes, arm, level):
     """Keep the silhouette, shoulder knot and cord on the skeleton at every distance."""
-    from game import reduce
+    from game import join_parts, reduce
 
     for obj in clothes:
         obj.modifiers.clear()
@@ -168,12 +168,28 @@ def outfit(clothes, arm, level):
             budget = (0, 2250, 826, 282) if obj == clothes[0] else (0, 168, 76, 30)
             reduce(obj, budget[level])
     fabric, knot, fringe, cord = clothes
-    bpy.ops.object.select_all(action="DESELECT")
-    for obj in (fabric, knot, fringe):
-        obj.select_set(True)
-    bpy.context.view_layer.objects.active = fabric
-    bpy.ops.object.join()
-    cloth_visibility(fabric)
-    for obj in (fabric, cord):
+    pieces = [knot, fringe]
+    if level:
+        # On distant rigs, tint the cord in the cloth draw using a
+        # sample from the plain flax between two stripes.
+        for obj, color in [
+            (fabric, (1, 1, 1)),
+            (knot, (1, 1, 1)),
+            (fringe, (1, 1, 1)),
+            (cord, (0.036, 0.031, 0.028)),
+        ]:
+            attr = obj.data.color_attributes.new(
+                name="Thread", type="FLOAT_COLOR", domain="POINT"
+            )
+            attr.data.foreach_set(
+                "color", np.tile([*color, 1], len(obj.data.vertices)).astype("f")
+            )
+        cord.data.materials[0] = fabric.data.materials[0]
+        layer = cord.data.uv_layers[0]
+        layer.data.foreach_set("uv", np.tile([0.4, 0.36], len(layer.data)).astype("f"))
+        pieces.append(cord)
+    for obj in clothes:
         rig.attach(obj, arm, drape(obj))
-    return [fabric, cord]
+    join_parts(fabric, pieces)
+    cloth_visibility(fabric)
+    return [fabric] if level else [fabric, cord]

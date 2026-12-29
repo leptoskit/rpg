@@ -312,6 +312,7 @@ def build(
     close=False,
     growth=None,
     brow_width=1.0,
+    batch=False,
 ):
     """Return one game mesh in rest space. The input carries scalp and beard masks."""
     rng = np.random.default_rng(231)
@@ -329,18 +330,23 @@ def build(
         [0.16, 0.46],
         [0.22],
     )[level]
-    materials = [
-        material(
-            images, "Coil " + name, max(0.055, float(np.quantile(images[2], 1 - cover)))
-        )
-        for name, cover in [
-            ("base", 0.64),
-            ("middle", 0.32),
-            ("tips", 0.118),
+    cutoffs = [
+        max(0.055, float(np.quantile(images[2], 1 - cover)))
+        for cover in (0.64, 0.32, 0.118)
+    ] + [0.214, 0.124]
+    if batch:
+        materials = [material(images, "Curls and fibres", min(cutoffs))]
+    else:
+        names = [
+            "Coil base",
+            "Coil middle",
+            "Coil tips",
+            "Loose fibres",
+            "Brows and lashes",
         ]
-    ]
-    materials.append(material(images, "Loose fibres", 0.214))
-    materials.append(material(images, "Brows and lashes", 0.124))
+        materials = [
+            material(images, name, cutoff) for name, cutoff in zip(names, cutoffs)
+        ]
     xyz, faces, uv, slots, paint = [], [], [], [], []
     lighting, visibility, roots = [], [], []
     count = 0
@@ -351,7 +357,14 @@ def build(
         roots.append(np.zeros_like(p) if bind is None else bind)
         lighting.append(normal)
         visibility.append(np.broadcast_to(light, len(p)))
-        paint.append(np.ones((len(p), 4)) if rgba is None else rgba)
+        rgba = np.ones((len(p), 4)) if rgba is None else rgba
+        if batch:
+            # Each append owns disjoint vertices. The old alpha test
+            # texture * density > cutoff is identical after scaling
+            # both sides by the same positive ratio. Never clip density.
+            rgba[:, 3] *= min(cutoffs) / cutoffs[material]
+            material = 0
+        paint.append(rgba)
         faces.extend((f + count).tolist())
         uv.append(tex.reshape(-1, 2))
         slots.extend(np.broadcast_to(material, len(f)))
@@ -593,7 +606,11 @@ def build(
         o.data.materials.append(m)
     o.data.polygons.foreach_set("material_index", np.array(slots, dtype=np.int32))
     o.data.update()
-    o.data.normals_split_custom_set_from_vertices(np.vstack(lighting).tolist())
+    direction = np.vstack(lighting).astype("f")
+    o.data.attributes.new("FibreNormal", "FLOAT_VECTOR", "POINT").data.foreach_set(
+        "vector", direction.ravel()
+    )
+    o.data.normals_split_custom_set_from_vertices(direction.tolist())
     occlusion.visibility(o.data, np.concatenate(visibility))
     print(
         "Coil triangles",

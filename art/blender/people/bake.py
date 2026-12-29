@@ -75,6 +75,48 @@ def unwrap(o, offset):
     me.uv_layers.new(name="Atlas").data.foreach_set("uv", atlas.ravel())
 
 
+# The atlas starts at v=.045. Leave space for padding around the bridge.
+# Each oral swatch stores a horizontal visibility ramp on the AO map.
+NAIL = (0.013, 0.021)
+ORAL = ((0.974, 0.008), (0.974, 0.021), (0.974, 0.034))
+
+
+def swatches(image, channel, enamel):
+    """Fill the two corners of the unused strip below the neck seam."""
+    size = image.size[0]
+    rgba = np.empty((size, size, 4), dtype="f")
+    image.pixels.foreach_get(rgba.ravel())
+    for (u, v), color, roughness in zip(
+        [NAIL, *ORAL],
+        [(0.188, 0.078, 0.052), (0.058, 0.012, 0.009), (0.095, 0.023, 0.017), enamel],
+        [0.46, 0.36, 0.28, 0.28],
+    ):
+        nail = (u, v) == NAIL
+        height = 0.015 if nail else 0.006
+        x0, x1 = round(size * (u - 0.012)), round(size * (u + 0.012))
+        y0, y1 = round(size * (v - height)), round(size * (v + height))
+        strip = rgba[y0:y1, x0:x1, :3]
+        if channel == "Base Color":
+            strip[:] = np.array(color) ** (1 / 2.2)
+            if nail:
+                strip[round(size * (v + 0.006)) - y0 :] = np.array(
+                    [0.059, 0.025, 0.011]
+                ) ** (1 / 2.2)
+        elif channel == "Roughness":
+            strip[:] = roughness
+        elif channel == "Normal":
+            strip[:] = (0.5, 0.5, 1.0)
+        elif channel == "Occlusion":
+            strip[:] = (
+                1
+                if nail
+                else np.clip(
+                    ((np.arange(x0, x1) + 0.5) / size - u) / 0.016 + 0.5, 0, 1
+                )[None, :, None]
+            )
+    image.pixels.foreach_set(rgba.ravel())
+
+
 def maps(o, folder, res, profile, *, projection_file=None):
     bpy.ops.object.select_all(action="DESELECT")
     o.select_set(True)
@@ -151,6 +193,7 @@ def maps(o, folder, res, profile, *, projection_file=None):
                 margin_type="EXTEND",
                 use_clear=True,
             )
+            swatches(tex, channel, profile.ENAMEL)
             tex.save()
             print(
                 "Baked", channel, res, round(time.perf_counter() - start, 2), flush=True
