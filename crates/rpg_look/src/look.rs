@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use indexmap::IndexMap;
-use leptoskit_game::glam::Vec3;
+use leptoskit_game::glam::{Vec2, Vec3};
 use serde::Deserialize;
 
 /// A scene, checked and ready to draw.
@@ -87,19 +87,78 @@ pub(crate) struct Sun {
     pub(crate) angle_degrees: f32,
 }
 
-/// The engine draws no sky yet, so only its name is read. The rest of the
-/// section shows up in [`Look::unknown`].
+/// Only its name is read: the engine draws no sky yet, except with water. The
+/// rest of the section shows up in [`Look::unknown`].
 #[derive(Debug, Deserialize)]
 pub(crate) struct Sky {
     pub(crate) file: PathBuf,
 }
 
-/// Likewise for water.
 #[derive(Debug, Deserialize)]
 pub(crate) struct Water {
     pub(crate) height: f32,
     /// Corners of the surface, as x and z.
     pub(crate) outline_xz: Vec<[f32; 2]>,
+    /// How the engine draws it. Without this, it does not.
+    pub(crate) draw: Option<Surface>,
+}
+
+/// What the engine's water needs to know. Pairs are x and z, in metres, or in
+/// metres a second.
+#[derive(Debug, Deserialize)]
+pub(crate) struct Surface {
+    /// What the names of the ground's parts start with.
+    pub(crate) bed: String,
+    /// The square where things mark the water, and how wide it is.
+    pub(crate) centre: [f32; 2],
+    pub(crate) span: f32,
+    pub(crate) current: [f32; 2],
+    pub(crate) wind: [f32; 2],
+    /// How high the waves are, in metres.
+    pub(crate) swell: f32,
+    #[serde(default)]
+    pub(crate) posts: Vec<Post>,
+    /// Around each boat, where it meets the water.
+    #[serde(default)]
+    pub(crate) hulls: Vec<Vec<[f32; 2]>>,
+    #[serde(default)]
+    pub(crate) optics: Tint,
+    /// How long the water has run when it is drawn.
+    pub(crate) seconds: f32,
+    #[serde(default)]
+    pub(crate) contacts: Vec<Contact>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct Post {
+    pub(crate) at: [f32; 2],
+    pub(crate) radius: f32,
+}
+
+/// The engine's `Optics`. What is left out is as in its tidal creek.
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct Tint {
+    pub(crate) absorption: Option<[f32; 3]>,
+    pub(crate) scatter: Option<[f32; 3]>,
+    pub(crate) sediment: Option<[f32; 3]>,
+    pub(crate) foam: Option<[f32; 3]>,
+    pub(crate) scum: Option<[f32; 3]>,
+    pub(crate) bed_tint: Option<[f32; 3]>,
+    pub(crate) sky_tint: Option<[f32; 3]>,
+    pub(crate) grazing_tint: Option<[f32; 3]>,
+}
+
+/// Something that touches the water.
+#[derive(Debug, Deserialize)]
+pub(crate) struct Contact {
+    /// When, on the clock that `Surface::seconds` ends.
+    pub(crate) seconds: f32,
+    pub(crate) at: [f32; 2],
+    pub(crate) radius: f32,
+    /// Upwards. A foot that goes in is less than 0.
+    pub(crate) speed: f32,
+    #[serde(default)]
+    pub(crate) velocity: [f32; 2],
 }
 
 impl Look {
@@ -140,6 +199,12 @@ impl Look {
     fn models(&self) -> impl Iterator<Item = PathBuf> {
         let figures = self.file.figures.iter().map(|figure| self.folder.join(&figure.model));
         std::iter::once(self.model()).chain(figures)
+    }
+
+    /// The water to draw, and its height.
+    pub(crate) fn surface(&self) -> Option<(f32, &Surface)> {
+        let water = self.file.water.as_ref()?;
+        Some((water.height, water.draw.as_ref()?))
     }
 
     pub(crate) fn camera(&self, name: &str) -> Result<&Camera, String> {
@@ -215,6 +280,39 @@ impl LookFile {
             }
         }
 
+        self.water.as_ref().and_then(|water| water.draw.as_ref()).map_or(Ok(()), Surface::check)
+    }
+}
+
+impl Surface {
+    /// The engine would bring these within its limits, or leave them out, and say nothing.
+    fn check(&self) -> Result<(), String> {
+        let contacts = || self.contacts.iter();
+
+        for (field, good, rule) in [
+            ("bed", !self.bed.is_empty(), "must name the ground"),
+            ("span", (2.0..=256.0).contains(&self.span), "must be from 2 to 256"),
+            ("current", Vec2::from(self.current).length() <= 5.0, "must be at most 5 m/s"),
+            ("wind", Vec2::from(self.wind).length() <= 30.0, "must be at most 30 m/s"),
+            ("swell", (0.0..=0.25).contains(&self.swell), "must be from 0 to 0.25"),
+            ("seconds", (0.0..=60.0).contains(&self.seconds), "must be from 0 to 60"),
+            (
+                "contacts",
+                contacts().all(|contact| contact.seconds >= 0.0 && contact.seconds < self.seconds),
+                "must each fall before `seconds`",
+            ),
+            (
+                "contacts",
+                contacts().all(|contact| contact.radius > 0.0 && contact.radius <= 3.0),
+                "must have a `radius` of up to 3",
+            ),
+            ("contacts", contacts().all(|contact| contact.speed.abs() <= 2.4), "must have a `speed` of up to 2.4"),
+        ] {
+            if !good {
+                return Err(format!("water.draw.{field}: {rule}"));
+            }
+        }
+
         Ok(())
     }
 }
@@ -271,6 +369,34 @@ mod tests {
         ] {
             assert!(LANDING.contains(was), "{was}");
             let error = parse(&LANDING.replacen(was, is, 1)).expect_err(says);
+            assert!(error.contains(says), "`{error}` does not say `{says}`");
+        }
+    }
+
+    #[test]
+    fn water_is_drawn_only_where_it_is_asked_for() {
+        assert!(parse(LANDING).expect("it is whole").surface().is_none());
+
+        let draw = r#""clip": "x", "draw": {
+            "bed": "landing_ground", "centre": [0, -24], "span": 12, "current": [0.2, 0], "wind": [1, 0],
+            "swell": 0.006, "posts": [{ "at": [1, -23], "radius": 0.05 }], "hulls": [[[0, 0], [1, 0], [0, 1]]],
+            "optics": { "foam": [1, 1, 1], "glow": 2 }, "seconds": 4,
+            "contacts": [{ "seconds": 3, "at": [0, -23], "radius": 0.1, "speed": -1 }]
+        }"#;
+        let text = LANDING.replacen(r#""clip": "x""#, draw, 1);
+        let look = parse(&text).expect("it is whole");
+        let (level, surface) = look.surface().expect("it is asked for");
+        assert_eq!((level, surface.posts.len(), surface.hulls[0].len()), (-0.82, 1, 3));
+        assert_eq!((surface.optics.foam, surface.optics.scum), (Some([1.0; 3]), None));
+        assert_eq!(look.unknown, ["sky.strength", "water.clip", "water.draw.optics.glow", "fog"]);
+
+        for (was, is, says) in [
+            (r#""swell": 0.006, "#, "", "water.draw: missing field `swell`"),
+            (r#""span": 12"#, r#""span": 1"#, "water.draw.span: must be from 2 to 256"),
+            (r#""seconds": 4"#, r#""seconds": 3"#, "water.draw.contacts: must each fall before `seconds`"),
+        ] {
+            assert!(text.contains(was), "{was}");
+            let error = parse(&text.replacen(was, is, 1)).expect_err(says);
             assert!(error.contains(says), "`{error}` does not say `{says}`");
         }
     }

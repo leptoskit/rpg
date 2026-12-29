@@ -23,7 +23,7 @@ A picture's name starts with `target_`, `cycles_` or `engine_`, for what made it
 
 ## Time
 
-`time` draws off screen for 36 seconds and gives the GPU's time for the frame and for each pass, in the export as it is now. It always times 1707×960 and 1280×720 as well as the sizes you ask for. `--without shadows` or `--without post` takes turns with and without that, and gives the difference.
+`time` draws off screen for 36 seconds and gives the GPU's time for the frame and for each pass, in the export as it is now. It always times 1707×960 and 1280×720 as well as the sizes you ask for. `--without shadows`, `--without post` or `--without water` takes turns with and without that, and gives the difference. Without `post`, the engine draws a simpler water too.
 
 Other programs share the GPU, and it changes speed to save power. So a fixed piece of work, the ruler, runs after every frame. The tool finds the speed the GPU ran at most, and drops each frame whose ruler was more than 5% off it on either side. Then it says whether to trust the result.
 
@@ -52,7 +52,7 @@ For a before and after, build both and keep a copy of the first `rpg-look`.
 
 A scene is a folder with a `look.json`. `landing` means `landing-real` in the nearest `out/art`, here or above. Name another place with `--art <folder>`, or give the scene's own folder instead of its name. `out/` is not committed, so in a worktree point `--art` at the checkout that has it.
 
-A new scene or camera is a new file or entry, and no code. `look.json` holds the model, the cameras, the sun, the sky, the exposure, the tone curve and the water. Paths start at its folder, directions are glTF's, and `fov_degrees` is from top to bottom. A missing or impossible value is named, and nothing is drawn.
+A new scene or camera is a new file or entry, and no code. `look.json` holds the model, the cameras, the sun, the sky, the exposure, the tone curve and the [water](#water). Paths start at its folder, directions are glTF's, and `fov_degrees` is from top to bottom. A missing or impossible value is named, and nothing is drawn.
 
 A camera's `target_image` and `cycles_image` can be left out, and the sheet then has no such panel.
 
@@ -70,6 +70,37 @@ A model can hold its textures and geometry, or name files beside it, in PNG, JPE
 
 The Landing's seat nodes stand on the ground and face along +Z, as people are exported, so a person needs nothing more. For a node that differs, `offset` moves the figure in metres along the scene's axes, and `turn_degrees` turns it about the vertical, counter-clockwise from above.
 
+## Water
+
+`height` and `outline_xz` in `water` say where the water is, for a list of what is missing. The engine draws it only when `water` also has a `draw`:
+
+```json
+"water": {
+  "height": -0.82, "outline_xz": [[-110, 25], [110, 25], [110, -155], [-110, -155]],
+  "draw": {
+    "bed": "landing_ground",
+    "centre": [1.5, -18], "span": 24,
+    "current": [0.17, 0.04], "wind": [1.2, 0.3], "swell": 0.006,
+    "posts": [{ "at": [4.29, -7.04], "radius": 0.06 }],
+    "hulls": [[[3.1, -9], [3.8, -8], [4.5, -9], [3.8, -16]]],
+    "optics": { "scatter": [0.15, 0.1, 0.04] },
+    "seconds": 6,
+    "contacts": [{ "seconds": 5.2, "at": [2, -12], "radius": 0.1, "speed": -1.2, "velocity": [0.8, 0] }]
+  }
+}
+```
+
+- Pairs are x and z, in metres or metres a second. `posts`, `hulls`, `optics` and `contacts` can be left out.
+- `bed` is what the names of the ground's parts start with. Their heights are read once. Where the ground stops, the water is deep.
+- `centre` and `span` are the square where things mark the water. It is 384 cells across, so a small one shows finer ripples.
+- A hull is 3 to 16 corners where a boat meets the water, in order. There can be 8 hulls and 16 posts.
+- `optics` changes single fields of the engine's `Optics::TIDAL_CREEK`, by the same names.
+- The picture shows the water `seconds` after it starts. A contact marks it before then: `speed` is upwards, so a foot going in is less than 0. List several along a path for a wake. Inside a hull, or on dry ground, it leaves nothing.
+
+The water reflects the sky file, which must be an equirectangular `.exr` in linear light and in the sun's units, with −Z in the middle. It also draws that sky behind the scene, and the rest of the scene is still lit by the engine's studio. With water the engine draws everything without MSAA, so edges are rougher. The sheet says both.
+
+`open` shows no water, because the engine's window has no call for it. The bench does not hide a water mesh that a model brings: export the scene without one.
+
 ## What the engine cannot draw
 
 The bench never fakes it. It prints a list, and puts the list under the sheet. [`stage.rs`](src/stage.rs) is the only file that decides what to ask the engine for. When the engine learns something, ask for it there and delete its line from `not_drawn`.
@@ -80,4 +111,4 @@ The bench never fakes it. It prints a list, and puts the list under the sheet. [
 mbx test --release
 ```
 
-Two tests need a GPU, and are skipped without one. The first draws white cards and checks that the sun and the sky give them the light `look.json` asks for. The second checks that `time` draws the same picture as `shot`, with two models in different places. `--release` saves building the engine twice.
+Three tests need a GPU, and are skipped without one. The first draws white cards and checks that the sun and the sky give them the light `look.json` asks for. The second checks that `time` draws the same picture as `shot`, with two models in different places. The third drops a stone in water, and checks that it leaves the same mark every time. `--release` saves building the engine twice.

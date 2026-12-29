@@ -6,18 +6,16 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::sync::{Arc, mpsc};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use leptoskit_game::GlobalTransform;
 use leptoskit_game::leptoskit_3d::wgpu;
-use leptoskit_game::leptoskit_3d::{
-    AssetId, FrameStats, Gpu, Light, NodeId, Op, PunctualLight, RenderTarget, Renderer, SceneLimits, World,
-};
+use leptoskit_game::leptoskit_3d::{FrameStats, Gpu, Op, PunctualLight, RenderTarget, Renderer};
 
 use crate::Size;
 use crate::look::{Camera, Look};
 use crate::stage::{self, Placed, Switches};
+use crate::water::{self, Creek};
 
 /// Always timed, so that runs can be compared: the sizes the plan draws the
 /// game at before it scales the picture up.
@@ -41,8 +39,10 @@ const SETTLE: usize = 2;
 pub(crate) enum Part {
     /// The sun's shadows.
     Shadows,
-    /// The HDR picture and its tone curve.
+    /// The HDR picture and its tone curve. The engine then draws a simpler water, too.
     Post,
+    /// The water, and what it draws the scene again for.
+    Water,
 }
 
 impl Part {
@@ -50,6 +50,7 @@ impl Part {
         match self {
             Self::Shadows => Switches { shadows: false, ..Switches::ALL },
             Self::Post => Switches { post: false, ..Switches::ALL },
+            Self::Water => Switches { water: false, ..Switches::ALL },
         }
     }
 }
@@ -57,9 +58,16 @@ impl Part {
 /// `rpg-look time`.
 pub(crate) fn time(look: &Look, name: &str, asked: &[Size], without: Option<Part>, seconds: u64) -> Result<(), String> {
     let camera = look.camera(name)?;
+
+    if matches!(without, Some(Part::Water)) && look.surface().is_none() {
+        return Err("the scene draws no water to time without".to_owned());
+    }
+
     let gpu = Gpu::headless().map_err(|error| error.to_string())?;
-    let (models, files) = stage::load(look)?;
+    let (models, mut files) = stage::load(look)?;
+    let sky = water::sky(look, &mut files)?;
     let mut renderer = scene(&gpu, look, &models, camera)?;
+    let creek = sky.map(|sky| Creek::new(&gpu, &mut renderer, look, &sky)).transpose()?;
 
     if !renderer.set_gpu_timing(true) {
         return Err("this GPU cannot time its passes".to_owned());
@@ -73,7 +81,8 @@ pub(crate) fn time(look: &Look, name: &str, asked: &[Size], without: Option<Part
     settings.extend(without.map(Part::off));
 
     let load = load_average();
-    let mut bench = Bench { ruler: Ruler::new(&gpu), renderer, gpu, frames: BTreeMap::new(), busy: Duration::ZERO };
+    let mut bench =
+        Bench { ruler: Ruler::new(&gpu), renderer, creek, gpu, frames: BTreeMap::new(), busy: Duration::ZERO };
     let start = Instant::now();
 
     for visit in 0..ROUNDS * sizes.len() {
@@ -117,57 +126,13 @@ pub(crate) fn time(look: &Look, name: &str, asked: &[Size], without: Option<Part
     Ok(())
 }
 
-/// The scene in the renderer the game uses, asked for directly: the game's own
-/// wrapper around it keeps the timings to itself. A test checks that both
-/// draw the same picture.
+/// The scene, with a lamp to keep the engine's lamp pass running.
 fn scene(gpu: &Gpu, look: &Look, models: &[Placed], camera: &Camera) -> Result<Renderer, String> {
-    let limits = SceneLimits { nodes: usize::MAX, assets: usize::MAX };
-    let mut renderer = Renderer::with_world(gpu, World::with_limits(limits));
-    let world = renderer.world_mut();
-
-    for (number, model) in (1..).zip(models) {
-        let (asset, node) = (AssetId(number), NodeId(number));
-        world.apply([Op::LoadAsset { asset, path: format!("{number}.glb") }]);
-        let _ = world.take_loads();
-        world.asset_loaded(asset, Ok(Arc::clone(&model.asset)));
-        let transform = GlobalTransform(model.place.to_matrix()).to_3d_transform();
-        world.apply([Op::Spawn { node, asset: Some(asset), parent: None }, Op::SetTransform { node, transform }]);
-        world.apply(model.pose.clone().map(|play| Op::Play { node, play }));
-    }
-
-    let (sun, (place, lens)) = (stage::sun(look), stage::eye(camera));
-    let light = Light {
-        direction: sun.direction,
-        color: sun.color,
-        intensity: sun.intensity,
-        ambient: sun.ambient,
-        shadow: 0.0,
-        ..Light::default()
-    };
+    let mut renderer = stage::renderer(gpu, look, models, camera)?;
     let lamp = stage::dim_lamp();
-    world.apply([
-        Op::SetCamera {
-            transform: GlobalTransform(place.to_matrix()).to_3d_transform(),
-            fov_y: lens.fov_y,
-            near: lens.near,
-            far: lens.far,
-        },
-        Op::SetLight(light),
-        Op::SetPunctualLights(vec![PunctualLight::point(camera.target, lamp.color, lamp.intensity, lamp.range)]),
-    ]);
-    switch(&mut renderer, look, Switches::ALL)?;
+    let lamp = PunctualLight::point(camera.target, lamp.color, lamp.intensity, lamp.range);
+    renderer.world_mut().apply([Op::SetPunctualLights(vec![lamp])]);
     Ok(renderer)
-}
-
-fn switch(renderer: &mut Renderer, look: &Look, switches: Switches) -> Result<(), String> {
-    let settings = stage::settings(look, switches)?;
-    renderer.world_mut().apply([
-        Op::SetBackdrop(settings.backdrop),
-        Op::SetExposure(settings.exposure),
-        Op::SetShadows(settings.shadows),
-        Op::SetPostProcess(settings.post_process),
-    ]);
-    Ok(())
 }
 
 /// Which measurement a frame belongs to.
@@ -194,6 +159,7 @@ struct Frame {
 struct Bench {
     gpu: Gpu,
     renderer: Renderer,
+    creek: Option<Creek>,
     ruler: Ruler,
     /// By the renderer's own frame number: timings come back late.
     frames: BTreeMap<u64, Frame>,
@@ -217,10 +183,10 @@ impl Bench {
 
         while turn < settings.len() || turn % settings.len() != 0 || Instant::now() < until {
             let setting = turn % settings.len();
-            switch(&mut self.renderer, look, settings[setting])?;
+            stage::switch(&mut self.renderer, look, settings[setting])?;
 
             for index in 0..TURN + SETTLE {
-                self.frame(&target, &view, kind(setting), index < SETTLE)?;
+                self.frame(&target, &view, settings[setting].water, kind(setting), index < SETTLE)?;
             }
 
             turn += 1;
@@ -228,7 +194,7 @@ impl Bench {
 
         // The last timings are still on their way.
         for _ in 0..SETTLE {
-            self.frame(&target, &view, kind(0), true)?;
+            self.frame(&target, &view, true, kind(0), true)?;
         }
 
         Ok(())
@@ -240,13 +206,20 @@ impl Bench {
         &mut self,
         target: &RenderTarget<'_>,
         view: &wgpu::TextureView,
+        water: bool,
         kind: Kind,
         settling: bool,
     ) -> Result<(), String> {
         let before = self.ruler.begin_read();
         // As the game does every frame: this is what puts each model in its place.
         self.renderer.advance(0.0);
-        let stats = self.renderer.render(target).map_err(|error| error.to_string())?;
+        let stats = match &mut self.creek {
+            Some(creek) if water => {
+                creek.run();
+                creek.render(&mut self.renderer, target)?
+            }
+            _ => self.renderer.render(target).map_err(|error| error.to_string())?,
+        };
         let number = self.renderer.frames();
         self.ruler.measure(view);
 
@@ -602,6 +575,7 @@ fn load_average() -> String {
 #[cfg(test)]
 mod tests {
     use std::path::Path;
+    use std::sync::Arc;
 
     use leptoskit_game::leptoskit_3d::{Asset, ProceduralMaterial};
     use leptoskit_game::{GameRenderer3d, Transform3d};
@@ -639,7 +613,7 @@ mod tests {
             let _ = world.spawn((Transform3d::from_xyz(x, y, z), stage::dim_lamp()));
             let expected = game.render_frame(&mut world, None, 160, 90).expect("it draws");
 
-            switch(&mut timed, &look, switches).expect("the curve is known");
+            stage::switch(&mut timed, &look, switches).expect("the curve is known");
             timed.advance(0.0);
             let drawn = timed.render_to_rgba(160, 90).expect("it draws");
             assert!(drawn == expected, "{switches:?} draws another picture");
