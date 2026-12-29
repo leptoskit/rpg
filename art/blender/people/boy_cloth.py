@@ -222,8 +222,28 @@ def cord(surface):
     )
 
 
+def fit_hips(points):
+    """Round the sides of the support under the hands, keeping the pleats."""
+    x, y, z = np.moveaxis(points, -1, 0)
+    # Taper all the way down to the border. The lap on the boy's left
+    # starts wider, so take in a little more on that side.
+    rise = smooth(HEM, 0.525, z)
+    hip = rise * smooth(0.760, 0.605, z)
+    hem = (1 - rise) * (0.074 + 0.052 * smooth(-0.12, 0.12, x))
+    side = smooth(0.024, 0.106, abs(x))
+    front = smooth(0.012, -0.060, y)
+    x *= 1 - hem - hip * (0.140 + 0.058 * front)
+    y *= 1 - hip * side * (0.065 + 0.155 * front)
+    # Leave the back round over the calves as the sides come in.
+    y += 0.003 * smooth(0.450, HEM, z) * smooth(0, 0.065, y)
+    # Ease the loose side fold against the waist where the elbow passes.
+    waist = smooth(0.710, 0.795, z) * smooth(0.866, 0.811, z)
+    x *= 1 - 0.061 * waist * side
+
+
 def wrap(mat, points, pattern):
     points, pattern = pleats(points, pattern)
+    fit_hips(points)
     if np.max(points[-1, :, 2]) >= HEM:
         raise ValueError("The cut is too short to level the hem")
     fabric = grid(WRAP.name, points, pattern, mat)

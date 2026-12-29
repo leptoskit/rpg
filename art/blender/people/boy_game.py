@@ -1,6 +1,8 @@
 """Fit the village skeleton to the boy and transfer the cleaned walk."""
 
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import bake
 import boy
@@ -398,4 +400,91 @@ def outfit(clothes, arm, level):
         rig.attach(obj, arm, drape(obj))
     join_parts(fabric, pieces)
     cloth_visibility(fabric)
+    hem_shapes(fabric)
     return [fabric] if level else [fabric, cord]
+
+
+def hem_offsets(points):
+    """A short hem folds over a bent knee and opens behind a trailing foot."""
+    x, y, z = points.T
+    rear = smooth(0.003, 0.063, y)
+    # Cross-section of the folded panel in bind space, in millimetres.
+    # At the deepest bend the thigh and calf rotate in opposite directions.
+    # Roll the loose edge back while the cloth above it rides up the calf.
+    height, back, up = (
+        np.array(
+            [
+                (350, 230, -41),
+                (361, 220, 7),
+                (372, 190, 65),
+                (382, 125, 110),
+                (394, 36, 105),
+                (412, 0, 82),
+                (435, -14, 50),
+                (460, 0, 22),
+                (486, 0, 0),
+            ]
+        ).T
+        * 0.001
+    )
+    fold = np.column_stack(
+        (np.zeros_like(x), np.interp(z, height, back), np.interp(z, height, up))
+    )
+    for side in (x, -x):
+        yield fold * (rear * smooth(-0.016, 0.050, side))[:, None]
+    open_edge = np.column_stack((0.014 * x / 0.130, 0.030 * rear, 0.028 * rear))
+    for side in (x, -x):
+        yield (
+            open_edge * (smooth(0.456, 0.360, z) * smooth(-0.076, 0.033, side))[:, None]
+        )
+
+
+def hem_weights(left, right, *, scale):
+    """Ankle height drives the fold. Travel behind the hip opens the slack edge."""
+    ankles = np.array((left, right)) / scale
+    # The overlap has more ease on the left. The cloth only rolls up
+    # once the raised heel starts coming back underneath the knee.
+    passing = smooth(-0.500, -0.312, ankles[:, 2]) * [0.87, 1.0]
+    passing *= smooth(0.354, 0.208, ankles[:, 1])
+    passing /= max(1, passing.sum())
+    reaching = smooth(0.030, 0.171, ankles[:, 1])
+    # The right panel can fall back as the heel lowers into the walk.
+    reaching[1] *= smooth(-0.500, -0.425, ankles[1, 2])
+    reaching *= max(0, 1 - passing.sum()) / max(1, reaching.sum())
+    return [*passing, *reaching]
+
+
+def hem_shapes(fabric):
+    """The woven panel and the loose ends move together, even after reduction."""
+    import cloth
+
+    points = np.array([v.co[:] for v in fabric.data.vertices])
+    fabric.shape_key_add(name="Basis")
+    for name, delta in zip(cloth.HEM_SHAPES, hem_offsets(points), strict=True):
+        key = fabric.shape_key_add(name=name, from_mix=False)
+        key.data.foreach_set("co", (points + delta).astype("f").ravel())
+
+
+def clips(folder, motion):
+    """Sample the fitted skeleton once for the shared four-level clip file."""
+    import studio
+    import wrap_clips
+
+    path = folder / "boy_clips.glb"
+    if path.resolve() == motion.resolve():
+        raise ValueError("Keep the original child motion library separate")
+    sc = studio.new(1)
+    sc.render.fps = 30
+    with TemporaryDirectory(dir=folder) as directory:
+        pending = Path(directory) / path.name
+        wrap_clips.build(
+            sc,
+            folder / "boy_L0.glb",
+            motion,
+            pending,
+            mesh_name="Shoulder wrapper",
+            include={"run", "set_off"},
+            foot_weights=hem_weights,
+            scaled=True,
+        )
+        pending.replace(path)

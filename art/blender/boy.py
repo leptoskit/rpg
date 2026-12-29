@@ -175,6 +175,7 @@ def build(args, out):
             pigment=(0.230, 0.209, 0.207),
         )
         arm.scale = (1.27 / max(v.co.z for v in groom.data.vertices),) * 3
+        motion = args.motion or out.parent.parent / "motion" / "child.glb"
         stand = boy_game.standing_clip(sc, arm)
         game.build(
             args,
@@ -197,9 +198,11 @@ def build(args, out):
             profile=boy,
             outfit=boy_game.outfit(clothes, arm, args.level),
             hem_motion=None,
-            motion_path=args.motion or out.parent.parent / "motion" / "child.glb",
+            motion_path=motion,
             offset=14062,
         )
+        if args.level == 0:
+            boy_game.clips(args.output or out, motion)
         return
     o.data.materials.append(skin.mouth())
     for poly, part in zip(o.data.polygons, o.data.attributes["part"].data):

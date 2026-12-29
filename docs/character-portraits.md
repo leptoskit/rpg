@@ -389,6 +389,13 @@ the top. After at least 2.5 seconds the fastest point must move less than
 edge and cut the hem level across the weave. Preserve the interpolated
 UVs through the cut so the loose warp ends keep their dye.
 
+After the pleats, take in the front corners below the thumbs. Carry
+that change down to the hem over 16 cm, taking in 1 cm on the right
+and almost 2 cm on the wider left lap. Leave the shoulder and knot
+alone. A hand may rest against the fabric. Check the depth of contact
+on the dressed skin and inspect the fingertips in the picture. Keep
+the captured arm swing.
+
 **A waist wrap like Dad’s** uses the same pattern contract. For his
 154 × 77 cm cut, wind the ends across the front, leave the outside edge
 at his left hip and reduce the overlap towards his feet. Turn the top
@@ -402,11 +409,31 @@ Build the neutral portrait and its projection first. Use the same art
 directory for the people study, motion study, targets and portrait.
 Build the [child motion library](motion.md) before exporting the boy.
 The exporter reads `out/motion/child.glb` next to `out/art` by default.
-Pass `--motion` to select a different build of the same library. Keep
+For the 29-clip reference build, pass
+`--motion out/motion/ready/child_5_things.glb`. Keep
 the clip’s heel and ball labels. The boy uses the motion study for the
 64-joint skeleton only. His `Walk` comes from the child library and retains
 its key times and travel. The scaled armature needs the pelvis track
 divided by the armature scale exactly once.
+
+Level zero also writes `boy_clips.glb` beside the actor. Use this one
+library for all four levels. It keeps the original joints, labels and
+one-arm layers. Only `run` and `set_off` get an extra weights track.
+Use the same four named controls on the shoulder wrapper at every
+level. Add them after reduction so the warp ends follow the woven hem.
+As the heel rises under the knee, the back panel rolls up over the
+calf. The other pair of shapes opens the edge over a trailing foot.
+The driver reads both ankles in the pelvis's bind axes.
+
+Check the exported library with the dressed mesh. In Blender, load
+the clips with `clip_proof.load(..., scaled=True)` and switch with
+`clip_proof.select_clip(scene, arm, name)`. Check that the hem drops
+back to rest when switching from run to walk. Sample the original
+keys and the intervening motion at 60 Hz. Check the woven fabric
+separately from the loose ends, and look from behind as well as the
+side. For this fit, keep contact within 5 mm and check that no finger
+or knee comes through the opposite side. The seated and crouching
+poses still need a cloth simulation for the lap.
 
 Choose a separate output directory when the engine has a file open.
 Repeat the boy command with `--level 1`, `--level 2` and `--level 3`

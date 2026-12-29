@@ -728,7 +728,11 @@ def inspect(path, *, expected_clips, profile=None):
                 if any(a["min"] + a["max"]):
                     changed.add(name)
         assert changed == set(names), (mesh["name"], set(names) - changed)
-        if mesh["name"] != "Lap wrap":
+        if mesh["name"] == "Shoulder wrapper" and names:
+            import cloth
+
+            assert names == list(cloth.HEM_SHAPES), names
+        elif mesh["name"] != "Lap wrap":
             moving.update(changed)
     level = int(path.stem[-1])
     assert moving == set(targets.get("Face", [])) | {
