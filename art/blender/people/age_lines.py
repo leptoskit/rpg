@@ -158,11 +158,11 @@ def relief(landmarks, strength):
             )
 
         u, h = abs(marks[rim, 0]), marks[rim, 2]
-        for i, slope in enumerate((-0.86, -0.47, -0.23, 0.05, 0.34, 0.61)):
-            start = u + rng.uniform(-2, 4)
-            dx = np.linspace(0, rng.uniform(9, 17), 9)
-            z = h - 2.6 + 0.91 * i + dx * slope + rng.normal(0, 0.25, len(dx))
-            line(np.stack([start + dx, z], 1), 0.32, 0.54)
+        for i, slope in enumerate((-0.84, -0.51, -0.25, 0.05, 0.41)):
+            start = u + rng.uniform(-2, 0.8)
+            dx = np.linspace(0, rng.uniform(12, 20), 9)
+            z = h - 2.9 + 1.20 * i + dx * slope + rng.normal(0, 0.21, len(dx))
+            line(np.stack([start + dx, z], 1), (0.44, 0.56, 0.72, 0.52, 0.41)[i], 0.81)
             if i in (1, 3, 4):
                 line(
                     [
@@ -175,8 +175,7 @@ def relief(landmarks, strength):
                 )
         x = np.linspace(13, u + 4, 18)
         z = -16 + 0.024 * (x - 29) ** 2 + rng.normal(0, 0.23, len(x))
-        line(np.stack([x, z], 1), 0.23, 1.08)
-        line([(31, -11), (38, -10.5), (44, -8), (49, -5)], 0.13, 0.51)
+        line(np.stack([x, z], 1), 0.49, 1.02)
         w, m = abs(marks[ala, 0]), abs(marks[lip, 0])
         low = marks[lip, 2]
         # A curved nasolabial valley beside the larger cheek roll.
@@ -216,7 +215,7 @@ def relief(landmarks, strength):
     return image
 
 
-def carve(mesh, landmarks):
+def carve(mesh, landmarks, *, strength=1.0):
     """Cut the same fine folds into the subdivided clay in physical millimetres."""
     from sculpt import smooth
 
@@ -230,7 +229,7 @@ def carve(mesh, landmarks):
     visible = (u >= 0) & (u < 1023) & (v >= 0) & (v < 1535) & (y < 120)
     a, b = u[visible], v[visible]
     i, j = a.astype(int), b.astype(int)
-    data = relief(landmarks, 1.0)[:, :, 0]
+    data = relief(landmarks, strength)[:, :, 0]
     lower = data[j, i] * (1 - a + i) + data[j, i + 1] * (a - i)
     upper = data[j + 1, i] * (1 - a + i) + data[j + 1, i + 1] * (a - i)
     front = smooth(68, 25, y - 52 * smooth(-85, -135, z)) * smooth(69, 56, abs(x))

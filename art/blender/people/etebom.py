@@ -19,14 +19,29 @@ TOOTH_WIDTH = 1.0
 ENAMEL = (0.33, 0.24, 0.15)
 NAIL_EDGE = (0.33, 0.19, 0.107)
 HAND_CREASE = 2.25
+PALM_CURVATURE = 1.6
 SCLERA = 0.95
+SCLERA_WHITE = (0.156, 0.119, 0.083)
+IRIS_VEIL = 0.48
+LASH_TINT = 0.16
+LASH_SCATTER = 0.50
 SCLERA_SHADOW = 0.71
-GAZE = (0.0, -1.6, 0.0)
-BLINK = -0.085
-LID_RELIEF = {"crease_height": 7.6, "lid_depth": 0.95}
+# The listener is sitting a little lower, on the other side of the board.
+GAZE = (0.0, -1.6, -0.228)
+BLINK = 0.005
+LID_RELIEF = {"crease_height": 6.3, "lid_depth": 0.70}
 
 PROFILE_FIT = "etebom_fit.toml"
 MIRRORED = True
+FOLD_STRENGTH = 1.0
+HAIRLINE = (1126, 91)
+SURFACE_MARKS = [
+    ("Chin (estimate)", None, (1150, 593)),
+    ("Temple near", 1871, (945, 238)),
+    ("Temple far", 4071, (1217, 244)),
+    ("Cheek near", 1153, (1036, 377)),
+    ("Cheek far", 3428, (1225, 376)),
+]
 EXTRA = dad.EXTRA + [10527, 10270, 8207, 8482, 1641, 3850]
 START = np.array(
     [
@@ -244,14 +259,18 @@ def contour(mm):
 
     # Let the outer fold hang over the lid. Give the loose lower skin
     # a continuous convex surface down to the tear trough.
-    overhang = smooth(29, 45, u)
-    arch = 11.2 - 0.015 * (u - 32) ** 2 - 2.4 * overhang
+    overhang = smooth(24, 44, u)
+    arch = 10.1 - 0.013 * (u - 32) ** 2 - 2.7 * overhang
     z += socket * (
-        2.55 * roll(-10.2, 6.7)
-        - 1.05 * roll(trough, 3.4)
-        + (2.7 + 2.15 * overhang) * roll(arch, 4.4)
+        3.95 * roll(trough + 5, 6.0)
+        - 1.35 * roll(trough - 1, 3.0)
+        + (3.4 + 2.75 * overhang) * roll(arch, 4.1)
     )
-    y -= socket * overhang * (1.65 * roll(arch, 4.6) + 1.15 * form(46, -1, 8, 6))
+    y -= socket * (
+        (0.90 + 2.36 * overhang) * roll(arch, 4.8)
+        + 1.45 * form(46, -1, 8, 6)
+        + 0.85 * roll(-9, 4.1)
+    )
     # Round the alae and tip. Keep the philtrum and lip seam at rest.
     wing = form(19, -36.5, 7.8, 8.7) * smooth(7, 18, z)
     tip = smooth(18, 30, z)
@@ -346,7 +365,7 @@ CORNEA_RISE = (0.00042, 0.00042, 0.00038, 0.00032)
 def complexion(g, v, L, colour, height, roughness):
     import age_lines
 
-    return age_lines.skin(g, v, L, colour, height, roughness, strength=1.0)
+    return age_lines.skin(g, v, L, colour, height, roughness, strength=FOLD_STRENGTH)
 
 
 def blink_travel(across):

@@ -270,7 +270,7 @@ def split_groom(groom, H, delta):
 SCLERA_WHITE = (0.165, 0.115, 0.075)
 
 
-def iris_texture(white=SCLERA_WHITE):
+def iris_texture(white=SCLERA_WHITE, *, veil=0.0):
     """Radial stroma, dark limbus and pupil on a single shared disc."""
     y, x = (np.mgrid[:512, :512] + 0.5) / 256 - 1
     r = np.hypot(x, y)
@@ -290,6 +290,11 @@ def iris_texture(white=SCLERA_WHITE):
     brightness = np.clip(0.80 + 0.15 * fibres + band, 0.42, 1.48)
     colour = brightness[:, :, None] * [0.155, 0.094, 0.047]
     colour *= 1 - 0.59 * smooth(0.75, 0.88, r[:, :, None])
+    if veil:
+        # A soft, incomplete pale ring just inside the coloured rim.
+        ring = veil * np.exp(-(((r - 0.917) / 0.063) ** 2))
+        ring *= (0.80 + 0.20 * np.cos(theta * 2)) * (0.93 + 0.07 * brightness)
+        colour += ring[:, :, None] * ([0.46, 0.402, 0.317] - colour)
     pupil = smooth(0.323, 0.34, r[:, :, None])
     colour = colour * pupil + (1 - pupil) * [0.012, 0.008, 0.005]
     # The eye white has its own UV island in a corner of the same texture.
@@ -321,7 +326,10 @@ def cornea_depth(radius, theta, rim_angle, rise, recess=0.0):
 def eyes(H, level, profile):
     from eyes import sphere
 
-    image = iris_texture(getattr(profile, "SCLERA_WHITE", SCLERA_WHITE))
+    image = iris_texture(
+        getattr(profile, "SCLERA_WHITE", SCLERA_WHITE),
+        veil=getattr(profile, "IRIS_VEIL", 0.0),
+    )
     disc = studio.simple("Iris beneath cornea", (1, 1, 1), TEAR_ROUGHNESS)
     tree = disc.node_tree
     tex = tree.nodes.new("ShaderNodeTexImage")

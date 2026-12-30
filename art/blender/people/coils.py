@@ -648,19 +648,25 @@ def build(
         layers = (0.38, 0.76) if tufts and chin and level < 2 else depths
         if silver:
             if level == 0:
-                layers = (0.18, 0.42, 0.67, 0.89) if chin else (0.27, 0.52, 0.76)
+                layers = (0.18, 0.42, 0.67, 0.89) if chin else (0.13, 0.42, 0.76)
             crest, n = tufts.clump(p, n)
             if chin:
                 height *= 1.09 + 0.17 * crest
                 density *= (0.77 + 0.23 * tuft) * (1 - 0.70 * lip_mask[near])
             else:
-                height *= 0.94 + 0.41 * crest
-                direction = n
+                # For tall locks the tip normal can point over the next
+                # root. Keep the supporting mesh close to the skull normal.
+                height *= 0.95 + 0.27 * crest
+                direction = norm(0.82 * direction + 0.18 * n)
                 density *= 0.87 + 0.21 * crest
         for depth in layers:
             loft, coverage = height, density
             core = tufts and not chin and len(layers) > 1 and depth == layers[0]
-            if core:
+            if core and silver:
+                # Keep the lowest layer continuous under the crown even
+                # when seen edge on across the far side of the forehead.
+                coverage = 1.46 * smooth(0.16, 0.74, w)
+            elif core:
                 # The dense bed stops behind the hairline. Only hooks and
                 # scattered cards carry the last 25 mm down to the temples.
                 loft, coverage = tufts.core(x, y, z, height, density, distance)
@@ -669,6 +675,8 @@ def build(
                 layer[:, 2] -= (0.0015 + depth * 0.0024) * fringe
                 layer[:, 1] -= 0.0009 * fringe
             shift = np.array([np.sin(16 * depth), np.cos(17 * depth)]) * 0.021
+            if silver:
+                shift *= 11
             q = base + shift
             if core:
                 q += [0.26, 0.37]

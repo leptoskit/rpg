@@ -342,7 +342,7 @@ def skin(L, profile, projection=(), *, finish=None):
             a,
             -centre,
             g.mul(b, slope),
-            g.mul(curve, g.mul(b, b)),
+            g.mul(curve * getattr(profile, "PALM_CURVATURE", 1.0), g.mul(b, b)),
             g.mul(c(g.noise(v, 0.015)), 0.003),
         )
         line = inv(g.step(0.0, 0.0015, g.ma("ABSOLUTE", gap)))
@@ -436,7 +436,9 @@ def skin(L, profile, projection=(), *, finish=None):
         col, h, ro = finish(g, v, L, col, h, ro)
     tear = g.at("tear_line")
     lash = g.at("lash_line")
-    col = g.mix(g.mul(lash, 0.88), col, (0.029, 0.012, 0.009))
+    col = g.mix(
+        g.mul(lash, getattr(profile, "LASH_TINT", 0.88)), col, (0.029, 0.012, 0.009)
+    )
     ro = g.add(ro, g.mul(tear, -0.36))
     h = g.add(h, g.mul(tear, 0.28))
     col = g.mix(g.mul(tear, 0.48), col, (0.093, 0.045, 0.037))
