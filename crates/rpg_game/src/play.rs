@@ -65,7 +65,9 @@ pub(crate) struct Game {
     pub(crate) people: People,
     things: Things,
     home: Option<crate::home::Home>,
-    goat: Option<Goat>,
+    lods: Vec<crate::lod::LevelSet>,
+    pub(crate) goat: Option<Goat>,
+    pub(crate) quest: Option<crate::quest::Objects>,
     attention: Attention,
     pub(crate) camera: Camera,
     eye: Entity,
@@ -137,7 +139,9 @@ impl Game {
             people,
             things,
             home: None,
+            lods: Vec::new(),
             goat: None,
+            quest: None,
             attention: Attention::default(),
             camera,
             eye,
@@ -189,6 +193,9 @@ impl Game {
         timed(Part::People);
         self.people.follow(world, (&self.rules, &self.things), &self.map, &self.ground, TICK);
         self.things.follow(world, (&self.rules, &self.people), (&self.map, &self.ground), TICK);
+        if let Some(quest) = &mut self.quest {
+            quest.follow(world, &self.people, &self.rules, &self.map, &self.ground, self.goat.as_ref());
+        }
 
         self.attention.follow(&self.rules.view, TICK);
 
@@ -264,7 +271,16 @@ impl Game {
             self.sharpen(world, lens.near);
         }
 
+        self.update_lods(world);
+
         timed(Part::Rest);
+    }
+
+    fn update_lods(&mut self, world: &mut World) {
+        let (eye, fov) = (self.camera.eye, self.fov());
+        for set in &mut self.lods {
+            set.update(world, eye, fov);
+        }
     }
 
     /// Has finer shadows near the camera while something changes hands. Only once, or their edges would crawl.
@@ -410,6 +426,7 @@ pub(crate) fn app(
     let home = crate::home::Home::new(app.world_mut(), art, &map, &mut ground)?;
     ground.lay(app.world_mut());
 
+    let water_level = place.water_level();
     if let Some(water) = place.water(|at| ground.height(Vec3::new(at.x, 0.0, at.y)))? {
         app.world_mut().insert(water);
     }
@@ -427,19 +444,56 @@ pub(crate) fn app(
 
     let things = Things::new(app.world_mut(), art, (&rules.content, &rules.scenario.state), scenery)?;
     let people = People::new(&mut app, art, place, (&rules, &things), &map, &ground)?;
+    let detail = rules.content.place(&rules.scenario.state).detail.clone();
+    let landing_pinned = Things::pinned_nodes(&rules.content, &rules.scenario.state);
+    let mut lods = Vec::new();
+    if let Some(set) = crate::lod::LevelSet::new(
+        app.world_mut(),
+        scenery,
+        place.model(),
+        &place.model_path(),
+        Transform3d::IDENTITY,
+        &detail,
+        &landing_pinned,
+    )? {
+        lods.push(set);
+    }
+    if let Some(home_asset) = home.asset(app.world())
+        && let Some(set) = crate::lod::LevelSet::new(
+            app.world_mut(),
+            home.entity(),
+            &home_asset,
+            &crate::home::Home::model_path(art),
+            home.place(),
+            &detail,
+            &home.pinned(),
+        )?
+    {
+        lods.push(set);
+    }
     let (_, lens) = place.camera(LENS)?;
     let mut game = Game::new(&mut app, rules, (map, ground), (people, things), lens);
     if game.rules.scenario.state.cast.contains_key(GOAT) {
         game.goat = Some(Goat::new(app.world_mut(), art, home.elevation())?);
     }
     game.home = Some(home);
+    game.lods = lods;
+    game.update_lods(app.world_mut());
+    game.quest = Some(crate::quest::Objects::new(app.world_mut(), art, &game.map, &game.ground, water_level)?);
     game.has_panel = has_panel;
     game.not_drawn = place.not_drawn();
     game.not_drawn.push(format!(
         "He can move stones, mangoes, the paint bowl and parts of {}. Only the slip beside Mum keeps prints.",
         MOVES.join(", ")
     ));
-    game.not_drawn.push("The place and the people have one level of detail each, at every distance.".to_owned());
+    game.not_drawn.push(
+        if game.lods.is_empty() {
+            "The place and the people have one level of detail each, at every distance."
+        } else {
+            "The people have one level of detail each, at every distance."
+        }
+        .to_owned(),
+    );
 
     if let Some(metres) = visibility {
         game.not_drawn.push(format!("The haze is not the scene's own: one sees {metres} m through it."));
@@ -464,6 +518,13 @@ fn run(app: &mut GameApp, game: Game) {
     app.insert_resource(Interpolation::default());
     app.insert_resource(game);
     app.add_fn(Stage::FixedUpdate, "tick", |world| with(world, Game::tick));
+    app.add_fn(Stage::FixedPostUpdate, "in hand", |world| {
+        with(world, |game, world| {
+            if let Some(quest) = &game.quest {
+                quest.settle(world, &game.people, game.goat.as_ref());
+            }
+        });
+    });
     app.add_fn(Stage::Update, "shift", |world| with(world, Game::shift));
 }
 

@@ -18,12 +18,13 @@ Supply the following folders under `out/art`, or use `--art` to point to another
 
 | What | Folder |
 | --- | --- |
-| Landing | `landing-real/terms-10/shared` |
+| Landing | `landing-real/terms-12/shared` |
 | Boy | `people-skin/boy` |
 | Dad, knife and paddle | `people-skin/dad` |
 | Mum | `people-skin/mum` |
 | Home | `home-real/home-03/shared` |
 | Goat | `goat-real/shipping-3` |
+| Quest objects | `quest-things/quest-01/desktop` |
 
 `LANDING` in `src/main.rs` selects the place. `HOME` in `src/home.rs` selects the house and all five finishes on its wall. The three maps for each wall state come from `placement.json`. Only the patch changes when the boy touches the wall. The seven distant previews are hidden and have no colliders. The yard, verge and step share the Landing's footing and camera queries.
 
@@ -62,6 +63,8 @@ All of it is one table in `src/hands.rs`. Another way to play is more rows there
 - **What he gives goes from hand to hand.** The rules pass it on in one tick. `src/handover.rs` has him step up to where the two clips fit together, start both in the same step, and draws the thing in the other hand from the moment they share. For Uyai and the goat he holds the gift out and it disappears.
 - **Small things have a model of their own**, `prop` in `content/places/village.toml`, and `src/things.rs` draws the way from his hand to where the rules say they end up. `high`, `grip` and `above` there say how it lies in his hand.
 - **Parts of the place move** for the things in `MOVES`, also in `src/things.rs`. So far that is the net over the spear. The rest of the list is a name each, once somebody has looked at it.
+- **Place geometry switches levels of detail by screen size**, driven by `[detail]` in `content/places/village.toml` (`src/lod.rs`). Unchanged and pinned nodes are pruned before upload, and `Parts3d` visibility flips only when a node crosses its threshold with hysteresis.
+- **The five quest objects** (`src/quest.rs`) load from `quest-things/quest-01/desktop` using `quest_things.json`: the parcel and smoked fish (handover, unfolding, whole vs. broken fish, and the missed last piece), the shy-leaf patch and carried/planted clod (`Shy` clip), the hollow silk-cotton root (mossy vs. toe-scraped), and the fallen leaf boat / goat's bitten half leaf (locked to the doe's animated `leaf` jaw joint).
 - **Each person's file and clips are one entry** in `src/people.rs`, so a new export is a line. The clips are in a file of their own, for all levels of detail.
 - **It is dark until the picture is whole.** In the window everyone is put in their place first. Then the rules wait behind a cover until the engine has all it needs to draw what the camera sees.
 - **It is darker where things are close together**, under a foot or a basket. `--no-contact-shadows` shows what that does.
@@ -72,6 +75,6 @@ The doe follows village orders on the ground and on the ridge. The roof uses the
 
 ## What is missing
 
-At engine revision `e558f06` the people stay at L0. The intended changes at 2, 6 and 20 m need a way to bind another skinned mesh to a moving character. In `leptoskit_game/src/character/drawn.rs`, `pose_characters` checks `Arc::ptr_eq(&mesh.asset, character.body().model())`. Changing just the mesh stops posing it. The body is read-only. Rebuilding the character at the same clip time loses the previous pose, blend, foot locks, hand targets and gaze. The engine needs to keep that state and map the live skeleton and face and cloth weights onto each level for both frames of interpolation.
+At engine revision `4711d6f` the people stay at L0. The intended changes at 2, 6 and 20 m need a way to bind another skinned mesh to a moving character. In `leptoskit_game/src/character/drawn.rs`, `pose_characters` checks `Arc::ptr_eq(&mesh.asset, character.body().model())`. Changing just the mesh stops posing it. The body is read-only. Rebuilding the character at the same clip time loses the previous pose, blend, foot locks, hand targets and gaze. The engine needs to keep that state and map the live skeleton and face and cloth weights onto each level for both frames of interpolation.
 
 Uyai still appears only in the rules and text. The doe’s climb behind Home is a stand-in. Her clip covers a 30 cm ledge and the route rises 5.8 m. She waits on the ground until both ends of the move are outside the same edge of the picture. The bleat has no audio here. Ground marks and wetness outside the patch on the wall are missing. The boy can go through some of the bushes. Backlit hair can sparkle. The window uses a single text size. The film has the intended sizes.

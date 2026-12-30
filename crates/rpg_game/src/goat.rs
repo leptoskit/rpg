@@ -217,6 +217,22 @@ impl Goat {
         }
         self.elapsed += TICK * speed;
     }
+
+    /// World transform of the doe's `leaf` mouth socket (child of `jaw`) at the current clip time.
+    pub(crate) fn leaf_socket(&self, world: &World) -> Option<Transform3d> {
+        let root = world.get_component::<Transform3d>(self.entity)?;
+        let asset = &self.levels[0];
+        let mut pose = asset.clip_pose(self.clip, self.elapsed)?;
+        let parts: Vec<_> = asset.parts().collect();
+        if let Some(neck) = parts.iter().position(|part| part.name == "neck") {
+            pose[neck].rotation = (pose[neck].rotation * self.glance).normalize();
+        }
+        let leaf = parts.iter().position(|part| part.name == "leaf")?;
+        let local = std::iter::successors(Some(leaf), |&index| parts[index].parent)
+            .fold(leptoskit_game::glam::Mat4::IDENTITY, |acc, index| pose[index].to_matrix() * acc);
+        let (_, rotation, translation) = (root.to_matrix() * local).to_scale_rotation_translation();
+        Some(Transform3d { translation, rotation, ..Transform3d::IDENTITY })
+    }
 }
 
 // Keep the whole transfer outside one plane of the picture, including

@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-use super::{Model, Obstacle, Patch, Place, Problem, Report, Spot, Step, Thing};
+use super::{Detail, Model, Obstacle, Patch, Place, Problem, Report, Spot, Step, Thing};
 use crate::change::Change;
 use crate::condition::Condition;
 use crate::copy::Copied;
@@ -25,6 +25,8 @@ pub(super) struct PlaceFile {
     tide: BTreeMap<TimeOfDay, String>,
     #[serde(default, rename = "model")]
     models: BTreeMap<String, Model>,
+    #[serde(default)]
+    detail: Detail,
     #[serde(default, rename = "landmark")]
     landmarks: Vec<Spot>,
     #[serde(default, rename = "spot")]
@@ -400,6 +402,7 @@ pub(super) fn read_place(entry: PlaceFile, report: &mut Report<'_>) -> (Place, V
         size: entry.size,
         tide: entry.tide,
         models: entry.models,
+        detail: entry.detail,
         spots,
         paths,
         things,

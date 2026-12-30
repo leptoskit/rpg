@@ -1,6 +1,6 @@
 //! A scene for the game to happen in.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use leptoskit_game::glam::{Mat4, Vec2};
@@ -56,10 +56,22 @@ impl Place {
         self.look.surface().map(|surface| water::as_asked(Water::default(), surface, bed)).transpose()
     }
 
+    /// The water's surface height, if the scene has water.
+    #[must_use]
+    pub fn water_level(&self) -> Option<f32> {
+        self.look.surface().map(|(level, _)| level)
+    }
+
     /// The place itself, without the figures in it.
     #[must_use]
     pub fn model(&self) -> &Arc<Asset> {
         &self.models[0].asset
+    }
+
+    /// Where the place's model file stands on disk.
+    #[must_use]
+    pub fn model_path(&self) -> PathBuf {
+        self.look.model()
     }
 
     /// Where the node called `name` is.
