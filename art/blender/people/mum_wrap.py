@@ -268,13 +268,18 @@ def dress(grid):
     return grid
 
 
+def bodice(height):
+    z = height / 0.914
+    mid = smooth(0.98, 1.12, z)
+    upper = smooth(1.12, 1.29, z)
+    return {"pelvis": 1 - mid, "spine_01": mid - upper, "spine_03": upper}
+
+
 def weights(vertex):
     x, y, z = vertex.co
     z /= 0.914
     if z > 0.98:
-        mid = smooth(0.98, 1.12, z)
-        upper = smooth(1.12, 1.29, z)
-        return {"pelvis": 1 - mid, "spine_01": mid - upper, "spine_03": upper}
+        return bodice(vertex.co.z)
     leg = smooth(0.98, 0.66, z)
     shin = smooth(0.62, 0.27 + 0.143 * smooth(0.020, 0.116, y), z)
     left = smooth(-0.145, 0.145, x)

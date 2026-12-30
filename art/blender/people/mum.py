@@ -215,6 +215,7 @@ BODY = [-1.25, 1.6, -0.3, 0.4]
 HEAD_SCALE = 1.105
 # Give the braid crossings more rings without changing the vertex order
 # of the fitted face and the soles used to register the walking clips.
+OCCLUSION_STRENGTH = {"Curls and fibres": 0.46}
 L0_BUDGET = 92000
 L0_HAIR_BUDGET = 22000
 L0_SKIN_BUDGET = 47003
