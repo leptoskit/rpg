@@ -1,6 +1,7 @@
 """Dressing for the working bank. All lengths are metres."""
 
 import math
+from itertools import pairwise
 
 import layout as plan
 import numpy as np
@@ -14,13 +15,18 @@ from shelter import pole, stripped
 UP = np.array([0.0, 0.0, 1.0])
 
 
-def mesh_net(batch, surface, nx, ny, level, rng, scale=1):
+def mesh_net(batch, surface, nx, ny, level, rng, scale=1, *, close=False):
     """The two runs meet at every second intersection. Knot the visible crossings."""
     nx = max(6, nx // (1 + level))
     ny = max(6, ny // (1 + level))
-    colour = srgb("af966b")
+    colour = srgb("a18b6b" if close else "af966b")
     radius = 0.00188 * scale * (1 + level * 0.42)
     nodes = np.array([[surface(i / nx, j / ny) for i in range(nx + 1)] for j in range(ny + 1)])
+    if close:
+        # A little play where the stopper slides. Both strands must still
+        # pass through exactly the same point, including in the folds.
+        slack = np.random.default_rng(767)
+        nodes[1:-1, 1:-1] += slack.normal(size=(ny - 1, nx - 1, 3)) * [0.0018, 0.0025, 0.0017]
     for direction in (-1, 1):
         for start in range(-ny if direction == 1 else 0, nx + 1 + (ny if direction == -1 else 0), 2):
             points = [nodes[j, start + j * direction] for j in range(ny + 1) if 0 <= start + j * direction <= nx]
@@ -30,12 +36,42 @@ def mesh_net(batch, surface, nx, ny, level, rng, scale=1):
                     gap = len(points) * 2 // 3
                     runs = [points[:gap], points[gap + 2 :]]
                 for run in runs:
+                    if close and not level:
+                        # The free edge is at arm's length. Put a small belly
+                        # into each span there, alternating over and under.
+                        curve = [run[0]]
+                        for p, q in pairwise(run):
+                            if p[0] > -2.79:
+                                curve.append((p + q) / 2 + [0, direction * 0.0016, -slack.uniform(0.001, 0.0034)])
+                            curve.append(q)
+                        run = curve
                     sag = np.clip(np.array(run)[:, 2] / 0.72, 0, 1)
                     tint = (0.39 + 0.66 * sag)[:, None, None] * colour * rng.uniform(0.58, 1.38)
                     batch.tube(run, radius, tint, 3, caps=False)
     for edge in (nodes[0], nodes[-1], nodes[:, 0], nodes[:, -1]):
         batch.tube(edge, radius * 1.98, colour, 4, caps=False)
-    if level == 0:
+    if close and level == 0:
+        # A doubled turn cinches the diagonal to its neighbour. Set the
+        # binding across the cord, following the local tilt of the net.
+        for j in range(1, ny - 1):
+            for i in range(1 + (j + 1) % 2, nx, 2):
+                if i < nx * 0.73 and j % 2 == 0:
+                    continue
+                p = nodes[j, i]
+                side = nodes[j - 1, i + 1] - nodes[j + 1, i - 1]
+                side *= radius * 2.55 / np.linalg.norm(side)
+                tint = colour * slack.uniform(0.47, 0.87)
+                if i > nx * 0.73:
+                    batch.tube(
+                        [p - side, p + [0, radius, 0], p + side],
+                        radius * np.array([1.4, 2.65, 1.5]),
+                        tint,
+                        3,
+                        caps=False,
+                    )
+                else:
+                    batch.tube([p - side, p + side], [radius * 1.92, radius * 1.51], tint, 3, caps=False)
+    elif level == 0:
         for j in range(1, ny, 2):
             for p in nodes[j, 1:nx:2]:
                 batch.tube(
@@ -61,7 +97,27 @@ def nets(out, level, rng):
             level,
         )
 
-        def hanging(u, v, x=x, y=y, width=width, h=h):
+        def hanging(u, v, x=x, y=y, width=width, h=h, name=name):
+            if name == "rack_a":
+                # Two corners hang from the spar. The lower mesh runs
+                # down in shallow, uneven pleats and gathers at the foot.
+                belly = 4 * u * (1 - u)
+                wave = math.sin(13 * u + 1.8 * v + 0.31 * math.sin(9 * u - 4 * v))
+                hem = math.sin(math.pi * v)
+                return [
+                    x + width * (u - 0.5) * (1 - 0.11 * v) + 0.026 * hem * math.sin(6 * v + u * 3),
+                    y
+                    - 0.081
+                    + 0.046 * belly
+                    + 0.052 * wave * v
+                    - 0.048 * hem * (u - 0.24)
+                    + 0.013 * math.sin(21 * u - 4 * v) * v,
+                    h
+                    + 0.032 * u
+                    - 0.174 * belly
+                    - v * (h - 0.34 + 0.062 * wave)
+                    + hem * 0.023 * math.sin(17 * u + 2 * v),
+                ]
             a = math.sin(31 * u + 0.93 * v + 0.37 * math.sin(11 * u + v))
             bunch = 0.149 * math.sin(11 * u + 1.2 * v) + 0.092 * a
             return [
@@ -72,7 +128,14 @@ def nets(out, level, rng):
 
         # Diagonal lines cross at every second sample, yielding a 4 cm opening.
         nx, ny = (62, 78) if name == "rack_a" else (38, 52)
-        mesh_net(net, hanging, nx, ny, level, rng)
+        close = name == "rack_a"
+        mesh_net(net, hanging, nx, ny, level, rng, 0.62 if close else 1, close=close)
+        if close:
+            for end in (0, 1):
+                # The head rope returns over the spar and back into the mesh.
+                t = np.linspace(0, math.tau, 15)
+                loop = np.column_stack([0.014 * t / math.tau, 0.041 * (1 - np.cos(t)), 0.045 * np.sin(t)])
+                net.tube(loop + hanging(end, 0), 0.0034, srgb("886538"), 5, caps=False)
         rack.make(name, wood)
         net.make(name + "_nets", fibre)
     x, y, angle = plan.SPEAR
