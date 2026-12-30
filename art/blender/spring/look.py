@@ -27,11 +27,12 @@ from place.sheets import label, magick
 MODEL = "spring_grey.glb"
 SHADE = 16.0
 # Who stands where, for each of the game's cameras. The other views have nobody in them.
-STANDS = {"arrive": "stand_arrive", "kneel": "stand_kneel", "stone": "stand_stone"}
+STANDS = {"arrive": "stand_arrive", "stone": "stand_stone"}
+GAME = ("arrive", "kneel", "stone")
 CAPTIONS = {
     "target": "ENGINE  /  GREY MODEL  /  the drawing's camera",
     "arrive": "ENGINE  /  GREY MODEL  /  game camera: he arrives at the end of the path",
-    "kneel": "ENGINE  /  GREY MODEL  /  game camera: he bends to the shy leaves",
+    "kneel": "ENGINE  /  GREY MODEL  /  game camera: on his knees at the shy leaves (a grey stand-in, 0.8 m)",
     "stone": "ENGINE  /  GREY MODEL  /  game camera: on the third stone",
 }
 # Clear spring water over pebbles, where the engine's own water is a silty creek.
@@ -77,6 +78,9 @@ def config(art, stones, ev):
     # The engine lights the ground under a roof as if it were in the open. Until it shades the sky's light, the
     # sky is turned down here to what gets through the crowns: the shade is four stops under the sun.
     look["sun"]["sun_to_sky_ratio"] = SHADE
+    look["stand_in"] = (
+        "sun.sun_to_sky_ratio and sky.draw.ground are dimmed for the canopy. Remove when light probes are on."
+    )
     # The light that comes up from the ground is the Square's sunlit red earth. Here the floor is in shade.
     look["sky"]["draw"]["ground"] = [0.2 / SHADE] * 3
     look.update(model=MODEL, exposure_ev=ev, local_exposure=False)
@@ -154,12 +158,17 @@ def plan(out, stones, scale=44):
         draw.extend(["-stroke", "#ffd9a0", "-draw", f"line {at(layout.SILK_COTTON)} {at(tip)}"])
     for x, y, *_ in layout.PALMS:
         ring((x, y), 0.25, "#c8f0a0", "palm")
+    for x, y, radius, *_ in layout.TRUNKS:
+        ring((x, y), radius, "#ffd9a0", fill="#5a4630")
+    for x, y, _ in layout.SAPLINGS:
+        ring((x, y), 0.06, "#c8f0a0")
     for i in range(len(stones)):
         ring(layout.stone(i, stones), 0.27, "#ffffff", "stepping stones" if i == 0 else None, "#d8d8d8")
     for i, leaf in enumerate(layout.MAP.leaves):
         ring(leaf, 0.12, "#f4ff7a", "shy leaves" if i == 3 else None, "#f4ff7a", (-112, -6))
-    ring(layout.SUNLIT, max(layout.GAP), "#ffe066", "sun on the ground", shift=(-60, -108))
-    ring(layout.gap(), max(layout.GAP), "#ffb000", "gap in the crowns", shift=(-178, 0))
+    for i, ((spot, half), (hole, _)) in enumerate(zip(layout.FLECKS, layout.gaps(), strict=True)):
+        ring(spot, max(half), "#ffe066", None if i else "sun on the ground", shift=(-60, -108))
+        ring(hole, max(half), "#ffb000", None if i else "gap in the crowns", shift=(-178, 0))
     for key in ("spring_edge", "fern_bank", "through_the_leaves", "far_bank", "pool_edge"):
         shift = {"through_the_leaves": (0, -22), "fern_bank": (112, 52)}.get(key, (0, 0))
         ring(spots[key], max(layout.MAP.reach[key], 0.1), "#ff8fb0", key, shift=shift)
@@ -201,9 +210,9 @@ def sheet(out, art, stones, width=1280):
     )
     label(out / "engine_target.png", parts / "a.png", CAPTIONS["target"], width * 3 // 2)
     magick(parts / "target.png", parts / "a.png", "+append", parts / "row_1.png")
-    for name in STANDS:
+    for name in GAME:
         label(out / f"engine_{name}.png", parts / f"{name}.png", CAPTIONS[name], width)
-    magick(*(parts / f"{name}.png" for name in STANDS), "+append", parts / "row_2.png")
+    magick(*(parts / f"{name}.png" for name in GAME), "+append", parts / "row_2.png")
     turns = [name for name in layout.cameras(stones) if name.startswith("turn_")]
     for name in turns:
         degrees = int(name[-3:])

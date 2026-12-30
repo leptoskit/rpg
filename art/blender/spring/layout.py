@@ -62,26 +62,19 @@ POOL = MAP.pool
 
 # --- The water -----------------------------------------------------------
 
-# Still water, below the end of the path. The engine draws one level of water, so pool, ford and channel share it.
-WATER = -0.145
+# Still water, just below the end of the path. It is one sheet at one level, which is also all the engine draws.
+WATER = -0.14
 # The stones go off to the right of the path, to land beside the ferns where the goat waits.
 STONES_TURN = math.radians(24)
-# The spring comes up in the pool. It runs out down the right of the shy leaves, spreads over the end of the path,
-# where the stones cross it, and leaves under the thicket on the right. So the leaves, the ferns and the far bank
-# are one piece of dry ground, and the goat keeps her feet dry. Each point is (x, y, half the water's width).
-CHANNEL = [(-0.9, 9.3, 0.9), (0.9, 8.3, 0.62), (2.3, 7.0, 0.55), (2.95, 5.6, 0.6), (3.0, 4.3, 0.8), (3.0, 3.1, 1.45)]
-FORD = [
-    (-2.6, 3.3, 0.55),
-    (-1.4, 3.2, 1.25),
-    (0.0, 3.2, 1.7),
-    (1.4, 3.2, 1.72),
-    (3.0, 3.1, 1.45),
-    (4.6, 2.2, 0.9),
-    (6.6, 0.9, 0.65),
-    (9.5, -0.8, 0.55),
-    (12.5, -2.5, 0.5),
-]
-SHALLOW, DEEP = 0.13, 0.9
+# The spring comes up in the deep of the pool. The pool reaches round the right of the shy leaves to the end of
+# the path, where the stones cross its shallow near arm, and it runs out under the thicket on the right. So the
+# leaves stand on a low tongue of dry ground that comes in from the left, and the goat keeps her feet dry between
+# her spots. Each point of an arm is (x, y, half the water's width), and each arm has its own depth.
+NEAR = [(-2.2, 3.25, 0.7), (-1.2, 3.2, 1.35), (0.0, 3.2, 1.7), (1.4, 3.2, 1.72), (3.0, 3.3, 1.75)]
+RIGHT = [(3.0, 3.3, 1.75), (3.45, 5.0, 1.5), (3.3, 7.0, 1.5), (2.2, 8.8, 2.0), (0.6, 9.9, 2.2), (-1.0, 10.6, 2.4)]
+OUT = [(3.4, 2.6, 1.3), (5.0, 1.9, 0.8), (6.8, 0.8, 0.6), (9.5, -0.8, 0.55), (12.5, -2.5, 0.5)]
+ARMS = [(NEAR, 0.13), (RIGHT, 0.34), (OUT, 0.15)]
+DEEP = 0.9
 
 
 def _chain(p, chain):
@@ -102,24 +95,34 @@ def pool_edge(angle):
     return 2.78 + 0.42 * np.clip(toward, 0, 1) ** 2
 
 
+def _points(x, y):
+    return np.stack([np.ravel(x), np.ravel(y)], 1).astype(float)
+
+
 def wet(x, y):
-    """How far inside the pool, and inside the shallows, each point is, in metres. Less than 0 is dry."""
-    p = np.stack([np.ravel(x), np.ravel(y)], 1).astype(float)
+    """How far inside the pool, and inside its arms, each point is, in metres. Less than 0 is dry."""
+    p = _points(x, y)
     off = p - POOL
     pool = pool_edge(np.arctan2(off[:, 1], off[:, 0])) - np.linalg.norm(off, axis=1)
-    shallows = np.maximum(_chain(p, CHANNEL), _chain(p, FORD))
-    return pool.reshape(np.shape(x)), shallows.reshape(np.shape(x))
+    arms = np.maximum.reduce([_chain(p, chain) for chain, _ in ARMS])
+    return pool.reshape(np.shape(x)), arms.reshape(np.shape(x))
 
 
 def ground(x, y):
-    """The height of the earth, and of the bed under the water. The bank has a lip, so the waterline is sharp."""
-    pool, shallows = wet(x, y)
-    inside = np.maximum(pool, shallows)
+    """The height of the earth, and of the bed under the water.
+
+    The place is a hollow: the path comes down a metre to the water over its last eight, and every bank rises as
+    it leaves the water. The bank has a lip, so the waterline is sharp.
+    """
+    p = _points(x, y)
+    pool, arms = (each.ravel() for each in wet(x, y))
     deep = (0.05 + (DEEP - 0.05) * smoothstep(0, 2.3, pool)) * (pool > 0)
-    shallow = (0.04 + (SHALLOW - 0.04) * smoothstep(0, 0.5, shallows)) * (shallows > 0)
-    dry = -inside
-    bank = 0.03 + 0.075 * smoothstep(0, 0.4, dry) + 0.10 * smoothstep(0.4, 3.0, dry) + 0.22 * smoothstep(3, 8, dry)
-    return np.where(inside > 0, WATER - np.maximum(deep, shallow), WATER + bank)
+    for chain, depth in ARMS:
+        inside = _chain(p, chain)
+        deep = np.maximum(deep, (0.04 + (depth - 0.04) * smoothstep(0, 0.5, inside)) * (inside > 0))
+    dry = -np.maximum(pool, arms)
+    bank = 0.03 + 0.08 * smoothstep(0, 0.5, dry) + 1.05 * smoothstep(0.8, 10.5, dry)
+    return np.where(dry < 0, WATER - deep, WATER + bank).reshape(np.shape(x))
 
 
 # --- The ground he can walk on ---------------------------------------------
@@ -130,23 +133,29 @@ PATH = [tuple(BEND + _back / np.linalg.norm(_back) * 9.0), tuple(BEND), (0.0, 1.
 # The edge of the open ground, clockwise from the left of the path's mouth. The thicket stands along it.
 GLADE = [
     (-1.35, -4.8),
-    (-2.5, -3.7),
-    (-4.2, -2.7),
-    (-6.4, -1.9),
-    (-9.5, -0.4),
-    (-12.3, 2.3),
-    (-13.0, 5.0),
-    (-12.0, 7.6),
-    (-9.6, 9.8),
-    (-8.2, 12.0),
-    (-6.6, 14.2),
-    (-3.6, 15.4),
-    (-0.6, 15.0),
-    (1.6, 13.4),
-    (3.4, 11.2),
-    (5.0, 8.6),
-    (5.6, 6.0),
-    (5.4, 3.4),
+    (-2.6, -3.6),
+    (-4.2, -2.2),
+    (-5.6, -0.6),
+    (-6.6, 0.8),
+    # A pocket behind the silk-cotton, where the goat grazes at `far_bank`.
+    (-8.2, 1.5),
+    (-10.2, 1.6),
+    (-12.0, 2.6),
+    (-12.8, 4.4),
+    (-12.3, 6.4),
+    (-10.6, 7.9),
+    (-8.6, 8.9),
+    (-7.6, 10.2),
+    (-7.0, 12.0),
+    (-5.6, 13.6),
+    (-3.4, 14.4),
+    (-0.8, 14.3),
+    (1.6, 13.5),
+    (3.6, 11.9),
+    (4.9, 9.7),
+    (5.6, 7.6),
+    (5.8, 5.5),
+    (5.6, 3.4),
     (4.9, 0.8),
     (3.9, -1.4),
     (2.6, -3.4),
@@ -197,21 +206,46 @@ def to_line(points, line, closed=False):
 
 # --- What stands on it -----------------------------------------------------
 
-# The buttressed silk-cotton, on the pool's bank with two roots in the water, as the drawing has it. It stands
-# 1.5 m or more clear of every straight line the goat walks between her spots.
-SILK_COTTON = (-5.9, 6.9)
+# The buttressed silk-cotton stands between the path and the tongue, a step from the path, with roots in the
+# near arm of the pool. The goat's line from the shy leaves to the far bank passes behind it.
+SILK_COTTON = (-3.6, 3.2)
 SILK_COTTON_RADIUS = 0.62
-# Its roots: (heading in degrees, clockwise from +Y, and how far out it runs). The long ones go to the water.
-ROOTS = [(15, 1.4), (60, 2.3), (108, 2.6), (160, 1.6), (212, 1.9), (268, 1.7), (328, 1.2)]
+# Its roots: (heading in degrees, clockwise from +Y, and how far out it runs). The long ones go to the water and
+# towards the path. The short ones leave the goat's line clear.
+ROOTS = [(10, 1.2), (62, 2.0), (105, 2.5), (150, 2.3), (200, 1.7), (255, 1.8), (310, 1.3)]
 # Oil palms: (x, y, height, the heading it leans to). The first is the drawing's, young, on the pool's far bank.
-PALMS = [(1.5, 13.0, 4.6, 205), (7.0, 5.2, 7.5, 265), (-11.2, 10.4, 8.5, 130)]
-# Old trunks in the thicket that the drawing shows: (x, y, radius, height).
+PALMS = [(1.2, 13.9, 4.6, 200), (7.6, 6.0, 7.5, 265), (-9.4, 10.6, 8.5, 130)]
+# Trunks in and just behind the edge, at different depths: (x, y, radius, height, whether lianas hang on it).
+# With the saplings they screen the pocket, so that the room is close: about twelve metres across.
 TRUNKS = [
-    (6.6, 9.4, 0.42, 24),
-    (-7.4, 15.4, 0.36, 22),
-    (-0.6, 17.0, 0.3, 20),
-    (-14.8, 3.6, 0.4, 23),
-    (3.6, -3.4, 0.3, 19),
+    (-6.3, 1.5, 0.22, 21, True),
+    (-7.0, 3.5, 0.16, 17, False),
+    (-6.4, 6.7, 0.26, 23, True),
+    (-7.7, 10.0, 0.20, 19, False),
+    (5.5, 6.6, 0.30, 24, True),
+    (5.2, 10.2, 0.20, 18, False),
+    (5.8, 4.2, 0.18, 16, False),
+    (-1.6, 14.3, 0.34, 25, True),
+    (3.5, 12.7, 0.22, 20, False),
+    (3.0, -2.3, 0.20, 19, False),
+    (-3.0, -2.7, 0.15, 15, False),
+    (-9.0, 8.6, 0.24, 22, False),
+]
+# Saplings between them: (x, y, height).
+SAPLINGS = [
+    (-5.6, 0.6, 3.4),
+    (-6.7, 2.5, 4.6),
+    (-7.4, 4.3, 3.0),
+    (-5.9, 7.7, 4.2),
+    (-7.2, 6.0, 5.0),
+    (-6.9, 11.6, 3.8),
+    (5.3, 8.3, 4.4),
+    (5.4, 2.6, 3.2),
+    (4.6, 11.0, 3.6),
+    (0.2, 14.2, 4.0),
+    (-4.2, 14.2, 3.4),
+    (2.3, -2.9, 3.0),
+    (-2.2, -3.3, 2.6),
 ]
 
 
@@ -231,10 +265,12 @@ def walks():
 # The quest's afternoon, at the season the Landing's sunset fixes: the sun stands 55 degrees up, in the
 # south-south-west. That is behind his right shoulder as he arrives.
 SUN_BEARING, SUN_HEIGHT = 216.0, 55.0
-# One gap in the crowns lets it down on the shy leaves and the bank behind them. `GAP` is half its size.
-SUNLIT = (-0.7, 6.6)
+# Where it reaches the ground, and half the size of each patch along the sun's way and across it. The big one
+# is on the shy leaves and the bank behind them. The small ones are on the far water and on the silk-cotton's
+# roots, so that the view has depth and the water glints.
+FLECKS = [((-0.7, 6.6), (2.3, 1.7)), ((0.9, 10.7), (0.9, 0.7)), ((-2.1, 2.5), (0.85, 0.6)), ((3.6, 6.2), (0.5, 0.4))]
+SUNLIT = FLECKS[0][0]
 CANOPY = 13.0
-GAP = (2.3, 1.7)
 
 
 def to_sun():
@@ -244,16 +280,18 @@ def to_sun():
     return np.array([east_north @ MAP.right, east_north @ MAP.forward, math.sin(h)])
 
 
-def gap():
-    """Where the sun comes through the crowns, to land on `SUNLIT`."""
+def gaps():
+    """Where the sun comes through the crowns, for each patch: the middle of the gap, and half its size."""
     sun = to_sun()
-    return np.array(SUNLIT) + sun[:2] / sun[2] * CANOPY
+    return [(np.array(at) + sun[:2] / sun[2] * CANOPY, half) for at, half in FLECKS]
 
 
 # --- Where to look from ----------------------------------------------------
 
 # The game's camera, from `crates/rpg_game/src/camera.rs`: at his ear, over his right shoulder.
 EAR, PITCH, BEHIND, ASIDE, LENS, DOWN = 1.15, -0.07, 2.7, 0.6, 0.366, -0.6
+# He has no kneeling clip yet. On his knees he is about 0.8 m high, and his ear this far from the ground.
+KNEELING, KNEELING_EAR = 0.8, 0.68
 GAME_FOV = math.degrees(2 * math.atan(LENS))
 # The drawing's lens is 28 mm on a frame 20.25 mm high.
 TARGET_FOV = math.degrees(2 * math.atan(10.125 / 28))
@@ -263,13 +301,13 @@ def height(at):
     return float(ground(*np.asarray(at, float)[:2]))
 
 
-def behind(at, toward, pitch=PITCH, floor=None):
+def behind(at, toward, pitch=PITCH, floor=None, ear=EAR):
     """The game's camera for a boy who stands at `at` and faces `toward`. `floor` is what he stands on, if not earth."""
     at, toward = np.asarray(at, float), np.asarray(toward, float)
     way = (toward - at) / np.linalg.norm(toward - at)
     right = np.array([way[1], -way[0]])
     floor = height(at) if floor is None else floor
-    pivot = np.array([*(at + right * ASIDE), floor + EAR + BEHIND * PITCH])
+    pivot = np.array([*(at + right * ASIDE), floor + ear + BEHIND * PITCH])
     look = np.array([*(way * math.cos(pitch)), math.sin(pitch)])
     return {"eye": pivot - look * BEHIND, "target": pivot + look, "fov_degrees": GAME_FOV}
 
@@ -302,7 +340,7 @@ def cameras(stones):
     views = {"target": {"eye": eye, "target": eye + look, "fov_degrees": TARGET_FOV}}
     places = stands(stones)
     views["arrive"] = behind(*places["arrive"])
-    views["kneel"] = behind(*places["kneel"], pitch=DOWN)
+    views["kneel"] = behind(*places["kneel"], pitch=DOWN, ear=KNEELING_EAR)
     views["stone"] = behind(*places["stone"], floor=stone(2, stones)[2])
     # He turns on the bank between the last stone and the leaves.
     centre = (MAP.spots["fern_bank"] + MAP.leaves[1]) / 2
