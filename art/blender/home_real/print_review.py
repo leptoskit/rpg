@@ -13,8 +13,8 @@ sys.path[:0] = [str(HERE), str(HERE.parent)]
 from place.sheets import magick
 
 STATES = ("wet", "pressed", "printed", "two_prints")
-EYE = (66.4, 118.1, 0.85)
-AT = (67, 118.1, 0.85)
+EYE = (66.4, 117.95, 0.85)
+AT = (67, 117.95, 0.85)
 FOV = 26
 WIDTH = 836
 
@@ -23,8 +23,11 @@ def bake(args):
     import build
     import imprint
     from release import pack_states
+    from survey import placement
 
     layout = json.loads((args.home / "placement.json").read_text())
+    layout["anchors"]["wall_beside_him"] = placement()["anchors"]["wall_beside_him"]
+    (args.patch / "placement.json").write_text(json.dumps(layout, indent=2) + "\n")
     for key in build.mural.MAPS:
         shutil.copyfile(args.home / f"dry_{key}.png", args.work / f"dry_{key}.png")
     imprint.bake(args.work, args.boy)
@@ -38,20 +41,22 @@ def seal(args):
 
     maps = json.loads((args.home / "placement.json").read_text())["wall_materials"]
     files = sorted(args.patch / uri for state in STATES for uri in maps[state].values())
-    if set(args.patch.iterdir()) != set(files) or len(files) != 12:
-        raise ValueError("Expected only the twelve replacement maps")
+    placement = args.patch / "placement.json"
+    if set(args.patch.iterdir()) != {*files, placement} or len(files) != 12:
+        raise ValueError("Expected placement and twelve replacement maps")
     for file in files:
         subprocess.run(["ktx", "validate", file], check=True, timeout=15)
     with tempfile.TemporaryDirectory(dir=args.work) as tmp:
         for name, level, limit in (("shared", 0, 95_000_000), ("web", 1, 35_000_000)):
             base, target = args.home / name, Path(tmp) / name
             target.mkdir()
-            for uri in ["placement.json", "sizes.json", *maps["dry"].values()]:
+            shutil.copyfile(placement, target / placement.name)
+            for uri in ["sizes.json", *maps["dry"].values()]:
                 shutil.copyfile(base / uri, target / uri)
             for file in files:
                 shutil.copyfile(file, target / file.name)
             report(target, level, limit)
-    sources.seal(args.patch, files, False, False)
+    sources.seal(args.patch, [placement, *files], False, False)
 
 
 def engine(args):
@@ -69,6 +74,7 @@ def engine(args):
         for src in base.iterdir():
             if src.is_file() and src.name != "look.json":
                 shutil.copyfile(src, scene / src.name)
+        shutil.copyfile(args.patch / "placement.json", scene / "placement.json")
         shutil.copyfile(out / "look.json", scene / "look.json")
         for state in args.states:
             for role, file in maps[state].items():

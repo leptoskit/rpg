@@ -10,7 +10,11 @@ from mathutils.bvhtree import BVHTree
 from surfaces import blur, chopped_straw, noise2
 
 BOY = "4c5c7171b30a9da86f449f05243d088f3dbb55947a14cfc345ecbaff4f086ac7"
-DENSITY = 1024
+# Keep the metre UV and the dry surround. Work at half a millimetre in
+# the middle half metre only. One dry texel fills one 4x4 BC5 block.
+DENSITY = 2048
+SIDE = DENSITY // 2
+AXIS = (np.arange(SIDE, dtype=np.float32) + 0.5) / DENSITY - 0.25
 
 
 def palm(path):
@@ -98,7 +102,7 @@ def press(fields, tree, centre, length, angle, mirror, held):
     """Displace clay in the contact area. Lift pulls a little slip up the wall."""
     height, colour, rough = fields
     # Work locally so the unaffected part of the first print stays byte-identical.
-    a = (np.arange(DENSITY) + 0.5) / DENSITY - 0.5
+    a = AXIS
 
     def span(offset):
         return slice(*np.searchsorted(a, [offset - length * 0.69, offset + length * 0.69]))
@@ -122,87 +126,128 @@ def press(fields, tree, centre, length, angle, mirror, held):
     load *= (1 - 0.87 * arch) * smoothstep(-70, -49, y + 0.15 * x)
     # Let the load fall between the pads, roughly every 20 mm.
     load *= 0.72 + 0.29 * heel + 0.18 * pad + 0.18 * reach * np.sin(0.32 * y + 0.17 * x)
-    load = blur(load, 1.07)
+    load = blur(load, 2.2)
     if not held:
-        load = 0.7 * load + 0.3 * np.roll(blur(load, 1.3), (3, -mirror), (0, 1))
+        load = 0.7 * load + 0.3 * np.roll(blur(load, 2.6), (6, -2 * mirror), (0, 1))
     # Squeeze slip into the gaps and break the lip where the skin pulls free.
-    pushed = np.maximum(0, blur(load, 3.1) - load)
+    pushed = np.maximum(0, blur(load, 6.2) - load)
     clump = noise2(u, v, 73, 88, 770)
     crumb = noise2(u, v, 395, 419, 546)
     bank = pushed * np.maximum(0, 0.95 + 1.42 * clump + 1.1 * grit + 1.26 * crumb)
     weight = 0.62 if held else 1
     # Flatten the existing sweep under the pads before pressing the dent.
     height[region] += (0.0023 - height[region]) * smoothstep(0.01, 0.39, load) * 0.79
-    height[region] += weight * (0.0059 * bank - 0.0039 * load + 0.00024 * crumb * load)
+    height[region] += weight * (0.005 * bank - 0.0039 * load + 0.00010 * crumb * load)
     colour[region] *= 1 - weight * load[..., None] * [0.52, 0.44, 0.39]
-    rough[region] -= weight * (0.027 * load + 0.05 * bank)
+    rough[region] -= weight * (0.014 * load + 0.024 * bank)
+    footprint = np.zeros((SIDE, SIDE), bool)
+    footprint[region] = load > 0.05
     print("Pressure", centre, "depth mm", round(3.9 * weight * load.max(), 2), "pixels", int((load > 0.3).sum()))
+    return footprint
 
 
-def slip():
+def slip(clay):
     """Four sweeps with ragged edges. All measurements are in metres."""
-    a = (np.arange(DENSITY, dtype=np.float32) + 0.5) / DENSITY - 0.5
-    x, y = np.meshgrid(a, a)
-    grain = noise2(x, y, 322, 309, 41)
-    grit = noise2(x, y, 114, 139, 42)
-    body = noise2(x, y, 17, 14, 43)
+    x, y = np.meshgrid(AXIS, AXIS)
+    grit = noise2(x, y, 178, 166, 402)
+    grain = noise2(x, y, 821, 786, 433)
+    body = noise2(x, y, 25, 32, 411)
     wet = np.zeros_like(x)
     ridge = np.zeros_like(x)
+    damp = np.zeros_like(x)
     chaff = np.zeros_like(x)
-    bend = y - 0.56 * x + 0.68 * x * x
+    bend = y - 0.31 * x + 0.53 * x * x
     for i, (drop, dx, width) in enumerate(
-        [(0.117, -0.059, 0.36), (0.027, -0.016, 0.405), (-0.06, 0.02, 0.409), (-0.155, 0.03, 0.36)]
+        [(0.092, 0.002, 0.173), (0.028, 0.010, 0.206), (-0.043, 0.023, 0.189), (-0.132, 0.066, 0.163)]
     ):
-        curve = bend - drop + (i - 1.5) * 0.024 * x + 0.003 * body
-        rake = noise2(x, curve, 34, 178, 24 + i)
-        t = np.hypot((x - dx) / width, curve / 0.071) + 0.075 * body + 0.046 * grit + 0.025 * grain
-        wipe = smoothstep(1.045, 0.91, t)
-        # A finger carries the soil left by the previous pass at its upper edge.
-        bank = np.exp(-(((t - 0.966) / 0.066) ** 2)) * (0.5 + 0.5 * smoothstep(-0.026, 0.035, curve))
-        ridge = ridge * (1 - wipe) + bank * (1 + 0.74 * grit + 0.62 * grain) + 0.046 * rake * wipe
+        curve = bend - drop + (i - 1.5) * 0.047 * x + 0.005 * body
+        q = (x - dx) / width
+        d = np.hypot(q, curve / (0.068 if i == 3 else 0.058))
+        # Water spreads into the dry plaster beyond the lip of each stroke.
+        soak = smoothstep(0.031, -0.003, (d - 1) * 0.062 + 0.004 * body + 0.003 * grit)
+        damp = np.maximum(damp, soak)
+        t = d + 0.056 * body + 0.042 * grit + 0.018 * grain
+        wipe = smoothstep(1.06, 0.90, t)
+        bank = np.exp(-(((t - 0.95) / 0.075) ** 2))
+        drag = noise2(x, bend, 45, 695, 915 + i)
+        ridge = ridge * (1 - wipe) + bank * np.maximum(0, 0.78 + grit + 0.7 * grain) + 0.095 * drag * wipe
         wet = np.maximum(wet, wipe)
-        chaff = np.maximum(chaff, smoothstep(0.67, 0.92, abs((x - dx) / width)) * wipe)
-    wet *= smoothstep(0.487, 0.445, np.maximum(abs(x), abs(y)))
-    lumps = smoothstep(0.66, 0.95, grit + 0.37 * grain)
-    height = wet * (0.0023 + 0.00032 * body + 0.000105 * grain + 0.000069 * grit + 0.00036 * lumps)
-    straw = chopped_straw(wet.shape, DENSITY, 188, 410) * wet * np.clip(chaff + 0.28 * ridge + 0.14, 0, 1)
-    height += 0.00138 * ridge * wet + 0.0011 * straw
-    slip_colour = 1 + 0.19 * body + 0.36 * grain + 0.24 * grit + 0.09 * ridge
-    colour = slip_colour[..., None] * np.array([0.033, 0.008, 0.004])
-    colour += straw[..., None] * [0.21, 0.12, 0.064]
-    beads = smoothstep(0.71, 0.9, grit + 0.38 * grain + 0.23 * body)
-    rough = 0.531 + 0.019 * body + 0.016 * grain - 0.27 * beads
-    weight = wet * (1 - 0.57 * chaff)
-    return (height, colour, rough), weight
+        chaff = np.maximum(chaff, smoothstep(0.66, 1, abs(q)) * wipe)
+    edge = smoothstep(0.244, 0.219, np.maximum(abs(x), abs(y)))
+    damp *= edge
+    wet *= edge
+    lumps = smoothstep(0.57, 0.92, grit + 0.27 * grain)
+    straw = chopped_straw(wet.shape, DENSITY, 188, 310) * wet * np.clip(chaff + 0.23 * ridge + 0.08, 0, 1)
+    height = wet * (0.0019 + 0.00025 * body + 0.00010 * grain + 0.00013 * grit + 0.00041 * lumps)
+    height += 0.00086 * ridge * wet + 0.00045 * straw
+    tone = 1 + 0.18 * body + 0.48 * grain + 0.27 * grit + 0.18 * ridge
+    colour = tone[..., None] * clay + straw[..., None] * [0.21, 0.12, 0.064]
+    # Broad matte reflection with sparse, round wet pockets.
+    beads = smoothstep(0.84, 1.0, noise2(x, y, 98, 113, 748) + 0.12 * body)
+    rough = 0.54 + 0.019 * body + 0.022 * grain - 0.24 * beads
+    return (height, colour, rough), wet * (1 - 0.36 * chaff), damp
 
 
 def bake(out, boy):
     from place.earth import png
+    from survey import VILLAGE
     from texture_mips import average, from_srgb, pixels, to_srgb
 
     tree = palm(boy)
-    fields, mix = slip()
     dry = {role: pixels(out / f"dry_{role}.png")[::-1, :, :3] for role in ("normal", "color", "orm")}
-    base = from_srgb(dry["color"])
+
+    def expand(a, n):
+        return a.repeat(n, 0).repeat(n, 1)
+
+    def centre(a):
+        k = len(a) // 4
+        return a[k:-k, k:-k]
+
+    # Wet the same earth as the plaster. Use the median to leave out straw.
+    clay = np.median(from_srgb(centre(dry["color"])), axis=(0, 1))
+    fields, mix, damp = slip(0.65 * clay)
+    print("Dry and wet linear RGB", clay, 0.65 * clay, flush=True)
+
+    # Quantise the dry surround to keep the extra detail local to wet clay.
+    dry["normal"] = np.round(dry["normal"] * 12) / 12
 
     def write(name, fields):
         height, colour, rough = fields
         dy, dx = np.gradient(height * DENSITY)
-        n = dry["normal"].repeat(2, axis=0).repeat(2, axis=1) * 2 - 1
+        normals = expand(dry["normal"], 4)
+        n = centre(normals) * 2 - 1
         n *= 1 - mix[..., None]
         n += np.stack([-dx, -dy, mix], axis=-1)
-        n /= np.linalg.norm(n, axis=-1, keepdims=True)
-        paint = base * (1 - average(mix[..., None])) + average(colour * mix[..., None])
+        centre(normals)[:] = 0.5 + 0.5 * n / np.linalg.norm(n, axis=-1, keepdims=True)
+        paint = dry["color"].copy()
+        base = from_srgb(centre(paint)) * (1 - 0.37 * average(average(damp))[..., None])
+        centre(paint)[:] = to_srgb(
+            base * (1 - average(average(mix))[..., None]) + average(average(colour * mix[..., None]))
+        )
         orm = dry["orm"].copy()
-        orm[..., 1] = orm[..., 1] * (1 - average(mix)) + average(rough * mix)
-        for key, values in (("color", to_srgb(paint)), ("normal", 0.5 + 0.5 * n), ("orm", orm)):
+        r = centre(orm)[..., 1]
+        r += (0.63 - r) * average(average(damp))
+        r += average(average(rough * mix)) - r * average(average(mix))
+        for key, values in (("color", paint), ("normal", normals), ("orm", orm)):
             png(out / f"{name}_{key}.png", values[::-1])
 
+    wall = next(t for t in VILLAGE["thing"] if t["id"] == "wall_clay")
+    first, second = (m["mark"] for m in wall["shows"]["two_prints"])
+    _, north, up = second["from"]
     write("wet", fields)
     held = tuple(v.copy() for v in fields)
-    press(held, tree, (0, 0), 0.14, 0.09, 1, True)
+    press(held, tree, (0, 0), first["size"], 0.09, 1, True)
     write("pressed", held)
-    press(fields, tree, (0, 0), 0.14, 0.09, 1, False)
+    palm_mask = press(fields, tree, (0, 0), first["size"], 0.09, 1, False)
     write("printed", fields)
-    press(fields, tree, (-0.20, -0.10), 0.09, -0.18, -1, False)
+    small = press(fields, tree, (-north, up), second["size"], -0.18, -1, False)
+    if not small.any() or (small & palm_mask).any() or mix[small | palm_mask].min() < 0.6:
+        raise ValueError("Hand contact overlaps or leaves the slip")
+    # A separating line along the diagonal gives a lower bound on the gap,
+    # including the thumb and the tips, without looking at the camera.
+    diagonal = (AXIS[None, :] - AXIS[:, None]) / math.sqrt(2)
+    gap = diagonal[small].min() - diagonal[palm_mask].max()
+    print(f"Projected hand gap at least {1000 * gap:.1f} mm", flush=True)
+    if gap < 0.005:
+        raise ValueError("Too little room for the clay between the two hands")
     write("two_prints", fields)
