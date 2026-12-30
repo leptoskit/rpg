@@ -433,6 +433,34 @@ def orchard(grove, profiles, level, leafy, land, preview, ferns):
             [0.78, 0.92, 0.53],
             eye=(-5, 18, 1.4),
         )
+    # The edge turns towards the water behind the last land tree. From the
+    # log the rising bank beyond it is visible between the trunks.
+    for i in range(142):
+        x = margin.uniform(-15.7, -6.4)
+        y = margin.uniform(33.2, 41.6)
+        size = margin.uniform(0.69, 1.32)
+        cards.plant(
+            screen,
+            SAPLING if i % 4 == 0 else BUSH,
+            foot(x, y) - UP * 0.29,
+            margin.uniform(-0.54, 0.57),
+            i,
+            size,
+            [0.71, 0.83, 0.49],
+            eye=(-5, 18, 1.4),
+        )
+    for i in range(83):
+        x, y = margin.normal([(-9.1, 28.9), (-8.7, 25.4), (-8.1, 32.8)][i % 3], (0.61, 0.93))
+        cards.plant(
+            screen,
+            BUSH,
+            foot(x, y) - UP * 0.19,
+            margin.uniform(-0.73, 0.84),
+            i,
+            margin.uniform(0.36, 0.87),
+            [0.82, 0.91, 0.64],
+            eye=(-5, 18, 1.4),
+        )
     # From the water side the work shelter frames a gap west of the path.
     # Follow the rise behind the mangroves, including the view between their knees.
     for i in range(49):
@@ -609,6 +637,8 @@ def mango(grove, level, green):
 
 
 def grass(grove, land, green, level, leafy, slope_height, preview, fern_banks):
+    # Keep the span below 15 cm, including the curl on a full 17.9 cm blade.
+    litter_scale = 0.79
     # Leave a break for the shortcut and work around the rack's feet.
     rng = np.random.default_rng(179)
     for side in (-1, 1):
@@ -644,10 +674,10 @@ def grass(grove, land, green, level, leafy, slope_height, preview, fern_banks):
         for i in range([144, 88, 59, 34][level]):
             y = rng.uniform(-4.59, 1.95)
             x = trail(y) + side * rng.normal(1.43, 0.39)
-            litter.blade(fallen, rng, level, (x, y), land, close=True, scale=1.39)
+            litter.blade(fallen, rng, level, (x, y), land, close=True, scale=litter_scale)
         for i in range([66, 36, 22, 11][level]):
             x, y = rng.normal(-5.88 if side < 0 else 3.51, 0.86), rng.normal(1.27 if side < 0 else -0.6, 0.56)
-            litter.blade(fallen, rng, level, (x, y), land, close=True, scale=1.24)
+            litter.blade(fallen, rng, level, (x, y), land, close=True, scale=litter_scale)
         # Small groups leave bare patches on the bends. Keep these in the
         # same material batches as the lower bank.
         for i in range([295, 170, 102, 60][level]):
@@ -676,7 +706,7 @@ def grass(grove, land, green, level, leafy, slope_height, preview, fern_banks):
                 deposit = fallen if east < track.CUT + 0.45 else blades
                 for _ in range(2):
                     xy = trail(y) + side * seed.uniform(0.74, 1.61), y + seed.normal(0, 0.23)
-                    litter.blade(deposit, seed, max(1, level), xy, slope_height, close=True, scale=1.65)
+                    litter.blade(deposit, seed, max(1, level), xy, slope_height, close=True, scale=litter_scale)
         grass.make("tussocks", green)
         if ferns.v:
             ferns.make("path ferns", grove.green)

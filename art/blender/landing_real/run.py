@@ -209,6 +209,10 @@ def main():
             "woodland_arm.ktx2": 256,
             "woodland_normal.ktx2": 256,
             "adze_arm.ktx2": 512,
+            "rough_wood_arm_2k.ktx2": 512,
+            "dry_clay_surface.ktx2": 512,
+            "damp_clay_surface.ktx2": 512,
+            "wet_silt_surface.ktx2": 512,
             "tree_bark_03_arm_2k.ktx2": 512,
         }
         delivery.build(out, "landing", 104, widths=widths)
