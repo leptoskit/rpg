@@ -63,6 +63,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("out", type=Path)
     p.add_argument("action", choices=["grey", "bake", "render", "export", "pack", "approach", "stick", "ridge"])
+    p.add_argument("--boy", type=Path, help="Shipping boy_L0.glb used for the handprints")
     p.add_argument("--landing", type=Path, required=True)
     p.add_argument("--views", nargs="+", choices=list(CAMERAS), default=list(CAMERAS))
     p.add_argument("--level", type=int, choices=range(4), default=0)
@@ -83,11 +84,14 @@ def main():
     if args.action == "approach":
         return sunset.approach(args.landing, out)
     if args.action == "bake":
+        import imprint
         import rim
 
         rim.sample(args.landing, out)
         sunset.prepare(args.landing, out)
+
         mural.bake(out)
+        imprint.bake(out, args.boy or args.landing.resolve().parents[1] / "boy-real/cotton01/shipping/boy/boy_L0.glb")
         yard.bake(out)
         return
     if args.action == "pack":
