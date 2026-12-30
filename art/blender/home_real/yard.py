@@ -14,22 +14,89 @@ from survey import join
 
 GROUND = {"mask": "home_mask.ktx2", "origin_xz": [-13, 13], "size_m": 28, "layers": LAYERS, **GROUND_RESPONSE}
 SHAPE = (4, 6)
-STEPS = [(63.6 + i * 0.32, 112.9 + i * 0.21 + 0.07 * (-1) ** i, 0.6, (-1) ** i, 0.8, 0.52) for i in range(7)]
+STEPS = [(63.33 + i * 0.354, 112.91 - 0.056 * i + 0.087 * (-1) ** i, -0.14, (-1) ** i, 0.76, 0.51) for i in range(7)]
+# Start of the stroke, compass angle in the yard, length and turn.
+STROKES = [
+    (64.48, 111.70, 0.96, 0.83, -0.79),
+    (64.80, 111.86, 0.62, 0.68, -0.39),
+    (64.64, 112.71, -0.16, 0.80, 0.56),
+    (64.85, 113.13, -0.32, 0.70, 0.42),
+    (65.32, 114.46, -2.75, 0.98, -0.93),
+    (64.70, 115.61, 0.69, 0.74, -0.52),
+    (65.33, 116.60, -2.92, 0.88, 0.64),
+    (64.61, 117.51, -0.68, 0.80, 0.45),
+    (64.82, 117.20, -0.17, 0.51, 0.24),
+    (65.42, 118.82, -2.21, 0.76, -0.75),
+]
 
 
 def tile(i, j):
     return f"home_ground_{i}_{j}"
 
 
+def sweep_frame(angle):
+    a = np.array([np.cos(angle), np.sin(angle)])
+    return a, np.array([-a[1], a[0]])
+
+
 def swept(x, y):
-    d = press(x, y, np.zeros_like(x), STEPS)
-    for k in range(15):
-        u = x - 64.98 - 0.21 * np.sin(k * 2)
-        v = y - 110.86 - k * 0.52
-        r = np.hypot(u, v) + 0.012 * np.sin(u * 8 + k)
-        mask = smoothstep(0.48, 0.18, abs(r - 0.76)) * smoothstep(0, 0.56, u)
-        d += mask * 0.0012 * (np.sin(r * 275) + 0.52 * np.sin(r * 370))
-    return d
+    """A rib splays away from its neighbours and skips as the broom lifts."""
+    depth = np.zeros_like(x)
+    for i, (px, py, angle, length, bend) in enumerate(STROKES):
+        a, b = sweep_frame(angle)
+        dx, dy = x - px, y - py
+        t = (dx * a[0] + dy * a[1]) / length
+        across = dx * b[0] + dy * b[1] - bend * length * t * t / 2
+        band = (t > -0.08) & (t < 1.1) & (abs(across) < 0.29)
+        if not np.any(band):
+            continue
+        rng = np.random.default_rng(205 + i)
+        t, v = t[band], across[band]
+        size = 0.076 + 0.114 * t
+        q = v / size.clip(0.04)
+        stop = 1 - 0.16 * q * q + 0.043 * np.sin(6 * q + i)
+        # Later strokes wipe through earlier ones. Dust hangs at the stop.
+        d = depth[band]
+        d *= 1 - 0.78 * smoothstep(0, 0.09, t) * smoothstep(stop, stop - 0.1, t) * smoothstep(1.1, 0.7, abs(q))
+        d -= 0.0024 * np.exp(-(((t - stop) / 0.028) ** 2)) * smoothstep(1, 0.62, abs(q))
+        for offset in np.sort(rng.uniform(-1, 1, rng.integers(11, 23))):
+            width = rng.uniform(0.004, 0.009)
+            centre = offset * size + 0.005 * np.sin(t * rng.uniform(6, 14) + offset * 7)
+            force = rng.uniform(0.00044, 0.00154)
+            start = rng.uniform(-0.04, 0.24)
+            end = stop - rng.uniform(0, 0.29)
+            skip = smoothstep(-1.0, -0.06, np.cos(15 * t + rng.random() * 6))
+            d += (
+                force
+                * np.exp(-(((v - centre) / width) ** 2))
+                * smoothstep(start, start + 0.1, t)
+                * smoothstep(end, end - 0.12, t)
+                * skip
+            )
+        depth[band] = d
+    prints = press(x, y, np.zeros_like(x), STEPS)
+    return depth * smoothstep(0.003, 0, abs(prints)) + prints
+
+
+def sweep_litter(batch, level):
+    """Bent leaf ends caught at the outer lip. Share the verge material."""
+    rng = np.random.default_rng(762)
+    for px, py, angle, length, bend in STROKES:
+        a, b = sweep_frame(angle)
+        for _ in range((5, 3, 1, 0)[level]):
+            t = rng.uniform(0.94, 1.02)
+            xy = [px, py] + a * length * t + b * (bend * length * t * t / 2 + rng.uniform(-0.12, 0.12))
+            tip, right = sweep_frame(angle + rng.uniform(-2, 2))
+            size = rng.uniform(0.021, 0.067)
+            points = xy + size * (
+                tip * np.array([-0.5, 0.03, 0.5])[:, None, None]
+                + right * np.array([[-0.03, 0.05], [-0.19, 0.16], [-0.03, 0.01]])[:, :, None]
+            )
+            _, patch, speckle = response(*points.reshape(-1, 2).T)
+            z = (0.011 * patch + 0.004 * speckle).reshape(3, 2) + np.array(
+                [[0.003, 0.005], [0.009, 0.004], [0.005, 0.002]]
+            )
+            batch.grid(np.dstack((points, z)), np.array([0.61, 0.38, 0.135]) * rng.uniform(0.35, 1.5), points * 0.5)
 
 
 def response(x, y):
@@ -116,6 +183,10 @@ def build(out, level, mat, review):
     north = np.broadcast_to(grid[-1], (5, w, 3)).copy()
     north[:, :, 1] = seam[-5:, 1, None]
     north[:, 0, :] = seam[-5:]
+    # The Landing has a single straight edge across each end of the cut.
+    # Rise to its north edge over the last two metres beyond the house.
+    north_rim = np.interp(north[-1, :, 0], [62, 84], [seam[-1, 2], rim["east"][1]])
+    north[:, 1:, 2] += np.linspace(0, 1, 5)[:, None] * (north_rim[1:] - north[0, 1:, 2])
     b.grid(north, [0.79, 0.62, 0.46], north[:, :, :2] / 2)
     east = np.vstack((grid[:, -1], north[1:, -1]))
     # The bank outside x=84 rises high behind the cooking house. Join
@@ -125,6 +196,18 @@ def build(out, level, mat, review):
     far[:, 2] = np.interp(east[:, 1], [104, 130], rim["east"])
     rows = np.stack([east, far], axis=1)
     b.grid(rows, [0.79, 0.62, 0.46], rows[:, :, :2] / 2)
+    # At the south edge the cook house reaches the cut. Keep the floor
+    # level and expose the clay bank behind it, up to the existing lip.
+    toe = np.vstack([grid[0], far[0]])[::-1]
+    lip = toe.copy()
+    lip[:, 2] = np.interp(toe[:, 0], [62, 84], [seam[0, 2], rim["east"][0]])
+    bank = np.stack([toe, lip])
+    start = len(b.f)
+    b.grid(bank, [0.74, 0.55, 0.39], bank[:, :, (0, 2)] / 2)
+    # The two rows coincide at the corners. Keep one triangle at each.
+    del b.f[start + 1]
+    del b.f[-2]
+    sweep_litter(b, level)
     obj = b.make("verge", mat)
     normals = [ns[round((v.co.y - 104) * 2)] if v.co.x == 62 else v.normal[:] for v in obj.data.vertices]
     obj.data.normals_split_custom_set_from_vertices(normals)

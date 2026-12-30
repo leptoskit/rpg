@@ -100,8 +100,14 @@ impl Things {
             });
         }
 
-        world.insert_component(scenery, Parts3d::default());
-        Ok(Self { loose, scenery: Some(scenery), parts: BTreeMap::new() })
+        let mut parts = Parts3d::default();
+        if let Some(mesh) = world.get_component::<Mesh3d>(scenery) {
+            for name in mesh.asset.node_names().filter(|name| crate::home::PREVIEW.contains(name)) {
+                *parts.part(name) = Part3d::HIDDEN;
+            }
+        }
+        world.insert_component(scenery, parts.clone());
+        Ok(Self { loose, scenery: Some(scenery), parts: parts.0 })
     }
 
     /// Where a thing with a model lies, or was before he took it.

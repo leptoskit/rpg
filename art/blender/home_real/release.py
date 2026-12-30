@@ -8,7 +8,8 @@ from pathlib import Path
 import gpu_textures
 from place import surface
 
-LIMITS = (1200000, 450000, 280000, 155000)
+# Home 01 used 580,898 triangles. Allow the close roof ten per cent more.
+LIMITS = (638_987, 450000, 280000, 155000)
 
 
 # Use the same dielectric response on both sides of the wall UV seam.
@@ -70,7 +71,7 @@ def inspect(path):
                     raise ValueError("Missing terrain mask or UV")
             draws += 1
             triangles += doc["accessors"][primitive["indices"]]["count"] // 3
-    if tiles != 24 or draws > 60 or triangles > LIMITS[level] or path.stat().st_size >= 128_000_000:
+    if tiles != 24 or draws > 58 or triangles > LIMITS[level] or path.stat().st_size >= 128_000_000:
         raise ValueError(f"{tiles} tiles, {draws} draws, {triangles} triangles, {path.stat().st_size} bytes")
     print(f"{path.parent.name} L{level}: {draws} draws, {triangles} triangles, {path.stat().st_size} bytes", flush=True)
     return {name: nodes[name]["translation"] for name in layout["movable_nodes"]}

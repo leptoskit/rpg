@@ -5,6 +5,7 @@ import numpy as np
 from belongings import stool
 from hall import dais
 from kit import noise
+from place import blades
 from place.geometry import Batch
 from place.palm import pole
 from survey import AT, WEST
@@ -90,9 +91,28 @@ def shell(wall, floor, frame, straw, level, main):
         dais(floor, level, [78, 121], [4.14, 2.21], 0.19, 0.14)
         run((x0, 111.98), (x0, y0 + r))
         run((x0, 113), (x0, 111.98), 2.21)
-        for y in [111.98, 113]:
+        # The jamb turns into the doorway. Its foot, face and return share
+        # the same flare, including where the plaster meets the step.
+        for y, sign in [(111.98, 1), (113, -1)]:
+            z = np.linspace(0.12, 2.22, 22 - level * 4)
+            q = np.linspace(0, 1, 9 - level)
+            turn = np.minimum(q * 2, 1) * np.pi / 2
+            profile = np.column_stack(
+                (0.07 * (1 - np.cos(turn)) + np.maximum(0, q - 0.5) * 0.68, sign * (0.065 * np.sin(turn) - 0.037))
+            )
+            xy = np.array([x0, y]) + profile
+            p = np.empty((len(z), len(q), 3))
+            p[:, :, :2] = xy
+            p[:, :, 2] = z[:, None]
+            foot = 0.11 * np.exp(-(((z - 0.15) / 0.21) ** 2))
+            p[:, :, 0] -= foot[:, None] * (1 - q) + 0.017
+            p[:, :, 1] += sign * foot[:, None] * 0.13
+            p[:, :, 0] += 0.008 * noise(p.reshape(-1, 3), 4, 302).reshape(p.shape[:2])
+            uv = np.stack(np.meshgrid(0.985 - q * 0.112, (z - 0.12) * 0.218 + 0.01), axis=-1)
+            if sign > 0:
+                p, uv = p[:, ::-1], uv[:, ::-1]
+            wall.grid(p, [0.80, 0.77, 0.72], uv)
             post([x0 - 0.032, y, 0.132], [x0 - 0.032, y, 2.24], 0.052)
-            run((x0, y), (x0 + 0.41, y))
         post([x0 - 0.032, 111.88, 2.22], [x0 - 0.032, 113.10, 2.22], 0.055)
         for y in [111.35, 122.61]:
             post([65.96, y, 0.142], [66.01, y + rng.uniform(-0.06, 0.06), 2.71], rng.uniform(0.062, 0.071))
@@ -124,7 +144,7 @@ def build(level, clay, timber, straw, paint, state):
     patch.make("wall_clay", state, AT["wall_clay"])
     frame.c = np.asarray(frame.c) * [0.43, 0.325, 0.24]
     frame.make("posts", timber)
-    roof.make("home_roof", straw)
+    blades.weathered(roof).make("home_roof", straw)
     stool(timber, "stool", (66.54, 118.52, 0.15), 0.38, level, 17)
     import bpy
 

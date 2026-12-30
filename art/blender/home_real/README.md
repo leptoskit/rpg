@@ -109,6 +109,8 @@ track and start dry. Use `shared` on desktop and `web` in the browser.
 and the other twelve wall maps. Both count independent zstd streams.
 The desktop check uses L0 and the web check uses L1. The seam check
 reads the float positions and normals in each uncompressed export.
+It checks all 53 points on the path side and the height along the
+north and south banks. Look for light under the bank in views 06 and 17.
 
 ## Fit the prints to the boy
 
@@ -152,3 +154,33 @@ timeout 60 python3 "$R/print_review.py" seal "$F" "$D" "$N" "$W"
 Read `engine_prints.png` across each row from target to Cycles to
 engine. Both cameras face east from 60 cm away. The smaller hand is
 on the sunny side. People can still shade it as they move. The relief is in the normals. It casts no silhouette.
+
+## Walk round Home
+
+Use `home-02` on its own. It includes the four touched states from
+`home-01b` at full resolution in both sets. The upper roof uses the same
+palm fibres as the eaves. Six rows overlap on each long slope. Narrow
+poles and ties cover the sides of the ridge. Fit feet to the bearing
+poles with the new strip. The leaves below them changed.
+
+The broom fans out at the end of each stroke. Dust and scraps of leaf
+catch there. The prints cross the strokes on the way to the door.
+Check them in `game/engine_sweep.png` at 1920 by 1080.
+
+Put the hen target in a fresh work folder. Use Python with NumPy for
+the following commands. The track comes from the review folder. Only
+the two goat cameras include the goat. They keep the original exposure.
+
+```sh
+F=$H/home-02
+G=$A/goat-real/shipping-2
+W=$H/round
+for view in goat game walk sheet; do
+  timeout 900 python3 "$R/yard_review.py" "$view" "$F" "$D" "$G" "$W" "$E"
+done
+```
+
+The first six rows of `engine_around.png` turn from east by 60 degrees
+at a time. The last row looks up from the yard three times, then along
+the ridge. Read the notes against the frame numbers. Compare
+`engine_roof_comparison.png` with the bottom half of the hen target.
