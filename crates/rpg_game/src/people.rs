@@ -3,13 +3,14 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::carving;
 use leptoskit_game::glam::{Quat, Vec3};
 use leptoskit_game::leptoskit_3d::Asset;
 use leptoskit_game::{
     Body, Character, Component, Cue, Entity, GameApp, Gaze, Mesh3d, Motion, Motions, Transform3d, World,
 };
 use rpg_core::HERO;
-use rpg_look::{Place, read_model};
+use rpg_look::Place;
 
 use crate::boy::{self, Boy};
 use crate::camera::{turn_between, yaw_of};
@@ -52,15 +53,15 @@ impl Move {
 
 /// The boy's movements: clips without a model, for all his levels of detail. `docs/motion.md` says how they join. `set_off`
 /// and `stop` are left out: the rules set off and stop in one tick, and a body that takes a second over it would slide.
-const CHILD: &str = "boy-real/fitted01/boy_clips.glb";
+const CHILD: &str = "boy-real/cotton01/shipping/boy/boy_clips.glb";
 
 /// The same for Dad. His cloth catches in the clips that are not in it.
-const ADULT: &str = "dad-ready/dad_clips.glb";
+const ADULT: &str = "dad-carve/shipping/dad/dad_clips.glb";
 
 pub(crate) const WALKERS: [Walks; 2] = [
     Walks {
         who: HERO,
-        file: "../game/boy-fitted01/boy_L0.glb",
+        file: "boy-real/cotton01/shipping/boy/boy_L0.glb",
         clips: CHILD,
         moves: &[
             Move::loops("walk"),
@@ -83,24 +84,24 @@ pub(crate) const WALKERS: [Walks; 2] = [
     },
     Walks {
         who: DAD,
-        file: "../game/dad-ready/dad_L0.glb",
+        file: "dad-carve/shipping/dad/dad_L0.glb",
         clips: ADULT,
         moves: &[
             Move { clip: "walk_wrapped", ..Move::loops("walk") },
             Move::loops("idle"),
+            Move::once("sit_down"),
+            Move::once("carve"),
+            Move::once("get_up"),
             Move::once(TAKE),
             Move::loops(CARRY),
         ],
     },
 ];
 
-/// Dad, carving, and the hand that has the knife.
-const SITTER: &str = "../game/dad-fit/dad_seated_L0.glb";
 const KNIFE_HAND: &str = "hand_r";
 
 /// The spot where Dad sits, the node his seated model hangs from, and how close to the spot he is when he is on it.
 const SEAT: &str = "dad_seat";
-const SEAT_NODE: &str = "seat_dad";
 const ON_SEAT: f64 = 0.3;
 
 /// How high Dad's hair is, on his feet and on his seat, in metres.
@@ -130,9 +131,7 @@ struct Walker {
 pub(crate) struct People {
     pub(crate) boy: Option<Boy>,
     walkers: Vec<Walker>,
-    /// Dad, carving.
-    seated: Option<Entity>,
-    /// Whether he is.
+    seat: Transform3d,
     pub(crate) is_seated: bool,
 }
 
@@ -140,7 +139,7 @@ impl People {
     /// Nobody to draw.
     #[cfg(test)]
     pub(crate) fn none() -> Self {
-        Self { boy: None, walkers: Vec::new(), seated: None, is_seated: false }
+        Self { boy: None, walkers: Vec::new(), seat: Transform3d::IDENTITY, is_seated: false }
     }
 
     /// Reads the models from the art folder, and stands everyone where they are.
@@ -157,6 +156,9 @@ impl People {
         let log = place.node(LOG_NODE)?.transform_vector3(Vec3::Z);
 
         for walks in &WALKERS {
+            if !rules.scenario.state.cast.contains_key(walks.who) {
+                continue;
+            }
             let (model, body, motions) = walks.read(art)?;
             let mut character = Character::new(&body, &motions).playing("idle").stand_on(FEET);
             // The clips breathe and shift by themselves.
@@ -164,6 +166,10 @@ impl People {
 
             let entity = app.world_mut().spawn((Transform3d::IDENTITY, Mesh3d::new(model), character));
 
+            if walks.who == DAD {
+                let folder = art.join(ADULT);
+                carving::tools(app, folder.parent().ok_or("missing Dad's folder")?, entity)?;
+            }
             if walks.who == HERO {
                 boy = Some(Boy::new(entity, yaw_of(log)));
             } else {
@@ -172,18 +178,7 @@ impl People {
         }
 
         let world = app.world_mut();
-        let seated = read_model(&art.join(SITTER))?;
-        let failed = |error: &dyn std::fmt::Display| format!("{SITTER}: {error}");
-        let body = Arc::new(Body::new(&seated).map_err(|error| failed(&error))?);
-        let carve = Motion::new("carve").clip("Carve");
-        let motions = Arc::new(Motions::new().with(&body, &carve).map_err(|error| failed(&error))?);
-        let carver = Character::new(&body, &motions).playing("carve");
-        let (_, turn, at) = place.node(SEAT_NODE)?.to_scale_rotation_translation();
-        let mut seat = Transform3d::from_translation(at);
-        seat.rotation = turn;
-        let seated = world.spawn((seat, Mesh3d::new(seated), carver));
-
-        let mut people = Self { boy, walkers, seated: Some(seated), is_seated: false };
+        let mut people = Self { boy, walkers, seat: carving::seat(place)?, is_seated: false };
         people.follow(world, (rules, things), map, ground, 1.0);
         Ok(people)
     }
@@ -197,7 +192,7 @@ impl People {
         ground: &Ground,
         seconds: f32,
     ) {
-        self.is_seated = self.seated.is_some() && sits(rules);
+        let wants_seat = sits(rules);
 
         if let Some(boy) = &mut self.boy {
             boy.follow(world, (rules, things), (map, ground), seconds);
@@ -206,11 +201,37 @@ impl People {
         for walker in &mut self.walkers {
             let Some(person) = rules.scenario.state.cast.get(walker.who) else { continue };
             let before = walker.at;
-            walker.at = stand(map, ground, person.at, before.y, seconds);
+            let Some(character) = world.get_component_mut::<Character>(walker.entity) else { continue };
+            let ruled = stand(map, ground, person.at, before.y, seconds);
+            let aim = if walker.who == DAD && wants_seat { self.seat.translation } else { ruled };
+            // If he had to put his work down first, catch up at a walk.
+            walker.at = if before.is_finite() { before.move_towards(aim, 2.0 * seconds) } else { aim };
+            if walker.who == DAD {
+                let yaw = yaw_of(self.seat.rotation * Vec3::Z);
+                let aligned = !walker.yaw.is_finite() || turn_between(walker.yaw, yaw).abs() < 0.01;
+                let ready = wants_seat && walker.at.distance(aim) < 0.001 && aligned;
+                self.is_seated = carving::sit(character, ready);
+                if self.is_seated {
+                    walker.is_taking = false;
+                    walker.at = self.seat.translation;
+                    walker.yaw = yaw;
+                    handover::take(character, things, None, None);
+                    put(world, walker.entity, self.seat);
+                    continue;
+                }
+            }
             let gift = self.boy.as_ref().and_then(|boy| Some((boy.at, boy.gives()?)));
             let gift = gift.filter(|(_, (gift, _))| gift.to == walker.who && person.going.is_none());
-            let yaw = gift
-                .map_or_else(|| yaw_of(map.direction(person.facing)), |(giver, _)| handover::facing(walker.at, giver));
+            let yaw = if walker.who == DAD && wants_seat {
+                yaw_of(self.seat.rotation * Vec3::Z)
+            } else if walker.at.distance(ruled) > 0.1 {
+                yaw_of(ruled - walker.at)
+            } else {
+                gift.map_or_else(
+                    || yaw_of(map.direction(person.facing)),
+                    |(giver, _)| handover::facing(walker.at, giver),
+                )
+            };
             // The clips begin in the same step.
             let taken = gift.and_then(|(_, (gift, seconds))| Some((gift, seconds?)));
             walker.is_taking = gift.is_some();
@@ -235,12 +256,6 @@ impl People {
                 let has = rules.scenario.state.in_hand(walker.who).filter(|_| gift.is_none() || taken.is_some());
                 handover::take(character, things, has, taken);
             }
-
-            show(world, walker.entity, !self.is_seated);
-        }
-
-        if let Some(seated) = self.seated {
-            show(world, seated, self.is_seated);
         }
     }
 
@@ -270,8 +285,7 @@ impl People {
     pub(crate) fn drawn(&self, who: &str) -> Option<Entity> {
         let boy = self.boy.as_ref().filter(|_| who == HERO).map(|boy| boy.entity);
         let walker = || self.walkers.iter().find(|walker| walker.who == who).map(|walker| walker.entity);
-        let on_feet = || boy.or_else(walker);
-        self.seated.filter(|_| who == DAD && self.is_seated).or_else(on_feet)
+        boy.or_else(walker)
     }
 
     /// Whether what somebody has by the rules can be seen in a hand: theirs, or his while he gives it to them.
@@ -302,7 +316,7 @@ impl People {
 
     /// What Dad does with his knife.
     pub(crate) fn work(&self) -> Option<Gaze> {
-        self.seated.filter(|_| self.is_seated).map(|dad| Gaze::at_bone(dad, KNIFE_HAND))
+        self.drawn(DAD).filter(|_| self.is_seated).map(|dad| Gaze::at_bone(dad, KNIFE_HAND))
     }
 
     /// Hides the boy when the camera is where his head is.
@@ -326,6 +340,11 @@ impl Walks {
 
         for Move { name, clip, is_once } in self.moves {
             let motion = Motion::new(*name).clip(*clip);
+            let motion = if self.who == DAD && matches!(*name, "sit_down" | "carve" | "get_up") {
+                motion.anchored()
+            } else {
+                motion
+            };
             let motion = if *is_once { motion.once().timed() } else { motion };
             motions = motions.with(&mover, &motion).map_err(|error| format!("{}: {name}: {error}", self.clips))?;
         }
@@ -363,7 +382,7 @@ fn sits(rules: &Rules) -> bool {
     seat.zip(dad).is_some_and(|(seat, dad)| dad.going.is_none() && dad.at.distance(seat.at) <= ON_SEAT)
 }
 
-fn show(world: &mut World, entity: Entity, is_shown: bool) {
+pub(crate) fn show(world: &mut World, entity: Entity, is_shown: bool) {
     let is_new = world.get_component::<Mesh3d>(entity).is_some_and(|mesh| mesh.visible != is_shown);
 
     if is_new && let Some(mesh) = world.get_component_mut::<Mesh3d>(entity) {
@@ -397,6 +416,7 @@ pub(crate) fn rise(floor: f32, height: f32, seconds: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rpg_look::read_model;
 
     /// The engine turns a clip to the way the model faces. If it got that wrong, he would go sideways.
     #[test]

@@ -5,6 +5,7 @@
 
 mod boy;
 mod camera;
+mod carving;
 mod files;
 mod film;
 mod gaze;
