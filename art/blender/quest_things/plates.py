@@ -50,7 +50,7 @@ def distance_sheet(base, target, bench):
         ("scrape", "TOE SCRAPE", 0.84),
         ("boat", "LEAF BOAT", 0.56),
         ("meal", "PARCEL", 0.78),
-        ("shy", "SHY LEAF", 0.96),
+        ("shy", "SHY LEAF", 0.72),
     ):
         folder = base / (name + "_free")
         path = folder / "look.json"
