@@ -59,8 +59,18 @@ def groom(name, p, rgb, length, rng, high):
     y = j + rng.uniform(-0.5, 0.5, n)
     vx, vy = reach * np.cos(angle), reach * np.sin(angle)
     lift = rng.uniform(0.17, 0.52, n)
-    pigment = rgb[j, i] * rng.lognormal(-0.045, 0.315, (n, 1))
+    # Dark shafts interleaved with light tips. Keep the cream belt
+    # within its old range and let the streaks follow the comb.
+    dark = (rgb[j, i, 0] < 90) & (name.split(".")[0] in ("body", "fore", "hind", "tail", "face"))
+    tone = rng.lognormal(-0.045, np.where(dark, 0.47, 0.315))
+    # Group the darker shafts into locks by their root. Vary the whole
+    # lock together so the longer streaks survive the mip chain.
+    locks = np.random.default_rng(810).lognormal(-0.06, 0.23, (h // 4 + 1, w // 4 + 1))
+    tone[dark] *= locks[j[dark] // 4, i[dark] // 4]
+    tone[dark] = np.minimum(tone[dark], 2.5)
+    pigment = rgb[j, i] * tone[:, None]
     radius = rng.uniform(0.22, 0.41, n)
+    radius[dark] *= 1.22
     if name in ("face", "jaw"):
         grizzle = (p[j, i, 0] > 464) & (p[j, i, 2] < 532) & (rng.random(n) < 0.23)
         pigment[grizzle] *= 0.33

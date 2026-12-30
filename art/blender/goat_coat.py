@@ -31,17 +31,23 @@ def paint(name, p, u, v, rng, high=None):
     rgb = np.empty_like(p)
     rough = np.full_like(x, 0.78)
     height = np.zeros_like(x)
-    soot = (45, 33, 30)
-    cocoa = (78, 52, 40)
+    soot = (11, 16, 32)
+    cocoa = (42, 36, 48)
     cream = (208, 184, 149)
-    rust = (126, 73, 40)
+    rust = (74, 39, 28)
     fleck = 1.1 * np.sin(x * 0.43 + y * 0.76 + z * 0.8) + 0.8 * np.sin(x * 0.61 + z * 1.4)
     length = 0
     ao = np.ones_like(x)
     if part in ("body", "fore", "hind", "tail"):
-        rgb = blend((82, 56, 45), (64, 48, 42), ramp(-144, 175, x))
-        rgb = blend(rgb, rust, 0.27 * ramp(130, 47, z) + 0.12 * ramp(-115, -250, x))
-        rgb = blend(rgb, (141, 84, 49), 0.38 * ramp(90, 22, z))
+        # Coal-dark guard hairs at the withers and throat, with a warmer
+        # saddle and a trace of rust on the breeches.
+        rgb = blend((25, 25, 39), soot, ramp(185, 254, x))
+        if part == "tail":
+            rgb[:] = (16, 14, 19)
+        else:
+            thigh = ramp(-78, -201, x) * ramp(100, 231, z)
+            rgb = blend(rgb, (44, 35, 42), thigh)
+            rgb = blend(rgb, rust, 0.49 * ramp(122, 39, z) + 0.15 * thigh * ramp(290, 180, z))
         if part == "body":
             line = x - 13 + 0.22 * (z - 292) + 6 * np.sin(z / 32 + y / 23) + 3 * np.sin(z / 9) + fleck
             width = 70 + 8 * np.sin(z / 37) + 3 * np.sin(y / 17) + 0.022 * y
@@ -65,12 +71,12 @@ def paint(name, p, u, v, rng, high=None):
         lip = ramp(-0.2, 0.83, muzzle + fleck * 0.09) * ramp(546, 522, z + fleck * 1.7)
         rgb = blend(rgb, (229, 208, 185), lip)
         if part == "jaw":
-            rgb = blend(rgb, (81, 54, 41), 0.66 * ramp(477, 483, z))
+            rgb = blend(rgb, (59, 38, 33), 0.66 * ramp(477, 483, z))
         length = 17 if part == "face" else 14
     elif part == "ear":
         inside = -np.sin(u * tau) * (1 if name.endswith(".L") else -1)
-        rgb = blend(cocoa, (143, 78, 53), ramp(0.16, 0.81, inside) * ramp(0.11, 0.81, v) + 0 * x)
-        rgb = blend(rgb, (178, 128, 78), ramp(0.63, 0.28, abs(inside)) * ramp(0.12, 0.6, v))
+        rgb = blend(cocoa, (61, 41, 45), ramp(0.16, 0.81, inside) * ramp(0.11, 0.81, v) + 0 * x)
+        rgb = blend(rgb, (67, 45, 42), ramp(0.63, 0.28, abs(inside)) * ramp(0.12, 0.6, v))
         rgb = blend(rgb, soot, 0.3 * ramp(0.77, 0.99, v))
         length = 14
     elif part == "eye":
@@ -149,15 +155,16 @@ def paint(name, p, u, v, rng, high=None):
         blade = np.exp(-(((x - 158 + 0.54 * (z - 361)) / 17) ** 2) - ((z - 371) / 63) ** 2)
         flank = np.exp(-(((x + 125 + 0.19 * (z - 334)) / 21) ** 2) - ((z - 334) / 56) ** 2)
         fold = np.exp(-(((x - 309 - 0.46 * (z - 389)) / 12) ** 2) - ((z - 389) / 67) ** 2)
-        relief = height + (4.4 * blade - 3.7 * flank + 2.5 * fold) * ramp(12, 60, abs(y))
+        relief = 1.45 * height + (4.4 * blade - 3.7 * flank + 2.5 * fold) * ramp(12, 60, abs(y))
         if part != "body":
             relief += 1.95 * np.cos(u * 4 * np.pi) * ramp(54, 77, z) * ramp(204, 126, z)
     dv, du = np.gradient(relief)
     normal = np.stack([-du, -dv, np.ones_like(x)], axis=2)
     normal /= np.linalg.norm(normal, axis=2, keepdims=True)
     orm = np.stack([ao * 0.98, rough, np.zeros_like(x)], axis=2)
-    color = np.clip(rgb / 255, 0.045, 0.94)
-    return ((color + 0.055) / 1.055) ** 2.4, 0.5 + 0.5 * normal, orm
+    color = np.clip(rgb / 255, 0, 0.94)
+    linear = np.where(color < 0.04045, color / 12.92, ((color + 0.055) / 1.055) ** 2.4)
+    return linear, 0.5 + 0.5 * normal, orm
 
 
 def bake(doe, out, high=None):
