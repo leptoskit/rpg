@@ -1,0 +1,279 @@
+"""Build the two quest handoffs with Blender. See art/readme.md."""
+
+import argparse
+import json
+import sys
+import tempfile
+import tomllib
+from pathlib import Path
+
+import bpy
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE.parent), str(HERE.parents[1])]
+import boat
+import buttress
+import forest
+import gpu_textures
+import grips
+import meal
+import pigment
+import plates
+import proof
+import sprig
+from place import package
+
+FISH_AT = (-0.044, 0, -0.0055)
+
+
+def keys(obj, states):
+    obj.shape_key_add(name="Rest")
+    for name, shape in states.items():
+        key = obj.shape_key_add(name=name, from_mix=False)
+        if len(key.data) != len(shape.v):
+            raise ValueError(f"Inconsistent topology for {name}")
+        key.data.foreach_set("co", np.asarray(shape.v, dtype="f").ravel())
+
+
+def plant(mat, lod, sites):
+    def shape(fold):
+        return sprig.rosette(lod, fold, not sites)
+
+    obj = shape(0).make("shy_leaf", mat)
+    keys(obj, {"Cup": shape(0.5), "Close": shape(1)})
+    for i, (x, y) in enumerate(sites):
+        item = obj if i == 0 else obj.copy()
+        if i:
+            bpy.context.scene.collection.objects.link(item)
+        item.name = f"leaf_{i + 1:02d}"
+        item.location = (x - sites[0][0], y - sites[0][1], 0)
+        item.rotation_euler.z = i * 1.87
+
+
+def parcel(mat, lod, maps):
+    obj = meal.wrapper(lod, 0).make("parcel", mat)
+    keys(obj, {"Slack": meal.wrapper(lod, 0, loose=True), "Lift": meal.wrapper(lod, 0.5), "Open": meal.wrapper(lod, 1)})
+    fish = meal.fish(lod).make("fish", pigment.material(maps, "fish"))
+    fish.location = FISH_AT
+    keys(fish, {"Broken": meal.fish(lod, broken=True), "Last": meal.fish(lod, last=True)})
+
+
+LIMITS = {"leaf_patch": 6000, "shy_leaf": 6000, "parcel": 12000, "hollow_root": 20000, "fallen_leaf": 1000}
+KEYS = {
+    "leaf_patch": ["Cup", "Close"],
+    "shy_leaf": ["Cup", "Close"],
+    "parcel": ["Slack", "Lift", "Open"],
+    "fish": ["Broken", "Last"],
+    "hollow_root": ["Scraped"],
+    "fallen_leaf": ["Bitten"],
+}
+
+
+def package_model(source, dest, encode, asset):
+    loose = dest.parent / "loose.glb"
+    package.separate(source, loose, encode)
+    package.compress(loose, dest, gpu_textures.read)
+    doc, data = gpu_textures.read(dest)
+    if asset in ("leaf_patch", "shy_leaf", "fallen_leaf"):
+        original, _ = gpu_textures.read(loose)
+        ext = "KHR_materials_diffuse_transmission"
+        mat = doc["materials"][0]
+        trans = original["materials"][0]["extensions"][ext]
+        trans["diffuseTransmissionColorTexture"] = mat["pbrMetallicRoughness"]["baseColorTexture"].copy()
+        mat.setdefault("extensions", {})[ext] = trans
+        doc["extensionsUsed"] = sorted({*doc["extensionsUsed"], ext})
+        gpu_textures.write(dest, doc, data)
+        if asset != "fallen_leaf":
+            forest.fold_clip(dest)
+    loose.unlink()
+    for n in doc["nodes"]:
+        if "mesh" in n:
+            name = "fish" if n["name"] == "fish" else asset
+            mesh = doc["meshes"][n["mesh"]]
+            if mesh.get("extras", {}).get("targetNames") != KEYS[name]:
+                raise ValueError(f"Lost morphs on {name}")
+    for image in doc["images"]:
+        if not (dest.parent / image["uri"]).is_file():
+            raise ValueError(f"Missing {image['uri']}")
+    parts = [p for m in doc["meshes"] for p in m["primitives"]]
+    count = sum(doc["accessors"][p["indices"]]["count"] // 3 for p in parts)
+    if count > LIMITS[asset] or len(parts) != (2 if asset == "parcel" else 1):
+        raise ValueError(
+            f"{dest.name}: {count} triangles, {len(parts)} draws, targets {[len(p.get('targets', [])) for p in parts]}"
+        )
+    print(dest.name, count, len(parts), flush=True)
+    return {"file": dest.name, "triangles": count, "primitives": len(parts)}
+
+
+def grip_table(art):
+    handoffs = {}
+    contacts = {
+        key: grips.underside(key, batch)
+        for key, batch in [
+            ("fallen_leaf", boat.leaf(0)),
+            ("shy", sprig.rosette(0, 0, True)),
+            ("parcel", meal.wrapper(0, 0)),
+            ("fish", meal.fish(0, last=True)),
+        ]
+    }
+    for who, assets in {
+        "boy": ["shy", "parcel", "fish", "fallen_leaf"],
+        "mum": ["parcel"],
+        "dad": ["parcel", "fish"],
+    }.items():
+        hand = grips.read(art, who)
+        spec = {"model": grips.HANDS[who], "sha256": hand[5]}
+        for asset in assets:
+            pair = who != "dad" and asset != "fish"
+            spec[asset] = [grips.fit(hand, asset, side, contacts[asset], pair=pair) for side in ("lr" if pair else "r")]
+        handoffs[who] = spec
+    return handoffs
+
+
+def models(art, out, maps, web):
+    village = tomllib.loads((HERE.parents[2] / "content/places/village.toml").read_text())
+    sites = next(p["leaves"] for p in village["patch"] if p["id"] == "leaf_patch")
+    if len(sites) != 6:
+        raise ValueError("Review the six pickup slots")
+    out.mkdir()
+    levels = {}
+    widths = {
+        f"{name}_{kind}.ktx2": width
+        for name in ("shy", "meal", "bark", "fish")
+        for kind, width in [
+            ("colour", 512 if web else 1024),
+            ("normal", 256 if web else 512),
+            ("surface", 256 if web else 512),
+        ]
+    }
+    with tempfile.TemporaryDirectory(dir=out) as tmp:
+        encode = package.encoder(tmp, widths=widths)
+        for asset in LIMITS:
+            levels[asset] = []
+            for level in range(2 if asset == "fallen_leaf" else 3):
+                bpy.ops.wm.read_factory_settings(use_empty=True)
+                mat = pigment.material(maps, {"hollow_root": "bark", "parcel": "meal"}.get(asset, "shy"))
+                if asset == "hollow_root":
+                    obj = buttress.tree(level).make(asset, mat)
+                    keys(obj, {"Scraped": buttress.tree(level, True)})
+                elif asset == "fallen_leaf":
+                    obj = boat.leaf(level).make(asset, mat)
+                    keys(obj, {"Bitten": boat.leaf(level, True)})
+                elif asset != "parcel":
+                    plant(mat, level, sites if asset == "leaf_patch" else [])
+                else:
+                    parcel(mat, level, maps)
+                source = Path(tmp) / f"{asset}_lod{level}.glb"
+                proof.export(source)
+                levels[asset].append(package_model(source, out / source.name, encode, asset))
+    meta = {
+        "space": "glTF metres, +Y up. Multiply joint world by the recorded local grip. Solve the second wrist to the same item world.",
+        "models": levels,
+        "hollow_root": {
+            "node": "hollow_root",
+            "east_north": buttress.AT.tolist(),
+            "landing_height": buttress.path(art / "landing-real/terms-09"),
+            "yaw_from_east_rad": float(buttress.HEADING),
+            "climb_height": 1.10,
+            "facing": "Local +Z faces the path. Balance along X.",
+            "states": {"mossy": 0, "scraped": 1},
+            "key": "Scraped",
+            "toe_scrape_m": 0.20,
+        },
+        "fallen_leaf": {
+            "node": "fallen_leaf",
+            "key": "Bitten",
+            "states": {"whole": 0, "half": 1},
+            "float": "Place pivot at water level. Follow the scenario points and ripple. Hide after eaten.",
+            "goat": {
+                "joint": "leaf",
+                "parent": "jaw",
+                "translation": [0, 0, 0],
+                "rotation_xyzw": [0, 0, 0, 1],
+                "bind_position": list(boat.socket(art).translation),
+            },
+        },
+        "substitutions": "Nkoyo and Etebom need their own wrist solves when their rigs ship.",
+        "grips": grip_table(art),
+        "leaf_patch": {
+            "origin_east_north": sites[0],
+            "sites_east_north": sites,
+            "nodes": [f"leaf_{i + 1:02d}" for i in range(6)],
+            "ground": "Sample soil height per node. Hide only the lifted node.",
+            "clip": "Shy",
+            "close_s": 0.34,
+            "reopen_s": 6,
+            "stagger_s": 0.064,
+            "duration_open_s": 0.78,
+        },
+        "shy_leaf": {
+            "node": "shy_leaf",
+            "clip": "Shy",
+            "pivot": "soil line",
+            "states": ["open", "cup", "closed", "reopening", "planted"],
+            "lift": "Swap at the soil line. Hold the clod in both palms. Bury the clod at etebom_step.",
+        },
+        "parcel": {
+            "nodes": ["parcel", "fish"],
+            "wrapper_keys": ["Slack", "Lift", "Open"],
+            "unfold": "Move through consecutive keys, crossfading adjacent weights. Keep Open at one for stained and empty.",
+            "fish_in_pieces": "At four seconds running, set Broken on fish while covered.",
+            "missed_fish": "Reduce Broken to zero as Last rises to one. Attach fish alone by its node origin. Hide after the handoff ends.",
+            "empty": "Show only parcel with Open at one.",
+        },
+    }
+    (out / "quest_things.json").write_text(json.dumps(meta, indent=2) + "\n")
+    size = sum(f.stat().st_size for f in out.iterdir())
+    if size > (4000000 if web else 12000000):
+        raise ValueError(f"{out.name} exceeds budget at {size} bytes")
+    print(out.name, size, "bytes", flush=True)
+
+
+def review(art, landing, base, bench):
+    for name, who in [
+        ("shy", None),
+        ("shy", "boy"),
+        ("meal", None),
+        ("meal", "boy"),
+        ("open", None),
+        ("meal", "mum"),
+        ("meal", "dad"),
+    ]:
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        out = base / (name + "_" + (who or "free"))
+        out.mkdir()
+        plant_model = name == "shy"
+        mat = pigment.material(base, "shy" if plant_model else "meal")
+        batch = sprig.rosette(0, 0, True) if plant_model else meal.wrapper(0, int(name == "open"))
+        batch.make("shy_leaf" if plant_model else "parcel", mat)
+        if not plant_model:
+            meal.fish(0).make("fish", pigment.material(base, "fish")).location = FISH_AT
+        contact = grips.underside("shy" if plant_model else "parcel", batch)
+        proof.render(out, art, landing, plant_model, who, 960, 9, contact, name == "open")
+        plates.capture(out, bench, 960)
+    plates.sheets(base, art / "targets/target_quest_things.png", initial=True)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("art", type=Path)
+    p.add_argument("out", type=Path)
+    p.add_argument("--bench", type=Path)
+    args = p.parse_args(sys.argv[sys.argv.index("--") + 1 :])
+    art = args.art.resolve()
+    landing = art / "landing-real/terms-09"
+    base = args.out.resolve()
+    base.mkdir(parents=True)
+    pigment.bark(base, landing)
+    pigment.plant(base, landing)
+    pigment.meal(base)
+    pigment.fillet(base)
+    for web in (False, True):
+        models(art, base / ("web" if web else "desktop"), base, web)
+    if args.bench:
+        review(art, landing, base, args.bench.resolve())
+
+
+if __name__ == "__main__":
+    main()
