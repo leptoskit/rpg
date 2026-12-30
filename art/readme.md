@@ -14,6 +14,8 @@ timeout 2400 blender -b --factory-startup -t 4 --python-exit-code 1 \
 
 The `desktop` and `web` folders each contain `quest_things.json`, the GLBs and shared KTX2 files. Keep each set together. The six plants share geometry and have separate timing channels in the Shy animation. Parcel and fish are two nodes of one model. The toe scrape changes the surface of the living root and leaves the climb height alone. The bitten leaf attaches to the goat's jaw at the leaf socket.
 
+Before publishing, the build compares each grip rig with its current `people-skin` L0 model. It checks the joint hierarchy, local rest transforms and inverse bind matrices, then seals both folders and `people_skin.json` in `locked.sha256`.
+
 The optional `--bench` needs ImageMagick, the local `targets/target_quest_things.png` drawing and the skin source models in `SKIN_SOURCES`. It renders the same fixtures in Cycles and the engine, including the hands at rest. The poses check contact and scale. The distance sheet pairs the 30 cm studies with centred crops at the 2.7 m orbit distance, rendered at 1440p. The game still has to solve the wrists during motion.
 
 ## The Landing
