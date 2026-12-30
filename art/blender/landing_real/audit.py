@@ -11,6 +11,9 @@ from place import audit
 
 
 def check_nodes(document, nodes, meshes):
+    placements = sum(len(meshes[n["mesh"]]["primitives"]) for n in nodes.values() if "mesh" in n)
+    if placements > 1272:
+        raise ValueError(f"Too many primitive placements in the Landing: {placements}")
     if "stool" not in nodes:
         raise ValueError("Missing stool camera origin")
     required = {
@@ -99,15 +102,18 @@ def check_nodes(document, nodes, meshes):
 
 def inspect(path):
     eyes = {"wide": handover.gltf(handover.EYE), "waterline": handover.gltf(handover.EDGE_EYE)}
-    # The return bank, fruit trees, grass and extra relief use 378k at L0.
-    # Leave about 10% for dressing, keeping the original near and far limits.
+    # Count every placement before culling, including the removable Home approach.
+    # Terms 09 had 1,928,239 triangles and 1,272 single-primitive placements.
+    # The return bank now carries the first two solid rows of hill trees.
     audit.inspect(
         path,
         "landing",
         80,
         eyes,
         check_nodes,
-        extension_limit=420_000,
+        extension_limit=462_000,
+        limits={0: 1_928_239 * 11 // 10},
+        near_limit_l0=1_320_000,
         original_ground=(192_831, 66_370, 23_380, 12_076),
         view_counts=turn.audit,
     )

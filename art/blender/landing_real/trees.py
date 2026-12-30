@@ -4,9 +4,10 @@ import math
 
 import bpy
 import numpy as np
+import stilt
 from kit import srgb
 from layout import WATER
-from place import blades
+from place import blades, plants
 from place.geometry import Batch, link, unit
 from place.materials import BARK, material
 
@@ -98,11 +99,26 @@ def spray(batch, base, angle, size, lod, rng, *, count=None, veined=False, foreg
             batch.grid(blade, tones)
 
 
-def tree(seed, lod, close=False, *, distant=False, veined=False):
+def tree(seed, lod, close=False, *, distant=False, veined=False, bank_level=None, old=False):
     b, leaves = Batch(), Batch()
     rng = np.random.default_rng(seed)
     bark = np.array([0.40, 0.35, 0.29])
-    count = [13, 9, 6, 4][lod]
+    buds = []
+    if old:
+        stilt.roots(b, seed, bank_level)
+    elif bank_level is not None:
+        # On dry ground the low forks stand on a fluted tree base.
+        for k in range(7):
+            direction = unit(2.4 * k + seed)
+            b.tube(
+                [UP * 0.72, direction * 0.34 + UP * 0.31, direction * 0.92 - UP * 0.27],
+                [0.13, 0.14, 0.024],
+                [0.58, 0.50, 0.38],
+                7,
+                rough=0.11,
+                caps=False,
+            )
+    count = 0 if bank_level is not None else [13, 9, 6, 4][lod]
     for i in range(count):
         a = i * 2.4 + rng.uniform(-0.33, 0.33)
         start = UP * rng.uniform(1.14, 3.3)
@@ -135,7 +151,12 @@ def tree(seed, lod, close=False, *, distant=False, veined=False):
                     4,
                 )
     stem = np.array([[0, 0, 1.08], FORK, [0.15, 0.12, 2.4], [0.13, 0.04, 3.6], [0, 0.15, 4.53]])
-    b.tube(stem, [0.12, 0.235, 0.21, 0.147, 0.06], bark, 5 if distant else 9, rough=0.06, caps=lod < 2)
+    if bank_level is None:
+        b.tube(stem, [0.12, 0.235, 0.21, 0.147, 0.06], bark, 5 if distant else 9, rough=0.06, caps=lod < 2)
+    else:
+        # Start below the swept clay. End at the uppermost fork.
+        axis = np.vstack([[0, 0, -0.38], [0.04, -0.03, 0.45], stem[:-1]])
+        b.tube(axis, [0.43, 0.34, 0.31, 0.28, 0.19, 0.094], bark, 14 if bank_level == 0 else 8, rough=0.117)
     # Fewer roots and leaves must not move the scaffold of the crown.
     branches = np.random.default_rng(seed + 181)
     for i in range([12, 10, 8, 7][lod]):
@@ -143,13 +164,32 @@ def tree(seed, lod, close=False, *, distant=False, veined=False):
         base = stem[1 + i % 3]
         tip = base + unit(a) * branches.uniform(1.15, 2.7) + UP * branches.uniform(0.62, 1.64)
         mid = base * 0.48 + tip * 0.52 + unit(a + 1.5) * 0.32 + UP * 0.12
-        b.tube([base, mid, tip], [0.125, 0.088, 0.023], bark, 3 if distant else 5, caps=lod < 2)
+        if bank_level is not None:
+            collar = base + 0.26 * (mid - base) + 0.069 * UP
+            b.tube(
+                [base - UP * 0.14, collar, mid, tip],
+                [0.194, 0.133, 0.086, 0.019],
+                bark,
+                8 if not bank_level else 5,
+                rough=0.11,
+            )
+        else:
+            b.tube([base, mid, tip], [0.125, 0.088, 0.023], bark, 3 if distant else 5, caps=lod < 2)
         for j in range([5, 4, 4, 3][lod]):
             fork = a + j * 2.4
             start = mid * 0.55 + tip * 0.45 if j % 2 else tip
             tips = np.random.default_rng([seed, i, j])
             p = start + unit(fork) * tips.uniform(0.41, 1.08) + UP * tips.uniform(-0.56, 0.84)
             b.tube([start, p], [0.036, 0.012], bark, 3 if distant else 4, caps=False)
+            if bank_level is not None:
+                buds.append(p)
+                for k in range((11, 7, 5, 3)[bank_level]):
+                    az = k * 2.4 + fork
+                    q = p + unit(az) * tips.uniform(0.028, 0.39) + UP * tips.uniform(-0.24, 0.33)
+                    side = unit(az + math.pi / 2) * 0.007
+                    b.grid([[p - side, p + side], [q - side * 0.24, q + side * 0.24]], bark)
+                    buds.append(q)
+                continue
             for k in range([4, 3, 2, 2][lod]):
                 q = p + unit(k * 2.4 + a) * tips.uniform(0.06, 0.51) + UP * tips.uniform(-0.24, 0.43)
                 if lod <= 1:
@@ -160,6 +200,8 @@ def tree(seed, lod, close=False, *, distant=False, veined=False):
                     b.grid([[p - side * 0.012, p + side * 0.012], [q - side * 0.004, q + side * 0.004]], bark)
                 size = 0.69 if close else [1.29, 1.69, 3.15, 6.08][lod]
                 spray(leaves, q, fork, size, lod, rng, count=4 if distant else None, veined=veined)
+    if buds:
+        leaves = stilt.crown(buds, seed, bank_level)
     return b, leaves
 
 
@@ -211,6 +253,68 @@ def seedlings(bark, green, level, land):
             shoot = bend + unit(angle - 1.67) * 0.062 + UP * 0.039
             stems.tube([bend, shoot], [0.004, 0.002], [0.42, 0.36, 0.19], 3, caps=False)
             spray(leaves, shoot, angle + 1.1, 0.53, level, rng, count=4, veined=True)
+    # Tangled surface roots follow the clay instead of floating over the depressions.
+    for index, (x, y) in enumerate([(-6.61, 13.6), (-8.62, 15.11), (-6.86, 12.02), (-9.66, 18.2), (-9.72, 21.29)]):
+        root_rng = np.random.default_rng([1282, index])
+        for k in range(9 // (level + 1)):
+            a = k * 2.4
+            t = np.linspace(0, 1, 10 if level == 0 else 7)
+            v = unit(a)[:2] * root_rng.uniform(1.39, 2.28)
+            xy = [x, y] + t[:, None] * v + unit(a + 1.57)[:2] * (np.sin(9 * t + k) * t * 0.104)[:, None]
+            heights = np.array([land(u, v) for u, v in xy])
+            z = heights + 0.013 * np.sin(11 * t + k) - 0.009 - 0.039 * t**5
+            stems.tube(
+                np.column_stack([xy, z]),
+                0.044 * (1 - t) + 0.012,
+                [0.72, 0.59, 0.43],
+                7 if not level else 6,
+                caps=False,
+                rough=0.13,
+            )
+    # Young shoots and narrow tufts fill the lip of the root bed, outside the walk.
+    edge = np.random.default_rng(451)
+    clumps = [
+        (-6.68, 13.52),
+        (-8.51, 15.16),
+        (-6.37, 12.23),
+        (-7.18, 14.02),
+        (-9.98, 18.02),
+        (-9.37, 21.51),
+        (-10.56, 24.33),
+        (-10.18, 27.31),
+        (-9.56, 30.47),
+        (-11.87, 16.61),
+        (-8.93, 25.65),
+        (-6.52, 22.54),
+        (-9.01, 16.97),
+        (-11.37, 19.34),
+        (-11.84, 29.46),
+    ]
+    for i in range(327 // (1 + level)):
+        x, y = edge.normal(clumps[i % len(clumps)], (0.43, 0.61) if i % 3 else (0.84, 1.16))
+        if x > -5.93 or y > 34.4:
+            continue
+        p = np.array([x, y, land(x, y) - 0.008])
+        if i % 6 == 0:
+            top = p + unit(i) * 0.086 + UP * edge.uniform(0.12, 0.69 if x < -9 else 0.39)
+            stems.tube(
+                [p, (p + top) * 0.5 + unit(i + 1) * 0.049, top],
+                [0.009, 0.006, 0.002],
+                [0.82, 0.67, 0.43],
+                5,
+                caps=False,
+            )
+            spray(leaves, top, i, 0.47, min(3, level + 1), edge, count=5, veined=True)
+        for j in range(7 if level < 2 else 4):
+            direction = unit(i + 2.4 * j)
+            root = p + direction * 0.024
+            tip = p + direction * edge.uniform(0.048, 0.19) + UP * edge.uniform(0.041, 0.196)
+            side = unit(i + 2.4 * j + math.pi / 2) * 0.006
+            mid = (root + tip) * 0.5 + UP * 0.041
+            strip = np.array([[root - side, root + side], [mid - side, mid + side], [tip, tip + side * 0.01]])
+            leaves.grid(
+                strip, srgb(edge.choice(["889942", "927a39", "536029", "587532"])), blades.veins(strip, j, [-1, 1])
+            )
     stems.make("young mangroves", bark)
     leaves.make("young mangrove leaves", green)
 
@@ -224,32 +328,61 @@ def forest(out, level, bank_mesh):
     green = material("wax leaf", rough=0.29)
     stems, crowns = {}, {}
 
-    def plant(x, y, scale, lod, oil=False, *, lean=0):
+    def plant(x, y, scale, lod, oil=False, *, lean=0, shoulder=None):
         lod = min(3, lod + level)
-        near = not oil and x < 0 and y < 14 and lod < 2
-        key = (oil, lod, int(rng.integers(0, 3)), x < 0 and y < 10 and level == 0, near)
-        if key not in crowns:
-            wood, leaves = (
-                palm(89 + key[2], lod)
-                if oil
-                else tree(89 + key[2], lod, key[3], distant=lod == 3 and level > 0, veined=near)
-            )
-            # The near crowns have smaller leaves on the same woody frame.
-            if key[:3] not in stems:
-                stems[key[:3]] = wood.make("roots", bark)
-            crowns[key] = leaves.make("crown", living if near else green)
+        variant = int(rng.integers(0, 3))
         rot = rng.uniform(-math.pi, math.pi)
         size = (scale, scale, scale * rng.uniform(0.8, 1.16))
-        for source in (stems[key[:3]], crowns[key]):
+        rise = min(2.8, max(0, (y - 105) * 0.1))
+        z = WATER + rise + (0.34 if oil else -0.08 * (variant + 1))
+        if shoulder is not None:
+            # The same low forks as the trees beside the canoe. Vary the
+            # lean independently of the view and set each foot in the clay.
+            z = land(x, y) - 0.16
+            size = (scale, scale, scale * (0.94 + 0.12 * math.sin(shoulder * 1.38)))
+            lean = 0.18 * math.sin(1.45 * shoulder + 0.26)
+        if shoulder in (3, 5, 8):
+            sources = mango
+            z += 0.11
+        else:
+            if shoulder is None:
+                key = ("oil" if oil else "creek", lod, variant)
+            else:
+                key = ("log" if shoulder == 11 else "shoulder", min(3, 1 + level), shoulder % 2)
+            if key not in crowns:
+                seed = 89 + key[2]
+                if oil:
+                    wood, leaves = palm(seed, lod)
+                elif shoulder is not None:
+                    wood, leaves = tree(
+                        694 + key[2] + int(shoulder == 11) * 5, key[1], bank_level=level, old=shoulder == 11
+                    )
+                    for batch in (wood, leaves):
+                        points = np.asarray(batch.v)
+                        batch.v = points + np.maximum(points[:, 2:3] - 0.81, 0) * [
+                            0.14,
+                            0.32 if shoulder == 11 else 0.47,
+                            -0.073,
+                        ]
+                else:
+                    wood, leaves = tree(seed, lod, distant=lod == 3)
+                stems[key] = wood.make("roots", bark)
+                crowns[key] = leaves.make("crown", living if shoulder is not None else green)
+            sources = stems[key], crowns[key]
+        for source in sources:
             o = link("oil palm" if oil else "mangrove", source.data)
-            rise = min(2.8, max(0, (y - 105) * 0.1))
-            o.location = (x, y, WATER + rise + (0.34 if oil else -0.08 * (key[2] + 1)))
+            o.location = (x, y, z)
             o.rotation_euler.z = rot
             o.rotation_euler.y = lean
             o.scale = size
         return np.array(o.location) + np.array(o.rotation_euler.to_matrix()) @ (FORK * size)
 
     living = blades.material(out, "gable leaves", 0.37)
+    grove = plants.Grove(out, level, bark=bark)
+    original = set(bpy.context.scene.objects)
+    mango = horizon.mango(grove, level, living)
+    for obj in set(bpy.context.scene.objects) - original:
+        obj["extension"] = True
     near_sprays(bark, living, level)
     seedlings(bark, living, level, land)
     for i in range(10):
@@ -259,9 +392,10 @@ def forest(out, level, bank_mesh):
             y,
             rng.uniform(0.74, 0.96),
             0 if i < 2 else (1 if i < 4 else 2),
+            shoulder=i,
         )
-    plant(-6.34, 9.14, 0.89, 1)
-    plant(-6.61, 13.6, 0.82, 1)
+    plant(-6.34, 9.14, 0.89, 1, shoulder=10)
+    plant(-6.61, 13.6, 0.82, 1, shoulder=11)
     for i in range(12):
         y = 15 + i * 2.35
         plant(10.9 + 0.105 * y + rng.normal(0, 1.2), y, rng.uniform(0.6, 0.99), 2 if y > 22 else 1)
@@ -310,7 +444,7 @@ def forest(out, level, bank_mesh):
     )
     bank.make("far mud bank", material("deep green"))
     original = set(bpy.context.scene.objects)
-    horizon.build(out, level, bank_mesh, plant, bark, living)
+    horizon.build(out, level, bank_mesh, plant, grove, living)
     for obj in set(bpy.context.scene.objects) - original:
         obj["extension"] = True
     for obj in (*stems.values(), *crowns.values()):

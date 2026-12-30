@@ -167,7 +167,10 @@ def encoder(tmp, *, pad_woodland=False, widths=None):
             "bc5" if role == "normal" else "bc7",
             cutoff=cutoff,
             max_side=(widths or {}).get(target.name),
-            pad_mask=pad_woodland and target.name == "woodland_colour.ktx2",
+            pad_mask=pad_woodland and target.name in {"woodland_colour.ktx2", "leaves.ktx2"},
+            tiles={i: (256 * (i % 2), 256 * (i // 2), 256, cutoff) for i in range(4)}
+            if pad_woodland and target.name == "leaves.ktx2" and cutoff
+            else None,
         )
         print(target.name, target.stat().st_size, flush=True)
 
