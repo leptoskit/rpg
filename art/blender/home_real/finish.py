@@ -34,21 +34,35 @@ def seam(out, path):
             yield struct.unpack_from("<3f", data, start + i * view.get("byteStride", 12))
 
     found = set()
+    east = json.loads((out / "rim.json").read_text())["east"]
+    rims = {104: {}, 130: {}}
     distance = normal = 0
     for node in doc["nodes"]:
-        if not (node["name"].startswith("home_ground_0_") or node["name"] == "verge"):
+        if not (node["name"].startswith("home_ground_") or node["name"] == "verge"):
             continue
         tx, ty, tz = node.get("translation", [0] * 3)
         for prim in doc["meshes"][node["mesh"]]["primitives"]:
             attrs = prim["attributes"]
             for (x, y, z), n in zip(vectors(attrs["POSITION"]), vectors(attrs["NORMAL"]), strict=True):
                 xyz = (x + tx + ox, oy - z - tz, y + ty + height)
+                # The upper edge of the south bank and the north verge
+                # both have to meet the Landing along the full 22 metres.
+                end = round(xyz[1])
+                if end in rims and abs(xyz[1] - end) < 1e-4:
+                    column = round(xyz[0], 5)
+                    rims[end][column] = max(rims[end].get(column, -math.inf), xyz[2])
                 if abs(xyz[0] - placement["seam_x"]) > 1e-4:
                     continue
                 index = round((xyz[1] - 104) * 2)
                 found.add(index)
                 distance = max(distance, math.dist(xyz, join["vertices"][index]))
                 normal = max(normal, math.dist((n[0], -n[2], n[1]), join["normals"][index]))
+    for side, corner in zip(rims.values(), (0, -1), strict=True):
+        if not side or min(side) != 62 or max(side) != 84 or len(side) < 10:
+            raise ValueError(f"Incomplete yard edge in {path}")
+        start = join["vertices"][corner][2]
+        rise = east[corner] + height - start
+        distance = max(distance, *(abs(z - start - rise * (x - 62) / 22) for x, z in side.items()))
     print(f"{path.name}: {len(found)} seam samples, max delta {distance:.8f} m, normal {normal:.6f}")
     if found != set(range(53)) or distance > 1e-5 or normal > 0.00025:
         raise ValueError("Broken Landing seam")
@@ -124,7 +138,11 @@ def main():
     doc, _ = gpu_textures.read(out / "shared/home_lod0.glb")
     count = len({i["uri"] for i in doc["images"]})
     footprint.measure(out / "shared", "home", count)
-    web.build(out, "home", count)
+    # Keep the same fingertip relief in both sets. Only the four touched
+    # states have 2048 normal samples across the patch.
+    layout = json.loads((out / "placement.json").read_text())
+    normals = [maps["normal"] for state, maps in layout["wall_materials"].items() if state != "dry"]
+    web.build(out, "home", count, full_size=normals)
     check(out / "web", ref)
     report(out / "shared", 0, 95_000_000)
     report(out / "web", 1, 35_000_000)
@@ -151,7 +169,6 @@ def main():
             files.append(out / f"engine_{view}_sheet.png")
         files.append(out / "engine_home.jpg")
         files.append(out / "engine_arrive_dry.png")
-        layout = json.loads((out / "placement.json").read_text())
         files.extend(out / f"engine_wall_{state}.png" for state in layout["wall_materials"])
         sources.seal(out, files, True, True)
 
