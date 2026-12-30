@@ -66,6 +66,7 @@ pub(crate) struct Game {
     things: Things,
     home: Option<crate::home::Home>,
     goat: Option<Goat>,
+    quest: Option<crate::quest::Objects>,
     attention: Attention,
     pub(crate) camera: Camera,
     eye: Entity,
@@ -138,6 +139,7 @@ impl Game {
             things,
             home: None,
             goat: None,
+            quest: None,
             attention: Attention::default(),
             camera,
             eye,
@@ -189,6 +191,9 @@ impl Game {
         timed(Part::People);
         self.people.follow(world, (&self.rules, &self.things), &self.map, &self.ground, TICK);
         self.things.follow(world, (&self.rules, &self.people), (&self.map, &self.ground), TICK);
+        if let Some(quest) = &mut self.quest {
+            quest.follow(world, &self.people, &self.rules.scenario.state);
+        }
 
         self.attention.follow(&self.rules.view, TICK);
 
@@ -433,6 +438,7 @@ pub(crate) fn app(
         game.goat = Some(Goat::new(app.world_mut(), art, home.elevation())?);
     }
     game.home = Some(home);
+    game.quest = Some(crate::quest::Objects::new(app.world_mut(), art)?);
     game.has_panel = has_panel;
     game.not_drawn = place.not_drawn();
     game.not_drawn.push(format!(
@@ -464,6 +470,13 @@ fn run(app: &mut GameApp, game: Game) {
     app.insert_resource(Interpolation::default());
     app.insert_resource(game);
     app.add_fn(Stage::FixedUpdate, "tick", |world| with(world, Game::tick));
+    app.add_fn(Stage::FixedPostUpdate, "in hand", |world| {
+        with(world, |game, world| {
+            if let Some(quest) = &game.quest {
+                quest.settle(world, &game.people);
+            }
+        })
+    });
     app.add_fn(Stage::Update, "shift", |world| with(world, Game::shift));
 }
 

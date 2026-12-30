@@ -17,6 +17,7 @@ mod home;
 mod map;
 mod people;
 mod play;
+mod quest;
 mod rules;
 mod things;
 mod time;
@@ -99,7 +100,7 @@ enum Command {
     },
 }
 
-const LANDING: &str = "landing-real/terms-10/shared";
+const LANDING: &str = "landing-real/terms-11/shared";
 
 #[derive(Args)]
 struct Start {

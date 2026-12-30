@@ -18,7 +18,7 @@ Supply the following folders under `out/art`, or use `--art` to point to another
 
 | What | Folder |
 | --- | --- |
-| Landing | `landing-real/terms-10/shared` |
+| Landing | `landing-real/terms-11/shared` |
 | Boy | `people-skin/boy` |
 | Dad, knife and paddle | `people-skin/dad` |
 | Mum | `people-skin/mum` |

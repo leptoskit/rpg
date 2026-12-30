@@ -410,6 +410,7 @@ impl Walks {
             motions = motions.with(&mover, &motion).map_err(|error| format!("{}: {name}: {error}", self.clips))?;
         }
 
+        let motions = crate::quest::arms::layers(art, self.clips, self.who, &body, &mover, motions)?;
         Ok((model, body, Arc::new(motions)))
     }
 }
