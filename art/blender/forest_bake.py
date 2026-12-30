@@ -322,12 +322,41 @@ class Sprig:
                     end = np.clip(end, [7, 524], [505, 1016])
                     self.blade(tip, end, length * 0.285, hue, rng.uniform(-0.3, 0.3))
 
-    def build(self):
+    def mango(self):
+        """Four 256 px cutouts. Short petioles keep open air between the blades."""
+        for i in range(4):
+            rng = Random(602 + i)
+            offset = np.array([256 * (i % 2), 512 + 256 * (i // 2)])
+            root = offset + [128, 5]
+            apex = offset + [rng.uniform(105, 151), 179]
+            stalk = srgb("ad9353")
+            self.blade(root, apex, 2.25, stalk, taper=0.18)
+            for j in range(9):
+                side = 1 if j % 2 == 0 else -1
+                if j == 8:
+                    joint = apex
+                    start = apex + [0, 4]
+                    tip = start + [rng.uniform(-12, 12), 60]
+                else:
+                    joint = root + (apex - root) * (0.095 + 0.105 * j)
+                    start = joint + [side * rng.uniform(10, 25), rng.uniform(1, 8)]
+                    tip = start + [side * rng.uniform(49, 62), rng.uniform(3, 21) + j * 1.83]
+                self.blade(joint, start, 1.57, stalk, taper=0.08)
+                shade = srgb(rng.choice(["a0b857", "75943e", "94aa48", "b7c367", "849d46"]))
+                self.blade(
+                    start, tip, rng.uniform(8.9, 12.4), shade, bend=rng.uniform(-0.21, 0.21), taper=0.73, steps=21
+                )
+                self.blade(start, start + (tip - start) * 0.87, 0.92, shade * 1.52, taper=0.3)
+
+    def build(self, *, mango=False):
         self.kernels()
         self.palm()
         self.shy()
 
-        self.ceiba()
+        if mango:
+            self.mango()
+        else:
+            self.ceiba()
         self.broad()
         self.fern()
         self.broadleaf_spray()
@@ -336,9 +365,9 @@ class Sprig:
         obj.data.materials.append(kit._emission_material("pigment", kit._color_output))
 
 
-def atlas(out):
+def atlas(out, *, mango=False):
     scene = kit.reset()
-    Sprig().build()
+    Sprig().build(mango=mango)
     camera = bpy.data.objects.new("projection", bpy.data.cameras.new("projection"))
     scene.collection.objects.link(camera)
     camera.data.type = "ORTHO"

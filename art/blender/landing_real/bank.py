@@ -21,12 +21,19 @@ def steps():
         ((3.41, 6.88), 2.21, 5, 0.35),
         ((3.52, 1.52), -0.24, 5, 0.37),
         ((-1.47, 1.57), -1.46, 7, 0.354),
+        ((-4.01, 17.64), -0.92, 5, 0.353),
     ]:
         for i in range(count):
             side = (-1) ** i
             p = np.array(start) + unit(angle)[:2] * (stride * i + rng.normal(0, 0.028))
             p += unit(angle + np.pi / 2)[:2] * (side * 0.081 + rng.normal(0, 0.018))
-            yield (*p, angle + side * rng.uniform(0.03, 0.25), side, rng.uniform(0.91, 1.04), rng.uniform(0.97, 1.43))
+            yield (
+                *p,
+                angle + side * rng.uniform(0.03, 0.25),
+                side,
+                rng.uniform(0.91, 1.04),
+                (0.58 if p[1] > 14 else rng.uniform(0.97, 1.43)),
+            )
 
 
 PRINTS = list(steps()) + [(-0.984, 23.91, 1.85, 1, 1.32, 1.1), (-1.168, 24.42, 1.61, -1, 1.23, 1.12)]
@@ -104,7 +111,7 @@ def layout(level):
             v = (y - py) * ca - (x - px) * sa
             step = np.where(
                 (abs(u) < 0.128 + 2 * size) & (abs(v) < 0.066 + 2 * size),
-                (0.001953125 if py > 23 else 0.0078125 if py < 2 else 0.00390625),
+                (0.001953125 if py > 23 else 0.0078125 if py < 2 else 0.015625 if py > 14 else 0.00390625),
                 step,
             )
         if level >= 3:
@@ -570,7 +577,7 @@ def broken_clay(batch, level, land, runs=None):
                 batch.f.extend([(p, q, p + 6), (q, q + 6, p + 6), (p + 6, q + 6, start + 12)])
 
 
-def wrack(bank, out):
+def wrack(bank, out, level):
     from kit import srgb
 
     # Leaves collect in the bends and under the painter, never across open water.
@@ -654,5 +661,33 @@ def wrack(bank, out):
         twigs.grid(husk, worn.uniform(0.58, 1.22, (len(t), 1, 1)) * srgb("804118"))
     p = np.array([plan.shore(23.61) - 0.043, 23.61, plan.WATER + 0.012])
     twigs.tube([p, p + [0.037, -0.041, 0.001], p + [0.118, -0.088, -0.003]], [0.003, 0.004, 0.002], srgb("82562d"), 5)
+    # The log is swept on the sitting side. Spent leaves catch on the inland roots.
+    drift = np.random.default_rng(5602)
+    for centre, count, spread in [
+        ((-6.61, 13.60), 173, 1.46),
+        ((-8.62, 15.11), 205, 1.53),
+        ((-9.89, 19.3), 163, 1.74),
+        ((-7.04, 10.51), 128, 1.37),
+        ((-6.72, 17.14), 80, 0.87),
+        ((-3.41, 16.87), 42, 0.56),
+        ((-5.28, 19.88), 68, 1.45),
+        ((-2.19, 21.32), 51, 1.03),
+        ((-9.26, 21.32), 131, 1.41),
+        ((-9.56, 24.61), 154, 1.57),
+        ((-9.02, 27.13), 141, 1.29),
+        ((-8.76, 30.11), 158, 1.53),
+        ((-5.87, 22.89), 67, 1.15),
+    ]:
+        for i in range(count // (level + 1)):
+            p = np.array(centre) + drift.normal(0, spread, 2)
+            if p[0] > -1.12 or not 9.75 < p[1] < 34.68 or p[0] > plan.shore(p[1]) - 0.27:
+                continue
+            litter.blade(leaves, drift, 3, p, bank.land, scale=1.04, close=True)
+            if i % 6 == 0:
+                a = unit(drift.uniform(0, math.tau))[:2]
+                length = drift.uniform(0.046, 0.237)
+                q = np.stack([p, p + length * (0.39 * a + 0.086 * a[::-1]), p + length * a])
+                line = [[x, y, bank.land(x, y) + 0.004] for x, y in q]
+                twigs.tube(line, [0.004, 0.003, 0.001], srgb("7c5338"), 3, caps=False)
     leaves.make("wrack", blades.material(out, "spent leaves", 0.46))
     twigs.make("twigs", materials.material("petioles"))

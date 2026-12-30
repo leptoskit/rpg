@@ -76,7 +76,7 @@ def fan(batch, p, angle, length, tilt, tint, cell=FAN):
     batch.grid([[p - u, p + u], [p + v - u, p + v + u]], tint, uv(cell, 2, 2))
 
 
-def crown(b, g, base, size, rng, level, hero=False, spread=1, forest=False, twigs=True):
+def crown(b, g, base, size, rng, level, hero=False, spread=1, forest=False, twigs=True, mango=False):
     """Clusters grow on the ends of real forks, leaving holes between them."""
     count = ([18, 15, 11, 8] if hero else [12, 10, 8, 6])[level]
     per = ([17, 13, 9, 5] if hero else [10, 7, 5, 3])[level]
@@ -107,7 +107,10 @@ def crown(b, g, base, size, rng, level, hero=False, spread=1, forest=False, twig
                 # Keep the silhouette connected in L1 with a tapered twig.
                 half = unit(side + math.pi / 2) * size * 0.008
                 b.grid([[start - half, start + half], [fork - half * 0.24, fork + half * 0.24]], [0.68, 0.63, 0.46])
-            for k in range(([8, 7, 5, 4] if hero else [8, 6, 4, 3])[level]):
+            sprays = ([8, 7, 5, 4] if hero else [8, 6, 4, 3])[level]
+            if mango:
+                sprays += (4, 4, 2, 1)[level]
+            for k in range(sprays):
                 angle = side + k * 2.4
                 length = (
                     spread
@@ -122,7 +125,13 @@ def crown(b, g, base, size, rng, level, hero=False, spread=1, forest=False, twig
                 if forest:
                     color = 0.67 * color * [0.4, 0.47, 0.51] + np.array([0.069, 0.092, 0.083])
                 cell = FAN if hero or forest else SPRAY
-                fan(g, p, angle, length, rng.uniform(-0.84, 1.03), color, cell)
+                tilt = rng.uniform(-0.84, 1.03)
+                if mango:
+                    cell_x, cell_y = ((k + j) % 2) * 256, 512 + ((i + k // 2) % 2) * 256
+                    cell = (cell_x, cell_y, cell_x + 256, cell_y + 256)
+                    # Normalise the long axis after tilting the whole twig.
+                    length = (0.48 + 0.037 * math.sin(i + 2 * j + k)) / math.hypot(1, tilt)
+                fan(g, p, angle, length, tilt, color, cell)
 
 
 def palm(level, seed):
