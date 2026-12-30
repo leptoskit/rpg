@@ -195,7 +195,7 @@ def groom(doe, obj, rig, guard):
     tile = np.stack([ids % 4, ids // 4], axis=1)[:, None, :]
     patch = (tile + np.array([[0.01, 0.01], [0.99, 0.01], [0.99, 0.99], [0.01, 0.99]])) / 4
     pigment[chin] = [0.054, 0.035, 0.026]
-    pigment[tail] = [0.016, 0.012, 0.013]
+    pigment[tail] = [0.010, 0.006, 0.005]
     # Warm, sun-bleached ends on the outer hairs of the dark coat.
     dark = fringe_body & (pigment[:, 0] < 0.045)
     pigment[dark] = np.clip(pigment[dark] * [1.3, 1.03, 0.87], 0.006, 0.033)
@@ -234,7 +234,7 @@ def groom(doe, obj, rig, guard):
 
 def undercoat(doe, obj, maps):
     """Dry guard hairs and keratin reflect less sky than the wet eyes."""
-    for name, gloss in [("Undercoat", 0.019), ("Cornea", 0.205), ("Nose", 0.49)]:
+    for name, gloss in [("Undercoat", 0.18), ("Cornea", 0.205), ("Nose", 0.49)]:
         mat = kit.pbr_material(name, maps)
         mat.node_tree.nodes["Principled BSDF"].inputs["Specular IOR Level"].default_value = gloss
         obj.data.materials.append(mat)

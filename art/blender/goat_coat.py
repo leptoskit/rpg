@@ -31,8 +31,9 @@ def paint(name, p, u, v, rng, high=None):
     rgb = np.empty_like(p)
     rough = np.full_like(x, 0.78)
     height = np.zeros_like(x)
-    soot = (11, 16, 32)
-    cocoa = (42, 36, 48)
+    # Keep the dark fibres warm. The cool sheen comes from the sky.
+    soot = (22, 17, 14)
+    cocoa = (37, 30, 26)
     cream = (208, 184, 149)
     rust = (74, 39, 28)
     fleck = 1.1 * np.sin(x * 0.43 + y * 0.76 + z * 0.8) + 0.8 * np.sin(x * 0.61 + z * 1.4)
@@ -41,12 +42,12 @@ def paint(name, p, u, v, rng, high=None):
     if part in ("body", "fore", "hind", "tail"):
         # Coal-dark guard hairs at the withers and throat, with a warmer
         # saddle and a trace of rust on the breeches.
-        rgb = blend((25, 25, 39), soot, ramp(185, 254, x))
+        rgb = blend((26, 21, 19), soot, ramp(185, 254, x))
         if part == "tail":
-            rgb[:] = (16, 14, 19)
+            rgb[:] = (24, 18, 15)
         else:
             thigh = ramp(-78, -201, x) * ramp(100, 231, z)
-            rgb = blend(rgb, (44, 35, 42), thigh)
+            rgb = blend(rgb, cocoa, thigh)
             rgb = blend(rgb, rust, 0.49 * ramp(122, 39, z) + 0.15 * thigh * ramp(290, 180, z))
         if part == "body":
             line = x - 13 + 0.22 * (z - 292) + 6 * np.sin(z / 32 + y / 23) + 3 * np.sin(z / 9) + fleck
@@ -75,7 +76,7 @@ def paint(name, p, u, v, rng, high=None):
         length = 17 if part == "face" else 14
     elif part == "ear":
         inside = -np.sin(u * tau) * (1 if name.endswith(".L") else -1)
-        rgb = blend(cocoa, (61, 41, 45), ramp(0.16, 0.81, inside) * ramp(0.11, 0.81, v) + 0 * x)
+        rgb = blend(cocoa, (61, 43, 41), ramp(0.16, 0.81, inside) * ramp(0.11, 0.81, v) + 0 * x)
         rgb = blend(rgb, (67, 45, 42), ramp(0.63, 0.28, abs(inside)) * ramp(0.12, 0.6, v))
         rgb = blend(rgb, soot, 0.3 * ramp(0.77, 0.99, v))
         length = 14
