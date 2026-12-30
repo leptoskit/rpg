@@ -130,7 +130,9 @@ def report(folder, level, limit):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
-    parser.add_argument("--seal", action="store_true")
+    seal = parser.add_mutually_exclusive_group()
+    seal.add_argument("--seal", action="store_true")
+    seal.add_argument("--seal-models", action="store_true", help="Lock the game files alone after a walk review")
     args = parser.parse_args()
     out = args.out
     ref = check(out)
@@ -149,7 +151,7 @@ def main():
     for path in out.rglob("*"):
         if path.is_file() and path.stat().st_size >= 128_000_000:
             raise ValueError(f"{path.name} too large")
-    if args.seal:
+    if args.seal or args.seal_models:
         files = [out / f"home_lod{i}.{ext}" for i in range(4) for ext in ("glb", "tints.json")]
         files.extend(
             out / name
@@ -164,6 +166,13 @@ def main():
                 "roof_edge.json",
             )
         )
+        if args.seal_models:
+            if (out / "approach").exists() or any(out.rglob("track.glb")):
+                raise ValueError("Leave the neighbouring track in the review folder")
+            for folder in (out, out / "shared", out / "web"):
+                if json.loads((folder / "look.json").read_text()).get("figures"):
+                    raise ValueError("Review figures in the Home package")
+            return sources.seal(out, files, True, True)
         for view in ("arrive", "wall"):
             files.extend(out / f"{prefix}{view}.png" for prefix in ("target_home_", "cycles_", "engine_"))
             files.append(out / f"engine_{view}_sheet.png")

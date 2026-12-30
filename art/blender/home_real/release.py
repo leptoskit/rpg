@@ -73,7 +73,7 @@ def inspect(path):
                     raise ValueError("Missing terrain mask or UV")
             draws += 1
             triangles += doc["accessors"][primitive["indices"]]["count"] // 3
-    if tiles != 24 or draws > 65 or triangles > LIMITS[level] or path.stat().st_size >= 128_000_000:
+    if tiles != 24 or draws > 60 or triangles > LIMITS[level] or path.stat().st_size >= 128_000_000:
         raise ValueError(f"{tiles} tiles, {draws} draws, {triangles} triangles, {path.stat().st_size} bytes")
     print(f"{path.parent.name} L{level}: {draws} draws, {triangles} triangles, {path.stat().st_size} bytes", flush=True)
     return {name: nodes[name]["translation"] for name in layout["movable_nodes"]}

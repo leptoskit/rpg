@@ -203,3 +203,9 @@ For Home 03, use the same 40 cameras with the track from `terms-10`.
 Run `walk` with a fresh work folder. Inspect the frames, then run
 `around` with the same paths. Add one `--fault` per note, up to five.
 This writes `engine_around.png` without the goat comparison.
+
+For a model release after the walk, run the same four exports and
+`pack`. Use `finish.py "$F" --seal-models` to check both sets and lock
+the game files. Keep the track, pictures and review settings outside
+the release. The three distant palms share bark and leaf draws with
+the shade tree. Their fruit keeps three separate pivots.

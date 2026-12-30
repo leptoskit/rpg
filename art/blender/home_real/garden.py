@@ -5,7 +5,7 @@ import numpy as np
 import track
 from mathutils.bvhtree import BVHTree
 from place import plants
-from place.geometry import unit
+from place.geometry import Batch, unit
 from survey import HEIGHT
 from woodland import cards
 from woodland.views import BUSH, FAR
@@ -15,13 +15,46 @@ EYE = (64.7, 121.0, 1.15)
 ROUTE = [
     (64.1, 114.6),
     (62.8, 116.15),
-    (61.2, 117.1),
-    (60.1, 118.6),
-    (59.38, 120.75),
-    (57.4, 123.6),
+    (61.65, 117.34),
+    (60.86, 119.04),
+    (60.26, 120.72),
+    (58.14, 123.6),
     (57.0, 126.4),
     (55.1, 129.6),
 ]
+
+
+class Leaves(Batch):
+    """The base of each leaf meets the soil, a stalk or a woody fork."""
+
+    def __init__(self):
+        super().__init__()
+        self.fans = []
+        self.blades = []
+
+    def grid(self, p, tint, uv=None):
+        if len(p[0]) == 2:
+            self.fans.append(len(self.v))
+        else:
+            self.blades.append(len(self.v) + 1)
+        super().grid(p, tint, uv)
+
+    def attach(self, tree):
+        # Each spray is one quad. Seat the centre of its narrow end
+        # on the nearest twig without changing the outer silhouette.
+        for i in self.fans:
+            mid = (self.v[i] + self.v[i + 1]) / 2
+            point, _, _, distance = tree.find_nearest(mid)
+            if distance > 0.6:
+                raise ValueError(f"No branch near {mid}")
+            point = tree.find_nearest(point)[0]
+            self.v[i] += np.array(point) - mid
+            self.v[i + 1] += np.array(point) - mid
+        bases = np.array([(self.v[i] + self.v[i + 1]) / 2 for i in self.fans])
+        gap = max(tree.find_nearest(p)[3] for p in bases)
+        if gap > 0.0001:
+            raise ValueError(f"Detached spray, gap {gap} m")
+        print(f"{len(bases)} sprays, max stem gap {gap:.6f} m, {len(self.blades)} rooted blades")
 
 
 def terrain(landing, points, faces, uv, tint, verge):
@@ -91,6 +124,7 @@ def footpath(batch, ground, level):
     rows[-6:, :, 2] -= np.linspace(0, 0.065, 6)[:, None]
     # Keep the bank grain and colour on the shoulders. Wear fades into the swept yard.
     wear = np.clip((1 - abs(across) * 1.32)[None, :] + 0.12 * np.sin(13 * t[:, None] + 17 * across), 0, 1)
+    wear *= 1 + 0.38 * np.exp(-(((t[:, None] - 5) / 1.83) ** 2))
     wear *= np.clip((t[:, None] - 0.22) / 1.67, 0, 1)
     tint = samples[:, :, 5:] + wear[:, :, None] * [0.26, 0.17, 0.10]
     batch.grid(rows, tint, samples[:, :, 3:5])
@@ -101,7 +135,7 @@ def fence(b, ground, level):
     for a, c in [
         ((61.84, 114.05), (60.59, 116.56)),
         ((59.72, 118.05), (58.42, 121.20)),
-        ((61.58, 119.5), (60.48, 124.8)),
+        ((62.54, 120.0), (61.02, 124.8)),
     ]:
         roots = [ground(*p) for p in np.linspace(a, c, round(np.linalg.norm(np.subtract(a, c)) / 0.36) + 1)]
         posts = []
@@ -148,7 +182,7 @@ def build(b, g, screen, ground, level):
             (57.8, 116.9),
             (57.6, 119.64),
             (56.4, 121.2),
-            (61.34, 122.1),
+            (62.86, 124.29),
             (63.1, 125.4),
             (65.2, 127.3),
             (59.4, 125.9),
@@ -182,13 +216,19 @@ def build(b, g, screen, ground, level):
     line_x, line_y = np.array(ROUTE).T
     for i in range(112):
         x, y = rng.uniform(51.3, 61.8), rng.uniform(113.7, 128.9)
-        if abs(x - np.interp(y, line_y, line_x)) < 1.82:
+        if abs(x - np.interp(y, line_y, line_x)) < 1.82 or (x > 56.4 and 118.1 < y < 122.6):
             continue
         root = ground(x, y) - UP * 0.07
         if x > 58 and y < 122:
             plants.rosette(g, root, rng.uniform(0.63, 1.17), 901 + i, min(3, level + 1))
             continue
-        cards.plant(screen, BUSH, root, rng.uniform(-0.8, 0.8), i, rng.uniform(0.54, 1.47), [0.55, 0.73, 0.41], eye=EYE)
+        turn, size = rng.uniform(-0.8, 0.8), rng.uniform(0.54, 1.47)
+        # Stagger the projected shrubs. Leave the centre of the bend open.
+        if x > 55 and 115 < y < 122:
+            turn += (-1) ** i * 1.08
+            size *= 0.47 if y > 118 else 0.72
+            root = ground(x - 0.32 * (i % 3), y + 0.38 * (-1) ** i) - UP * 0.06
+        cards.plant(screen, BUSH, root, turn, i, size, [0.55, 0.73, 0.41], eye=EYE)
         if x < 55.4 or y > 126:
             cards.plant(
                 screen, FAR, root, rng.uniform(-0.65, 0.65), i, rng.uniform(1.31, 2.41), [0.62, 0.82, 0.51], eye=EYE
@@ -200,13 +240,36 @@ def build(b, g, screen, ground, level):
         x, y = rng.uniform(59.7, 64.1), rng.uniform(118.3, 126.6)
         if x < np.interp(y, line_y, line_x) + 1.14 or np.hypot(x - EYE[0], y - EYE[1]) < 2.3:
             continue
+        size = rng.uniform(0.5, 1.22)
+        # Two clumps showed only their pale tips through the fence.
+        if 60.0 < x < 62.1 and 119.4 < y < 122.2:
+            continue
         root = ground(x, y) - UP * 0.03
-        plants.rosette(g, root, rng.uniform(0.5, 1.22), 608 + i, min(3, level + 1))
+        plants.rosette(g, root, size, 608 + i, min(3, level + 1))
+    # The adjoining track has tall screens west of the gate. Let low
+    # whole plants break up their edge without narrowing the walk.
+    for i, (x, y, size) in enumerate(
+        [(60.23, 116.38, 1.06), (60.04, 116.53, 0.74), (59.92, 116.99, 0.86), (59.25, 117.72, 0.62)]
+    ):
+        plants.rosette(g, ground(x, y) - UP * 0.03, size, 1140 + i, min(3, level + 1))
     for i in range(24):
         root = ground(rng.uniform(64.5, 72), rng.uniform(126.9, 129.1)) - UP * 0.05
         plants.rosette(g, root, rng.uniform(0.81, 1.51), 1100 + i, min(3, level + 1))
         if i % 2:
             cards.plant(screen, BUSH, root, 0.4 * i, i, 1.03, [0.55, 0.73, 0.41], eye=EYE)
+    # A young plantain in front of the neighbouring bank softens
+    # the vertical edge of the taller plants without crossing the turn.
+    plantain(b, g, ground(59.52, 116.73), 0.94, rng, level)
+    # Rosettes share a point below the soil. Plantain blades start at
+    # the centre of the top cap. Check all three-column grids, even L3.
+    wood = BVHTree.FromPolygons(b.v, b.f, all_triangles=True)
+    for index in g.blades:
+        p = g.v[index]
+        if np.hypot(p[0] - 61.3, p[1] - 121.2) < 0.30:
+            raise ValueError("A pale tip projects through the fence")
+        if p[2] > ground(*p[:2])[2] + 0.001 and wood.find_nearest(p)[3] > 0.002:
+            raise ValueError(f"Detached leaf at {p}")
+    g.attach(wood)
     distance = min(
         BVHTree.FromPolygons(batch.v, batch.f, all_triangles=True).find_nearest(EYE)[3] for batch in (g, screen)
     )

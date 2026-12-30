@@ -1,5 +1,6 @@
 """The tree straddling the approach, with a distant fringe beyond the roofs."""
 
+import bpy
 import garden
 import numpy as np
 from place import plants
@@ -10,7 +11,7 @@ from woodland.views import BUSH, FAR, SAPLING
 
 
 def build(out, level, ground):
-    b, g = Batch(), Batch()
+    b, g = Batch(), garden.Leaves()
     rng = np.random.default_rng(731)
     base = np.array([63.25, 121.82, 0.02])
     stem = base + [
@@ -93,14 +94,14 @@ def build(out, level, ground):
         if i < 36:
             x, y = rng.uniform(62.4, 65), rng.uniform(121.11, 124.5)
         else:
-            x, y = rng.uniform(87, 90), rng.uniform(104, 129)
+            x, y = rng.uniform(82.4, 83.9), rng.uniform(117.9, 129)
         size = rng.uniform(0.41, 1.46)
         if i < 36:
             if np.hypot(x - garden.EYE[0], y - garden.EYE[1]) < 0.69 + 1.35 * size:
                 continue
             plants.rosette(g, ground(x, y) - [0, 0, 0.018], size, i + 510, level)
         else:
-            plants.rosette(g, np.array([x, y, -0.018]), size, i + 510, min(3, level + 2))
+            plants.rosette(g, ground(x, y) - [0, 0, 0.018], size, i + 510, min(3, level + 2))
     garden.build(b, g, screen, ground, level)
     screen.make("forest", cards.material(out))
     bark = material("home bark", out, BARK, smooth_bark=True)
@@ -111,3 +112,12 @@ def build(out, level, ground):
     grove = plants.Grove(out, level, bark=bark)
     for i, (x, y, scale) in enumerate([(77.6, 127, 0.94), (88.6, 116, 0.86), (88, 109, 0.91)]):
         grove.put(plants.palm, f"palm_{i}", np.array([x, y, 0]), 41 + i, scale, i * 2.1, distance=2)
+
+    # Keep the three fruit pivots. The trunks and fronds can share the
+    # existing bark and leaf draws, including the wind UVs.
+    bpy.context.view_layer.update()
+    for target, part in (("shade_tree", "stem"), ("canopy", "leaves")):
+        obj = bpy.data.objects[target]
+        group = [obj, *(bpy.data.objects[f"palm_{i}_{part}"] for i in range(3))]
+        with bpy.context.temp_override(active_object=obj, selected_editable_objects=group):
+            bpy.ops.object.join()
