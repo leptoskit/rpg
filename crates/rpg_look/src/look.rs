@@ -15,6 +15,8 @@ pub(crate) struct Look {
     /// The folder `look.json` is in. Paths in the file start here.
     pub(crate) folder: PathBuf,
     pub(crate) file: LookFile,
+    /// The bench chooses this on the command line. The game sets it in play.
+    pub(crate) contact_shadows: bool,
     /// Fields the bench does not know, by their paths in the file.
     pub(crate) unknown: Vec<String>,
 }
@@ -217,7 +219,7 @@ impl Look {
             path => format!("{path}: {error}"),
         })?;
         file.check()?;
-        Ok(Self { folder: folder.to_owned(), file, unknown })
+        Ok(Self { folder: folder.to_owned(), file, contact_shadows: false, unknown })
     }
 
     pub(crate) fn model(&self) -> PathBuf {

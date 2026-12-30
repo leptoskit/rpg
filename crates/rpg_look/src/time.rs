@@ -119,6 +119,7 @@ pub(crate) fn time(look: &Look, name: &str, asked: &[Size], without: Option<Part
     println!("Times for `{name}`, on {} with {:?}.", caps.adapter_name, caps.backend);
     println!("Export: {}", look.export()?);
     println!("Loaded: {files}");
+    println!("{}", stage::contacts(look, Switches::ALL).1);
     println!(
         "Drawn off screen, so no display holds it back. One dim lamp stands at the camera's target: without a lamp \
          the engine skips its lamp pass."
@@ -128,6 +129,7 @@ pub(crate) fn time(look: &Look, name: &str, asked: &[Size], without: Option<Part
     println!("\nMilliseconds on the GPU:\n{}", table.show(0));
 
     if let Some(part) = without {
+        println!("{}", stage::contacts(look, part.off()).1);
         println!("Without {part:?}:\n{}", table.show(1));
         println!("What it costs:\n{}{}", table.costs(), table.costs_by_turns(&turns));
     }
