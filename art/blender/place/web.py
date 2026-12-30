@@ -22,12 +22,11 @@ def blocks(data, level):
 def downshift(source, target, width=1024):
     data = source.read_bytes()
     fmt, _, w, h, depth, layers, faces, count, compression = struct.unpack_from("<9I", data, 12)
-    if (w, h, depth, layers, faces, count, compression) != (2048, 2048, 0, 0, 1, 12, 0):
-        raise ValueError(f"Expected a full 2048 mip chain in {source.name}")
-    first_by_width = {1024: 1, 512: 2, 256: 3}
-    if width not in first_by_width:
+    if w not in (1024, 2048) or (h, depth, layers, faces, count, compression) != (w, 0, 0, 1, w.bit_length(), 0):
+        raise ValueError(f"Expected a full square 1K or 2K mip chain in {source.name}")
+    if width not in (1024, 512, 256) or width >= w:
         raise ValueError(f"Unsupported web texture width {width}")
-    first = first_by_width[width]
+    first = w.bit_length() - width.bit_length()
     # Let KTX-Software write the new level index, alignment and format descriptor.
     # No decoding, resizing or second lossy encode.
     with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
@@ -76,10 +75,11 @@ def build(out, place, texture_count, *, full_size=(), widths=None):
         if source.suffix == ".ktx2" and source.name not in keep:
             with source.open("rb") as f:
                 width = struct.unpack_from("<I", f.read(24), 20)[0]
-            if width <= 1024:
+            requested = (widths or {}).get(source.name, 1024)
+            if width <= requested:
                 shutil.copyfile(source, target)
             else:
-                downshift(source, target, (widths or {}).get(source.name, 1024))
+                downshift(source, target, requested)
         elif source.name == "look.json":
             look = json.loads(source.read_text())
             look["model"] = f"{place}_lod1.glb"

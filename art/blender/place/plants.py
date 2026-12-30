@@ -17,10 +17,10 @@ FERN = (256, 0, 512, 512)
 FROND = (704, 0, 1024, 1024)
 
 
-def foliage(out):
-    if "backlit leaves" in bpy.data.materials:
-        return bpy.data.materials["backlit leaves"]
-    m = materials.material("backlit leaves", rough=0.43)
+def foliage(out, name="backlit leaves", rough=0.43):
+    if name in bpy.data.materials:
+        return bpy.data.materials[name]
+    m = materials.material(name, rough=rough)
     tree = m.node_tree
     n, l = tree.nodes, tree.links
     shader = n["Principled BSDF"]

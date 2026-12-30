@@ -38,7 +38,7 @@ def drift(seed, count, spread, path):
     return xy + rng.normal(size=xy.shape) * width
 
 
-def blade(b, rng, level, xy, land, *, close=False, scale=1):
+def blade(b, rng, level, xy, land, *, close=False, scale=1, masked=False):
     a = rng.uniform(0, math.tau)
     d, side = unit(a), unit(a + math.pi / 2)
     length = rng.uniform(0.054, 0.179) * scale
@@ -49,6 +49,27 @@ def blade(b, rng, level, xy, land, *, close=False, scale=1):
     broken = rng.random() < 0.29
     end = rng.uniform(0.51, 0.85) if broken else 1
     brown = srgb(rng.choice(["70482a", "927053", "bf8f56", "997044", "7a5534", "c9a467", "443529", "ad8245"]))
+    if masked:
+        from . import plants
+
+        # Keep the scatter stream intact. The same four or six triangles carry
+        # the midrib and cut edge, with a free tip curling away from the clay.
+        length = min(length, 0.144)
+        width = min(width, 0.028)
+        steps = 3 if level == 0 and length > 0.137 else 2
+        t = np.linspace(0, end, steps + 1)
+        spine = (t - 0.45)[:, None] * length * d + (width * turn * np.sin(4 * t))[:, None] * side
+        spine += (length * curl * (t - 0.38) ** 2)[:, None] * UP
+        edge = width * (side + (0.46 * roll + 0.24 * np.cos(a + 5 * t))[:, None] * UP)
+        points = np.stack((spine + edge, spine - edge), axis=1)
+        points[:, :, :2] += xy
+        points[:, :, 2] += max(land(x, y) - z for x, y, z in points.reshape(-1, 3)) + 0.0008
+        uv = plants.uv(plants.BLADE, 2, len(t))
+        uv[..., 1] = uv[0, 0, 1] + (uv[..., 1] - uv[0, 0, 1]) * end
+        tint = brown * [1.28, 0.87, 1.03] + [0.134, 0.049, 0.014]
+        b.grid(points, tint * (1.04 - 0.26 * t)[:, None, None], uv)
+        return
+
     # Two folded halves share a spine. The first and last rows taper to points.
     steps = [12, 6, 4, 2][level] if close else [5, 3 + int(length > 0.14), 3, 2][level]
     if close:

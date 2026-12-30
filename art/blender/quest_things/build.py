@@ -21,6 +21,7 @@ import meal
 import pigment
 import plates
 import proof
+import seal
 import sprig
 from place import package, sources
 
@@ -334,6 +335,7 @@ def main():
         models(art, landing, base / ("web" if web else "desktop"), base, web)
     if args.bench:
         review(art, landing, base, args.bench.resolve())
+    seal.publish(art, base)
 
 
 if __name__ == "__main__":

@@ -18,8 +18,8 @@ TRANSLUCENCY = {
     "creek crowns": 0.4,
     "broad leaves": 0.46,
 }
-CUTOUTS = ("backlit leaves", "tree profiles", "creek crowns")
-LEAVES = (*CUTOUTS, "broad leaves", "gable leaves", "creek leaves", "dried palm", "spent leaves", "wax leaf")
+CUTOUTS = ("backlit leaves", "tree profiles", "creek crowns", "spent leaves")
+LEAVES = (*CUTOUTS, "broad leaves", "gable leaves", "creek leaves", "dried palm", "wax leaf")
 DIFFUSE_TRANSMISSION = "KHR_materials_diffuse_transmission"
 SPECULAR_EXTENSION = "KHR_materials_specular"
 

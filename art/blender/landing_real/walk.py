@@ -113,23 +113,41 @@ def prepare(source, folder, views):
     (folder / "look.json").write_text(json.dumps(look, indent=2) + "\n")
 
 
+def details(views):
+    """Check both sides of the mango, both turns on the bank and the goat sight line."""
+    selected = {k: views[k] for k in ("01_log_000", "03_log_120", "40_bend_180", "41_bend_240", "47_spring_240")}
+    # Captured in play at tick 256, looking up from below the roof.
+    selected["49_roof_256"] = {
+        "eye": [4.219534, 1.4140842, 20.276928],
+        "target": [4.2130823, 1.8363808, 21.183363],
+        "fov_degrees": FIRST["fov_degrees"],
+    }
+    return selected
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("folder", type=Path)
     parser.add_argument("bench", type=Path)
+    parser.add_argument("--details", action="store_true", help="Inspect the log, rising bank and roof at 720p")
     args = parser.parse_args()
     folder = args.folder
     views = cameras(args.source)
+    if args.details:
+        views = details(views)
     prepare(args.source, folder, views)
+    size, layout, name = (
+        ("1280x720", "2x3", "engine_changes.png") if args.details else ("576x324", "6x8", "engine_walk.png")
+    )
     subprocess.run(
-        [args.bench, "sheet", folder, "--size", "576x324", "--out", folder],
+        [args.bench, "sheet", folder, "--size", size, "--out", folder],
         timeout=1800,
         check=True,
         env={**os.environ, "RAYON_NUM_THREADS": "4"},
     )
-    shots = [folder / f"engine_{name}.png" for name in views]
-    magick("montage", *shots, "-tile", "6x8", "-geometry", "+3+3", "-background", "#111a18", folder / "engine_walk.png")
+    shots = [folder / f"engine_{key}.png" for key in views]
+    magick("montage", *shots, "-tile", layout, "-geometry", "+3+3", "-background", "#111a18", folder / name)
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ import layout as L
 import numpy as np
 from kit import noise, smoothstep
 from mathutils import Euler
-from place import blades
+from place import plants
 from place.geometry import Batch, link
 from place.geometry import colour as vertex_colour
 from place.materials import BARK, HULL, material
@@ -298,7 +298,7 @@ def caught_leaf():
         rows.append([c - side * w + [0, 0, 0.005], c, c + side * w + [0, 0, 0.003]])
     spots = np.random.default_rng(73).uniform(0.57, 1.47, (17, 3, 1))
     spots[[3, 9, 13], [0, 2, 0]] *= 0.11
-    leaf.grid(rows, spots * [0.72, 0.41, 0.052], blades.veins(rows, 3, [-1, 0, 1]))
+    leaf.grid(rows, spots * [0.72, 0.41, 0.052], plants.uv(plants.BLADE, 3, len(rows)))
     leaf.make("cycles_trapped_leaf", bpy.data.objects["wrack"].active_material)
     theta = np.linspace(0, 2 * np.pi, 11)
     for i in range(83):

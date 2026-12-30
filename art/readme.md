@@ -14,6 +14,8 @@ timeout 2400 blender -b --factory-startup -t 4 --python-exit-code 1 \
 
 The `desktop` and `web` folders each contain `quest_things.json`, the GLBs and shared KTX2 files. Keep each set together. The six plants share geometry and have separate timing channels in the Shy animation. Parcel and fish are two nodes of one model. The toe scrape changes the surface of the living root and leaves the climb height alone. The bitten leaf attaches to the goat's jaw at the leaf socket.
 
+Before publishing, the build compares each grip rig with its current `people-skin` L0 model. It checks the joint hierarchy, local rest transforms and inverse bind matrices, then seals both folders and `people_skin.json` in `locked.sha256`.
+
 The optional `--bench` needs ImageMagick, the local `targets/target_quest_things.png` drawing and the skin source models in `SKIN_SOURCES`. It renders the same fixtures in Cycles and the engine, including the hands at rest. The poses check contact and scale. The distance sheet pairs the 30 cm studies with centred crops at the 2.7 m orbit distance, rendered at 1440p. The game still has to solve the wrists during motion.
 
 ## The Landing
@@ -64,6 +66,8 @@ For a walk around the place, build with `--shared` or `--web`, install NumPy in 
 ```sh
 timeout 2000 python3 art/blender/landing_real/walk.py out/art/landing-real out/art/landing-views path/to/rpg-look
 ```
+
+Add `--details` to make `engine_changes.png` with just the two log views, three views up the bank and the camera looking up at the roof in play. The bench renders these at 1280 × 720.
 
 Read `engine_walk.png` across each row in 60° steps. The eight rows start at the log and end by the spring. The first frame uses the opening camera. The other 47 use the same vertical field of view and a 2.7 m shoulder orbit with 22 cm clearance above the exported ground triangles. Only the game shortens the orbit against solid props. Check for a camera caught behind the shelter separately in play.
 
