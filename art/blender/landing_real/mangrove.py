@@ -1,8 +1,8 @@
 """Red mangroves, Rhizophora racemosa, on the dry shoulder of the Landing.
 
-The habit follows trees on Gulf of Guinea creeks: smooth grey-brown bark, a trunk that
-divides into a few thick prop roots, each arching out and forking low, crooked limbs, and
-leathery elliptical leaves in tufts at the twig ends.
+The habit follows trees on Gulf of Guinea creeks: smooth grey-brown bark, a trunk held up by
+a cage of thin stilt roots that leave it from knee to head height, arch out and fork before
+the mud, crooked limbs, and leathery elliptical leaves in tufts at the twig ends.
 
 One skin covers the tree. It starts from a ring at the waist and grows up into the limbs and
 down into the roots, so a root leaves the trunk with the same collar as a limb.
@@ -34,6 +34,24 @@ class Habit:
     roots: tuple
     drops: int = 0  # Seedlings that hang from the tufts.
     step: float = 0.27  # Between one pair of shoots and the next along a limb.
+    knot: float = 0  # An old wound has closed this far below the waist.
+    # Limbs that drop a root of their own: which one, counted as `scaffold` makes them, and how far along.
+    aerial: tuple = ()
+
+
+def cage(seed, heights, reach, girth):
+    """Pairs of stilt roots up a trunk. The higher one leaves, the further it reaches and the thinner it is."""
+    rng = np.random.default_rng([seed, 4])
+    low, high = min(heights), max(heights)
+    roots = []
+    for k, height in enumerate(heights):
+        t = (height - low) / (high - low)
+        a = k * 2.4 + rng.uniform(-0.25, 0.25)
+        for half in (0, 1):
+            far = (reach[0] + (reach[1] - reach[0]) * t) * rng.uniform(0.86, 1.1)
+            thick = (girth[0] + (girth[1] - girth[0]) * t) * rng.uniform(0.85, 1.15)
+            roots.append((height, a + half * math.pi + rng.uniform(-0.4, 0.4), far, thick))
+    return tuple(roots)
 
 
 OLD = Habit(
@@ -41,44 +59,28 @@ OLD = Habit(
     0.32,
     1.62,
     0.27,
-    (
-        (1.20, 0.45, 1.72, 0.108),
-        (1.20, 3.50, 1.50, 0.102),
-        (0.84, 4.95, 1.80, 0.108),
-        (0.84, 1.85, 1.36, 0.096),
-        (0.55, 2.85, 1.02, 0.090),
-        (0.55, 5.95, 1.10, 0.092),
-    ),
+    cage(700, (1.80, 1.46, 1.26, 1.06, 0.86, 0.66), (0.72, 1.36), (0.036, 0.023)),
     7,
     0.185,
+    aerial=((3, 0.30), (2, 0.24), (5, 0.26)),
 )
 LOW = Habit(
     695,
     0.47,
     1.42,
     0.245,
-    (
-        (1.10, 1.05, 1.00, 0.090),
-        (1.10, 4.05, 0.84, 0.082),
-        (0.72, 5.50, 0.98, 0.088),
-        (0.72, 2.45, 0.74, 0.078),
-        (0.38, 0.10, 0.66, 0.074),
-        (0.38, 3.35, 0.58, 0.070),
-    ),
+    cage(695, (1.60, 1.26, 1.08, 0.90, 0.72, 0.54), (0.66, 1.22), (0.034, 0.022)),
+    step=0.28,
+    aerial=((3, 0.30), (5, 0.25)),
 )
 TALL = Habit(
     694,
     0.47,
     1.48,
     0.25,
-    (
-        (1.18, 4.40, 1.04, 0.092),
-        (1.18, 1.35, 0.86, 0.084),
-        (0.76, 2.80, 0.98, 0.088),
-        (0.76, 5.95, 0.72, 0.078),
-        (0.43, 3.70, 0.62, 0.074),
-        (0.43, 0.65, 0.70, 0.072),
-    ),
+    cage(694, (1.66, 1.17, 0.99, 0.82, 0.65), (0.62, 1.02), (0.034, 0.023)),
+    step=0.275,
+    knot=0.09,
 )
 # Which branch tips each limb carries, from the lowest node up. The last tip is the leader's.
 NODES = (((3, 0), (7, None)), ((6, 9),), ((4, 1),), ((8, None),), ((5, None),))
@@ -163,7 +165,8 @@ def scaffold(habit):
 
 def stem(habit):
     """The middle of the trunk, from the clay to the tip of the leader."""
-    return np.vstack([props(habit, 3).path[::-1], scaffold(habit)[0].path])
+    upper = scaffold(habit)[0]
+    return np.vstack([props(habit, 3, upper)[0].path[::-1], upper.path])
 
 
 def arch(a, b, c, d, step=0.06):
@@ -171,46 +174,106 @@ def arch(a, b, c, d, step=0.06):
     return spline(a * (1 - t) ** 3 + 3 * b * t * (1 - t) ** 2 + 3 * c * t * t * (1 - t) + d * t**3, step)
 
 
-def props(habit, level):
-    """The trunk below the waist, dividing into roots on its way down."""
+def kept(index, level):
+    """The far side of the cage goes first as the tree shrinks on the screen."""
+    pair, half = divmod(index, 2)
+    return level == 0 or (half == pair % 2 and (level == 1 or pair % 2 == 0))
+
+
+def props(habit, level, upper):
+    """The trunk below the waist, and the cage of roots that props the tree: (trunk, roots).
+
+    A root comes through the bark, sets off as a strut or a hoop, forks once or twice and goes straight
+    down into the mud. The highest ones leave above the waist, from the trunk that `scaffold` made.
+    """
     rng = np.random.default_rng([habit.seed, 9])
     foot = np.array([0.05, -0.04, -0.46])
     line = [bent(habit, UP * habit.waist), bent(habit, [0.01, -0.01, 1.05]), [0.03, -0.02, 0.50], foot]
     trunk = Branch(spline(line, 0.05), habit.trunk, tint=BARK)
-    for height, a, reach, w in habit.roots:
+    roots = []
+    for index, (height, a, reach, w) in enumerate(habit.roots):
+        draws = rng.uniform(size=9)
+        if not kept(index, level):
+            continue
+        body = upper if height > habit.waist else trunk
+        s = body.along[np.argmin(abs(body.path[:, 2] - height))]
+        start = body.at(s)
         out, side = unit(a), unit(a + math.pi / 2)
-        s = trunk.along[np.argmin(abs(trunk.path[:, 2] - height))]
-        start = trunk.at(s)
-        bend = rng.uniform(-0.10, 0.10) * reach
-        foot = out * reach - UP * 0.42
-        path = arch(
-            start,
-            start + out * (0.20 + 0.34 * reach) - UP * 0.17 * height + side * bend,
-            foot * [0.98, 0.98, 0] + UP * (0.70 * height + 0.05) - side * bend,
+        rise = start[2] - LEVEL
+        bend = (draws[0] - 0.5) * 0.16 * reach
+        # A leaning tree lifts its far roots, so the long ones go deeper.
+        foot = start * [0.7, 0.7, 0] + out * reach + UP * (LEVEL - 0.14 - 0.2 * reach)
+        # It comes through the bark square to the trunk, which keeps its collar short, and turns down at once.
+        d = body.direction(s)
+        square = normal(out - (out @ d) * d)
+        clear = start + square * (habit.trunk + 0.05)
+        # Most set off as struts, well below the level. A few go out first and come down as hoops.
+        drop = 0.30 + 0.70 * draws[8]
+        strut = square * math.cos(drop) - UP * math.sin(drop)
+        knee = clear + normal(square + strut) * 0.11
+        span = np.linalg.norm(foot - knee)
+        over = arch(
+            knee,
+            knee + strut * 0.36 * span + side * bend,
+            foot * [1, 1, 0] - out * 0.08 * reach + UP * (LEVEL + (0.66 - 0.3 * drop) * rise) - side * bend,
             foot,
         )
-        root = Branch(path, w, tint=BARK)
-        forks = ((0.42, 1), (0.63, -1)) if reach > 1 else ((0.50, 1),)
-        turn = 1 if rng.uniform() < 0.5 else -1
-        for t, way in forks if level < 2 else ():
+        root = Branch(np.vstack([spline([start, clear, knee], 0.03)[:-1], over]), w, tint=BARK, even=True)
+        forks = ((0.44, 1), (0.64, -1)) if reach > 0.95 else ((0.52, 1),)
+        turn = 1 if draws[1] < 0.5 else -1
+        for k, (t, way) in enumerate(forks if level < 2 else ()):
             f = root.length * t
             fork, d = root.at(f), root.direction(f)
-            spread = side * way * turn * rng.uniform(0.42, 0.74) * (0.6 + 0.4 * reach) + out * rng.uniform(-0.16, 0.30)
+            if fork[2] - LEVEL < 0.22 or (level == 1 and k):
+                continue
+            wide = (0.26 + 0.20 * draws[2 + k]) * (0.6 + 0.4 * reach)
+            spread = side * way * turn * wide + out * (0.40 * draws[4 + k] - 0.16)
             toe = root.path[-1] + spread
-            drop = fork[2]
-            branch = arch(
-                fork,
-                fork + d * 0.24 + normal(spread) * 0.10,
-                toe * [1, 1, 0] - spread * 0.12 + UP * drop * 0.52,
-                toe,
+            kid = Branch(
+                arch(
+                    fork,
+                    fork + d * 0.22 + normal(spread) * 0.09,
+                    toe * [1, 1, 0] - spread * 0.10 + UP * (LEVEL + 0.58 * (fork[2] - LEVEL)),
+                    toe,
+                ),
+                w,
+                tint=BARK,
+                even=True,
             )
-            kid = Branch(branch, 0.6 * w, tint=BARK)
-            girth(kid, (0.055 if reach > 1 else 0.046) * rng.uniform(0.9, 1.1), 0.026)
+            girth(kid, 0.70 * w * (0.9 + 0.2 * draws[6 + k]), 0.5 * w)
             root.kids.append(Side(f, kid))
-        girth(root, w, 0.036)
-        trunk.kids.append(Side(s, root))
+            roots.append(kid)
+        girth(root, w, 0.62 * w)
+        body.kids.append(Side(s, root))
+        roots.append(root)
     girth(trunk, habit.trunk, 0.085)
-    return trunk
+    # The stem the tree began as is thinner than the trunk its roots now hold up.
+    lowest = min(height for height, *_ in habit.roots)
+    trunk.radius *= np.interp(trunk.path[:, 2], [LEVEL - 0.1, lowest, habit.waist - 0.2], [0.64, 0.80, 1])
+    return trunk, roots
+
+
+def hang(habit, bodies, level):
+    """Roots that drop from the low limbs. The first has reached the mud; the others are still on their way."""
+    rng = np.random.default_rng([habit.seed, 17])
+    roots = []
+    for k, (index, share) in enumerate(habit.aerial[: (3, 2, 1, 0)[level]]):
+        limb = bodies[index]
+        s = limb.length * share
+        start, d = limb.at(s), limb.direction(s)
+        along = normal(d * [1, 1, 0])
+        side = unit(math.atan2(along[1], along[0]) + math.pi / 2) * rng.uniform(-0.2, 0.2)
+        foot = start * [1, 1, 0] + along * rng.uniform(0.22, 0.42) + side + UP * (LEVEL - 0.34)
+        if k:
+            foot += (start - foot) * rng.uniform(0.30, 0.55)
+        # It hangs as a plumb line does, with one slow bow from the years it took.
+        bow = unit(rng.uniform(0, math.tau)) * 0.035
+        path = spline([start, start + (along * 0.5 - UP * 0.86) * 0.20, (start + foot) / 2 + bow, foot], 0.06)
+        root = Branch(path, 0.018, tint=BARK if k == 0 else YOUNG, even=True)
+        girth(root, 0.018 * rng.uniform(0.9, 1.15), 0.011)
+        limb.kids.append(Side(s, root))
+        roots.append(root)
+    return roots
 
 
 def waist(skin, trunk, level):
@@ -368,12 +431,14 @@ def tree(habit, level):
     """Bark and leaves about the foot of the tree, before they have materials."""
     skin = Skin(DETAIL[level], lambda p: 0.4 * lumps(p))  # A mangrove stem is nearly a true column.
     trunk, bodies = scaffold(habit)
-    roots = props(habit, level)
+    foot, _ = props(habit, level, trunk)
     if level < 2:
-        scars(roots, [(0.09, 5.2, 0.052, 0.018, "scar")], BARK)
+        if habit.knot:
+            scars(foot, [(habit.knot, 5.2, 0.052, 0.018, "scar")], BARK)
         scars(bodies[1], [(bodies[1].length * 0.42, 2.0, 0.030, 0.11, "broken")], BARK)
     leaves = Batch()
     ends = list(sprigs(skin, bodies, habit, level))
+    hang(habit, bodies, level)
     for p, axis, seed in ends:
         if level < 2 or seed % 10 < (7, 5)[level - 2]:
             tuft(leaves, p, axis, seed, level)
@@ -390,7 +455,7 @@ def tree(habit, level):
             )
     ring = waist(skin, trunk, level)
     skin.grow(trunk, ring, 0)
-    skin.grow_roots(roots, ring)
+    skin.grow_roots(foot, ring)
     stain(skin)
     return skin, leaves
 

@@ -11,6 +11,7 @@ from .limbs import STRIPS
 
 SIZE = 2048
 BRIGHT = 0.164  # Mean albedo of the mangroves' sheet. Trees across the creek keep the brightness they had.
+PALEST, SHOULDER = 0.45, 0.28  # No lichen reflects more than the first. Above the second it eases towards it.
 LUMA = np.array([0.2126, 0.7152, 0.0722])
 EDGE = 88  # Texels either side of a join that belong to the shared edge.
 
@@ -92,6 +93,11 @@ def flakes(out, source):
         grey = np.where(pale, light[..., None] * [1.06, 1.0, 0.90], light[..., None] * [1.16, 0.98, 0.78])
         rgb = (0.25 * rgb + 0.75 * grey) * over ** np.where(pale, 0.55, 1.1)
         rgb *= BRIGHT / (rgb @ LUMA).mean()
+        # In full sun a patch brighter than lichen can be reads as paint.
+        light = (rgb @ LUMA)[..., None]
+        room = PALEST - SHOULDER
+        eased = SHOULDER + room * (1 - np.exp(-(light - SHOULDER).clip(0) / room))
+        rgb *= np.where(light > SHOULDER, eased / light.clip(1e-6), 1)
         return np.minimum.accumulate(rgb, -1) ** (1 / 2.2)
 
     strips(out, source, "mangrove_bark", tone)

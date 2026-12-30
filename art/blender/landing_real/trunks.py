@@ -9,7 +9,8 @@ from collections import defaultdict
 
 import numpy as np
 
-CHEST, KNEE = 1.3, 0.25  # Heights above the clay, in metres.
+CHEST = 1.3  # Above the clay, in metres.
+REACH = (0.06, 0.25, 0.6, 1.0)  # Where the roots are measured. A stilt root stands widest at one of these.
 EDGE = -0.7  # Trees that stand lower than this are in the creek, out of reach.
 NEAR = np.array([[-24, -37], [24, 12]])  # Corners of the ground about the walk, x and z.
 BARK = ("bush mango bark", "tidal bark", "palm bark", "branch bark")
@@ -100,7 +101,10 @@ def loops(points, faces, height):
 
 
 def measure(path):
-    """One record per trunk: its node, its middle at chest height, its radius there and the reach of its roots."""
+    """One record per trunk: its node, its middle at chest height, its radius there and the reach of its roots.
+
+    Nothing of the tree below a metre stands further from that middle than `roots`.
+    """
     doc, blob = read(path)
     clay = ground(doc, blob)
     found = []
@@ -115,7 +119,7 @@ def measure(path):
         # The trunk is the thickest thing at chest height.
         ring = max(rings, key=lambda r: np.ptp(r, axis=0).sum())
         middle = (ring.max(0) + ring.min(0)) / 2
-        low = np.vstack([ring, *loops(points, faces, foot + KNEE)])
+        low = np.vstack([ring, *(loop for height in REACH for loop in loops(points, faces, foot + height))])
         found.append(
             {
                 "node": node["name"],

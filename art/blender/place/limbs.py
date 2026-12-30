@@ -41,6 +41,7 @@ class Branch:
     kids: list["Side"] = field(default_factory=list)
     end: str = "tip"  # tip, broken or scar
     tint: tuple = (1, 1, 1)
+    even: bool = False  # Only its bends shape it, as with a root, so rings thin out where it runs straight.
 
     def __post_init__(self):
         self.path = np.asarray(self.path, float)
@@ -199,6 +200,8 @@ class Skin:
         while s < stop - 1e-6:
             r = branch.width(s)
             step = max(self.detail.least, self.detail.row * r)
+            if branch.even:
+                step = self.stride(branch, s, step)
             left = stop - s
             step = left if left < 1.45 * step else step
             s += step
@@ -222,6 +225,16 @@ class Skin:
                 new = self.narrow(branch, ring, s, first, side, angle, u, v, drop)
             ring = new
         return ring, stop
+
+    @staticmethod
+    def stride(branch, s, step):
+        """The longest step, up to three, over which the wood turns less than a ring can hide."""
+        way = branch.direction(s)
+        for longer in (3, 2.4, 1.8, 1.4):
+            far = s + longer * step
+            if far <= branch.length and all(way @ branch.direction(s + t * longer * step) > 0.978 for t in (0.5, 1)):
+                return longer * step
+        return step
 
     @staticmethod
     def spare(u, angle):
@@ -292,13 +305,17 @@ class Skin:
         limbs = []
         for kid in node:
             limb = kid.branch
-            ahead = max(1.6 * branch.width(kid.at), 2.2 * limb.width(0))
+            # A thin limb is measured where it comes through the bark, before it bends away.
+            r, w = branch.width(kid.at), limb.width(0)
+            ahead = max(min(1.6 * r, r + 1.5 * w), 2.2 * w)
             (limb_ring, limb_low), (ring, low) = self.split(branch, kid, ring, low, branch.at(s), up, ahead)
             axis = normal(limb.at(min(limb.length, ahead)) - branch.at(kid.at))
             limbs.append((limb, *self.settle(limb, limb_ring, 0.0, axis, up, limb_low)))
         ahead = max(1.6 * branch.width(kid.at), 2.2 * max(k.branch.width(0) for k in node))
         axis = normal(branch.at(min(branch.length, kid.at + ahead)) - branch.at(kid.at))
-        rest = self.settle(branch, ring, kid.at, axis, up, low)
+        # A shoot a fifth as thick as its parent hardly dents the ring, so the parent is round again sooner.
+        slight = max(k.branch.width(0) for k in node) < 0.2 * branch.width(kid.at)
+        rest = self.settle(branch, ring, kid.at, axis, up, low, slight)
         for limb in limbs:
             self.grow(*limb)
         return rest
@@ -397,7 +414,7 @@ class Skin:
                 u[e] = a + (b - a) * i / m, a + (b - a) * (i + 1) / m
         return np.concatenate([kept, u])
 
-    def settle(self, body, ring, begin, axis, up, low):
+    def settle(self, body, ring, begin, axis, up, low, slight=False):
         """Rows that turn the fork's bent outline into the limb's first plain ring.
 
         `low` marks the vertices that still stand on the last whole ring.
@@ -420,7 +437,7 @@ class Skin:
         v1 = base + span[low].mean() * rate / TILE
         # The grain breaks over the crotch, so measure its height back from the plain ring.
         ring.v[~low] = v1 - span[~low, 0] * rate / TILE
-        rows = self.detail.blend if r > 0.045 else max(1, self.detail.blend // 2)
+        rows = self.detail.blend if r > 0.045 and not slight else max(1, self.detail.blend // 2)
         prev = ring
         for k in range(1, rows + 1):
             # The first row hugs the crotch, so the ridge stays narrow.

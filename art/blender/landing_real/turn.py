@@ -3,7 +3,7 @@
 import math
 
 TARGETS = {"turn_120": "right", "turn_180": "inland"}
-CEILINGS = (1_266_000, 700_000, 650_000, 650_000, 650_000, 700_000)
+CEILINGS = (1_270_000, 700_000, 650_000, 650_000, 650_000, 700_000)
 
 
 def blender(point):
