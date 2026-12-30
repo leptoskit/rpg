@@ -7,11 +7,16 @@ from goat_rig import pose
 from quadruped import Gait
 
 GAITS = {
-    "walk": Gait(28, 506, 17, 53, 34, (7, 21, 0, 14)),
+    "walk": Gait(28, 350 * 28 / 19, 17, 53, 34, (9, 23, 0, 14)),
     "trot": Gait(18, 685, 8, 65, 38, (0, 9, 9, 0)),
     "run": Gait(16, 1088, 4, 66, 38, (10, 9, 1, 0), contact=((12, -20), (36, 35))),
 }
+GAITS["trot_chew"] = GAITS["trot"]
+GAITS["roof_walk"] = Gait(30, 383, 19, 51, 27, (5, 20, 0, 15))
+GAITS["roof_trot"] = Gait(18, 517, 9, 59, 31, (0, 9, 9, 0))
 LENGTHS = {
+    "climb": 42,
+    "roof_brace": 67,
     "idle": 78,
     "ridge": 96,
     "chew": 72,
@@ -54,23 +59,36 @@ def idle(f):
     }
 
 
+# Height in mm over the lowest common plane, from the exported
+# ridge. Anchor 17 mm west of roof_edge at 5.736 m, facing south.
+RIDGE_Z = {("fore", 1): 22, ("fore", -1): 7, ("hind", 1): 24.7, ("hind", -1): 9.7}
+
+
+def perch(leg, s, x, z=0):
+    spread = 70 if leg == "fore" else 76
+    return x, s * (34 - spread), z + RIDGE_Z[leg, s]
+
+
 def ridge(f):
     # Four feet gathered on the ridge. One ear tracks a voice below while
     # the other stays on the tree line. The breath stops mid-inhalation.
-    listen = pulse(f, 34, 38, 71)
+    # She spots the player below the west eave, then turns the near ear.
+    look = fade(f, 12, 41) * (1 - fade(f, 63, 92))
+    listen = pulse(f, 34, 39, 75)
     catch = pulse(f, 5, 22, 94)
     return {
-        "body": (-23, 0, -8 + 2 * catch),
+        "body": (-23, 0, 7 + 2 * catch),
+        "roof": 1,
         "spine": 2,
-        "neck": 18 + catch,
-        "poll": 9,
-        "head": -21,
-        "ears": (34, -19 - 32 * listen),
-        "lift": (12, -6 - 23 * listen),
-        "turn": 10,
+        "neck": 18 + catch - 16 * look,
+        "poll": 9 - 19 * look,
+        "head": -21 - 16 * look,
+        "ears": (34 - 30 * look, -19 + 18 * listen),
+        "lift": (12 - 11 * look, -6 + 17 * listen),
+        "turn": 5.7 - 68 * look,
         "tail": -21,
         "tilt": -4,
-        "feet": {(leg, s): ((x, -s * 32, 0), 0) for leg, x in (("fore", -52), ("hind", 64)) for s in (1, -1)},
+        "feet": {(leg, s): (perch(leg, s, x), 0) for leg, x in (("fore", -44), ("hind", 42)) for s in (1, -1)},
     }
 
 
@@ -110,7 +128,7 @@ def alert(f):
 def gait(rig, name, f):
     data = GAITS[name]
     t = f * tau / data.frames
-    walk = name == "walk"
+    walk = name in ("walk", "roof_walk")
     stride = sin(t)
     bounce = cos(2 * t) if walk else -sin(2 * t)
     if name == "run":
@@ -131,8 +149,8 @@ def gait(rig, name, f):
                 tuck = pulse((f + 7) % 16, 0, 5, 11)
                 poles[key] = (
                     0.76 * tuck,
-                    (-144 + 0.30 * x, 112 * side, 212),
-                    (-248 + 0.74 * x, 111 * side, 133 + 0.54 * z),
+                    (-96 + 0.30 * x, 112 * side, 212),
+                    (-200 + 0.74 * x, 111 * side, 148 + 0.54 * z),
                 )
             else:
                 tuck = pulse((f + 5) % 16, 0, 6, 11)
@@ -171,10 +189,22 @@ def gait(rig, name, f):
 def play(rig, name, f):
     if name in GAITS:
         controls = gait(rig, name, f)
+        if name == "trot_chew":
+            t = tau * f / GAITS[name].frames
+            controls.update(jaw=3.25 * (1 - cos(t)), grind=4 * sin(t))
+        elif name in ("roof_walk", "roof_trot"):
+            controls["roof"] = 1
+            x, y, z = controls["body"]
+            controls["body"] = (x, 0.55 * y, z + 15)
+            controls["turn"] += 5.7
+            for (leg, s), ((x, _, z), pitch) in controls["feet"].items():
+                controls["feet"][leg, s] = (perch(leg, s, x, z), pitch)
     else:
         controls = {
             "idle": idle,
             "ridge": ridge,
+            "roof_brace": roof_brace,
+            "climb": climb,
             "chew": chew,
             "alert": alert,
             "watch": lambda _: alert(24),
@@ -285,6 +315,41 @@ def brace(f):
     }
 
 
+def roof_brace(f):
+    """Sit against the rope without sliding either pair of feet."""
+    p = ridge(0)
+    tug = brace(f)
+    p["body"] = tuple(a + b for a, b in zip(p["body"], tug["body"]))
+    for k in ("neck", "spine", "tail", "head", "turn", "poll", "blink"):
+        p[k] = p.get(k, 0) + tug[k]
+    p["ears"] = tuple(a + b for a, b in zip(p["ears"], tug["ears"]))
+    return p
+
+
+def climb(f):
+    """Final ledge. Lift forefeet first, then hop onto the ridge."""
+    p = ridge(0)
+    gather = pulse(f, 0, 10, 16)
+    leap = pulse(f, 11, 19, 28)
+    land = pulse(f, 21, 29, 42)
+    up = fade(f, 9, 32)
+    for k in ("neck", "poll", "head", "turn", "tilt", "tail", "spine"):
+        p[k] *= up
+    p["body"] = (-23 * up - 26 * gather, 0, 7 * up - 43 * gather + 35 * leap - 46 * land)
+    p["roof"] = fade(f, 16, 23)
+    p["spine"] += 14 * leap
+    p["neck"] += 9 * gather - 17 * leap
+    p["head"] -= 12 * land
+    for k in ("ears", "lift"):
+        p[k] = tuple(a * up for a in p[k])
+    for key, ((x, y, z), _) in p["feet"].items():
+        fore = key[0] == "fore"
+        foot = fade(f, 9 if fore else 15, 24 if fore else 31)
+        tuck = pulse(f, 9, 17, 24) if fore else pulse(f, 15, 24, 31)
+        p["feet"][key] = ((x * foot + (79 if fore else -58) * tuck, y * foot, z * foot + 102 * tuck), 21 * tuck)
+    return p
+
+
 def graze(f):
     lower = fade(f, 0, 28) * (1 - fade(f, 87, 117))
     nibble = pulse(f, 33, 46, 83)
@@ -292,10 +357,10 @@ def graze(f):
         "neck": -69 * lower,
         "poll": -26 * lower,
         "head": 28 * lower + 1.8 * sin(f * 0.41) * nibble,
-        "body": (24 * lower, 0, -38 * lower),
+        "body": (24 * lower, 0, -20 * lower),
         "jaw": (3 + 3 * cos(f * 0.63)) * nibble,
         "turn": 10 * sin(tau * f / 117) * lower,
-        "beard": 11 * lower,
+        "beard": 37 * lower,
         "tail": 6 * nibble,
     }
 
@@ -309,17 +374,21 @@ def descend(f):
     leave = fade(f, 14, 31)
     for key in ("neck", "poll", "head", "turn", "tilt", "tail", "spine"):
         p[key] *= 1 - leave
-    p["body"] = (-23 * (1 - leave) - 22 * gather, 0, -8 * (1 - leave) - 53 * gather - 60 * low + 18 * air)
+    p["body"] = (-23 * (1 - leave) - 22 * gather, 0, 7 * (1 - leave) - 53 * gather - 60 * low + 18 * air)
     p["neck"] -= 19 * fade(f, 0, 11) * (1 - fade(f, 26, 43))
     p["spine"] -= 9 * air
     p["head"] -= 8 * air
     p["ears"] = (34 * (1 - leave), -19 * (1 - leave))
     p["lift"] = (12 * (1 - leave), -6 * (1 - leave))
-    for key, ((x, y, _), _) in p["feet"].items():
+    p["roof"] = 1 - fade(f, 18, 26)
+    for key, ((x, y, z), _) in p["feet"].items():
         front = key[0] == "fore"
         step = fade(f, 13 if front else 17, 27 if front else 31)
         tuck = pulse(f, 13, 18, 27) if front else pulse(f, 17, 24, 31)
-        p["feet"][key] = ((x * (1 - step) + (72 if front else -66) * tuck, y * (1 - step), 86 * tuck), 32 * tuck)
+        p["feet"][key] = (
+            (x * (1 - step) + (72 if front else -66) * tuck, y * (1 - step), z * (1 - step) + 86 * tuck),
+            32 * tuck,
+        )
     return p
 
 
@@ -352,15 +421,15 @@ def settle(f):
         feet["fore", s] = ((-93 * fore, s * 17 * fore, 60 * sin(pi * fore) + 4 * fore), 123 * fore)
         feet["hind", s] = ((107 * hind, s * 43 * hind, 37 * sin(pi * hind) + 7 * hind), -44 * hind)
         poles["fore", s] = (fore, (146, 100 * s, 108 + 52 * (1 - sink)), (215, 94 * s, 24))
-        poles["hind", s] = (hind, (-136, 124 * s, 109), (-228, 112 * s, 24))
+        poles["hind", s] = (hind, (-88, 124 * s, 109), (-180, 112 * s, 24))
     return {
         "body": (-28 * tuck, 0, -38 * fold - 104.5 * sink),
         "spine": -16 * fold + 16 * sink,
-        "neck": -10 * tuck - 48 * rest,
+        "neck": -10 * tuck - 43 * rest,
         "poll": -22 * rest,
         "head": 7 * tuck + 26 * rest,
         "tail": -51 * fold,
-        "beard": 18 * rest,
+        "beard": 47 * rest,
         "turn": 10 * fold + 19 * rest,
         "ears": (-24 * fold, -19 * fold),
         "lift": (-25 * fold, -25 * fold),
