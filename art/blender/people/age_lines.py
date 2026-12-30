@@ -54,7 +54,12 @@ def relief(landmarks, strength):
             + (k - 1) * 0.037 * x
             + rng.normal(0, 0.26, len(x))
         )
-        fold(np.stack([x, z], 1), [0.22, 0.44, 0.25, 0.11][k], 0.64)
+        path = np.stack([x, z], 1)
+        depth = [0.29, 0.43, 0.33, 0.19][k]
+        start = [9, 14, 7, 12][k]
+        fold(path[:start], depth, 0.67)
+        fold(path[start + 1 :], depth * 0.84, 0.57)
+        fold(path[start - 4 : start + 6] + [1.3, -1.6], depth * 0.41, 0.42)
     for side, rim, ala, lip in ((-1, 36, 31, 48), (1, 45, 35, 54)):
 
         def line(points, depth, width, side=side):
@@ -67,11 +72,21 @@ def relief(landmarks, strength):
             start = u + rng.uniform(-2, 4)
             dx = np.linspace(0, rng.uniform(9, 17), 9)
             z = h - 2.6 + 0.91 * i + dx * slope + rng.normal(0, 0.25, len(dx))
-            line(np.stack([start + dx, z], 1), 0.28, 0.46)
-        for j in range(3):
-            x = np.linspace(12 + j, u + 8 - j, 16)
-            z = -9 - 3.25 * j + 0.022 * (x - 30) ** 2 + rng.normal(0, 0.34, len(x))
-            line(np.stack([x, z], 1), 0.28 - j * 0.051, 0.54)
+            line(np.stack([start + dx, z], 1), 0.32, 0.54)
+            if i in (1, 3, 4):
+                line(
+                    [
+                        (start + 4, z[3]),
+                        (start + 7, z[5] + 1),
+                        (start + 13, z[-1] + 2.3),
+                    ],
+                    0.15,
+                    0.4,
+                )
+        x = np.linspace(13, u + 4, 18)
+        z = -16 + 0.024 * (x - 29) ** 2 + rng.normal(0, 0.23, len(x))
+        line(np.stack([x, z], 1), 0.23, 1.08)
+        line([(31, -11), (38, -10.5), (44, -8), (49, -5)], 0.13, 0.51)
         w, m = abs(marks[ala, 0]), abs(marks[lip, 0])
         low = marks[lip, 2]
         # A curved nasolabial valley beside the larger cheek roll.
@@ -83,10 +98,21 @@ def relief(landmarks, strength):
             0.24,
             1.16,
         )
-        for k in range(9):
-            x = rng.uniform(33, 51)
-            z = rng.uniform(-51, -29)
-            line([(x, z), (x + 1, z + 3), (x + 4, z + 9)], 0.115, 0.32)
+        for k in range(29):
+            x = rng.uniform(32, 53)
+            z = rng.uniform(-53, -23)
+            run = rng.uniform(3.5, 9.0)
+            rise = rng.uniform(3.2, 8.4) * (-0.48 if k % 3 == 0 else 1)
+            line(
+                [(x, z), (x + run * 0.44, z + rise * 0.57), (x + run, z + rise)],
+                0.105,
+                0.31,
+            )
+        for k in range(18):
+            x = rng.uniform(5, 36)
+            z = rng.uniform(-165, -118)
+            drift = rng.uniform(-4.8, 5.6)
+            line([(x, z), (x + 0.43 * drift, z + 3.5), (x + drift, z + 10)], 0.11, 0.39)
     for i, h in enumerate((-112, -121, -126, -139, -142, -147, -160)):
         x = np.linspace(-38, 38, 26) + rng.uniform(-9, 9)
         z = (

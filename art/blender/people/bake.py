@@ -148,6 +148,8 @@ def maps(o, folder, res, profile, *, projection_file=None):
         "skin_detail",
     ):
         stamp.update((root / (script + ".py")).read_bytes())
+    if hasattr(profile, "PROFILE_FIT"):
+        stamp.update((root / profile.PROFILE_FIT).read_bytes())
     roots = o.data.attributes.get("roots")
     if roots:
         values = np.empty(len(roots.data), np.float32)

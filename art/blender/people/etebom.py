@@ -22,8 +22,8 @@ HAND_CREASE = 2.25
 SCLERA = 0.95
 SCLERA_SHADOW = 0.71
 GAZE = (0.0, -1.6, 0.0)
-BLINK = 0.0
-LID_RELIEF = {"crease_height": 6.8, "lid_depth": 1.1}
+BLINK = -0.085
+LID_RELIEF = {"crease_height": 7.6, "lid_depth": 0.95}
 
 PROFILE_FIT = "etebom_fit.toml"
 MIRRORED = True
@@ -213,45 +213,99 @@ def contour(mm):
     x += np.sign(x) * 6.4 * smooth(76, 93, u) * pinna
     z += pinna * (2.9 + 0.195 * (z + 88))
     y += pinna * (7.8 + 0.185 * y)
+    # Follow the antihelix up from the lobe, with two shallow crura above
+    # the concha. Only displace the exposed face of the pinna.
+    ridge = -97 + 0.035 * (y + 14) ** 2
+    helix = np.exp(-(((z - ridge) / 4.9) ** 2)) * smooth(-37, -26, y) * smooth(8, 0, y)
+    fork = (
+        np.exp(-(((y - 0.45 * (z + 88)) / 3.5) ** 2))
+        * smooth(-97, -90, z)
+        * smooth(-76, -85, z)
+    )
+    bowl = np.exp(-(((z + 85) / 7.8) ** 2) - ((y + 17) / 10.5) ** 2)
+    x += np.sign(x) * pinna * (3.0 * helix + 1.95 * fork - 2.2 * bowl)
 
     temple = form(66, 20, 15, 24) * smooth(-86, -43, z)
-    hollow = form(51, -44, 17, 18) * smooth(-61, -27, z)
-    cheek = form(43, -20, 17, 12) * smooth(-47, -18, z)
-    x += np.sign(x) * (-4.3 * temple - 4.8 * hollow + 1.2 * cheek)
-    z += 3.3 * cheek - 3.9 * hollow
-    mask = smooth(-16, 1, z)
-    trough = -15 + 0.023 * (u - 31) ** 2
-    socket = mask * smooth(14, 21, u) * smooth(52, 42, u)
+    hollow = form(52, -45, 16, 17) * smooth(-60, -29, z)
+    cheek = form(45, -21, 17, 11) * smooth(-47, -18, z)
+    x += np.sign(x) * (-4.3 * temple - 5.7 * hollow + 2.4 * cheek)
+    z += 4.6 * cheek - 5.4 * hollow + 1.7 * form(36, -31, 10, 16) * smooth(-18, 4, z)
+    # Keep the jaw angles fixed. Widen the mental pad as it rolls under
+    # the lower lip, with a softer transition to the mandibular body.
+    chin = smooth(-37, 1, z) * smooth(-80, -99, y) * smooth(-130, -108, y)
+    x += np.tanh(x / 13) * chin * 5.1 * smooth(54, 25, u)
+    z += chin * (1.5 * form(18, -95, 16, 14) + 1.6 * form(0, -95, 14, 13))
+    y -= chin * (1.4 * form(20, -104, 11, 10) - 0.2 * form(0, -105, 10, 10))
+    trough = -16.2 + 0.021 * (u - 30) ** 2
+    socket = smooth(-21, 1, z) * smooth(11, 21, u) * smooth(54, 43, u)
 
     def roll(line, width):
         return np.exp(-(((y - line) / width) ** 2))
 
+    # Let the outer fold hang over the lid. Give the loose lower skin
+    # a continuous convex surface down to the tear trough.
+    overhang = smooth(29, 45, u)
+    arch = 11.2 - 0.015 * (u - 32) ** 2 - 2.4 * overhang
     z += socket * (
-        2.1 * roll(trough + 3.8, 4.4)
-        - 1.2 * roll(trough, 2.55)
-        + 2.9 * roll(10 - 0.017 * (u - 32) ** 2, 4.4)
+        2.55 * roll(-10.2, 6.7)
+        - 1.05 * roll(trough, 3.4)
+        + (2.7 + 2.15 * overhang) * roll(arch, 4.4)
     )
+    y -= socket * overhang * (1.65 * roll(arch, 4.6) + 1.15 * form(46, -1, 8, 6))
     # Round the alae and tip. Keep the philtrum and lip seam at rest.
-    wing = form(19, -37, 8.5, 8.5) * smooth(5, 19, z)
-    x += np.sign(x) * 2.1 * wing
-    z += 1.1 * wing + smooth(19, 30, z) * (
-        1.35 * form(8, -32, 7, 8) - 0.5 * form(0, -27, 9, 13)
+    wing = form(19, -36.5, 7.8, 8.7) * smooth(7, 18, z)
+    tip = smooth(18, 30, z)
+    x += np.sign(x) * 1.9 * wing
+    z += 2.3 * wing + tip * (
+        1.55 * form(3, -34, 8, 7)
+        - 1.25 * form(12.8, -30, 3.8, 6.6)
+        - 0.7 * form(0, -24, 9, 10)
     )
-    y += 1.2 * wing - 0.85 * form(8, -42, 6, 6) * smooth(11, 21, z)
-    z += mask * (
-        1.25 * form(10, -61, 13, 3.9)
-        - 1.1 * form(8, -57, 16, 3.2)
-        + 1.2 * form(0, -73, 18, 3.4)
+    y -= (0.62 * form(0, -43, 5, 4) + 1.75 * form(7, -40, 5, 5)) * tip
+    y -= 1.55 * form(19, -39, 6, 5) * smooth(12, 22, z)
+    # The philtrum flows out to a paired bow above a fuller, single lower pad.
+    # Move the seam as one surface so the lips can still meet when speaking.
+    bow = np.exp(-(((u - 7) / 5.6) ** 2))
+    edge = -61.6 + 1.8 * bow - 0.006 * u**2
+    lips = smooth(7, 18, z) * smooth(29, 14, u)
+    z += lips * (
+        2.85 * roll(-52, 9)
+        + (2.35 + 0.78 * bow) * roll(edge - 1.3, 4.55)
+        - 0.28 * roll(edge + 2.4, 2.2)
+        + 3.2 * roll(-76.6 + 0.006 * u**2, 5.0)
+        + 0.65 * roll(-80, 3.5)
     )
-    fold = 33 - 0.011 * (y + 67) ** 2
+    y += lips * (
+        (1.1 * bow - 0.47) * roll(-61, 4)
+        - 1.05 * roll(-76, 4.7)
+        - 1.04 * form(0, -68, 6.1, 3.5)
+    )
+    fold = 32 - 0.009 * (y + 69) ** 2
     z += (
         smooth(-22, -1, z)
-        * smooth(-31, -48, y)
-        * smooth(-79, -61, y)
+        * smooth(-29, -42, y)
+        * smooth(-82, -64, y)
         * (
-            2.7 * np.exp(-(((u - fold - 4.7) / 6.7) ** 2))
-            - 1.45 * np.exp(-(((u - fold) / 3.6) ** 2))
+            3.2 * np.exp(-(((u - fold - 4.8) / 7.2) ** 2))
+            - 1.95 * np.exp(-(((u - fold) / 3.8) ** 2))
         )
+    )
+    # Lax planes below the outer eye and below the corner of the mouth.
+    front = smooth(-28, -4, z)
+    z += front * (
+        1.15 * form(46, -8, 9, 4.8)
+        - 0.92 * form(50, -13, 9, 3.7)
+        + 1.45 * form(36, -70, 10, 11)
+        - 1.12 * form(28, -74, 4.3, 9)
+    )
+    y -= front * (1.6 * form(42, -34, 12, 17) + 1.5 * form(33, -77, 13, 10))
+    z += (
+        front
+        * (
+            0.52 * roll(39 + 1.8 * np.cos(u * 0.12), 3.8)
+            - 0.46 * roll(36 + 1.6 * np.cos(u * 0.12), 2.8)
+        )
+        * smooth(48, 25, u)
     )
 
 
@@ -268,8 +322,14 @@ def relax_collar(bm, eye_z):
             * smooth(0.106, 0.064, abs(x))
         )
         v.co.x *= 1 - 0.233 * w
-        line = abs(x) * 1000 - (25 + 0.39 * (level + 137))
-        relief = 7.5 * np.exp(-((line / 7) ** 2)) - 3.2 * np.exp(-((x / 0.011) ** 2))
+        line = abs(x) * 1000 - (24 + 0.39 * (level + 137))
+        tendon = abs(x) * 1000 - (12 + 0.17 * (level + 137))
+        relief = (
+            7.5 * np.exp(-((line / 7.5) ** 2))
+            + 4.95 * np.exp(-((tendon / 5.8) ** 2))
+            - 2.7 * np.exp(-((x / 0.010) ** 2))
+            + 1.3 * np.sin(0.36 * level + (x / 0.035) ** 2)
+        )
         v.co.y += w * (
             0.009 * smooth(0.020, -0.037, y)
             - 0.004 * smooth(0.040, 0.081, y)
