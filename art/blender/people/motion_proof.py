@@ -16,12 +16,16 @@ import proof
 import studio
 from close_hair import read
 
-RESTING = ("sit", "sit_look", "give_sit", "take_sit")
+RESTING = ("sit", "sit_look", "give_sit", "take_sit", "carve")
 BLENDS = (
     ("idle", "walk_wrapped"),
     ("walk_wrapped", "stop"),
     ("stop", "turn_left"),
     ("stop", "sit_down"),
+    ("sit_down", "carve"),
+    ("carve", "get_up"),
+    ("sit", "carve"),
+    ("carve", "sit"),
 )
 
 
@@ -240,7 +244,7 @@ def audit(sc, arm, names):
                 stride.argmax(),
                 flush=True,
             )
-        if label in RESTING:
+        if label in RESTING or "carve" in label.split(" + "):
             result["digit_contacts"] = {i: n for i, n in enumerate(fingers) if n}
             result["digit_depth_mm"] = round(max(presses), 3)
             result["visible_knees"] = {i: n for i, n in enumerate(exposed) if n}
@@ -309,9 +313,10 @@ def audit(sc, arm, names):
         if left not in names or right not in names:
             continue
         values = []
+        carving = "carve" in (left, right)
         for a, b in zip(tail[left], head[right], strict=True):
             mix(arm, keys, a, b)
-            values.append(measure(False))
+            values.append(measure(carving, carving))
         results[left + " + " + right] = report(left + " + " + right, values)
     return results
 
