@@ -258,6 +258,7 @@ fn press(world: &mut World, key: KeyCode, look: &Look, cameras: &[(String, Camer
     let switches = choice.switches;
     // The curve's name was checked before the window opened.
     if let Ok(settings) = stage::settings(look, switches) {
+        println!("{}", stage::contacts(look, switches).1);
         world.insert::<Render3dSettings>(settings);
     }
 }

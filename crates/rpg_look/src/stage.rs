@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use leptoskit_game::glam::{Quat, Vec3};
 use leptoskit_game::leptoskit_3d::{
-    self, AntiAliasing, Asset, AssetId, Backdrop, Gpu, Light, LocalExposure, NodeId, Op, Play, PostProcessConfig,
-    Renderer, SceneLimits, ShadowConfig, Sky, ToneMapper,
+    self, AntiAliasing, Asset, AssetId, Backdrop, ContactShadows, Gpu, Light, LocalExposure, NodeId, Op, Play,
+    PostProcessConfig, Renderer, SceneLimits, ShadowConfig, Sky, ToneMapper,
 };
 use leptoskit_game::{
     Animation3d, Camera3d, DirectionalLight3d, Entity, GlobalTransform, Mesh3d, PointLight3d, Render3dSettings,
@@ -208,6 +208,19 @@ pub const SHADOWS: ShadowConfig = ShadowConfig {
     sun_width: 0.53,
 };
 
+/// Keep the report in step with the settings, including the reduced timing passes.
+pub(crate) fn contacts(look: &Look, switches: Switches) -> (Option<ContactShadows>, &'static str) {
+    if !look.contact_shadows {
+        (None, "Contact shadows off.")
+    } else if !switches.post {
+        (None, "Contact shadows inactive because HDR is off.")
+    } else if !switches.over_time {
+        (None, "Contact shadows inactive because smoothing over time is off.")
+    } else {
+        (Some(ContactShadows::natural()), "Contact shadows on.")
+    }
+}
+
 pub(crate) fn settings(look: &Look, switches: Switches) -> Result<Render3dSettings, String> {
     let anti_aliasing = if switches.over_time { AntiAliasing::OverTime } else { AntiAliasing::Samples };
     let local_exposure = (switches.local_exposure && is_exposed_locally(look)).then(LocalExposure::natural);
@@ -216,6 +229,7 @@ pub(crate) fn settings(look: &Look, switches: Switches) -> Result<Render3dSettin
         tonemap: curve(look)?,
         anti_aliasing,
         local_exposure,
+        contact_shadows: contacts(look, switches).0,
         ..PostProcessConfig::default()
     };
     let sky = sky(look).filter(|_| switches.outdoors);
@@ -310,6 +324,7 @@ pub(crate) const fn dim_lamp() -> PointLight3d {
 pub(crate) fn conversions(look: &Look) -> Vec<String> {
     let file = &look.file;
     let mut lines = file.notes.clone();
+    lines.push(contacts(look, Switches::ALL).1.to_owned());
     lines.extend(sky(look).map_or_else(|| studio_light(look), |sky| outdoor_light(look, &sky)));
     lines.push(if file.look == CONTRAST {
         format!("Curve: the engine's fit of Blender's “{CONTRAST}”. Greys agree, and pure blues and reds the least.")
@@ -475,6 +490,22 @@ pub(crate) mod tests {
         },
         "sky": { "file": "" }, "exposure_ev": 0, "view_transform": "AgX", "look": ""
     }"#;
+
+    #[test]
+    fn contact_shadows_require_hdr_and_temporal_smoothing() {
+        let mut look = Look::parse(Path::new("."), LIGHT).expect("test scene");
+        let post = |look: &Look, switches| settings(look, switches).expect("valid light").post_process;
+        assert_eq!(post(&look, Switches::ALL).contact_shadows, None);
+        look.contact_shadows = true;
+        assert_eq!(post(&look, Switches::ALL).contact_shadows, Some(ContactShadows::natural()));
+        for (switches, why) in [
+            (Switches { post: false, ..Switches::ALL }, "HDR"),
+            (Switches { over_time: false, ..Switches::ALL }, "smoothing over time"),
+        ] {
+            assert_eq!(post(&look, switches).contact_shadows, None);
+            assert!(contacts(&look, switches).1.contains(why));
+        }
+    }
 
     /// [`LIGHT`] under a sky of its own, with next to no haze.
     pub(crate) fn outdoors() -> String {

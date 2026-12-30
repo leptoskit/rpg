@@ -15,6 +15,9 @@ rpg-look open landing-real/terms-07/shared
 
 `shot` writes the same bytes every time. Add `--plain` to leave the label off when you compare pixels.
 
+Contact shadows are on by default. Add `--contact-shadows off` for a comparison with the same camera and light.
+The log reports the setting, including when disabling HDR or smoothing over time makes contact shadows unavailable.
+
 `sheet` writes `engine_03_wide.png` and `engine_03_wide_sheet.png` for each camera, into the scene's folder or `--out`. An older picture is taken to be from the `wide` camera unless you say `--before waterline=engine_02_waterline.png`. Under the pictures are the export that was drawn, how the light was converted, and what is missing.
 
 A picture's name starts with `target_`, `cycles_` or `engine_`, for what made it. Other names are refused.
