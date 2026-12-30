@@ -164,6 +164,33 @@ def reduce_panel(doc, data, part, reference, level):
         indices["max"] = [int(tri.max())]
 
 
+def roll_ends(doc, data, part, body):
+    """Turn the raw underside back into the torso inside the wrapper."""
+    faces = accessor(doc, data, part["indices"]).reshape(-1, 3)
+    _, keys = np.unique(body.round(6), axis=0, return_inverse=True)
+    keys = keys.ravel()
+    edges = keys[faces[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2)]
+    uniq, count = np.unique(np.sort(edges, axis=1), axis=0, return_counts=True)
+    boundary = np.isin(keys, uniq[count == 1])
+    x, h, z = body.T
+    waist = boundary & (h > 1.08) & (h < 1.13) & (abs(x) < 0.14)
+    # A low camera used to see past the last row of ribs when she bent.
+    # Close that loop as one fan with a common skin binding at its centre.
+    tip = np.flatnonzero(waist)[0]
+    body[tip] = (0, 1.124, 0.020)
+    accessor(doc, data, part["attributes"]["NORMAL"])[tip] = (0, -1, 0)
+    faces[waist[faces]] = tip
+    kept = faces[(faces == tip).sum(axis=1) < 2]
+    faces[: len(kept)] = kept
+    index = doc["accessors"][part["indices"]]
+    index["count"] = kept.size
+    index["min"] = [int(kept.min())]
+    index["max"] = [int(kept.max())]
+    calves = boundary & (h > 0.325) & (h < 0.39)
+    x[calves] -= 0.38 * (x[calves] - np.sign(x[calves]) * 0.145)
+    z[calves] -= 0.38 * (z[calves] + 0.064)
+
+
 def shape(actor, output, hip, pose, grid, anchors, reference, level):
     import game
 
@@ -178,6 +205,7 @@ def shape(actor, output, hip, pose, grid, anchors, reference, level):
     depth = smooth(1.216, 1.149, h[inside])
     x[inside] *= 1 - 0.38 * depth
     front[inside] -= 0.35 * depth * (front[inside] - 0.020)
+    roll_ends(doc, data, meshes["Body"]["primitives"][0], body)
     del body, x, h, front
     panel = meshes["Lap wrap"]
     (part,) = panel["primitives"]
@@ -254,6 +282,8 @@ def blend_fold(w, name, i):
         if idx is not None:
             w[idx] += f
     w[-1] = w[7] + 0.67 * w[13] + 0.3 * w[12]
+    if name == "put_down":
+        w[-2] = 0.91 * smooth(61, 71, i) * smooth(82, 75, i)
 
 
 def author(sc, arm, stage, output):
@@ -275,6 +305,7 @@ def author(sc, arm, stage, output):
         _, times = wrap_clips.timeline(clip, doc, data)
         clip_proof.select_clip(sc, arm, name)
         frames = {}
+        controls = None
         for ch in clip["channels"]:
             c = ch["target"]
             sampler = clip["samplers"][ch["sampler"]]
@@ -285,6 +316,8 @@ def author(sc, arm, stage, output):
                 controls = accessor(doc, data, sampler["output"]).reshape(
                     len(times), -1
                 )
+        if controls is None or controls.shape[1] != len(cloth.HEM_SHAPES) + len(PANELS):
+            raise ValueError(f"Missing or incomplete cloth controls in {name}")
         if name in WALK:
             release(arm, frames, basis)
 
@@ -306,6 +339,11 @@ def author(sc, arm, stage, output):
                     )
                 if name == "set_off":
                     w[-1] = 0.34
+                    w[-2] *= (
+                        1
+                        - 0.44 * smooth(24, 31, i) * smooth(41, 36, i)
+                        - 0.98 * smooth(45, 54, i) * smooth(63, 57, i)
+                    )
                 if name in {"give", "take"}:
                     w[-1] = 0.57
                 if name in TRANSITION or name in {"pick_up", "put_down"}:
@@ -323,10 +361,39 @@ def author(sc, arm, stage, output):
                         @ arm.pose.bones["pelvis"].bone.matrix_local.inverted()
                     ).to_quaternion() @ Vector((0, 1, 0))
                     angle = 3.85 if name in SEATED | TRANSITION else 1.45
+                    if name == "set_off":
+                        angle += 1.65 * smooth(46, 53, i) * smooth(61, 55, i)
                     if name in {"pick_up", "put_down"}:
-                        angle = 3.85 if side == "l" else 0
+                        angle = (
+                            3.85
+                            if side == "l"
+                            else 1.35 * smooth(4, 11, i) * smooth(20, 15, i)
+                        )
                     if name in {"give", "take", "give_sit", "take_sit"} and side == "r":
                         angle *= smooth(18, 4, min(i, len(times) - 1 - i))
+                    if side == "l" and name in {
+                        "pick_up",
+                        "put_down",
+                        "sit_down",
+                        "get_up",
+                    }:
+                        wrist = arm.pose.bones["hand_l"]
+                        tip = arm.pose.bones["middle_03_l"].head
+                        direction = (tip - wrist.head).cross(Vector((1, 0, 0.45)))
+                        axis_local = (
+                            wrist.matrix @ wrist.bone.matrix_local.inverted()
+                        ).to_quaternion().inverted() @ direction
+                        lift = smooth(18, 27, i) * smooth(39, 33, i)
+                        adjust(
+                            {
+                                wrist.name: Quaternion(
+                                    axis_local, np.radians(8.8 * lift)
+                                )
+                            },
+                            frames,
+                            basis,
+                            i,
+                        )
                     adjust(
                         {
                             bone.name: Quaternion(

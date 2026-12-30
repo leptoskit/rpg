@@ -148,7 +148,7 @@ def close_edge(points, u, faces):
 def tuck_calf(height):
     """Keep a band of continuous skin inside the rear hem as the heel rises."""
     band = (height > 0.265) & (height < 0.36)
-    height[band] += 0.021 * smooth(0.265, 0.333, height[band])
+    height[band] += 0.024 * smooth(0.265, 0.333, height[band])
 
 
 def cuts(rest, u, v, faces):

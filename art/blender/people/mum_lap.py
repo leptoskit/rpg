@@ -84,7 +84,7 @@ def seated(rest, u, skin, hip, grid):
     y = np.interp(
         length,
         [0, 0.16, 0.25, 0.34, 0.50, 0.72, 1],
-        [0.144, 0.133, 0.073, 0.02, -0.09, -0.171, -0.149],
+        [0.144, 0.133, 0.073, 0.02, -0.09, -0.181, -0.180],
     )
     h = np.interp(
         length,
@@ -96,7 +96,13 @@ def seated(rest, u, skin, hip, grid):
     points[:, 2] += (h - points[:, 2]) * (1 - front) - 0.029 * edge
     points[:, 0] -= (1 - front) * 0.038
     points[:, 2] -= (
-        0.011
+        0.008
+        * smooth(0.01, 0.07, x)
+        * smooth(0.08, 0.15, length)
+        * smooth(0.38, 0.21, length)
+    )
+    points[:, 2] -= (
+        0.016
         * smooth(0.106, 0.018, x)
         * smooth(0.015, 0.09, length)
         * smooth(0.205, 0.125, length)
@@ -104,7 +110,7 @@ def seated(rest, u, skin, hip, grid):
     points[:, 2] = np.maximum(
         points[:, 2],
         0.414
-        * smooth(-0.226, -0.136, points[:, 1] - hip.y)
+        * smooth(-0.185, -0.141, points[:, 1] - hip.y)
         * smooth(0.197, 0.14, abs(points[:, 0] - hip.x)),
     )
     delta = (points - posed) * smooth(0.971, 0.82, z)[:, None]
@@ -208,9 +214,16 @@ def bend(rest, u, skin, heads, seat):
     if seat:
         on_seat = smooth(0.73, 0.50, h)
         # The hands sweep across the outside of the knees as she sits.
-        line += 0.087 * smooth(0.08, 0.24, t) * smooth(0.53, 0.30, t)
-        x -= 0.062 * across * smooth(0.02, 0.18, t) * smooth(0.548, 0.38, t)
-        high -= 0.064 * smooth(0.02, 0.20, t) * smooth(0.6, 0.44, t)
+        line += (
+            (0.087 - 0.012 * on_seat) * smooth(0.08, 0.24, t) * smooth(0.53, 0.30, t)
+        )
+        x -= (
+            (0.062 - 0.008 * on_seat)
+            * across
+            * smooth(0.02, 0.18, t)
+            * smooth(0.548, 0.38, t)
+        )
+        high -= (0.064 - 0.015 * on_seat) * smooth(0.02, 0.20, t) * smooth(0.6, 0.44, t)
         back += on_seat * np.interp(
             t, [0, 0.18, 0.4, 0.72, 1], [0.0, -0.03, -0.164, -0.244, -0.244]
         )
@@ -242,13 +255,29 @@ def bend(rest, u, skin, heads, seat):
     y += 0.009 * np.sin(77 * u + 3 * t) - 0.004 * smooth(0.85, 0.99, u)
     height = low + (high - low) * forward
     height += 0.015 * np.sin(9 * u + 3 * t) * reach
+    # A soft diagonal gather follows her bracing hand as it slides
+    # across the outside of the knee.
+    pressure = (
+        smooth(0.7, 0.78, u)
+        * smooth(0.942, 0.862, u)
+        * smooth(0.12, 0.33, t)
+        * smooth(0.80, 0.65, t)
+    )
+    if not seat:
+        pressure = (
+            pressure
+            + smooth(0.129, 0.067, u) * smooth(0.32, 0.53, t) * smooth(0.846, 0.68, t)
+        ) * smooth(0.655, 0.29, rise)
+    x -= (0.036 if seat else 0.029) * pressure
+    height -= 0.024 * pressure
+    y += 0.012 * pressure
     goal = np.column_stack((x, y, height))
     delta = (goal - placed) * smooth(0.945, 0.794, z)[:, None]
     return rest + np.linalg.solve(skin[:, :, :3], delta[..., None])[..., 0]
 
 
 def spread(rest, u):
-    x, _, z = rest.T
+    z = rest[:, 2]
     loose = smooth(0.63, 0.28, z)
     dx = (
         0.045
@@ -262,4 +291,5 @@ def spread(rest, u):
         0.040 * smooth(0.395, 0.498, u) * smooth(0.74, 0.63, u)
         - 0.036 * (smooth(0.395, 0.304, u) + smooth(0.704, 0.787, u))
     )
-    return rest + np.stack([dx, dy, np.zeros_like(x)], 1)
+    fall = smooth(0.49, 0.26, z) * smooth(0.35, 0.44, u) * smooth(0.79, 0.66, u)
+    return rest + np.stack([dx, dy, -0.032 * fall], 1)
