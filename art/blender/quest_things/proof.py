@@ -17,7 +17,8 @@ from place.geometry import Batch
 THIN = 0.57
 
 
-def export(path):
+def export(path, thin=None):
+    thin = thin or {"shy": THIN}
     bpy.ops.export_scene.gltf(
         filepath=str(path),
         export_format="GLB",
@@ -33,28 +34,36 @@ def export(path):
     )
     doc, data = gpu_textures.read(path)
     for m in doc["materials"]:
-        if m["name"] == "shy":
+        if m["name"] in thin:
             m["doubleSided"] = True
             ext = "KHR_materials_diffuse_transmission"
             m.setdefault("extensions", {})[ext] = {
-                "diffuseTransmissionFactor": THIN,
+                "diffuseTransmissionFactor": thin[m["name"]],
                 "diffuseTransmissionColorTexture": m["pbrMetallicRoughness"]["baseColorTexture"].copy(),
             }
             doc["extensionsUsed"] = sorted({*doc.get("extensionsUsed", []), ext})
     gpu_textures.write(path, doc, data)
 
 
-def tint_leaves(mat):
+def tint_leaves(mat, thin=THIN):
     tree = mat.node_tree
     diffuse = tree.nodes["Principled BSDF"]
     trans = tree.nodes.new("ShaderNodeBsdfTranslucent")
     tree.links.new(diffuse.inputs["Base Color"].links[0].from_socket, trans.inputs["Color"])
     tree.links.new(diffuse.inputs["Normal"].links[0].from_socket, trans.inputs["Normal"])
     mix = tree.nodes.new("ShaderNodeMixShader")
-    mix.inputs[0].default_value = THIN
+    mix.inputs[0].default_value = thin
     tree.links.new(diffuse.outputs[0], mix.inputs[1])
     tree.links.new(trans.outputs[0], mix.inputs[2])
     tree.links.new(mix.outputs[0], tree.nodes["Material Output"].inputs[0])
+    if diffuse.inputs["Alpha"].links:
+        # A cutout cuts both sides of the sheet.
+        clear = tree.nodes.new("ShaderNodeBsdfTransparent")
+        cut = tree.nodes.new("ShaderNodeMixShader")
+        tree.links.new(diffuse.inputs["Alpha"].links[0].from_socket, cut.inputs[0])
+        tree.links.new(clear.outputs[0], cut.inputs[1])
+        tree.links.new(mix.outputs[0], cut.inputs[2])
+        tree.links.new(cut.outputs[0], tree.nodes["Material Output"].inputs[0])
 
 
 def support(landing, plant, z):

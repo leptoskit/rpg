@@ -1,0 +1,18 @@
+{
+  "id": "rock_face_03",
+  "page": "https://polyhaven.com/a/rock_face_03",
+  "credit": "Rock Face 03 by Dario Barresi (photography) and Rico Cilliers (processing), Poly Haven",
+  "licence": "CC0-1.0",
+  "files": [
+    {
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rock_face_03/rock_face_03_diff_2k.jpg",
+      "sha256": "644ee79df7ffbf5f6afc330b64dd3f33794bab8820915fe61ffe0c88ecfd7ece",
+      "bytes": 3814362
+    },
+    {
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rock_face_03/rock_face_03_disp_2k.jpg",
+      "sha256": "5d24ec5a7f4f7333bcf9c158f63d0059d9a3ba234eeff7570a5f6cf2f4522cd5",
+      "bytes": 798149
+    }
+  ]
+}

@@ -18,6 +18,8 @@ Before publishing, the build compares each grip rig with its current `people-ski
 
 The optional `--bench` needs ImageMagick, the local `targets/target_quest_things.png` drawing and the skin source models in `SKIN_SOURCES`. It renders the same fixtures in Cycles and the engine, including the hands at rest. The poses check contact and scale. The distance sheet pairs the 30 cm studies with centred crops at the 2.7 m orbit distance, rendered at 1440p. The game still has to solve the wrists during motion.
 
+The stepping stones, seed pods, burnt stick, tide twig and leaf are [a pack of their own](blender/quest_things/SHORE.md).
+
 ## The Landing
 
 [The current build](blender/landing_real/run.py) needs Blender 5.1 with NumPy and OpenImageIO, Python 3.11+, curl, ImageMagick 7 with DejaVu Sans and KTX-Software 4.4. Put `ktx` on PATH. Pass `--blender` if Blender is elsewhere. The optional `--gpu` selects Metal.

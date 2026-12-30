@@ -1994,6 +1994,23 @@ use = "base"
 priority = "village-slice"
 
 [[asset]]
+id = "polyhaven-rock-face-03"
+name = "Rock Face 03"
+author = "Dario Barresi and Rico Cilliers (Poly Haven)"
+source_url = "https://polyhaven.com/a/rock_face_03"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Rock Face 03\" by Dario Barresi (photography) and Rico Cilliers (processing) (Poly Haven), CC0 1.0, https://polyhaven.com/a/rock_face_03"
+format = ["JPEG"]
+notes = "Used in the stepping stones. The two maps and their SHA-256 digests are in assets/shore-scans.json."
+category = "surface"
+style = "Weathered rock with cracks and flakes."
+restyle = "heavy"
+use = "base"
+priority = "village-slice"
+
+[[asset]]
 id = "polyhaven-rough-wood"
 name = "Rough Wood"
 author = "Rob Tuytel (Poly Haven)"
