@@ -7,7 +7,7 @@ import painted_wall as brush
 from kit import smoothstep
 from painted_wall import CHARCOAL, WHITE
 from place.earth import png
-from surfaces import cracks2, finish, noise2
+from surfaces import chopped_straw, cracks2, finish, noise2
 from survey import AT
 from texture_mips import from_srgb, pixels, to_srgb
 
@@ -78,6 +78,9 @@ def story(p):
 
 
 def save(out, name, maps):
+    # The procedural plaster's multi-radius cavity term traces every finger
+    # groove as a black stripe under skylight. Cycles uses only the relief.
+    maps["orm"][..., 0] = 1
     for key, v in maps.items():
         png(out / f"{name}_{key}.png", (to_srgb(v) if key == "color" else v)[::-1])
 
@@ -95,8 +98,27 @@ def bake(out):
     p.height += uneven
     p.color *= np.clip(1 + uneven[:, :, None] * 281, 0.66, 1.38)
     del uneven
+    # One plaster mix. Rubbed areas expose the pale chaff and grit beneath.
+    p.height *= 0.43
+    p.color *= [0.39, 0.31, 0.295]
+    straw = chopped_straw(p.height.shape, DENSITY, 175, 4300)
+    for j in range(0, 1024, 128):
+        sl = slice(j, j + 128)
+        x, y = p.x[sl], p.y[sl]
+        grain = noise2(x, y, 80, 92, 424)
+        gravel = smoothstep(0.68, 0.88, grain + 0.18 * noise2(x, y, 36, 48, 938))
+        rubbed = smoothstep(
+            0.47, 0.68, noise2(x, y, 1.7, 2.8, 307, px=8) + 0.28 * noise2(x, y, 8, 12, 932) + grain * 0.16
+        )
+        p.color[sl] += rubbed[..., None] * [0.062, 0.042, 0.022]
+        p.color[sl] += (0.09 * grain[..., None]) * p.color[sl]
+        p.color[sl] += straw[sl, ..., None] * [0.19, 0.123, 0.043]
+        p.color[sl] += (np.array([0.079, 0.048, 0.029]) - p.color[sl]) * gravel[..., None]
+        p.height[sl] += 0.0011 * straw[sl] + 0.0022 * gravel + 0.00053 * grain - 0.0025 * rubbed
     dry = p.color.copy()
     story(p)
+    # Kaolin catches on the high grains. Flecks of the base survive in every stroke.
+    p.color += (dry - p.color) * np.clip(0.16 + straw[..., None] * 0.43, 0, 1)
     # The mineral wash settles into pores but leaves some ground showing at the ridges.
     for j in range(0, 1024, 128):
         v = slice(j, j + 128)
@@ -126,16 +148,27 @@ def bake(out):
         save(out, name, finish(*fields, DENSITY, cavity=0))
 
     write("dry", patch())
-    background = p.height[cut].copy()
-    brush.wet_patch(p, False)
     height, colour, rough = patch()
     x, y = p.x[cut], p.y[cut]
-    u = x - 3.04
-    v = y - 0.80
-    wipe = smoothstep(0.98, 0.66, np.hypot(u / 0.39, v / 0.31) + 0.077 * noise2(x, y, 9, 18, 703))
-    height += (background * 0.23 + 0.0026 + 0.00056 * np.sin(136 * (v + 0.85 * u * u)) - height) * wipe * 0.86
-    colour += (brush.WET_CLAY * 0.84 - colour) * wipe[..., None] * 0.77
-    rough += (0.27 - rough) * wipe * 0.86
+    u, v = x - 3, y - 0.75
+    # Three overlapping sweeps with independent ends. Each leaves a raised
+    # tongue of slip, thinner at the edge where the palm lifted.
+    grain = noise2(x, y, 86, 102, 514)
+    rag = 0.028 * noise2(x, y, 16, 19, 890) + 0.009 * grain
+    edge = np.full_like(x, 2)
+    relief = np.zeros_like(x)
+    for i, (dx, dy, w) in enumerate([(-0.044, 0.158, 0.397), (0.016, 0.008, 0.426), (-0.061, -0.173, 0.366)]):
+        q = u - dx
+        d = v - dy - 0.24 * q + 0.62 * q * q + rag * 0.32
+        reach = np.hypot(q / w, d / 0.19)
+        edge = np.minimum(edge, reach + rag * 2.8)
+        relief += smoothstep(1, 0.78, reach) * (0.0009 * np.sin(64 * d + 0.7 * i) + 0.00033 * np.sin(188 * d + i))
+    edge = np.maximum(edge, np.maximum(abs(u), abs(v)) / 0.488)
+    wipe = smoothstep(1.012, 0.966, edge)
+    height += (0.0042 + relief + grain * 0.00032 - height * 0.84) * wipe
+    height += 0.0018 * np.exp(-(((edge - 0.975) / 0.033) ** 2))
+    colour += (colour * [0.37, 0.30, 0.27] + [0.011, 0.002, 0.001] - colour) * wipe[..., None]
+    rough += (0.235 + 0.044 * grain - rough) * wipe
     write("wet", (height, colour, rough))
     x, y = p.x[cut], p.y[cut]
     for name, offset, length, push in [

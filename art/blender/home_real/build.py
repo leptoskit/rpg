@@ -16,12 +16,12 @@ sys.path[:0] = [
     str(HERE.parent / "square_real"),
     str(HERE.parent / "landing_real"),
 ]
-import sunset
 import grove
 import household
 import houses
 import mural
 import scene
+import sunset
 import yard
 from place import blades, materials
 from survey import CAMERAS, ORIGIN, placement
@@ -53,7 +53,7 @@ def dressed(out, args):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("out", type=Path)
-    p.add_argument("action", choices=["grey", "bake", "render", "export", "pack", "approach", "stick"])
+    p.add_argument("action", choices=["grey", "bake", "render", "export", "pack", "approach", "stick", "ridge"])
     p.add_argument("--landing", type=Path, required=True)
     p.add_argument("--views", nargs="+", choices=list(CAMERAS), default=list(CAMERAS))
     p.add_argument("--level", type=int, choices=range(4), default=0)
@@ -65,6 +65,10 @@ def main():
     args = p.parse_args(sys.argv[sys.argv.index("--") + 1 :])
     out = args.out.resolve()
     bpy.ops.wm.read_factory_settings(use_empty=True)
+    if args.action == "ridge":
+        import ridge
+
+        return ridge.export(out)
     if args.action == "stick":
         return sunset.stick(out, args)
     if args.action == "approach":

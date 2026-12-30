@@ -112,12 +112,12 @@ def write(out, model, args):
         if args.review:
             offset = Vector((*track.ORIGIN, 0)) - Vector((0, 0, HEIGHT))
             data["figures"] = [
-                dict(
-                    model="approach/track.glb",
-                    at="walls",
-                    turn_degrees=-math.degrees(track.ANGLE),
-                    offset=[offset.x, offset.z, -offset.y],
-                )
+                {
+                    "model": "approach/track.glb",
+                    "at": "walls",
+                    "turn_degrees": -math.degrees(track.ANGLE),
+                    "offset": [offset.x, offset.z, -offset.y],
+                }
             ]
     (out / "look.json").write_text(json.dumps(data, indent=2) + "\n")
 

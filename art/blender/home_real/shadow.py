@@ -17,7 +17,7 @@ def bearing(path):
         rows = []
         for row in range(60, 440):
             idx = 3 * (row * 960 + col)
-            r, g, b = raw[idx : idx + 3]
+            r, _g, b = raw[idx : idx + 3]
             if b > r + 4:
                 rows.append(row)
         if not rows:

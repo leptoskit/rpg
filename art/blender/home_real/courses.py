@@ -2,13 +2,13 @@
 
 import numpy as np
 from place.blades import straw_uv
-from survey import RIDGE
+from survey import AT, RIDGE
 
 
 def rise(p, main):
     x, y = p[..., 0], p[..., 1]
     u = (y - 118) / 4 if main else (x - 68) / 4
-    return 0.115 * u * u + 0.023 * np.sin(u * 6.2) + 0.015 * np.sin(x * 3 + y * 2)
+    return 0.048 * u * u + 0.025 * np.sin(u * 6.2) + 0.016 * np.sin(x * 3 + y * 2)
 
 
 def build(straw, frame, level, main, bounds):
@@ -23,9 +23,16 @@ def build(straw, frame, level, main, bounds):
         if main
         else np.array([[65.25, 105.4, 4.1], [71.6, 105.4, 4.1]])
     )
-    ridge = np.array([a, a, b, b] if main else [a, b, b, a])
+    if main:
+        b = np.array(AT["roof_corner"]) - [0, 0, 0.15]
+        c = np.array(AT["roof_back"]) - [0, 0, 0.15]
+        # The return over the north range carries the goat round the corner.
+        corners = np.array([corners[0], corners[1], [x1 + 1, 117.9, z], [83, 117.9, z], [83, y1 + 1.28, z], corners[3]])
+        ridge = np.array([a, a, b, c, c, b])
+    else:
+        ridge = np.array([a, b, b, a])
     base = rise(np.array(RIDGE), main)
-    for i in range(4):
+    for i in range(len(corners)):
         left, right = corners[i - 1], corners[i]
         top, end = ridge[i - 1], ridge[i]
 
@@ -35,8 +42,7 @@ def build(straw, frame, level, main, bounds):
             head = top + (end - top) * u[..., None]
             p = foot + (head - foot) * t[..., None]
             p[..., 2] += (
-                rise(p, main)
-                - base
+                (rise(p, main) - base) * (1 - t)
                 - 0.11 * np.sin(t * np.pi)
                 + (0.03 * np.sin(13 * u + i * 4) + 0.023 * np.cos(29 * u)) * (1 - t)
             )
@@ -57,7 +63,7 @@ def build(straw, frame, level, main, bounds):
         frame.tube(path, 0.085, 0.5, 8, rough=0.039)
         lip = slope(np.linspace(0, 1, 42), 0.037)
         frame.tube(lip, 0.056, 0.74, 9 - level, rough=0.035)
-        rows = 10 if main else 6
+        rows = 7 if main else 5
         for j in range(rows):
             t = j / rows
             run = length * (1 - t) + np.linalg.norm(top - end) * t
@@ -71,19 +77,23 @@ def build(straw, frame, level, main, bounds):
             for k in range(count):
                 u = (k + rng.random() * 0.61) / count
                 width = rng.uniform(0.69, 1.12) / count
-                extra = rng.uniform(0.012, 0.039 if j == 0 else 0.025)
+                extra = rng.uniform(0.007, 0.058 if j == 0 else 0.123)
+                if j:
+                    extra += 0.024 * np.sin(21 * u + 2 * j) + 0.014 * np.cos(46 * u + 3 * j)
                 us = u + width * np.array([[-1, 0.05, 1], [-0.98, 0.03, 0.95], [-0.8, 0, 0.85]])
-                ts = np.array([[t - extra], [t + 0.032], [min(1, t + 1.38 / rows)]])
+                us[0] += rng.normal(0, 0.044) / max(run, 1)
+                us[0] = us[0, 1] + (us[0] - us[0, 1]) * rng.uniform(0.16, 0.85)
+                ts = np.array([[t - extra], [t + 0.014], [min(1, t + 1.55 / rows)]])
                 points = slope(us, ts)
-                points[0, :, 2] -= rng.uniform(0, 0.085) if j == 0 else rng.uniform(0.013, 0.052)
-                points[..., 2] += np.array([0.217 if j == 0 else 0.169, 0.195, 0.028])[:, None] + rng.uniform(
+                points[0, :, 2] -= rng.uniform(0.04, 0.192) if j == 0 else rng.uniform(0.012, 0.061)
+                points[..., 2] += np.array([0.206 if j == 0 else 0.192, 0.174, 0.015])[:, None] + rng.uniform(
                     -0.026, 0.026
                 )
                 points[:, 1, 2] += 0.013
                 points[0, 2, 2] -= rng.uniform(0.012, 0.055)
-                tint = np.array([0.55, 0.389, 0.228]) * rng.uniform(0.49, 1.16)
+                tint = np.array([0.45, 0.323, 0.213]) * rng.uniform(0.35, 1.24)
                 straw.grid(points, tint, uv + [rng.integers(16) / 32, 0])
-                if level < 2 and (j == 0 or not k % 3):
+                if level < 2 and (j == 0 or not k % 2):
                     for sign in [-1, 1]:
                         edge = points[:, 1, :].copy()
                         edge[0] += rng.uniform(-0.042, 0.042, 3)
@@ -91,9 +101,16 @@ def build(straw, frame, level, main, bounds):
                         edge[1, 2] += 0.025
                         tip = edge + sign * 0.24 * (points[:, 2] - points[:, 0])
                         straw.grid(np.stack((edge, tip), axis=1), tint * 0.91, uv[:, :2])
-    line = np.linspace(a, b, 41)
-    line[:, 2] += rise(line, main) - base
-    side = np.array([1, 0, 0]) if main else np.array([0, 1, 0])
+    bind(frame, level, a, b)
+    if main:
+        bind(frame, level, b, c)
+
+
+def bind(frame, level, a, b):
+    t = np.linspace(0, 1, round(np.linalg.norm(b - a) * 6) + 1)
+    line = a + (b - a) * t[:, None]
+    line[:, 2] -= 0.04 * np.sin(np.pi * t) ** 2
+    side = np.array([1, 0, 0]) if b[1] != a[1] else np.array([0, 1, 0])
     for k in range(9):
         angle = k * np.pi * 2 / 9
         frame.tube(

@@ -4,6 +4,8 @@ import numpy as np
 from place import plants
 from place.geometry import Batch, unit
 from place.materials import BARK, material
+from woodland import cards
+from woodland.views import BUSH, FAR, SAPLING
 
 
 def build(out, level):
@@ -48,40 +50,35 @@ def build(out, level):
             rough=0.084,
         )
         plants.crown(b, g, end, 2.15, np.random.default_rng(557 + i), level, spread=1.14)
-    for i in range(38):
+    # Match the distant bank's profiles and leave the path behind Home open.
+    screen = Batch()
+    for i in range(105):
         x, y = (
-            (rng.uniform(62.4, 89), rng.uniform(126, 129.8)) if i < 16 else (rng.uniform(81, 89), rng.uniform(104, 128))
+            (rng.uniform(62.4, 98), rng.uniform(129, 139)) if i < 43 else (rng.uniform(89.4, 101), rng.uniform(97, 134))
         )
-        p = np.array([x, y, -0.06])
-        end = p + [0.13, -0.29, rng.uniform(2.4, 7.2)]
-        b.tube([p, (p + end) / 2 + [0.26, 0.14, 0.2], end], [0.295, 0.194, 0.089], [0.56, 0.51, 0.394], 7, rough=0.07)
-        plants.crown(
-            b,
-            g,
-            end,
-            rng.uniform(2.8, 4.3),
-            np.random.default_rng(321 + i),
-            min(level + 1, 3),
-            forest=True,
-            twigs=False,
-            spread=1.08,
+        p = np.array([x, y, -0.52])
+        height = rng.uniform(5.2, 13.9)
+        b.tube(
+            [p, p + [0.17, 0, 2.1], p + [0.11, 0.34, height * 0.62]],
+            [0.32, 0.222, 0.133],
+            [0.49, 0.42, 0.33],
+            6,
+            caps=False,
         )
+        for shape, size in ((FAR, (height + 1.67) / 5.25), (SAPLING, rng.uniform(0.68, 1.55)), (BUSH, 1.13)):
+            cards.plant(screen, shape, p, rng.uniform(-0.4, 0.4), i, size, [0.62, 0.83, 0.51], eye=(68, 115, 1))
+    screen.make("forest", cards.material(out))
     for i in range(92):
         if i < 36:
             x, y = rng.uniform(62.4, 65), rng.uniform(121.11, 124.5)
         else:
-            x, y = rng.uniform(83, 89), rng.uniform(104, 129)
+            x, y = rng.uniform(87, 90), rng.uniform(104, 129)
         plants.rosette(g, np.array([x, y, max(0, (63.5 - x) * 0.24) - 0.018]), rng.uniform(0.41, 1.46), i + 510, level)
-    for i in range(28):
-        p = np.array([rng.uniform(83, 89), rng.uniform(104, 128), 0.34])
-        plants.crown(
-            b, g, p, 1.82, np.random.default_rng(111 + i), min(3, level + 2), spread=1.25, forest=True, twigs=False
-        )
     bark = material("home bark", out, BARK, smooth_bark=True)
     b.make("shade_tree", bark)
     leaves = g.make("canopy", plants.foliage(out))
     plants.wind(leaves)
     leaves["wind"] = "bend_phase"
     grove = plants.Grove(out, level, bark=bark)
-    for i, (x, y, scale) in enumerate([(76.6, 123, 1.03), (80.1, 116, 0.85), (79, 106, 0.98)]):
-        grove.put(plants.palm, f"palm_{i}", np.array([x, y, 0]), 41 + i, scale, i * 2.1, distance=1)
+    for i, (x, y, scale) in enumerate([(77.6, 127, 0.94), (88.6, 116, 0.86), (88, 109, 0.91)]):
+        grove.put(plants.palm, f"palm_{i}", np.array([x, y, 0]), 41 + i, scale, i * 2.1, distance=2)

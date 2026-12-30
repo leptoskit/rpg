@@ -9,6 +9,8 @@ from place.geometry import Batch
 from place.palm import pole
 from survey import AT, WEST
 
+MAIN = (WEST, 74, 111.0, 123.0)
+
 
 def panel(b, xy, z, normal, uv=None):
     p = np.empty((len(z), len(xy), 3))
@@ -31,7 +33,7 @@ def panel(b, xy, z, normal, uv=None):
 def west(wall, picture, patch, level):
     # Split the wall once. No overlapping faces. The print area has its own one-metre UVs.
     n = [16, 12, 8, 4][level]
-    for start, end in [(0, 2.5), (2.5, 3.5), (3.5, 4), (4, 8)]:
+    for start, end in [(-1.84, 0), (0, 2.5), (2.5, 3.5), (3.5, 4), (4, 8)]:
         u = np.linspace(start, end, round((end - start) * n) + 1)
         xy = np.column_stack((np.full(len(u), WEST), 121 - u))
         for low, high in [(0.15, 0.4), (0.4, 1.4), (1.4, 2.15)]:
@@ -41,15 +43,20 @@ def west(wall, picture, patch, level):
             else:
                 row = 2 if start >= 4 else 0
                 uv = np.stack(
-                    np.meshgrid((u - 2 * row).clip(0.005, 3.995) / 4, (z - 0.15).clip(0.005, 1.995) / 4 + row / 4),
+                    np.meshgrid(
+                        np.abs(u - 2 * row).clip(0.005, 3.995) / 4, (z - 0.15).clip(0.005, 1.995) / 4 + row / 4
+                    ),
                     axis=-1,
                 )
                 panel(picture, xy, z, [-1, 0], uv)
-        panel(wall, xy, np.linspace(2.15, 2.84, n), [-1, 0])
+        # Continue the bare left end around the corner and into the eave.
+        z = np.linspace(2.15, 2.84, n)
+        crown = np.stack(np.meshgrid(np.abs(u).clip(0.005, 3.995) / 4, (4.15 - z).clip(0.005, 1.995) / 4), axis=-1)
+        panel(wall, xy, z, [-1, 0], crown if start < 4 else None)
 
 
 def shell(wall, floor, frame, straw, level, main):
-    bounds = (WEST, 74, 111.0, 123.0) if main else (63.6, 73, 104.1, 106.8)
+    bounds = MAIN if main else (63.6, 73, 104.1, 106.8)
     x0, x1, y0, y1 = bounds
     start = x0 - (1.05 if main else 0)
     dais(floor, level, [(start + x1) / 2, (y0 + y1) / 2], [(x1 - start) / 2 + 0.24, (y1 - y0) / 2 + 0.22], 0.19, 0.15)
@@ -76,7 +83,11 @@ def shell(wall, floor, frame, straw, level, main):
 
     if main:
         run((x1 - r, y1), (x0 + r, y1))
-        run((x0, y1 - r), (x0, 121))
+        # Clay return under the high ridge, north of the open yard.
+        run((x1, 119), (82, 119))
+        run((82, 119), (82, y1))
+        run((82, y1), (x1, y1))
+        dais(floor, level, [78, 121], [4.14, 2.21], 0.19, 0.14)
         run((x0, 111.98), (x0, y0 + r))
         run((x0, 113), (x0, 111.98), 2.21)
         for y in [111.98, 113]:
@@ -102,7 +113,7 @@ def shell(wall, floor, frame, straw, level, main):
 
 def build(level, clay, timber, straw, paint, state):
     wall, frame, roof, picture, patch = Batch(), Batch(), Batch(), Batch(), Batch()
-    floor = Batch()
+    floor = Batch(weld=True)
     for main in [True, False]:
         shell(wall, floor, frame, roof, level, main)
     west(wall, picture, patch, level)
