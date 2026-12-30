@@ -577,6 +577,28 @@ two still has separate tips. Check the
 side view against the sky for rows of horizontal strokes. Check for
 visible scalp from behind and above at levels one and two.
 
+After fitting the cloth, run the crown pass on the dressed actors before
+packing any textures. Keep each actor with its original clip library.
+
+```sh
+timeout 120 blender -b -t 4 --factory-startup --python-exit-code 1 \
+  -P art/blender/people/crown.py -- out/art/crowns \
+  out/art/boy-real/fitted/boy_L?.glb out/art/dad-ready/dad_L?.glb
+```
+
+The loose cards stand above the denser layers. In open shade, too much
+sky on each card shows up as isolated grey hooks. Compare the same GLB
+in Cycles and the engine with local exposure off. Check the nape and
+temples against a low sun, then turn to face the light and check that
+the curls still show. Repeat at head heights of 400 and 65 pixels.
+
+The second UV set puts a card on a short visibility ramp. Only the
+outer bend reaches full sky. The middle row keeps the shell's original
+visibility, including Dad's weaker occlusion. A lighter specular weight
+on the crown keeps a narrow sunlit rim. Where the face shares the hair
+material, keep the original on the moving brows, lashes and beard.
+The pass leaves the pigment, alpha, triangles and animation alone.
+
 Pack the game copy with [`gpu_textures.py`](../art/gpu_textures.py).
 The short hooks and the long ones use different rows of the fibre atlas.
 Their vertex opacity halves on the short row, so its texture needs twice
