@@ -50,7 +50,7 @@ def fit_rig(joints, bind, coefficients):
             joints[name] = pivot + (joints[name] - bind[name])
 
 
-def sculpt(body, joints, landmarks):
+def sculpt(body, joints, landmarks, *, hand_relief=1.0):
     me = body.data
     p = np.array([v.co for v in me.vertices])
     normal = np.array([v.normal for v in me.vertices])
@@ -102,7 +102,7 @@ def sculpt(body, joints, landmarks):
         )
         relief -= 0.00075 * cut
         stain += 0.75 * cut
-    p += normal * relief[:, None]
+    p += normal * (hand_relief * relief[:, None])
     # A shadow under the hairs survives minification and follows the brow rises.
     for ids in (range(17, 22), range(26, 21, -1)):
         brow = landmarks[list(ids)]

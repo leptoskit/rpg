@@ -1,0 +1,157 @@
+"""Creases tied to the brow, canthi, cheeks and throat of the neutral head."""
+
+import bpy
+import numpy as np
+
+
+def relief(landmarks, strength):
+    """Stamp tapered furrows in eye-relative mm. R is height, G is the valley."""
+    rng = np.random.default_rng(112)
+    # Half a face at a time, with independent branches and crease depths.
+    image = np.zeros((1536, 1024, 4), dtype="f")
+    image[..., 3] = 1
+    origin = landmarks[36:48].mean(0)
+    marks = 1000 * (landmarks - origin)
+
+    def fold(points, depth, width):
+        path = np.array(points, float)
+        lower = np.floor((path.min(0) - 5 + [80, 176]) * 6.4).astype(int)
+        upper = np.ceil((path.max(0) + 5 + [80, 176]) * 6.4).astype(int)
+        a, b = np.maximum(0, lower)
+        c, d = np.minimum([1024, 1536], upper)
+        z, x = np.mgrid[b:d, a:c] / 6.4
+        x -= 80
+        z -= 176
+        length = np.r_[0, np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))]
+        best = np.full(x.shape, np.inf)
+        along = np.zeros_like(x)
+        for i, ((u, v), (dx, dz)) in enumerate(zip(path, np.diff(path, axis=0))):
+            t = np.clip(((x - u) * dx + (z - v) * dz) / (dx * dx + dz * dz), 0, 1)
+            distance = np.hypot(x - u - t * dx, z - v - t * dz)
+            along = np.where(
+                distance < best, length[i] + t * (length[i + 1] - length[i]), along
+            )
+            best = np.minimum(best, distance)
+        pressure = np.sin(np.pi * np.clip(along / length[-1], 0, 1)) ** 0.55
+        pressure *= np.interp(
+            along,
+            np.linspace(0, length[-1], max(3, int(length[-1] / 2))),
+            rng.uniform(0.54, 1.14, max(3, int(length[-1] / 2))),
+        )
+        r = best / width
+        cut = pressure * np.exp(-r * r)
+        image[b:d, a:c, 0] += depth * (
+            0.32 * pressure * np.exp(-(((r - 1.85) / 1.16) ** 2)) - cut
+        )
+        image[b:d, a:c, 1] += cut * min(1, depth / 0.3)
+
+    for k, (height, span) in enumerate(((30, 32), (37, 44), (44, 39), (52, 26))):
+        x = np.linspace(-span, span, 25) + [4, -2, 2, -6][k]
+        z = (
+            height
+            + 1.45 * np.cos(0.13 * x - 0.68 * k)
+            + 0.7 * np.sin(0.25 * x + k)
+            + (k - 1) * 0.037 * x
+            + rng.normal(0, 0.26, len(x))
+        )
+        fold(np.stack([x, z], 1), [0.22, 0.44, 0.25, 0.11][k], 0.64)
+    for side, rim, ala, lip in ((-1, 36, 31, 48), (1, 45, 35, 54)):
+
+        def line(points, depth, width, side=side):
+            fold(
+                [(side * x, z) for x, z in points], depth * rng.uniform(0.8, 1.1), width
+            )
+
+        u, h = abs(marks[rim, 0]), marks[rim, 2]
+        for i, slope in enumerate((-0.86, -0.47, -0.23, 0.05, 0.34, 0.61)):
+            start = u + rng.uniform(-2, 4)
+            dx = np.linspace(0, rng.uniform(9, 17), 9)
+            z = h - 2.6 + 0.91 * i + dx * slope + rng.normal(0, 0.25, len(dx))
+            line(np.stack([start + dx, z], 1), 0.28, 0.46)
+        for j in range(3):
+            x = np.linspace(12 + j, u + 8 - j, 16)
+            z = -9 - 3.25 * j + 0.022 * (x - 30) ** 2 + rng.normal(0, 0.34, len(x))
+            line(np.stack([x, z], 1), 0.28 - j * 0.051, 0.54)
+        line([(4, 6), (5, 12), (5.2, 18), (8, 24), (10, 27)], 0.42, 0.76)
+        line([(11, 8), (9, 13), (12, 21)], 0.21, 0.5)
+        w, m = abs(marks[ala, 0]), abs(marks[lip, 0])
+        low = marks[lip, 2]
+        line(
+            [(w + 4, -32), (w + 7, -39), (m + 3, -48), (m + 5, low), (m + 3, low - 10)],
+            0.45,
+            0.81,
+        )
+        line(
+            [(m - 2, low), (m + 1, low - 2), (m + 2, low - 9), (m + 1, low - 14)],
+            0.32,
+            0.59,
+        )
+        for k in range(9):
+            x = rng.uniform(33, 51)
+            z = rng.uniform(-51, -29)
+            line([(x, z), (x + 1, z + 3), (x + 4, z + 9)], 0.115, 0.32)
+    for i, h in enumerate((-112, -121, -126, -139, -142, -147, -160)):
+        x = np.linspace(-38, 38, 26) + rng.uniform(-9, 9)
+        z = (
+            h
+            + 0.009 * x**2
+            + 1.7 * np.sin(0.16 * x + i * 0.7)
+            + rng.normal(0, 0.35, len(x))
+        )
+        fold(np.stack([x, z], 1), [0.47, 0.19, 0.38, 0.34, 0.19, 0.33, 0.45][i], 0.94)
+    image[:, :, :2] *= strength
+    result = bpy.data.images.new(
+        "Rest folds", 1024, 1536, float_buffer=True, is_data=True
+    )
+    result.pixels.foreach_set(image.ravel())
+    return result
+
+
+def skin(g, v, L, colour, height, roughness, *, strength):
+    """Fine relief goes into the normal bake. Keep sky and sunlight out of pigment."""
+    from skin_detail import grain, pores
+
+    colour, height, roughness = pores(g, v, colour, height, roughness)
+    colour, height, roughness = grain(g, v, colour, height, roughness, strength=0.72)
+    centre = L[36:48].mean(0)
+    x, y, z = (
+        g.add(g.n("SeparateXYZ", i, Vector=v), -float(centre[i])) for i in range(3)
+    )
+    uv = g.n(
+        "CombineXYZ",
+        X=g.add(0.5, g.mul(x, 1 / 0.16)),
+        Y=g.add(176 / 240, g.mul(z, 1 / 0.24)),
+    )
+    uv = g.n(
+        "VectorMath",
+        set={"operation": "ADD"},
+        _0=uv,
+        _1=g.stretch(g.n("TexNoise", 1, Vector=v, Scale=480), 0.003, 0.003, 0),
+    )
+    data = g.n(
+        "TexImage", 0, {"image": relief(L, strength), "extension": "EXTEND"}, Vector=uv
+    )
+    # The throat recedes behind the plane of the eyes.
+    depth = g.add(y, g.mul(-0.052, g.step(-0.085, -0.135, z)))
+    front = g.mul(
+        g.step(0.068, 0.025, depth), g.step(0.069, 0.056, g.ma("ABSOLUTE", x))
+    )
+    cut = g.mul(front, g.n("SeparateColor", 1, Color=data))
+    height = g.add(height, g.mul(front, g.n("SeparateColor", 0, Color=data)))
+    colour = g.mix(g.mul(cut, 0.55), colour, g.stretch(colour, 0.35, 0.26, 0.22))
+    # Small scattered lentigines and larger pale patches, also on the hands.
+    worn = g.ma(
+        "MAXIMUM", g.step(-0.19, -0.10, z), g.step(0.42, 0.57, g.ma("ABSOLUTE", x))
+    )
+    speckle = g.mul(
+        g.step(0.18, 0.055, g.vor(v, 0.009)), g.step(0.47, 0.62, g.noise(v, 0.017))
+    )
+    spots = g.mul(g.mul(worn, speckle), strength)
+    colour = g.mix(g.mul(spots, 0.82), colour, (0.026, 0.010, 0.006))
+    pale = g.mul(worn, g.step(0.51, 0.73, g.noise(v, 0.015, 3.2)))
+    colour = g.mix(g.mul(pale, 0.39), colour, g.stretch(colour, 1.52, 1.58, 1.47))
+    return (
+        colour,
+        g.add(height, g.mul(spots, 0.135)),
+        g.add(roughness, g.mul(cut, 0.11), g.mul(worn, 0.033)),
+    )

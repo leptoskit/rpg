@@ -133,7 +133,14 @@ def brow_taper(x, inner):
 
 
 def undercoat(
-    skin_object, landmarks, beard=False, *, growth=None, inner_brow=1.0, tufts=None
+    skin_object,
+    landmarks,
+    beard=False,
+    *,
+    growth=None,
+    inner_brow=1.0,
+    tufts=None,
+    root_colours=((0.012, 0.008, 0.006), (0.004, 0.002, 0.001)),
 ):
     """Put the root colour and the same curl relief into the skin bake."""
     S = surface(skin_object)
@@ -184,8 +191,8 @@ def undercoat(
     fibres.projection_blend = 0.32
     t.links.new(scale.outputs[0], fibres.inputs[0])
     shade = t.nodes.new("ShaderNodeMixRGB")
-    shade.inputs[1].default_value = (0.012, 0.008, 0.006, 1)
-    shade.inputs[2].default_value = (0.004, 0.002, 0.001, 1)
+    for slot, colour in enumerate(root_colours, 1):
+        shade.inputs[slot].default_value = (*colour, 1)
     t.links.new(fibres.outputs[0], shade.inputs[0])
     mix = t.nodes.new("ShaderNodeMixRGB")
     coverage = root.outputs["Fac"]
@@ -240,7 +247,27 @@ def undercoat(
     t.links.new(bump.outputs[0], bs.inputs["Normal"])
 
 
-def atlas(folder, rng, pigment=None, tufts=None, *, resolve=False):
+def wisps(alpha):
+    """Open bends for silver hair. Closed turns sparkle against a bright sky."""
+    rng = np.random.default_rng(43)
+    t = np.linspace(0.0, 1.0, 72)
+    for i in range(16):
+        y, x = divmod(i, 8)
+        wraps = rng.uniform(0.68, 1.18) if y else rng.uniform(1.15, 1.86)
+        phase = rng.uniform(0, np.pi * 2)
+        curves = []
+        for _ in range(5):
+            angle = (wraps + rng.normal(0, 0.12)) * 2 * np.pi * t + phase
+            radius = rng.uniform(0.10, 0.22) * np.minimum(1, 5 * t)
+            u = rng.uniform(0.39, 0.61) + radius * np.sin(angle + rng.normal(0, 0.47))
+            v = 0.10 + t * rng.uniform(0.53, 0.73) + radius * 0.46 * np.cos(angle)
+            curves.append(np.stack([u, v], 1))
+        tile = raster(np.array(curves), 64)
+        tile *= smooth(0.94, 0.56, np.arange(64)[:, None] / 64)
+        alpha[768 + y * 64 : 832 + y * 64, x * 128 : x * 128 + 64] = tile
+
+
+def atlas(folder, rng, pigment=None, tufts=None, *, resolve=False, silver=False):
     """The coiled tile has a wraparound gutter. The top strip holds edge tufts."""
     resolve = resolve and not tufts and pigment is None
     if tufts:
@@ -257,6 +284,8 @@ def atlas(folder, rng, pigment=None, tufts=None, *, resolve=False):
     alpha[:768] = np.pad(density, ((128, 128), (256, 256)), mode="wrap")
     if tufts:
         tufts.project(alpha, raster)
+    elif silver:
+        wisps(alpha)
     else:
         # Cut through a spring at an angle. Each patch carries a root and
         # two offset turns. Keep a gutter around the 64 px square at every mip.
@@ -306,7 +335,17 @@ def atlas(folder, rng, pigment=None, tufts=None, *, resolve=False):
         (0.064, 0.047, 0.037) if pigment is None else np.array(pigment) * 0.62
     )
     alpha[960:, 960:] = 1
-    if tufts:
+    if silver:
+        # Silver brows can share the scalp texture without bleaching the lashes.
+        rgb[960:, 960:] = (0.085, 0.072, 0.064)
+        rgb[960:, 768:896] = (0.66, 0.60, 0.53)
+        alpha[960:, 768:896] = 1
+        # Alternate dark roots and unpigmented strands within each clump.
+        ridge = np.pad(
+            tuft_tile(resolve=True)[1], ((128, 128), (256, 256)), mode="wrap"
+        )
+        rgb[:768] *= (0.70 + 0.49 * ridge + 0.12 * shape)[:, :, None]
+    elif tufts:
         # Give the brows their own warm strip alongside the darker lashes.
         rgb[960:, 768:896] = (0.218, 0.134, 0.076)
         alpha[960:, 768:896] = 1
@@ -478,6 +517,7 @@ def build(
     batch=False,
     tufts=None,
     pigment=None,
+    silver=False,
     curl_clearance=None,
 ):
     """Return one game mesh in rest space. The input carries scalp and beard masks."""
@@ -490,7 +530,7 @@ def build(
     )
     if tufts and beard:
         raise ValueError("The tufts and beard share the same atlas strip")
-    images = atlas(folder, rng, pigment, tufts, resolve=beard)
+    images = atlas(folder, rng, pigment, tufts, resolve=beard, silver=silver)
     # Reduce coverage by layer while sharing one colour/normal pair.
     depths = (
         [0.07, 0.22, 0.39, 0.56, 0.71, 0.82, 0.92, 1.0],
@@ -572,6 +612,10 @@ def build(
             + rng.normal(0, 0.077, n.shape)
             + ([0.10, 0.19, -0.04] if not chin else [0, -0.04, -0.39])
         )
+        if silver and chin:
+            # Long whiskers turn downwards together below the jaw.
+            fall = smooth(-0.061, -0.088, z)
+            direction = norm(direction + fall[:, None] * [0, 0, -0.89])
         # Use the most face-on plane for each triangle. Wrap whole faces to
         # the central tile so no triangle interpolates across a texture seam.
         axis = abs(n[f].mean(1)).argmax(1)
@@ -598,6 +642,12 @@ def build(
             # The sparse zone is carried by individual small loops. Only
             # turn on full layers where the reference hides most of the skin.
             density = 0.93 * smooth(0.21, 0.83, w) ** 0.91
+            if silver:
+                # Keep individual whiskers visible against the cheek. Only
+                # the longer hair under the chin forms a continuous mass.
+                tuft = smooth(-0.056, -0.084, z) * smooth(0.051, 0.025, abs(x))
+                density = smooth(0.14, 0.74, w) ** 0.83
+                density *= 0.83 + 0.17 * tuft
         density *= 0.93 + 0.07 * np.cos(611 * x + 309 * y - 87 * z)
         if tufts:
             height, density = tufts.underlayer(
@@ -632,6 +682,10 @@ def build(
             shade = (0.28 + 0.56 * depth) * (0.93 + 0.07 * np.sin(x * 390))
             if chin:
                 shade *= 1.08
+                if silver:
+                    shade = np.minimum(1.0, shade + 0.065 + 0.20 * tuft)
+                    if depth > 0.7:
+                        coverage = coverage * (1.10 + 0.37 * tuft)
             band = np.clip(np.floor(2.52 * depth + 0.14 * chin), 0, 2).astype(int)
             if tufts:
                 band = 0
@@ -738,6 +792,9 @@ def build(
                 rise = np.minimum(rise, reach + 0.0005)
             else:
                 rise *= 0.85 + 0.15 * smooth(0.003, 0.006, reach)
+            if silver:
+                h *= 1.35 if chin else 0.92
+                rise *= rng.uniform(0.71, 1.01, amount)
             growth_axis = norm(
                 n
                 + [0, 0.13 if not chin else 0, -0.69 if chin else -0.1]
@@ -817,8 +874,13 @@ def build(
                 (len(quads), 1),
             )
             normals = norm((ribbon - landmarks[27]) * [10, 0, 2] + [0, -1, 0])
-            if tufts and name == "hair_brows":
+            if (tufts or silver) and name == "hair_brows":
                 tex[:, 0] -= 0.16
+            paint_brow = None
+            if silver and name == "hair_brows":
+                pigment_scale = rng.uniform(0.09, 0.84, len(path)) ** 1.4
+                paint_brow = np.ones((len(ribbon), 4))
+                paint_brow[:, :3] = np.repeat(pigment_scale, 2 * (cuts + 1))[:, None]
             append(
                 ribbon,
                 quads,
@@ -826,6 +888,7 @@ def build(
                 4,
                 normals,
                 0.62,
+                rgba=paint_brow,
                 bind=np.repeat(path[:, 0], 2 * (cuts + 1), axis=0),
             )
     if sum(len(f) - 2 for f in faces) > (60000 if close else 15000):

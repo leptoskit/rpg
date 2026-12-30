@@ -347,7 +347,8 @@ def skin(L, profile, projection=(), *, finish=None):
         )
         line = inv(g.step(0.0, 0.0015, g.ma("ABSOLUTE", gap)))
         fold = g.add(fold, g.mul(g.at("palm"), line))
-    h = g.add(h, g.mul(fold, -0.15))
+    crease = getattr(profile, "HAND_CREASE", 1.0)
+    h = g.add(h, g.mul(fold, -0.15 * crease))
     # ---- colour
     n1, n2, n3 = g.noise(v, 0.035, 3.0), g.noise(v, 0.008, 3.0), g.noise(v, 0.0018, 2.0)
     col = g.mix(g.step(0.3, 0.7, n1), (0.095, 0.047, 0.021), (0.158, 0.086, 0.043))
@@ -402,7 +403,7 @@ def skin(L, profile, projection=(), *, finish=None):
     col = g.mix(g.mul(scars, 0.76), col, (0.20, 0.112, 0.071))
     col = g.mix(g.mul(knuckle, 0.58), col, (0.063, 0.024, 0.014))
     col = g.mix(g.mul(g.at("palm"), 0.84), col, (0.293, 0.139, 0.077))
-    col = g.mix(g.mul(fold, 0.17), col, (0.054, 0.020, 0.009))
+    col = g.mix(g.mul(fold, 0.17 * crease), col, (0.054, 0.020, 0.009))
     dry = g.step(0.53, 0.75, g.noise(v, 0.019))
     col = g.mix(
         g.mul(g.at("dust"), g.add(0.42, g.mul(dry, 0.50))), col, (0.389, 0.175, 0.079)

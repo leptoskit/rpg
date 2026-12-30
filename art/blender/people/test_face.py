@@ -41,6 +41,24 @@ class ProfileFit(unittest.TestCase):
     points = np.array([[-5, 0], [-2, 6], [3, 0], [7, 6], [-1, 2], [2, 2]])
     edges = np.array([[0, 1], [3, 2], [4, 5]])
 
+    def test_one_portrait_keeps_unseen_cameras_at_rest(self):
+        start = np.array([[yaw, 0, 0, 2, 50, 50] for yaw in (0, 32, 90)], float)
+        target = SimpleNamespace(
+            EXTRA=[],
+            START=start,
+            ANATOMY=[(0, 1, 0, 10, 1)],
+            FRONT={},
+            THREE={0: (42, 61), 1: (59, 60), 2: (59, 40), 3: (42, 41)},
+            PROFILE={},
+        )
+        with (
+            patch.object(face, "IDS", np.repeat(face.IDS, 100, axis=0)),
+            patch.object(face, "delta", return_value=np.zeros_like(face.V)),
+        ):
+            _, _, cameras = face.fit(target)
+        np.testing.assert_allclose(cameras[[0, 2]], start[[0, 2]])
+        self.assertFalse(np.allclose(cameras[1], start[1]))
+
     def test_visible_edge_for_both_directions(self):
         for sign, expected in ((-1, [-4, -3]), (1, [13 / 3, 17 / 3])):
             edges, t = face._profile_edges(self.edges, self.points, [2, 4], sign)

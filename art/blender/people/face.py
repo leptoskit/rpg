@@ -80,6 +80,9 @@ def fit(target):
         np.full(100, 1.45), 3, 3, 2, 2, np.tile([0.28, 0.35, 0.65, 12, 0.04, 0.04], 3)
     ]
     penalty[-6] = 3.0
+    if sum(bool(view) for view in views) == 1:
+        # Without a second angle the solver can collapse depth into yaw.
+        penalty[104::6] = 3.0
 
     def points(x):
         p = base + np.tensordot(x[:104], basis, 1)
@@ -93,6 +96,9 @@ def fit(target):
             0.26 * (A @ x[:100] - b),
         ]
         for i, (view, cam) in enumerate(zip(views, x[104:].reshape(3, 6))):
+            if not view:
+                # A single portrait has no evidence for the hidden profile.
+                continue
             keys = list(view)
             diff = (project(p[keys], cam) - np.array(list(view.values()))) / cam[3]
             weights = np.array(
@@ -391,6 +397,8 @@ def warp(head, target, cameras):
     if hasattr(target, "contour"):
         target.contour(mm)
     for cam, obs in zip(cameras, views):
+        if not obs:
+            continue
         diff = project(mm[np.array(L + target.EXTRA)[list(obs)]], cam) - np.array(
             list(obs.values())
         )

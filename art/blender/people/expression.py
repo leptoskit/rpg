@@ -218,8 +218,13 @@ def pose(o, H, R, rest, name, weight_scale=1, *, profile=None):
 
 def mouth(H, faces, profile, clay=None):
     parts = []
+    # The first five contiguous ICT oral UV islands are the gum arches.
+    # End on their seam, before the throat, tongue and floor of the mouth.
+    gums = ("Gums and tongue", 14062, 17039, 14034, 17006)
+    if not getattr(profile, "TONGUE", True):
+        gums = ("Gums", 14062, 15823, 14034, 15750)
     for name, start, end, a, b in [
-        ("Gums and tongue", 14062, 17039, 14034, 17006),
+        gums,
         ("Teeth", 17039, 21451, 17006, 21496),
     ]:
         if name == "Teeth" and hasattr(profile, "TEETH"):

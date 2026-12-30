@@ -176,7 +176,9 @@ def keys(o, deltas, source=slice(None)):
         # Eye bones steer the globes. Only the lids follow the gaze.
         if o.data.name != "Face" and name.startswith("eyeLook"):
             continue
-        if o.data.name in {"Gums and tongue", "Teeth"} and name.startswith("eye"):
+        if o.data.name in {"Gums", "Gums and tongue", "Teeth"} and name.startswith(
+            "eye"
+        ):
             continue
         displacement = delta[source]
         displacement[np.linalg.norm(displacement, axis=1) < 0.00006] = 0
@@ -702,6 +704,7 @@ def inspect(path, *, expected_clips, profile=None, panels=()):
             "Whiskers",
             "Face",
             "Teeth",
+            "Gums",
             "Gums and tongue",
             "Eye l",
             "Eye r",
@@ -860,6 +863,19 @@ def fit_head(objects, eye, scale):
         mesh.update()
 
 
+def nail_plate(nail, mat, level):
+    """Sample the keratin swatch from the cuticle to the free edge."""
+    nail.data.materials[0] = mat
+    uv = nail.data.uv_layers.new(name="Atlas")
+    for loop in nail.data.loops:
+        row, col = divmod(loop.vertex_index, 11)
+        uv.data[loop.index].uv = (
+            bake.NAIL[0] + (col - 5) * 0.0015,
+            bake.NAIL[1] + (row - 4) * 0.002,
+        )
+    reduce(nail, 76 if not level else 28)
+
+
 def build(
     args,
     sc,
@@ -910,16 +926,7 @@ def build(
         rig.attach(eye, arm, "eye_" + side)
     plates = nails if level < 2 else []
     for nail in plates:
-        nail.data.materials[0] = mat
-        # The 11 columns and 9 rows follow hands.build from cuticle to tip.
-        uv = nail.data.uv_layers.new(name="Atlas")
-        for loop in nail.data.loops:
-            row, col = divmod(loop.vertex_index, 11)
-            uv.data[loop.index].uv = (
-                bake.NAIL[0] + (col - 5) * 0.0015,
-                bake.NAIL[1] + (row - 4) * 0.002,
-            )
-        reduce(nail, 76 if not level else 28)
+        nail_plate(nail, mat, level)
         rig.attach(nail, arm, nail["bone"])
         objects.append(nail)
     names = sorted(
