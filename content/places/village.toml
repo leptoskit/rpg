@@ -994,6 +994,14 @@ outline = [[59.66, 118.03], [59.78, 118.07], [58.48, 121.22], [58.36, 121.18]]
 name = "the fence east of the garden path"
 outline = [[62.48, 119.98], [62.60, 120.02], [61.08, 124.82], [60.96, 124.78]]
 
+# The back path ends at the thicket between the fence and the shade tree.
+[[obstacle]]
+name = "the planting behind Home"
+outline = [
+  [61.16, 117.51], [62.70, 118.24],
+  [62.60, 118.44], [61.06, 117.71],
+]
+
 [[obstacle]]
 name = "Etebom's house"
 box = [126, 118.5, 134, 125.5]

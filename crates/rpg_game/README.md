@@ -27,7 +27,7 @@ Supply the following folders under `out/art`, or use `--art` to point to another
 
 `LANDING` in `src/main.rs` selects the place. `HOME` in `src/home.rs` selects the house and all five finishes on its wall. The three maps for each wall state come from `placement.json`. Only the patch changes when the boy touches the wall. The seven distant previews are hidden and have no colliders. The yard, verge and step share the Landing's footing and camera queries.
 
-The west door opens onto the room. Stand inside and turn the camera to look at the pots, basket, stool, mat, pegs and wrapper. The panel names what he sees. The village map keeps him outside the three runs of fence. With the controls in hand he also stops one footfall short of the edge of the modelled ground.
+The west door opens onto the room. Stand inside and turn the camera to look at the pots, basket, stool, mat, pegs and wrapper. The panel names what he sees. The village map keeps him outside the three runs of fence. The back path is closed at the thicket between the fence and the shade tree for now. With the controls in hand he also stops one footfall short of the edge of the modelled ground.
 
 `film` needs `ffmpeg`. `--from 14 --seconds 5` films only a part, and `--beside 1.8,0.4,0` has the camera beside him instead of behind: so far to his right, up from his feet and ahead of him.
 

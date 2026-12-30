@@ -628,11 +628,20 @@ pub(crate) mod tests {
             game.rules.step(&mut game.hands, &game.camera, &game.map, &game.ground);
             game.rules.scenario.state.hero().at
         };
-        for (x, y, slope) in [(61.215, 115.305, 0.50), (59.07, 119.625, 0.41), (61.78, 122.4, 0.32)] {
+        for (x, y, slope, side) in
+            [(61.215, 115.305, 0.50, 1.0), (59.07, 119.625, 0.41, 1.0), (61.78, 122.4, 0.32, -1.0)]
+        {
             let middle = Point::new(x, y, 0.0);
-            let across = Point::new(1.0, slope, 0.0);
+            let across = Point::new(side, side * slope, 0.0);
             let stop = walk(middle.along(across, -1.0), across, 150);
-            assert!((x - 0.5..x - 0.2).contains(&stop.x), "{stop:?}");
+            assert!((0.2..0.5).contains(&((x - stop.x) * side)), "{stop:?}");
+        }
+        // Approach the end of the path head on and from both sides.
+        for dx in [-0.85, -0.47, 0.0] {
+            let start = Point::new(62.3 - dx, 116.1, 0.0);
+            let stop = walk(start, Point::new(dx, 1.0, 0.0), 120);
+            let edge = 117.58 + (stop.x - 61.3) * 1.27 / 2.7;
+            assert!(stop.y > 117.0 && stop.y < edge - 0.29, "{stop:?}");
         }
         let back = walk(Point::new(80.0, 126.0, 0.0), Point::new(1.0, 1.0, 0.0), 900);
         assert!((81.0..88.0).contains(&back.x), "{back:?}");
