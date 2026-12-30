@@ -12,6 +12,7 @@ mod gaze;
 mod ground;
 mod handover;
 mod hands;
+mod home;
 mod map;
 mod people;
 mod play;
@@ -97,13 +98,15 @@ enum Command {
     },
 }
 
+const LANDING: &str = "landing-real/terms-09/shared";
+
 #[derive(Args)]
 struct Start {
     /// A scenario's name, or the path of a saved game.
     #[arg(long, default_value = "quest2-parcel")]
     scenario: String,
     /// The scene to draw: its name, or the folder its look.json is in.
-    #[arg(long, default_value = "landing-real/terms-09/shared")]
+    #[arg(long, default_value = LANDING)]
     scene: String,
     /// Where scenes and people are. By default, the nearest `out/art` here or above.
     #[arg(long, value_name = "FOLDER")]

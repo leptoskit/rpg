@@ -63,6 +63,7 @@ pub(crate) struct Game {
     ground: Ground,
     pub(crate) people: People,
     things: Things,
+    home: Option<crate::home::Home>,
     attention: Attention,
     pub(crate) camera: Camera,
     eye: Entity,
@@ -132,6 +133,7 @@ impl Game {
             ground,
             people,
             things,
+            home: None,
             attention: Attention::default(),
             camera,
             eye,
@@ -263,6 +265,9 @@ impl Game {
     /// Once a frame.
     fn shift(&mut self, world: &mut World) {
         let seconds = world.get::<Time>().map_or(TICK, |time| time.delta);
+        if let Some(home) = &self.home {
+            home.shift(world, &self.rules, &self.people);
+        }
         self.things.shift(world, &self.rules, &self.map, seconds);
     }
 
@@ -358,10 +363,11 @@ pub(crate) fn app(
     Finish { edges, visibility, has_contact_shadows }: Finish,
 ) -> Result<GameApp, String> {
     let map = Map::new(rules.content.place(&rules.scenario.state), MODEL)?;
-    let ground = Ground::new(place.model())?;
+    let mut ground = Ground::new(place.model())?;
     let mut app = GameApp::new();
     app.add_plugin(CharacterPlugin);
     let scenery = place.fill(app.world_mut())?;
+    let home = crate::home::Home::new(app.world_mut(), art, &map, &mut ground)?;
     ground.lay(app.world_mut());
 
     if let Some(water) = place.water(|at| ground.height(Vec3::new(at.x, 0.0, at.y)))? {
@@ -383,17 +389,14 @@ pub(crate) fn app(
     let people = People::new(&mut app, art, place, (&rules, &things), &map, &ground)?;
     let (_, lens) = place.camera(LENS)?;
     let mut game = Game::new(&mut app, rules, (map, ground), (people, things), lens);
+    game.home = Some(home);
     game.has_panel = has_panel;
     game.not_drawn = place.not_drawn();
     game.not_drawn.push(format!(
-        "Of what he touches, only stones, mangoes and the parts of these move: {}. No marks are left on anything.",
+        "He can move stones, mangoes, the paint bowl and parts of {}. Only the slip beside Mum keeps prints.",
         MOVES.join(", ")
     ));
     game.not_drawn.push("The place and the people have one level of detail each, at every distance.".to_owned());
-    game.not_drawn.push(
-        "Home: Mum's wall is missing, its two houses are a third of their size, and bushes stand on the way there."
-            .to_owned(),
-    );
 
     if let Some(metres) = visibility {
         game.not_drawn.push(format!("The haze is not the scene's own: one sees {metres} m through it."));

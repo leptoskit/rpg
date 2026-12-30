@@ -232,9 +232,10 @@ fn panel(game: &Game) -> Vec<String> {
     lines
 }
 
-/// Whether the picture has it. No mark is drawn yet, and nothing gets wet.
+/// Whether the picture has it. The wet clay has a map of its own for each print.
 fn is_drawn(thing: &str, shown: &Shown) -> bool {
-    shown.mark.is_none() && !shown.wet && (MOVES.contains(&thing) || shown.hidden && shown.node.is_none())
+    thing == "wall_clay"
+        || shown.mark.is_none() && !shown.wet && (MOVES.contains(&thing) || shown.hidden && shown.node.is_none())
 }
 
 /// Breaks a line between words.
