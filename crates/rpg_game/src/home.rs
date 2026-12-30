@@ -18,7 +18,7 @@ use crate::people::{MUM, People};
 use crate::rules::Rules;
 
 const HOME: &str = "home-real/home-01/shared";
-const PAINT: &str = "home-real/home-01a";
+const PAINT: &str = "home-real/home-01b";
 const WALL: &str = "wall_clay";
 pub(crate) const BOWL: &str = "paint_bowl";
 pub(crate) const PREVIEW: [&str; 7] = [
@@ -58,7 +58,12 @@ pub(crate) struct Home {
 impl Home {
     pub(crate) fn new(world: &mut World, art: &Path, map: &Map, ground: &mut Ground) -> Result<Self, String> {
         let folder = art.join(HOME);
-        let read = |file: &str| fs::read(folder.join(file)).map_err(|e| format!("{HOME}/{file}: {e}"));
+        let paint = art.join(PAINT);
+        let read = |file: &str| {
+            let replacement = paint.join(file);
+            let path = if replacement.is_file() { replacement } else { folder.join(file) };
+            fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
+        };
         let placement: Placement = serde_json::from_slice(&read("placement.json")?).map_err(|e| e.to_string())?;
         let [east, north] = placement.origin_xy;
         let translation = map.point(rpg_core::Vec3::new(east, north, placement.height_above_landing_m));
@@ -66,7 +71,7 @@ impl Home {
         let rotation = Quat::from_rotation_y((-x.z).atan2(x.x));
         let place = Transform3d { translation, rotation, ..Transform3d::IDENTITY };
         let bytes = read("home_lod0.glb")?;
-        let (model, walls) = model(&bytes, &placement.wall_materials, &folder, &art.join(PAINT))?;
+        let (model, walls) = model(&bytes, &placement.wall_materials, &read)?;
         let bowl = placement.thing_nodes.get(BOWL).ok_or("no paint bowl in placement.json")?.clone();
         let base = model.parts().find(|part| part.name == bowl).ok_or("missing white bowl")?.rest.translation;
         let brush = model.parts().find(|part| part.name == "brush").ok_or("missing brush")?.rest.translation;
@@ -180,8 +185,7 @@ fn append(list: &mut Value, item: Value) -> Result<usize, String> {
 fn model(
     bytes: &[u8],
     maps: &BTreeMap<String, Maps>,
-    folder: &Path,
-    paint: &Path,
+    read: &impl Fn(&str) -> Result<Vec<u8>, String>,
 ) -> Result<(Asset, BTreeMap<String, String>), String> {
     let length = match bytes.get(..20) {
         Some([b'g', b'l', b'T', b'F', _, _, _, _, _, _, _, _, a, b, c, d, b'J', b'S', b'O', b'N']) => {
@@ -226,9 +230,7 @@ fn model(
         if name == "home.bin" {
             return Ok(bin.to_vec());
         }
-        let file = paint.join(name);
-        let file = if file.is_file() { file } else { folder.join(name) };
-        fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))
+        read(name)
     })
     .map_err(|e| format!("Home: {e}"))?;
     Ok((model, walls))

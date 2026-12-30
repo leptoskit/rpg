@@ -23,7 +23,7 @@ Supply the following folders under `out/art`, or use `--art` to point to another
 | Dad, knife and paddle | `dad-carve/shipping/dad` |
 | Mum | `mum-real/worn02/game` |
 | Home | `home-real/home-01/shared` |
-| Wet slip and prints | `home-real/home-01a` |
+| Wet slip and prints | `home-real/home-01b` |
 
 `LANDING` in `src/main.rs` selects the place. `HOME` and `PAINT` in `src/home.rs` select the house and the replacement maps. The loader looks in `PAINT` first, then in `HOME`. The three maps for each wall state come from `placement.json`. Only the patch changes when the boy touches the wall. The seven distant previews are hidden and have no colliders. The yard, verge and step share the Landing's footing and camera queries.
 
