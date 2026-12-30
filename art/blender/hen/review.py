@@ -16,7 +16,7 @@ from place.plants import cutout
 from place.sheets import label
 from place.surface import DIFFUSE_TRANSMISSION
 
-TAKES = {"look": 0, "flap": 6}
+TAKES = {"look": 0, "flap_up": 5, "peck": 12}
 X, Y = -10.8, -3.7
 TURN = -10
 W, H = 760, 600
@@ -39,7 +39,7 @@ def camera(distance):
     }
 
 
-def write_scene(folder, home, height, clip):
+def write_scene(folder, home, height, clip, coat):
     shared = home / "shared"
     look = json.loads((shared / "look.json").read_text())
     for key in ("model", "placement", "terrain"):
@@ -48,7 +48,7 @@ def write_scene(folder, home, height, clip):
     east, north = json.loads((shared / "placement.json").read_text())["origin_xy"]
     look["figures"] = [
         {
-            "model": "../brown_hen.bc7.glb",
+            "model": f"../{coat}_hen.bc7.glb",
             "at": "walls",
             "offset": [east + X, height, -north - Y],
             "turn_degrees": TURN,
@@ -90,12 +90,12 @@ def light_through_quills(path):
     alpha.default_value = 1
 
 
-def proof(out, home, samples):
+def proof(out, home, samples, coat):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     scene.render.fps = 30
-    bpy.ops.import_scene.gltf(filepath=str(out / "brown_hen.glb"))
-    light_through_quills(out / "brown_hen.glb")
+    bpy.ops.import_scene.gltf(filepath=str(out / f"{coat}_hen.glb"))
+    light_through_quills(out / f"{coat}_hen.glb")
     rig = next(o for o in scene.objects if o.type == "ARMATURE")
     rig.animation_data.use_nla = False
     bpy.ops.import_scene.gltf(filepath=str(home / "home_lod0.glb"))
@@ -151,9 +151,11 @@ def proof(out, home, samples):
     render.border_max_y = 1 - render.border_min_y
     render.use_persistent_data = True
     for clip, frame in TAKES.items():
+        if (clip == "peck") != (coat == "grey"):
+            continue
         folder = out / clip
         folder.mkdir(exist_ok=True)
-        write_scene(folder, home, height, clip)
+        write_scene(folder, home, height, clip, coat)
         rig.animation_data.action = bpy.data.actions[clip]
         scene.frame_set(frame)
         if samples:
@@ -164,4 +166,5 @@ def proof(out, home, samples):
 
 
 if __name__ == "__main__":
-    proof(Path(sys.argv[-3]).resolve(), Path(sys.argv[-2]).resolve(), int(sys.argv[-1]))
+    for coat in ("brown", "grey"):
+        proof(Path(sys.argv[-3]).resolve(), Path(sys.argv[-2]).resolve(), int(sys.argv[-1]), coat)

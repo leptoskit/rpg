@@ -13,15 +13,16 @@ sys.path[:0] = [str(HERE), str(HERE.parent), str(HERE.parents[1])]
 import gpu_textures
 import kit
 import plumage
+from motion import animate
 from place.surface import DIFFUSE_TRANSMISSION, SPECULAR_EXTENSION
-from quadruped import Rig, rotate, translation
+from quadruped import Rig
 
 SIDES = ((1, ".L"), (-1, ".R"))
 
 
 def leg_points(s):
     y = 48 * s
-    return [np.array(point) for point in ((-8 + 42 * s, y, 151), (-28 + 48 * s, y, 96 - 10 * s), (10 + 95 * s, y, 14))]
+    return [np.array(point) for point in ((21, y, 150), (-34, y, 94), (20, y, 14))]
 
 
 def skeleton():
@@ -53,42 +54,6 @@ def skeleton():
             rig.add(name + side, parent if parent == "body" else parent + side, a, b)
     rig.build("village_hen")
     return rig
-
-
-def animate(rig):
-    sc = bpy.context.scene
-    sc.render.fps = 30
-    sc.frame_start = 0
-    sc.frame_end = 30
-    ad = rig.obj.animation_data_create()
-    for name, frames in (("look", 30), ("flap", 12)):
-        action = bpy.data.actions.new(name)
-        action.use_fake_user = True
-        ad.action = action
-        for i in range(frames + 1):
-            lift = sin(np.pi * i / frames) ** 2 if name == "flap" else 0
-            glance = np.interp(i, [0, 6, 9, 19, 22, 30], [0, 0, 17, 17, 0, 0]) if name == "look" else 0
-            turns = {
-                "neck": rotate(y=9 * lift, z=glance * 0.38),
-                "head": rotate(y=6 * lift, z=glance * 0.62),
-                "tail": rotate(y=-24 * lift),
-                "comb": rotate(y=-7 * lift),
-            }
-            for sign, side in SIDES:
-                turns["wing" + side] = rotate(x=sign * 13 * lift, y=60 * lift, z=-sign * 34 * lift)
-                # Unfold the forearm from the elbow. Both rows of primaries
-                # share a wrist. The outer fingers lead the inner fan.
-                turns["wrist" + side] = translation((-99 * lift, sign * 34 * lift, -33 * lift)) @ rotate(
-                    y=-32 * lift, z=sign * 14 * lift
-                )
-                turns["middle" + side] = rotate(y=-37 * lift)
-                turns["primaries" + side] = rotate(y=-67 * lift)
-            rig.pose(turns, {}, {})
-            for bone in rig.obj.pose.bones:
-                for channel in ("location", "rotation_quaternion"):
-                    bone.keyframe_insert(channel, frame=i, group=bone.name)
-    ad.action = bpy.data.actions["look"]
-    sc.frame_set(0)
 
 
 def unit(v):
@@ -133,7 +98,7 @@ class Hen:
             angle = radians(slope)
             normal = np.array([-sin(angle), 0, cos(angle)])
             rows.append([x, offset, z] + np.sin(a) * [0, w, 0] - np.cos(a) * h * normal)
-        self.patch(np.array(rows), tile, bones, colour, reverse=True, cut=tile == "comb")
+        self.patch(np.array(rows), tile, bones, colour, reverse=True)
 
     def tube(self, path, radii, bone, colour, n=7, tile="horn"):
         path = np.array(path, float)
@@ -145,6 +110,9 @@ class Hen:
             axis = unit(axis)
             ref = unit(ref - axis * np.dot(axis, ref))
             rows.append(p + r * (np.cos(a) * ref + np.sin(a) * np.cross(axis, ref)))
+        # Centre the wide scutes on the front of the tarsus.
+        if tile == "scale":
+            rows = np.roll(rows, n // 4, axis=1)
         self.patch(np.array(rows), tile, bone, colour)
 
     def oval(self, p, r, bone, colour, tile="skin", n=10, m=6):
@@ -199,7 +167,7 @@ class Hen:
             + [{"neck": 0.6, "head": 0.4}]
             + ["head"] * 2,
             [1.0, 1.0, 1.0],
-            20,
+            18,
         )
         self.loft(
             [
@@ -230,6 +198,17 @@ class Hen:
                 "tail",
                 5,
             )
+
+        # Interpolate along the 45 degree neck. The base and tip of a
+        # hackle follow different rings when the bird reaches for grain.
+        def hackle(root, tip):
+            def weights(t):
+                neck = np.interp(t, [404, 438, 462, 490, 515, 545], [0, 0.55, 1, 1, 0.6, 0])
+                head = np.interp(t, [490, 515, 545], [0, 0.4, 1])
+                return {"breast": max(0, 1 - neck - head), "neck": neck, "head": head}
+
+            return [weights(root), weights(tip)]
+
         rng = np.random.default_rng(27)
         for sign, _ in SIDES:
             for i in range(6):
@@ -264,15 +243,15 @@ class Hen:
                 t = rng.uniform(0, 1)
                 self.down(
                     [127 + 68 * t, sign * 12, 302 + 68 * t],
-                    [88 + 75 * t, sign * 17, 310 + 50 * t],
-                    "neck" if t > 0.54 else "breast",
+                    [92 + 75 * t, sign * 17, 306 + 50 * t],
+                    hackle(429 + 136 * t, 398 + 125 * t),
                     rng,
                     9,
                 )
                 self.down(
                     [163 + 28 * t, sign * 20, 265 + 58 * t],
                     [130 + 47 * t, sign * 15, 222 + 72 * t],
-                    "neck" if t > 0.6 else "breast",
+                    hackle(428 + 86 * t, 352 + 119 * t),
                     rng,
                     9,
                 )
@@ -324,9 +303,9 @@ class Hen:
                 5,
                 "skin",
             )
-            self.oval([225, s * 28, 367], [9, 3.5, 8.9], "head", "502416", n=12)
-            self.oval([225, 30 * s, 367], [6.2, 2.4, 6.25], "head", "995c19", "eye", 14)
-            self.oval([226, 32 * s, 367], [4.15, 2.1, 4.35], "head", "150b06", "eye", 12)
+            self.oval([225, s * 28, 367], [9, 3.5, 8.9], "head", "502416", n=10, m=5)
+            self.oval([225, 30 * s, 367], [6.2, 2.4, 6.25], "head", "995c19", "eye", 12, 5)
+            self.oval([226, 32 * s, 367], [4.15, 2.1, 4.35], "head", "150b06", "eye", 10, 5)
             self.oval([237, 8 * s, 337], [10, 5, 10], "jaw", "ae301d", n=8, m=5)
             self.oval([254, 12.8 * s, 362], [3, 1, 1.3], "head", "391e10", n=6, m=4)
             self.tube(
@@ -336,29 +315,57 @@ class Hen:
                 "452510",
                 4,
             )
-        # A low, serrated single comb with a trailing lobe.
-        top = [398, 408, 394, 405, 393, 395, 390, 399, 386, 391, 384, 377]
+            # Small hackles cross the red ear lobe at different heights.
+            for j in range(6):
+                z = 344 + j * 5
+                self.feather(
+                    [191, 26 * s, z + 7],
+                    [204 + 3 * sin(8 * j), 31 * s, z - 3],
+                    [0, 0, 1],
+                    3.3,
+                    [0, 1.4 * s, 1],
+                    "head",
+                    [0.66] * 3,
+                    segments=1,
+                )
+
+        # One soft ridge. Each lobe has a rounded cap and a web that
+        # continues to its neighbour. Roll the trailing blade to the side.
+        profile = [(188, 386), (190, 398)]
+        for x, z, valley in [
+            (194, 407, 399),
+            (204, 412, 398),
+            (214, 406, 396),
+            (223, 403, 391),
+            (232, 398, 384),
+            (240, 390, 377),
+        ]:
+            profile.extend([(x - 2.4, z - 3), (x - 1, z), (x + 1.3, z - 0.25), (x + 2.8, z - 4), (x + 4, valley)])
+        profile.extend([(249, 373), (253, 366)])
+        angle = np.arange(6) * tau / 6
         rings = []
-        for i, h in enumerate(top):
-            x = 193 + 4.9 * i
-            lo = 381 - 0.012 * (x - 211) ** 2
-            rings.append((x, (h + lo) / 2, 1.18 + 0.5 * sin(i), (h - lo) / 2, 0))
-        self.loft(rings, "comb", "comb", "c32c16", 7)
+        for x, top in profile:
+            base = 380 - 0.012 * (x - 211) ** 2
+            z = base + (top - base) * (1 - np.cos(angle)) / 2
+            bend = -6 * np.clip((211 - x) / 20, 0, 1) * ((z - base) / 29) ** 2
+            y = bend + (2.6 + 0.18 * sin(x)) * np.sin(angle)
+            rings.append(np.stack([x + (base - z) * 0.09, y, z], axis=1))
+        self.patch(np.array(rings), "comb", "comb", "a62f1c", cut=True)
 
     def leg(self, s, side):
         knee, ankle, foot = leg_points(s)
-        self.oval(knee + [0, 0, 20], (41, 34, 51), "thigh" + side, [0.93, 0.85, 0.75], "wing", 10, 6)
+        self.oval(knee + [0, 0, 20], (41, 34, 51), "thigh" + side, [0.93, 0.85, 0.75], "wing", 8, 6)
         self.tube(
             [knee, knee * 0.7 + ankle * 0.3, knee * 0.36 + ankle * 0.64, ankle, ankle - [0, 0, 6]],
             [29, 27, 21, 14, 8],
             "shank" + side,
             [1, 1, 1],
-            10,
+            8,
             "wing",
         )
         self.tube(
             [ankle, ankle * 0.8 + foot * 0.2, ankle * 0.19 + foot * 0.81, foot, foot - [0, 0, 5]],
-            [10, 8.1, 7.4, 10, 6],
+            [12.1, 8.0, 7.3, 11.1, 7.3],
             "foot" + side,
             [1, 1, 1],
             10,
@@ -368,12 +375,18 @@ class Hen:
             axis = np.array([dx, dy * s, 0.0])
             tip = foot + axis - [0, 0, 8]
             self.tube(
-                [foot, foot + axis * 0.24 - [0, 0, 7], foot + axis * 0.57 - [0, 0, 10], tip],
-                [6.3, 5.2, 3.8, 2.8],
+                [
+                    foot,
+                    foot + axis * 0.24 - [0, 0, 7],
+                    foot + axis * 0.48 - [0, 0, 10],
+                    foot + axis * 0.64 - [0, 0, 9],
+                    tip,
+                ],
+                [7, 5.7, 4.1, 4.95, 3.2],
                 "toes" + side,
                 [1.0, 1.0, 1.0],
                 6,
-                "scale",
+                "dust",
             )
             self.tube(
                 [tip, tip + unit(axis) * 6 + [0, 0, 1], tip + unit(axis) * 13 - [0, 0, 5]],
@@ -407,7 +420,7 @@ class Hen:
             "wing",
             [wrist, {wrist: 0.69, arm: 0.31}, {wrist: 0.28, arm: 0.72}] + [arm] * 5,
             [1] * 3,
-            14,
+            12,
             79 * s,
         )
         # Folded primaries lie below the coverts. At full extension
@@ -419,40 +432,41 @@ class Hen:
             bones = {wrist: weight, "middle" + side: 1 - weight - last, "primaries" + side: last}
             self.feather(
                 [23 - 20 * t, s * (83 + 4 * t), 252 - 14 * t],
-                [-176 + 60 * t + 5 * sin(i * 4), s * (66 + 19 * t), 233 - 35 * t + 2 * sin(i * 8)],
+                [-169 + 57 * t, s * (57 + 17 * t), 228 - 19 * t - 7 * sin(t * 3)],
                 [0, 0.16 * s, 1],
                 12.4 + 4 * t,
                 [0, 5 * s, -4],
                 bones,
-                [0.54 + 0.21 * cos(i * 9)] * 3,
+                [0.39 + 0.067 * cos(i * 9)] * 3,
                 segments=5,
             )
         for i in range(9):
             t = i / 8
             self.feather(
                 [12 + 57 * t, s * 89, 250 + 14 * t],
-                [-102 + 98 * t, s * (86 + 5 * t), 194 + 8 * t + 5 * cos(i * 7)],
+                [-112 + 99 * t, s * (75 + 14 * t), 204 + 7 * t - 6 * sin(3 * t)],
                 [0, 0.14 * s, 1],
                 16,
                 [0, 4 * s, 3],
                 {arm: t, "primaries" + side: 1 - t},
-                [0.64 + 0.21 * sin(i * 4)] * 3,
-                segments=4,
+                [0.48 + 0.06 * sin(i * 4)] * 3,
+                segments=3,
             )
+        # A continuous, cambered mantle over the folded fan. Stagger the
+        # scallops in each course, with the upper course on top at the seam.
         for row in range(2):
-            for i in range(9):
-                t = (i + 0.48 * row) / 9
-                self.feather(
-                    [-19 + 94 * t, s * 80, 247 + 15 * t + 19 * row],
-                    [-80 + 125 * t, s * (96 - 10 * (2 * t - 1) ** 2), 217 + 14 * t + 20 * row + 7 * sin(35 * t + row)],
-                    [0, 0.31 * s, 1],
-                    12,
-                    [0, 2 * s, 1],
-                    arm,
-                    [0.69 + 0.26 * sin(i * 11 + row)] * 3,
-                    "flight",
-                    2,
-                )
+            bands = []
+            for v in (0, 0.46, 0.82, 1):
+                band = []
+                for i in range(17):
+                    t = i / 16
+                    arc = sin(t * tau / 2)
+                    x = -55 + 136 * t - v * (43 - 9 * t) + 13 * row
+                    y = 78 + 19 * arc + 5 * t + 1.8 * row + 4 * sin(v * tau / 2) - 3 * v
+                    z = 254 + 17 * t + 19 * row - (44 + 4 * arc) * v + 2.2 * v**3 * cos((i + row) * 3.10)
+                    band.append((x, s * y, z))
+                bands.append(band[::s])
+            self.patch(np.array(bands), "wing", arm, [0.79 + 0.14 * row] * 3, wrap=False)
 
     def mesh(self, folder):
         self.trunk()
@@ -488,9 +502,20 @@ def main(folder):
         plumage.bake(folder)
     hen = Hen()
     rig = skeleton()
-    rig.bind(hen.mesh(folder), hen.weights)
+    bird = hen.mesh(folder)
+    rig.bind(bird, hen.weights)
     animate(rig)
-    path = folder / "brown_hen.glb"
+    for coat in ("brown", "grey"):
+        bird.name = bird.data.name = coat + "_hen"
+        if coat == "grey":
+            for mat in bird.data.materials:
+                for node in mat.node_tree.nodes:
+                    if node.type == "TEX_IMAGE" and node.image.name.endswith("_color.png"):
+                        node.image = bpy.data.images.load(str(folder / ("grey_" + node.image.name)))
+        export(folder / (bird.name + ".glb"))
+
+
+def export(path):
     bpy.ops.export_scene.gltf(
         filepath=str(path),
         export_format="GLB",

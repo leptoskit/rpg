@@ -1,4 +1,4 @@
-"""Pigment, coverage and relief for the brown hen, on coat and quill atlases."""
+"""Pigment, coverage and relief for both hens, on coat and quill atlases."""
 
 import feather_bake
 import numpy as np
@@ -13,7 +13,8 @@ TILES = {
     "down": (0, 288, 256, 224),
     "flight": (256, 0, 256, 512),
     "tail": (0, 512, 512, 512),
-    "scale": (512, 512, 256, 256),
+    "scale": (512, 512, 256, 176),
+    "dust": (512, 688, 256, 80),
     "skin": (768, 512, 256, 256),
     "horn": (512, 768, 256, 256),
     "eye": (768, 768, 256, 256),
@@ -89,17 +90,25 @@ def bake(folder):
             rgb *= (0.91 + 0.09 * ribs + 0.084 * fibres + 0.31 * specks + 0.14 * np.sin(v * 9 + d * 2))[..., None]
             height = scan * 0.24 + 0.9 * shaft + 0.19 * ribs + 0.2 * (1 - d)
             rough = 0.82
-        elif key == "scale":
-            ridges = (v * 23 + 0.09 * np.sin(u * 12)) % 1
-            chips = np.exp(-((ridges / 0.14) ** 2))
-            rgb = mix([136, 102, 32], [85, 54, 15], chips)
-            height = 0.47 * (1 - chips) + noise * 0.25
-            rough = 0.49
+        elif key in ("scale", "dust"):
+            # Scutes across the front, smaller pebbly scales behind.
+            front = np.maximum(0, np.cos(2 * np.pi * (u - 0.5)))
+            across = u * 17 + 1.5 * np.sin(2 * np.pi * u) + 0.13 * np.sin(18 * v + u * 6)
+            along = v * (12 if key == "dust" else 24) + 0.17 * np.sin(u * 24 + v * 9)
+            col = (across + 0.5 * np.floor(along) + 0.05 * np.sin(31 * v)) % 1 - 0.5
+            row = (along + 1.3 * col**2 + 0.08 * np.sin(51 * u)) % 1
+            rim = np.maximum(np.exp(-((row / 0.15) ** 2)), np.exp(-(((0.5 - abs(col)) / 0.067) ** 2)))
+            rgb = mix([130, 97, 39], [78, 49, 15], rim * (0.6 + 0.35 * front))
+            if key == "dust":
+                dust = 0.43 + 0.12 * np.sin(20 * u + 14 * v) + 0.13 * noise
+                rgb = rgb * (1 - dust[..., None]) + np.array([112, 72, 43]) * dust[..., None]
+            height = 0.55 * (1 - rim) + 0.15 * noise + 0.21 * row
+            rough = 0.81 if key == "dust" else 0.62
         else:
             height = noise * {"comb": 0.35, "skin": 0.46, "horn": 0.07, "eye": 0.0}[key]
             rgb = np.full((*u.shape, 3), 245.0)
             rough = {"comb": 0.65, "skin": 0.61, "horn": 0.38, "eye": 0.18}[key]
-        if key == "skin":
+        if key in ("skin", "comb"):
             wrinkle = np.sin(87 * u + 3 * np.sin(9 * v) + 2 * np.sin(28 * u + 17 * v))
             height += 0.7 * wrinkle
             rgb *= (0.84 + 0.13 * wrinkle + 0.08 * noise)[..., None]
@@ -120,3 +129,12 @@ def bake(folder):
     for atlas, images in zip(("coat", "quills"), atlases, strict=True):
         for channel, data in zip(("color", "normal", "orm"), images, strict=True):
             png(folder / f"{atlas}_{channel}.png", data)
+        silver = images[0].copy()
+        for key in ("flight", "down") if atlas == "quills" else ("body", "wing", "hackle", "tail"):
+            x, y, w, h = TILES[key]
+            patch = silver[y : y + h, x : x + w, :3]
+            tone = patch @ [0.5, 0.38, 0.12]
+            # A dark shaft with a broad pale margin, charcoal rectrices.
+            grey = np.clip((tone - 0.09) * (1.25 if key == "tail" else 2.42) + 0.11, 0.04, 0.84)
+            patch[:] = grey[..., None] * [1, 0.98, 0.955]
+        png(folder / f"grey_{atlas}_color.png", silver)
