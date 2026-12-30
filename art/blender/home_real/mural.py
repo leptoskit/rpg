@@ -5,7 +5,7 @@ import kit
 import numpy as np
 import painted_wall as brush
 from kit import smoothstep
-from painted_wall import CHARCOAL, WHITE
+from painted_wall import WHITE
 from place.earth import png
 from surfaces import chopped_straw, cracks2, finish, noise2
 from survey import AT
@@ -14,6 +14,7 @@ from texture_mips import from_srgb, pixels, to_srgb
 STATES = ("dry", "wet", "pressed", "printed", "two_prints")
 MAPS = ("color", "normal", "orm")
 DENSITY = 512
+CHARCOAL = np.array([0.029, 0.026, 0.027])
 
 
 def story(p):
@@ -100,6 +101,10 @@ def bake(out):
     del uneven
     # One plaster mix. Rubbed areas expose the pale chaff and grit beneath.
     p.height *= 0.43
+    # Use ordinary plaster at the foot too. The old burnished course mirrored
+    # under the eaves, where the side walls fold back across this atlas.
+    p.color[:300] = p.color[300:600][::-1]
+    p.rough[:300] = 0.88
     p.color *= [0.39, 0.31, 0.295]
     straw = chopped_straw(p.height.shape, DENSITY, 175, 4300)
     for j in range(0, 1024, 128):
@@ -117,6 +122,7 @@ def bake(out):
         p.height[sl] += 0.0011 * straw[sl] + 0.0022 * gravel + 0.00053 * grain - 0.0025 * rubbed
     dry = p.color.copy()
     story(p)
+    dark = np.clip((dry[..., 0] - p.color[..., 0]) / np.maximum(0.01, dry[..., 0] - CHARCOAL[0]), 0, 1)
     # Kaolin catches on the high grains. Flecks of the base survive in every stroke.
     p.color += (dry - p.color) * np.clip(0.16 + straw[..., None] * 0.43, 0, 1)
     # The mineral wash settles into pores but leaves some ground showing at the ridges.
@@ -127,13 +133,15 @@ def bake(out):
     for j in range(0, 1024, 128):
         sl = slice(j, j + 128)
         x, y = p.x[sl], p.y[sl]
+        # Charcoal has a dense centre. Keep the wash thin at broken edges.
+        p.color[sl] += (CHARCOAL - p.color[sl]) * smoothstep(0.26, 0.79, dark[sl])[..., None]
         w = 0.018 * noise2(x, y, 14, 13, 7)
         cut = (1 - smoothstep(0.002, 0.010, cracks2(x + w, y - w, 2.6, 93))) * smoothstep(
             0.12, 0.42, noise2(x, y, 1.3, 1.2, 61)
         )
         p.color[sl] += (dry[sl] * 0.49 - p.color[sl]) * cut[..., None]
         p.height[sl] -= 0.0032 * cut
-    del dry
+    del dry, dark
     maps = finish(p.height, p.color, p.rough, DENSITY, cavity=0)
     save(out, "mural", {k: np.concatenate(np.split(v, 2, axis=1)) for k, v in maps.items()})
     del maps
@@ -162,13 +170,15 @@ def bake(out):
         d = v - dy - 0.24 * q + 0.62 * q * q + rag * 0.32
         reach = np.hypot(q / w, d / 0.19)
         edge = np.minimum(edge, reach + rag * 2.8)
-        relief += smoothstep(1, 0.78, reach) * (0.0009 * np.sin(64 * d + 0.7 * i) + 0.00033 * np.sin(188 * d + i))
+        relief += smoothstep(1, 0.64, reach) * (
+            0.00042 * np.exp(-(((d + 0.018 * i) / 0.035) ** 2)) + 0.00029 * noise2(q, d, 7, 21, 525 + i)
+        )
     edge = np.maximum(edge, np.maximum(abs(u), abs(v)) / 0.488)
     wipe = smoothstep(1.012, 0.966, edge)
-    height += (0.0042 + relief + grain * 0.00032 - height * 0.84) * wipe
-    height += 0.0018 * np.exp(-(((edge - 0.975) / 0.033) ** 2))
+    height += (0.0024 + relief + grain * 0.00013 - height * 0.74) * wipe
+    height += 0.00085 * np.exp(-(((edge - 0.975) / 0.033) ** 2))
     colour += (colour * [0.37, 0.30, 0.27] + [0.011, 0.002, 0.001] - colour) * wipe[..., None]
-    rough += (0.235 + 0.044 * grain - rough) * wipe
+    rough += (0.326 + 0.018 * grain - rough) * wipe
     write("wet", (height, colour, rough))
     x, y = p.x[cut], p.y[cut]
     for name, offset, length, push in [
@@ -182,9 +192,9 @@ def bake(out):
         dent = smoothstep(0.002, -0.003, d)
         lip = np.exp(-(((d - 0.003) / 0.003) ** 2))
         fields = (
-            height + push * (0.002 * lip - 0.005 * dent),
+            height + push * (0.0013 * lip - 0.003 * dent),
             colour * (1 - 0.22 * push * dent[..., None]),
-            rough - 0.09 * push * dent,
+            rough - 0.046 * push * dent,
         )
         write(name, fields)
         if name == "printed":

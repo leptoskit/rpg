@@ -24,7 +24,7 @@ def panel(b, xy, z, normal, uv=None):
         u = np.r_[0, np.linalg.norm(np.diff(xy, axis=0), axis=1).cumsum()]
         # The unpainted four metres supply plaster for the reverse and side walls.
         u = 1 - np.abs((u / 4 + 1) % 2 - 1)
-        v = 0.5 - np.abs(((z - 0.15) / 4 + 0.5) % 1 - 0.5)
+        v = 0.46 - np.abs((z - 0.15) / 4 - 0.41)
         uv = np.stack(np.meshgrid(u.clip(0.002, 0.998), v.clip(0.002, 0.498)), axis=-1)
     tint = np.array([0.88, 0.84, 0.79]) * (1 + 0.083 * grain)[:, :, None]
     b.grid(p, tint, uv)
@@ -117,10 +117,20 @@ def build(level, clay, timber, straw, paint, state):
     for main in [True, False]:
         shell(wall, floor, frame, roof, level, main)
     west(wall, picture, patch, level)
+    floor.c = np.asarray(floor.c) * [1.24, 1.45, 1.62]
     floor.make("step", clay)
     wall.make("walls", paint)
     picture.make("painted_wall", paint)
     patch.make("wall_clay", state, AT["wall_clay"])
+    frame.c = np.asarray(frame.c) * [0.43, 0.325, 0.24]
     frame.make("posts", timber)
     roof.make("home_roof", straw)
     stool(timber, "stool", (66.54, 118.52, 0.15), 0.38, level, 17)
+    import bpy
+
+    mesh = bpy.data.objects["stool"].data
+    tint = mesh.color_attributes["tint"]
+    rgba = np.empty((len(tint.data), 4), np.float32)
+    tint.data.foreach_get("color", rgba.ravel())
+    rgba[:, :3] *= [0.38, 0.243, 0.19]
+    tint.data.foreach_set("color", rgba.ravel())

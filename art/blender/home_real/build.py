@@ -13,9 +13,14 @@ sys.path[:0] = [
     str(HERE),
     str(HERE.parent),
     str(HERE.parents[1]),
-    str(HERE.parent / "square_real"),
     str(HERE.parent / "landing_real"),
 ]
+# Load the Landing's props package before Square's standalone props.py.
+import horizon
+
+# horizon has bound props.shape. noon now needs Square’s distinct props module.
+del sys.modules["props"]
+sys.path.append(str(HERE.parent / "square_real"))
 import grove
 import household
 import houses
@@ -42,7 +47,8 @@ def grey(out):
 
 def dressed(out, args):
     wood = materials.material("hewn wood", out, materials.WOOD)
-    clay = materials.material("inland clay", out, materials.CLAY)
+
+    clay = horizon.soil(out)
     straw = blades.material(out, "dried palm", 0.84, straw_only=True)
     yard.build(out, args.level, clay, False)
     houses.build(args.level, clay, wood, straw, mural.material(out, "mural"), mural.material(out, args.state))
@@ -74,6 +80,9 @@ def main():
     if args.action == "approach":
         return sunset.approach(args.landing, out)
     if args.action == "bake":
+        import rim
+
+        rim.sample(args.landing, out)
         sunset.prepare(args.landing, out)
         mural.bake(out)
         yard.bake(out)
@@ -95,6 +104,7 @@ def main():
         layout.update(
             movable_nodes=sorted(household.MOVABLE),
             default_state=args.state,
+            thing_nodes={"paint_bowl": "white_bowl"},
             wall_materials={state: {key: f"{state}_{key}.ktx2" for key in mural.MAPS} for state in mural.STATES},
         )
     if args.action != "render":

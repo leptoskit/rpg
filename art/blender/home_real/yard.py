@@ -4,6 +4,7 @@ import json
 
 import bpy
 import numpy as np
+import track
 from kit import noise, smoothstep
 from place import materials
 from place.earth import LAYERS, png, press, tiles_mesh
@@ -37,7 +38,8 @@ def response(x, y):
     speckle = noise(p, 2.1, 45)
     wear = smoothstep(4, 1, abs(x - 65) + shade) * smoothstep(120, 117, y)
     wet = 0.08 + 0.04 * shade + 0.03 * speckle
-    return np.stack((wet, 0.035 + 0.03 * shade, 0.11 + 0.53 * wear + 0.1 * speckle), axis=1).clip(0, 1), shade, speckle
+    mask = np.stack((wet, 0.035 + 0.03 * shade, 0.11 + 0.53 * wear + 0.1 * speckle), axis=1)
+    return mask.clip(0, 1) * smoothstep(62, 66.7, x)[:, None], shade, speckle
 
 
 def bake(out):
@@ -78,8 +80,17 @@ def build(out, level, mat, review):
     z = (0.011 * patch + 0.004 * speckle - swept(x, y)) * smoothstep(63.5, 64.1, x)
     z[x == 62] = seam[:-4, 2]
     p = np.column_stack((x, y, z))
-    uv = p[:, :2] / 2 + 0.083 * np.column_stack((patch, noise(p, 0.67, 78)))
-    tint = [0.74, 0.43, 0.32] * (1 + 0.17 * patch + 0.128 * speckle)[:, None]
+    rim = json.loads((out / "rim.json").read_text())
+    # Start with exactly the bank UVs. Continue their grain eastward and
+    # let the worn stripes disperse into the yard over the first 4.7 m.
+    row = np.rint((y - 104) * 2).astype(int)
+    uv = np.asarray(rim["uv"])[row] + (x - 62)[:, None] * track.ROTATION[0] / 2
+    amount = smoothstep(62, 66.7, x)[:, None]
+    uv += amount * 0.083 * np.column_stack((patch, noise(p, 0.67, 78)))
+    tint = np.asarray(rim["tint"])[row]
+    dust = [0.81, 0.627, 0.465] * (1 + 0.13 * patch + 0.085 * speckle)[:, None]
+    tint += amount * (dust - tint)
+    tint = np.minimum(1, tint)
     tiles_mesh(p, faces, uv, tint, mask, mat, tile, (62, 104), SHAPE)
     for entry in json.loads((out / "ground.json").read_text())["tiles"]:
         obj = bpy.data.objects[entry["node"]]
@@ -105,10 +116,15 @@ def build(out, level, mat, review):
     north = np.broadcast_to(grid[-1], (5, w, 3)).copy()
     north[:, :, 1] = seam[-5:, 1, None]
     north[:, 0, :] = seam[-5:]
-    b.grid(north, [0.63, 0.35, 0.24], north[:, :, :2] / 2)
+    b.grid(north, [0.79, 0.62, 0.46], north[:, :, :2] / 2)
     east = np.vstack((grid[:, -1], north[1:, -1]))
-    rows = east[:, None, :] + np.array([[0, 0, 0], [12, 0, 0]])
-    b.grid(rows, [0.63, 0.35, 0.24], rows[:, :, :2] / 2)
+    # The bank outside x=84 rises high behind the cooking house. Join
+    # its whole sloping edge, leaving no visible underside beyond the yard.
+    far = east.copy()
+    far[:, 0] = 84
+    far[:, 2] = np.interp(east[:, 1], [104, 130], rim["east"])
+    rows = np.stack([east, far], axis=1)
+    b.grid(rows, [0.79, 0.62, 0.46], rows[:, :, :2] / 2)
     obj = b.make("verge", mat)
     normals = [ns[round((v.co.y - 104) * 2)] if v.co.x == 62 else v.normal[:] for v in obj.data.vertices]
     obj.data.normals_split_custom_set_from_vertices(normals)

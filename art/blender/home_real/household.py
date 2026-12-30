@@ -1,6 +1,7 @@
 """Movable household things, with origins at their supports or grips."""
 
 import numpy as np
+from kit import noise
 from place.geometry import Batch, unit
 from place.materials import material
 
@@ -70,25 +71,40 @@ def pot(mat, level, name, at, r, h, colour, paint=None):
     q, z = np.asarray(shape).T
     angle = np.linspace(0, 2 * np.pi, 56 - 12 * level)[None, :]
     rad = r * q[:, None] * (1 + 0.015 * np.cos(3 * angle + z[:, None]) + 0.008 * np.sin(7 * angle + 3 * z[:, None]))
-    high = h * z[:, None] * (1 + 0.009 * np.sin(4 * angle))
+    high = h * z[:, None] * (1 + 0.016 * np.sin(4 * angle) + 0.008 * np.cos(7 * angle + 1.7))
+    rad *= 1 + 0.009 * np.sin(11 * angle + z[:, None] * 4)
     p = np.stack([rad * np.cos(angle), rad * np.sin(angle), high], axis=-1)
     tint = np.broadcast_to(colour, p.shape).copy()
+    grit = noise(p.reshape(-1, 3), 27, 41).reshape(p.shape[:2])
+    smoke = np.clip(0.14 + 0.74 * z[:, None] + 0.23 * grit + 0.093 * np.cos(angle * 4 + 1.8), 0.085, 1)
+    tint *= smoke[..., None] * [0.65, 0.51, 0.46]
     if name == "cooking_pot":
         soot = 0.065 + 0.16 * z[:, None] + 0.041 * np.sin(angle * 7) + 0.053 * np.sin(angle * 5 + z[:, None])
-        tint *= soot[:, :, None]
+        tint *= 1.3 * soot[:, :, None]
     if bowl:
         # A dried rim and a few runs of pigment, with a continuous lip.
         stain = np.maximum(0, np.cos(3 * angle + 0.7)) ** 14 + np.maximum(0, np.cos(7 * angle - 0.3)) ** 24
-        coverage = np.clip(0.68 * stain + (np.arange(len(shape))[:, None] >= 7), 0, 1)
+        coverage = np.clip(0.84 * stain + (np.arange(len(shape))[:, None] >= 7), 0, 1)
         coverage[:4] = 0
         tint += (paint - tint) * coverage[..., None]
+        if name == "white_bowl":
+            for theta, length in [(1.92, 0.038), (2.73, 0.062), (3.02, 0.023), (3.13, 0.014), (3.85, 0.047)]:
+                heights = np.linspace(h * 0.994, h - length, 9)
+                radii = np.interp(heights / h, z[:7], rad[:7, round(theta / (2 * np.pi) * (rad.shape[1] - 1))])
+                drip = np.stack(
+                    [
+                        unit(theta + 0.007 * np.sin(k)) * radius + UP * ht
+                        for k, (radius, ht) in enumerate(zip(radii, heights, strict=True))
+                    ]
+                )
+                b.tube(drip, [0.004, 0.004, 0.002, 0.002, 0.0015, 0.0015, 0.0015, 0.0027, 0.001], paint, 6)
         b.tube([[0, 0, 0.84 * h], [0, 0, 0.87 * h]], r * 0.914, paint, 34 - 6 * level)
     b.grid(p, tint, np.stack(np.meshgrid(angle.ravel() * r, np.linspace(0, 2.1 * h, len(shape))), -1))
     b.make(name, mat).location = at
 
 
 def build(level, wood, straw):
-    clay = material("fired clay", rough=0.68)
+    clay = material("fired clay", rough=0.94)
     dark = material("charcoal and stone", rough=0.89)
     white = [0.84, 0.74, 0.585]
     pot(clay, level, "white_bowl", (66.41, 116.93, 0.15), 0.122, 0.131, [0.31, 0.125, 0.057], white)
