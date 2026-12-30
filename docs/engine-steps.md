@@ -118,7 +118,7 @@ From its `look.json`, turned into our units (**computed**). **One Blender unit i
 
 | Where | What it does |
 | --- | --- |
-| Blender | View `AgX`, look `AgX - Medium High Contrast`. Exposure goes in `look.json`. Six scripts still set PBR Neutral: `scene.py`, `look.py`, `places.py`, `forest_look.py`, `goat_look.py` and `goat_review.py` |
+| Blender | View `AgX`, look `AgX - Medium High Contrast`. Exposure goes in `look.json`. Four scripts still set PBR Neutral. They are `scene.py`, `look.py`, `places.py` and `forest_look.py` |
 | Engine, before step 5 | The same curve, as step 5's first commit, merged alone and early. A new mode: other apps keep theirs. Until it lands, compare linear values only |
 | Step 5, standard screen | No change |
 | Step 5, HDR screen | The same picture up to mid-grey. Above that, multiply by peak^*g*, from the table below |

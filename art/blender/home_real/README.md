@@ -45,7 +45,7 @@ ORM maps on `wall_clay`. Use the three filenames for that state in
 | `wet` | Four sweeps of fresh slip |
 | `pressed` | A shallow dent while the hand is down |
 | `printed` | The boy's 14 cm print |
-| `two_prints` | The first print and a 9 cm print 20 cm north and 10 cm down |
+| `two_prints` | The first print and a 9 cm print 10 cm south and 10 cm down |
 
 The prop origins stay fixed across all four levels. Attach `white_bowl`
 to the hand for `paint_bowl`. Hide its resting copy while held. Its origin
@@ -109,3 +109,46 @@ track and start dry. Use `shared` on desktop and `web` in the browser.
 and the other twelve wall maps. Both count independent zstd streams.
 The desktop check uses L0 and the web check uses L1. The seam check
 reads the float positions and normals in each uncompressed export.
+
+## Fit the prints to the boy
+
+Use the left hand of the shipping boy from `cotton01`. The bake checks
+the model hash before posing the fingers. Keep the MHR credits and
+notices that ship with the boy. For a full build, put the model at the
+path below or pass `--boy` to the bake.
+
+For the sealed `home-01` set, load the twelve maps and `placement.json`
+from `home-01b` first for both desktop and web. Everything else, including dry clay,
+comes from the base set. Check both locks. Never copy over the base.
+The central half metre has 1024 normal samples across it. The full
+normal map is 2048 square. The dry surround repeats a sample across a
+4 by 4 block. Colour and ORM stay at 512. Load one state at a time.
+Uyai runs round the two of them to `wall_beside_him`, then steps back
+to `see_the_prints`. The bake reads the mark sizes and offset from the
+village file and checks for a gap between the hands.
+
+To repeat the comparison use a fresh patch and work folder. Put the
+four-panel `target_prints.png` in the work folder. Use Python with
+NumPy for the engine step and Python 3.14 for the seal.
+
+```sh
+F=$H/home-01
+D=$H/last-light
+N=$H/new-patch
+W=$H/new-review
+Y=$A/boy-real/cotton01/shipping/boy/boy_L0.glb
+prints_blender() {
+  timeout 460 blender -b --factory-startup -t 4 --python-exit-code 1 \
+    -P "$R/print_review.py" -- "$1" "$F" "$D" "$N" "$W" --boy "$Y"
+}
+prints_blender bake
+timeout 380 python3 "$R/print_review.py" engine "$F" "$D" "$N" "$W" --engine "$E"
+prints_blender cycles
+timeout 90 python3 "$R/print_review.py" sheet "$F" "$D" "$N" "$W"
+timeout 60 python3 "$R/print_review.py" seal "$F" "$D" "$N" "$W"
+(cd "$N" && sha256sum -c locked.sha256)
+```
+
+Read `engine_prints.png` across each row from target to Cycles to
+engine. Both cameras face east from 60 cm away. The smaller hand is
+on the sunny side. People can still shade it as they move. The relief is in the normals. It casts no silhouette.

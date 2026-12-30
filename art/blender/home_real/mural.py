@@ -151,64 +151,7 @@ def bake(out):
     # of this wall. Every state keeps its four edges and the same geometry.
     cut = np.s_[128:640, 1280:1792]
 
-    def patch():
-        return [v[cut].copy() for v in (p.height, p.color, p.rough)]
-
-    def write(name, fields):
-        save(out, name, finish(*fields, DENSITY, cavity=0))
-
-    write("dry", patch())
-    height, colour, rough = patch()
-    x, y = p.x[cut], p.y[cut]
-    u, v = x - 3, y - 0.75
-    # Four overlapping sweeps with independent ends. Each leaves a raised
-    # tongue of slip, thinner at the edge where the palm lifted.
-    grain = noise2(x, y, 86, 102, 514)
-    rag = 0.028 * noise2(x, y, 16, 19, 890) + 0.009 * grain
-    edge = np.full_like(x, 2)
-    relief = np.zeros_like(x)
-    for i, (dx, dy, width) in enumerate(
-        [(-0.038, 0.22, 0.343), (0.012, 0.066, 0.437), (0.038, -0.069, 0.412), (-0.021, -0.206, 0.357)]
-    ):
-        q = u - dx
-        d = v - dy - (0.27 + 0.046 * i) * q + (0.99 - 0.083 * i) * q * q
-        reach = np.hypot(q / width, d / 0.17)
-        edge = np.minimum(edge, reach + rag * 2.15)
-        trail = d + 0.0025 * noise2(q, d, 12, 4, 525 + i)
-        relief += smoothstep(1, 0.47, reach) * (
-            0.00045 * np.exp(-(((trail + 0.042) / 0.016) ** 2)) - 0.00028 * np.exp(-((trail / 0.043) ** 2))
-        )
-    edge = np.maximum(edge, np.maximum(abs(u), abs(v)) / 0.488)
-    wipe = smoothstep(1.013, 0.952, edge)
-    # Fresh slip covers the old plaster, including the straw and the foot course.
-    across = v - 0.29 * u + 0.88 * u * u
-    flow = noise2(u, across, 6, 28, 802)
-    drag = noise2(u, across + flow * 0.003, 31, 125, 811)
-    height += (0.0028 + relief + flow * 0.00034 + drag * 0.000123 - height) * wipe
-    height += 0.00035 * np.exp(-(((edge - 0.975) / 0.041) ** 2))
-    slip = np.array([0.033, 0.0084, 0.0044]) * (1 + 0.16 * flow[..., None] + 0.09 * drag[..., None])
-    colour += (slip - colour) * wipe[..., None]
-    rough += (0.288 + 0.033 * flow - rough) * wipe
-    write("wet", (height, colour, rough))
-    x, y = p.x[cut], p.y[cut]
-    for name, offset, length, push in [
-        ("pressed", 0, 0.14, 0.6),
-        ("printed", 0, 0.14, 1),
-        ("two_prints", 0.2, 0.09, 1),
-    ]:
-        d = brush.hand(
-            x, y, (3 - offset, 0.75 - offset / 2), length, 0.14 if offset == 0 else -0.18, 1 if offset == 0 else -1
-        )
-        dent = smoothstep(0.002, -0.003, d)
-        lip = np.exp(-(((d - 0.003) / 0.003) ** 2))
-        fields = (
-            height + push * (0.0013 * lip - 0.003 * dent),
-            colour * (1 - 0.22 * push * dent[..., None]),
-            rough - 0.046 * push * dent,
-        )
-        write(name, fields)
-        if name == "printed":
-            height, colour, rough = fields
+    save(out, "dry", finish(p.height[cut], p.color[cut], p.rough[cut], DENSITY, cavity=0))
 
 
 def material(out, name):

@@ -1,13 +1,13 @@
 """Round-trip the delivered GLB, test the skin and render the performances.
 
-blender -b --factory-startup --python-exit-code 1 -P art/blender/goat_review.py -- OUT --check --roof HOME --film
+blender -b -t 4 --factory-startup --python-exit-code 1 -P art/blender/goat_review.py -- OUT --check --roof HOME --film
 """
 
 import argparse
 import json
 import os
 import sys
-from math import pi
+from math import pi, radians, tan
 from pathlib import Path
 
 import numpy as np
@@ -17,8 +17,8 @@ import bpy
 import kit
 import scene
 from goat_look import setup, shot
-from goat_motion import GAITS, LENGTHS
-from mathutils import Vector
+from goat_motion import GAITS, LENGTHS, RIDGE_Z
+from mathutils import Matrix, Vector
 
 
 def load(out, level=0):
@@ -35,9 +35,41 @@ def sample(arm, clip, f):
     bpy.context.scene.frame_set(f)
 
 
+def check_lids(arm):
+    """Test the skinned L0 lid surface, including the space between vertices."""
+    from mathutils.geometry import closest_point_on_tri
+
+    mesh = arm.children[0]
+    data = mesh.data
+    uv = data.uv_layers[0].data
+    lids = {"R": [], "L": []}
+    # Exclude the two closing fans behind each eye. The guard hairs
+    # repeat their own atlas over these same UVs.
+    for face in data.polygons:
+        if face.material_index != 0:
+            continue
+        points = [uv[i].uv * 2048 for i in face.loop_indices]
+        if all(1152 < p.x < 2048 and 1800 < p.y < 1908 for p in points):
+            lids["R" if points[0].x < 1600 else "L"].append(face.vertices[:])
+    nearest = 1
+    for f in range(44, 50):
+        sample(arm, "idle", f)
+        vertices = mesh.evaluated_get(bpy.context.evaluated_depsgraph_get()).data.vertices
+        for side, triangles in lids.items():
+            centre = arm.pose.bones["eye." + side].head
+            assert triangles
+            for tri in triangles:
+                q = closest_point_on_tri(centre, *(vertices[i].co for i in tri))
+                nearest = min(nearest, (q - centre).length)
+    clearance = nearest * 1000 - 15.1
+    print("Minimum blink clearance mm", round(clearance, 3))
+    assert clearance > 0, clearance
+
+
 def check(arm):
     mesh = arm.children[0]
-    assert len(mesh.data.uv_layers) == 2 and len(mesh.data.materials) == 1
+    assert len(mesh.data.uv_layers) == 2 and 1 <= len(mesh.data.materials) <= 8
+    assert arm.data.bones["leaf"].parent.name == "jaw"
     assert len(arm.data.bones) <= 45
     assert all(1 <= len(v.groups) <= 4 and abs(sum(g.weight for g in v.groups) - 1) < 1e-4 for v in mesh.data.vertices)
     endpoints = {}
@@ -54,6 +86,11 @@ def check(arm):
                 key=lambda v: v.co.z,
             ).index
         )
+    # A right hoof rolls on the timber. Its outer toe is lower than
+    # the ankle solver's centre, so compare with this same toe at rest.
+    sample(arm, "ridge", 0)
+    perched = mesh.evaluated_get(bpy.context.evaluated_depsgraph_get()).data.vertices
+    heights = [perched[i].co.z * 1000 for i in soles]
     for name, n in LENGTHS.items():
         assert abs(bpy.data.actions[name].frame_range[1] - n) < 0.001
         track = []
@@ -82,9 +119,15 @@ def check(arm):
                 sole[:, 0] += steps * gait.speed * 1000 / 30
                 error = np.linalg.norm(sole - sole[0], axis=1).max()
                 print(feet[k], "travel error mm", round(error, 4))
-                assert error < 0.15 and abs(sole[:, 2]).max() < 0.15
+                assert error < 0.15
+                if name.startswith("roof_"):
+                    assert abs(sole[:, 2] - heights[k]).max() < 0.15
+                else:
+                    assert abs(sole[:, 2]).max() < 0.15
     joins = {
         "alert": ("idle", "watch"),
+        "climb": ("idle", "ridge"),
+        "roof_brace": ("ridge", "ridge"),
         "bleat": ("ridge", "ridge"),
         "brace": ("idle", "idle"),
         "sneeze": ("carried", "carried"),
@@ -98,6 +141,45 @@ def check(arm):
             error = np.abs(endpoints[name, end] - endpoints[loop, False]).max()
             assert error < 0.0001, (name, end, loop, error)
     print("All loop and transition endpoints within 0.1 mm")
+
+
+# Blender east, north, up. The imported armature uses quaternion rotation.
+PERCH = Matrix.Translation((-0.017, 0, -0.064)) @ Matrix.Rotation(-pi / 2, 4, "Z")
+
+
+def check_ridge(arm, strip):
+    """The strip is the actual Home ridge, with its origin at roof_edge."""
+    from mathutils.bvhtree import BVHTree
+
+    mesh = arm.children[0]
+    bpy.ops.import_scene.gltf(filepath=str(strip))
+    roof_mesh = bpy.context.scene.objects["ridge"]
+    tree = BVHTree.FromPolygons(
+        [roof_mesh.matrix_world @ v.co for v in roof_mesh.data.vertices],
+        [p.vertices[:] for p in roof_mesh.data.polygons],
+    )
+    groups = {}
+    for leg, s in RIDGE_Z:
+        name = leg + "_foot." + ("L" if s == 1 else "R")
+        group = mesh.vertex_groups[name].index
+        groups[name] = [
+            v.index for v in mesh.data.vertices if any(g.group == group and g.weight > 0.99 for g in v.groups)
+        ]
+    for action, f in [("ridge", 46), ("bleat", 14), ("roof_brace", 24)]:
+        sample(arm, action, f)
+        evaluated = mesh.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        clearance = []
+        for name, vertices in groups.items():
+            distances = []
+            for idx in vertices:
+                p = PERCH @ evaluated.data.vertices[idx].co
+                q, _, _, _ = tree.ray_cast(p + Vector((0, 0, 0.12)), Vector((0, 0, -1)))
+                if q is None:
+                    raise ValueError(f"Missing roof below {name}")
+                distances.append((p.z - q.z) * 1000)
+            clearance.append(min(distances))
+        print(action, "hoof clearance mm", [round(z, 3) for z in clearance])
+        assert max(map(abs, clearance)) < 2, clearance
 
 
 def ear_light(model):
@@ -119,26 +201,76 @@ def ear_light(model):
     graph.links.new(attr.outputs["Fac"], shader.inputs["Subsurface Weight"])
 
 
+# Both cameras use the Home glTF frame and vertical field of view.
+ROOF_CAMERA = {"eye": [-7.71, 5.78, 0.12], "target": [-6.017, 6.07, -0.54], "fov_degrees": 27}
+YARD_CAMERA = {"eye": [-12, 1.21, 0.4], "target": [-6, 6, -0.55], "fov_degrees": 9}
+HOME_EDGE = Vector((-6, 0.6, 5.8))
+
+
+def write_look(out, shared, level):
+    """Reference the existing Home package. No copies or edits to the house."""
+    look = json.loads((shared / "look.json").read_text())
+    folder = out / "roof"
+    folder.mkdir(exist_ok=True)
+    prefix = os.path.relpath(shared, folder)
+    for key in ("model", "terrain", "placement"):
+        look[key] = os.path.join(prefix, look[key])
+    look["sky"]["file"] = os.path.join(prefix, look["sky"]["file"])
+    look["cameras"] = {"roof": ROOF_CAMERA, "yard": YARD_CAMERA}
+    # The walls node translates the house from village coordinates.
+    placement = json.loads((shared / "placement.json").read_text())
+    east, north = placement["origin_xy"]
+    x, y, z = HOME_EDGE + PERCH.translation
+    look["figures"] = [
+        {
+            "model": f"../village_doe_lod{level}.bc7.glb",
+            "at": "walls",
+            "offset": [east + x, z, -north - y],
+            "turn_degrees": -90,
+            "hold": {"clip": "ridge", "seconds": 46 / 30},
+        }
+    ]
+    (folder / "look.json").write_text(json.dumps(look, indent=2) + "\n")
+
+
 def roof(out, arm, home):
     sc = bpy.context.scene
     sample(arm, "ridge", 46)
     ear_light(arm.children[0])
-    arm.location = (0.042, -4.066, 5.753)
+    arm.matrix_world = Matrix.Translation(HOME_EDGE) @ PERCH
     bpy.ops.import_scene.gltf(filepath=str(home / "home_lod0.glb"))
-    light = scene.LIGHT["gold"]
-    sc.world = scene.sky(light)
-    bpy.ops.object.light_add(type="SUN", location=(-10, -6, 5))
+    look = json.loads((home / "look.json").read_text())
+    sc.world = bpy.data.worlds.new("Home")
+    sc.world.use_nodes = True
+    tree = sc.world.node_tree
+    env = tree.nodes.new("ShaderNodeTexEnvironment")
+    env.image = bpy.data.images.load(str(home / look["sky"]["file"]))
+    tree.links.new(env.outputs["Color"], tree.nodes["Background"].inputs["Color"])
+    tree.nodes["Background"].inputs["Strength"].default_value = look["sky"]["strength"]
+    bpy.ops.object.light_add(type="SUN")
     sun = bpy.context.object
-    sun.data.color = 0.75 * kit.srgb(light["sun"]) + 0.25
-    sun.data.energy = 4.8
-    sun.data.angle = 0.045
-    sun.rotation_euler = Vector((0.86, -0.51, 0.14)).to_track_quat("Z", "Y").to_euler()
-    sc.view_settings.view_transform = "Khronos PBR Neutral"
+    light = look["sun"]
+    sun.data.color = light["colour"]
+    sun.data.energy = light["power_cycles"]
+    sun.data.angle = light["angle_degrees"] * pi / 180
+    x, z, south = light["direction_to_sun"]
+    sun.rotation_euler = Vector((x, -south, z)).to_track_quat("Z", "Y").to_euler()
+    sc.view_settings.view_transform = look["view_transform"]
+    sc.view_settings.look = look["look"]
+    sc.view_settings.exposure = look["exposure_ev"]
     bpy.ops.object.camera_add()
     sc.camera = bpy.context.object
-    sc.cycles.samples = 24
+    sc.cycles.samples = 12
+    sc.cycles.transparent_max_bounces = 32
     sc.cycles.use_denoising = True
-    shot(out / "pictures", "roof", (2.7, -13.1, 1.15), (0.2, -4.06, 5.96), 2.28, (1480, 880))
+
+    def blender_point(key):
+        x, z, south = ROOF_CAMERA[key]
+        return Vector((x, -south, z))
+
+    eye, aim = blender_point("eye"), blender_point("target")
+    width = 2 * (eye - aim).length * tan(radians(ROOF_CAMERA["fov_degrees"]) / 2) * 790 / 516
+    shot(out / "pictures", "roof", eye, aim, width, (790, 516))
 
 
 def studio(out, arm, opts):
@@ -167,10 +299,17 @@ def studio(out, arm, opts):
     sun.data.angle = 0.14
     sun.data.energy = 1.65
     sun.data.color = kit.srgb("fff4e2")
+    original = list(model.data.materials)
     if opts.clay or opts.stills:
         sample(arm, "idle", 0)
-        original = model.data.materials[0]
-        model.data.materials[0] = scene.flat("stone", kit.srgb("867e74"))
+        stone = scene.flat("stone", kit.srgb("867e74"))
+        # Hide the hair cards completely for the anatomy views.
+        invisible = scene.flat("invisible", (0, 0, 0))
+        graph = invisible.node_tree
+        transparent = graph.nodes.new("ShaderNodeBsdfTransparent")
+        graph.links.new(transparent.outputs[0], graph.nodes["Material Output"].inputs[0])
+        for slot in model.material_slots:
+            slot.material = invisible if slot.material.name.startswith("Guard hairs") else stone
         sc.render.engine = "CYCLES"
         sc.cycles.samples = 10
         sc.cycles.use_denoising = True
@@ -178,7 +317,8 @@ def studio(out, arm, opts):
         shot(pics, "clay-back", (-2, 0, 0.55), (-0.1, 0, 0.345), 0.95)
         shot(pics, "clay-boy", (1.24, -1.42, 1.15), (0.1, 0, 0.35), 1.09)
         shot(pics, "clay-legs", (0.77, -1.63, 0.26), (0.0, 0, 0.176), 0.71, (960, 550))
-        model.data.materials[0] = original
+        for slot, material in zip(model.material_slots, original):
+            slot.material = material
     if opts.stills:
         ear_light(model)
         sample(arm, "idle", 0)
@@ -220,13 +360,24 @@ def studio(out, arm, opts):
         glow = nodes.new("ShaderNodeEmission")
         glow.inputs[0].default_value = (0, 0, 0, 1)
         black.node_tree.links.new(glow.outputs[0], nodes["Material Output"].inputs[0])
-        old = model.data.materials[0]
-        model.data.materials[0] = black
+        for slot in model.material_slots:
+            if slot.material.name.startswith("Guard hairs"):
+                # Keep the coverage mask on the silhouette.
+                slot.material = slot.material.copy()
+                graph = slot.material.node_tree
+                shader = next(n for n in graph.nodes if n.type == "BSDF_PRINCIPLED")
+                base = shader.inputs["Base Color"]
+                graph.links.remove(base.links[0])
+                base.default_value = (0, 0, 0, 1)
+                shader.inputs["Specular IOR Level"].default_value = 0
+            else:
+                slot.material = black
         shot(pics, "black", (0.84, -1.9, 0.57), (0.02, 0, 0.348), 1.05)
         sc.cycles.samples = 4
         sc.camera.data.clip_end = 100
         shot(pics, "distance30", (0, -30, 1.15), (0.02, 0, 0.35), 31.2, (1920, 1080))
-        model.data.materials[0] = old
+        for slot, material in zip(model.material_slots, original):
+            slot.material = material
         sample(arm, "idle", 0)
         shot(pics, "distance20", (0, -20, 1.15), (0.02, 0, 0.35), 20.8, (1920, 1080))
     if not opts.film:
@@ -257,16 +408,21 @@ def studio(out, arm, opts):
         if opts.clips and name not in opts.clips:
             continue
         sample(arm, name, 0)
-        ledge.hide_render = name != "descend"
+        jumping = name in ("climb", "descend")
+        ledge.hide_render = not jumping
+        ledge.location.x = 1.412 if name == "climb" else -0.652
         for tick in ticks:
             tick.hide_render = name not in GAITS
-        cam.data.ortho_scale = 1.98 if name == "descend" else 1.39
+        cam.data.ortho_scale = 1.98 if jumping else 1.39
         for f in range(n):
             t = min(1, max(0, (f - 17) / 10))
             arm.location = (GAITS[name].stride * 0.001 * f / n, 0, 0) if name in GAITS else (0, 0, 0)
             if name == "descend":
                 arm.location = (0.76 * t, 0, 0.30 * (1 - t) + 0.545 * t * (1 - t))
-            aim = Vector((0.44, 0, 0.49)) if name == "descend" else Vector((0.075 + arm.location.x, 0, 0.353))
+            elif name == "climb":
+                t = min(1, max(0, (f - 15) / 9))
+                arm.location = (0.76 * t, 0, 0.3 * t + 0.441 * t * (1 - t))
+            aim = Vector((0.44, 0, 0.49)) if jumping else Vector((0.075 + arm.location.x, 0, 0.353))
             cam.location = aim + Vector((0.166, -3, 0.29))
             cam.rotation_euler = (aim - cam.location).to_track_quat("-Z", "Y").to_euler()
             arm.keyframe_insert("location", frame=f)
@@ -285,20 +441,31 @@ def main():
     parser.add_argument("out", type=Path)
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--roof", type=Path)
+    parser.add_argument("--ridge-strip", type=Path)
+    parser.add_argument("--look", type=Path, help="Home shared folder for rpg-look")
     parser.add_argument("--film", action="store_true")
     parser.add_argument("--clips", nargs="+", choices=LENGTHS)
     parser.add_argument("--clay", action="store_true")
     parser.add_argument("--stills", action="store_true")
-    parser.add_argument("--level", type=int, default=0)
+    parser.add_argument("--level", type=int, choices=range(4), default=0)
     opts = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
     out = opts.out.resolve()
+    if opts.look:
+        write_look(out, opts.look.resolve(), opts.level)
     arm = load(out, opts.level)
     if opts.check:
+        if opts.level == 0:
+            check_lids(arm)
         check(arm)
+    if opts.ridge_strip:
+        check_ridge(arm, opts.ridge_strip.resolve())
     if opts.film or opts.stills or opts.clay:
+        if opts.ridge_strip:
+            arm = load(out, opts.level)
         studio(out, arm, opts)
     if opts.roof:
-        arm = load(out)
+        if opts.ridge_strip or opts.film or opts.stills or opts.clay:
+            arm = load(out, opts.level)
         roof(out, arm, opts.roof.resolve())
 
 
