@@ -110,7 +110,8 @@ def write(out):
         ],
         "terrain": "ground.json",
         # Trunks within reach of the walk. `at` is the foot of the trunk, straight below its middle at
-        # chest height. `radius` is measured there, and `roots` is as far as they reach at knee height.
+        # chest height. `radius` is measured there. `roots` is as far from `at` as any root stands below
+        # a metre, stilt roots and roots hanging from the limbs included: an obstacle that wide holds them all.
         "trunks": trunks.measure(out / model),
     }
     (out / "look.json").write_text(json.dumps(data, indent=2) + "\n")

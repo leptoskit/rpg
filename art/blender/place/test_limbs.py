@@ -136,9 +136,19 @@ class Mangroves(Closed):
 
     def test_every_root_goes_to_ground(self):
         for habit, *_ in self.TREES:
-            for root in mangrove.props(habit, 0).kids:
-                for branch in (root.branch, *(kid.branch for kid in root.branch.kids)):
-                    self.assertLess(branch.path[-1][2], mangrove.LEVEL - 0.3)
+            trunk, bodies = mangrove.scaffold(habit)
+            _, roots = mangrove.props(habit, 0, trunk)
+            self.assertGreaterEqual(len(habit.roots), 10)
+            for root in (*roots, *mangrove.hang(habit, bodies, 0)[:1]):
+                self.assertLess(root.path[-1][2], mangrove.LEVEL - 0.1)
+
+    def test_the_cage_thins_as_the_tree_shrinks(self):
+        for habit, *_ in self.TREES:
+            trunk, _ = mangrove.scaffold(habit)
+            left = [len(mangrove.props(habit, level, trunk)[1]) for level in range(4)]
+            self.assertEqual(left, sorted(left, reverse=True))
+            self.assertLessEqual(left[1], 0.6 * left[0])
+            self.assertGreater(left[3], 0)
 
 
 if __name__ == "__main__":

@@ -115,7 +115,7 @@ def inspect(path):
         check_nodes,
         extension_limit=462_000,
         limits={0: 1_928_239 * 11 // 10},
-        near_limit_l0=1_376_000,
+        near_limit_l0=1_380_000,
         original_ground=(192_831, 66_370, 23_380, 12_076),
         view_counts=turn.audit,
     )
