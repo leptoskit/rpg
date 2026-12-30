@@ -3,7 +3,6 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use crate::carving;
 use leptoskit_game::glam::{Quat, Vec3};
 use leptoskit_game::leptoskit_3d::Asset;
 use leptoskit_game::{
@@ -14,6 +13,7 @@ use rpg_look::Place;
 
 use crate::boy::{self, Boy};
 use crate::camera::{turn_between, yaw_of};
+use crate::carving;
 use crate::gaze::Attention;
 use crate::ground::{FEET, Ground};
 use crate::handover::{self, CARRY, GIVE, TAKE};
@@ -22,6 +22,7 @@ use crate::rules::Rules;
 use crate::things::Things;
 
 pub(crate) const DAD: &str = "dad";
+pub(crate) const MUM: &str = "mum";
 
 /// A model of somebody on their feet, and how they move.
 pub(crate) struct Walks {
@@ -59,7 +60,7 @@ const CHILD: &str = "boy-real/cotton01/shipping/boy/boy_clips.glb";
 /// The same for Dad. His cloth catches in the clips that are not in it.
 const ADULT: &str = "dad-carve/shipping/dad/dad_clips.glb";
 
-pub(crate) const WALKERS: [Walks; 2] = [
+pub(crate) const WALKERS: [Walks; 3] = [
     Walks {
         who: HERO,
         file: "boy-real/cotton01/shipping/boy/boy_L0.glb",
@@ -93,6 +94,17 @@ pub(crate) const WALKERS: [Walks; 2] = [
             Move::once("sit_down"),
             Move::once("carve"),
             Move::once("get_up"),
+            Move::once(TAKE),
+            Move::loops(CARRY),
+        ],
+    },
+    Walks {
+        who: MUM,
+        file: "mum-real/worn02/game/mum_L0.glb",
+        clips: "mum-real/worn02/game/mum_clips.glb",
+        moves: &[
+            Move { clip: "walk_wrapped", ..Move::loops("walk") },
+            Move::loops("idle"),
             Move::once(TAKE),
             Move::loops(CARRY),
         ],
@@ -203,7 +215,8 @@ impl People {
             let Some(person) = rules.scenario.state.cast.get(walker.who) else { continue };
             let before = walker.at;
             let Some(character) = world.get_component_mut::<Character>(walker.entity) else { continue };
-            let ruled = stand(map, ground, person.at, before.y, seconds);
+            let at = if walker.who == MUM { crate::home::working_at(rules).unwrap_or(person.at) } else { person.at };
+            let ruled = stand(map, ground, at, before.y, seconds);
             let aim = if walker.who == DAD && wants_seat { self.seat.translation } else { ruled };
             // If he had to put his work down first, catch up at a walk.
             walker.at = if before.is_finite() { before.move_towards(aim, 2.0 * seconds) } else { aim };
@@ -223,7 +236,11 @@ impl People {
             }
             let gift = self.boy.as_ref().and_then(|boy| Some((boy.at, boy.gives()?)));
             let gift = gift.filter(|(_, (gift, _))| gift.to == walker.who && person.going.is_none());
-            let yaw = if walker.who == DAD && wants_seat {
+            let stroke =
+                if walker.who == MUM && gift.is_none() { crate::home::stroke(rules, map, walker.at) } else { None };
+            let yaw = if let Some(brush) = stroke {
+                yaw_of(brush - walker.at + map.direction(rpg_core::Vec3::new(0.0, 0.16, 0.0)))
+            } else if walker.who == DAD && wants_seat {
                 yaw_of(self.seat.rotation * Vec3::Z)
             } else if walker.at.distance(ruled) > 0.1 {
                 yaw_of(ruled - walker.at)
@@ -255,7 +272,14 @@ impl People {
                 character.play(Cue::new(clip).over(0.25));
                 // By the rules it is his from the start. By eye it is still in the hand that gives it.
                 let has = rules.scenario.state.in_hand(walker.who).filter(|_| gift.is_none() || taken.is_some());
-                handover::take(character, things, has, taken);
+                if let Some(brush) = stroke
+                    && has.is_none()
+                {
+                    let grip = leptoskit_game::Touch::at(brush).grip(0.01).over(0.5);
+                    character.reach_for(leptoskit_game::Hand::Right, grip);
+                } else {
+                    handover::take(character, things, has, taken);
+                }
             }
         }
     }
@@ -265,11 +289,19 @@ impl People {
         self.walkers.iter().map(|walker| walker.at)
     }
 
+    pub(crate) fn feet_of(&self, who: &str) -> Option<Vec3> {
+        self.walkers.iter().find(|walker| walker.who == who).map(|walker| walker.at)
+    }
+
     /// The top of somebody's head.
     pub(crate) fn head_of(&self, who: &str) -> Option<Vec3> {
-        let walker = self.walkers.iter().find(|walker| walker.who == who)?;
-        let high = if who == DAD && self.is_seated { SEATED } else { STANDS_TALL };
-        Some(walker.at + Vec3::Y * high)
+        let at = self.feet_of(who)?;
+        let high = match who {
+            DAD if self.is_seated => SEATED,
+            MUM => 1.67,
+            _ => STANDS_TALL,
+        };
+        Some(at + Vec3::Y * high)
     }
 
     /// How far each foot that stands has slid, left then right, in metres, for everyone on their feet.

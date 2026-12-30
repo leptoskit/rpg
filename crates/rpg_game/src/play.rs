@@ -24,7 +24,7 @@ use crate::gaze::{Attention, Sees};
 use crate::ground::{Ground, top};
 use crate::hands::{Does, Hands};
 use crate::map::Map;
-use crate::people::{DAD, People, put, stand};
+use crate::people::{DAD, MUM, People, put, stand};
 use crate::rules::{Rules, Who};
 use crate::things::{MOVES, Things};
 use crate::time::{Part, Timing};
@@ -188,7 +188,7 @@ impl Game {
 
         self.attention.follow(&self.rules.view, TICK);
 
-        for who in [HERO, DAD] {
+        for who in [HERO, DAD, MUM] {
             self.people.look(world, who, self.gaze(who), &mut self.attention);
         }
 
@@ -280,7 +280,16 @@ impl Game {
     fn gaze(&self, who: &str) -> Option<Gaze> {
         let is_working = self.people.is_seated;
 
-        match self.attention.of(who, &self.rules.view, self.rules.picked, is_working)? {
+        let attention = self.attention.of(who, &self.rules.view, self.rules.picked, is_working);
+        if who == MUM && attention.is_none() {
+            let feet = self.people.feet_of(MUM)?;
+            if let Some(brush) = crate::home::stroke(&self.rules, &self.map, feet) {
+                return Some(Gaze::at(brush));
+            }
+            let order = self.rules.scenario.state.cast.get(MUM)?.order.as_ref()?;
+            return self.place_of(order.look.as_deref()?).map(Gaze::at);
+        }
+        match attention? {
             // About where the eyes of somebody who is not drawn would be.
             Sees::Person(id) => self.people.drawn(&id).map(Gaze::at).or_else(|| self.place_of(&id).map(Gaze::at)),
             Sees::Thing(id) => self.place_of(&id).map(Gaze::at),
@@ -288,15 +297,19 @@ impl Game {
         }
     }
 
-    /// The top of Dad's head, while he and the boy are talking and not far apart.
+    /// The top of the listener's head, while they are talking and not far apart.
     fn partner(&self) -> Option<Vec3> {
         let who = self.rules.view.scene.as_ref()?.who.as_deref()?;
-        matches!(who, HERO | DAD).then(|| self.near())?
+        matches!(who, HERO | DAD | MUM).then(|| self.near())?
     }
 
-    /// The top of Dad's head, while the boy is near enough to talk with him.
+    /// The nearest parent in speaking distance.
     fn near(&self) -> Option<Vec3> {
-        self.people.head_of(DAD).filter(|head| head.distance(self.feet) < FAR_TO_TALK)
+        [DAD, MUM]
+            .into_iter()
+            .filter_map(|id| self.people.head_of(id))
+            .filter(|head| head.distance(self.feet) < FAR_TO_TALK)
+            .min_by(|a, b| a.distance(self.feet).total_cmp(&b.distance(self.feet)))
     }
 
     /// Where the faces are in the picture, his and Dad's: the left, the top, the right and the bottom of each, from 0 to 1.
@@ -305,7 +318,7 @@ impl Game {
         const LONG: f32 = 0.34;
         let right = self.camera.rotation() * Vec3::X * HALF;
         let boy = Some(self.feet + Vec3::Y * 1.3);
-        [boy, self.people.head_of(DAD)].into_iter().flatten().filter_map(move |head| {
+        [boy, self.people.head_of(DAD), self.people.head_of(MUM)].into_iter().flatten().filter_map(move |head| {
             let (left, top) = self.on_screen(head - right, aspect)?;
             let (right, bottom) = self.on_screen(head + right - Vec3::Y * LONG, aspect)?;
             Some([left, top, right, bottom])

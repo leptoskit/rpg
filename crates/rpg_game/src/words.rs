@@ -6,7 +6,6 @@ use leptoskit_native::components::{Text, View};
 use rpg_core::{HERO, Shown};
 
 use crate::boy::Boy;
-use crate::people::DAD;
 use crate::play::{Cover, Game};
 use crate::things::MOVES;
 
@@ -79,7 +78,7 @@ fn label(game: &Game) -> Vec<String> {
 
 /// Everyone the rules have in the village and nobody has made a model of.
 pub(crate) fn undrawn(game: &Game) -> Vec<String> {
-    let cast = game.rules.view.cast.iter().filter(|person| person.id != HERO && person.id != DAD);
+    let cast = game.rules.view.cast.iter().filter(|person| game.people.drawn(&person.id).is_none());
     cast.map(|person| person.name.clone()).collect()
 }
 
@@ -156,7 +155,7 @@ fn spoken(game: &Game) -> Vec<String> {
     if let (Some(who), Some(says)) = (&scene.who, &scene.says) {
         let cast = &game.rules.view.cast;
         let name = cast.iter().find(|person| person.id == *who).map_or(who.as_str(), |person| &person.name);
-        let is_drawn = who == DAD;
+        let is_drawn = game.people.drawn(who).is_some();
         // The stress is for whoever speaks it. There is one kind of letters here.
         let says = says.replace('*', "");
         // Nobody has given the boy a name yet.

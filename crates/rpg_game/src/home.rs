@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use crate::ground::Ground;
 use crate::map::Map;
-use crate::people::People;
+use crate::people::{MUM, People};
 use crate::rules::Rules;
 
 const HOME: &str = "home-real/home-01/shared";
@@ -51,6 +51,7 @@ pub(crate) struct Home {
     place: Transform3d,
     bowl: String,
     base: Vec3,
+    brush: Vec3,
     walls: BTreeMap<String, String>,
 }
 
@@ -68,13 +69,14 @@ impl Home {
         let (model, walls) = model(&bytes, &placement.wall_materials, &folder, &art.join(PAINT))?;
         let bowl = placement.thing_nodes.get(BOWL).ok_or("no paint bowl in placement.json")?.clone();
         let base = model.parts().find(|part| part.name == bowl).ok_or("missing white bowl")?.rest.translation;
+        let brush = model.parts().find(|part| part.name == "brush").ok_or("missing brush")?.rest.translation;
         ground.add_home(&model, place)?;
         let mut parts = Parts3d::default();
         for node in walls.values().filter(|node| *node != WALL) {
             *parts.part(node) = Part3d::HIDDEN;
         }
         let entity = world.spawn((place, Mesh3d::new(Arc::new(model)), parts));
-        Ok(Self { entity, place, bowl, base, walls })
+        Ok(Self { entity, place, bowl, base, brush, walls })
     }
 
     pub(crate) fn shift(&self, world: &mut World, rules: &Rules, people: &People) {
@@ -94,10 +96,35 @@ impl Home {
             Some(self.place.rotation.inverse() * (at + Vec3::Y * 0.015 - self.place.translation) - self.base)
         });
         let offset = palm.unwrap_or_default();
+        let brush = people
+            .drawn(MUM)
+            .and_then(|mum| {
+                let actor = world.get_component::<Character>(mum)?;
+                let place = world.get_component::<Transform3d>(mum)?;
+                let hand = actor.bone("middle_01_r")?;
+                let at = place.translation + place.rotation * hand.translation;
+                let local = self.place.rotation.inverse() * (at - self.place.translation);
+                let working = working_at(rules).is_some();
+                if !working && !holds_bowl(&rules.scenario.state) {
+                    return None;
+                }
+                // The bristles point along (0.012, -0.035, 0.096) from the grip in Home.
+                let tip = Vec3::new(0.012, -0.035, 0.096).normalize();
+                let way = if working { Vec3::X } else { Vec3::NEG_Y };
+                Some(Part3d {
+                    translation: local - self.brush,
+                    rotation: Quat::from_rotation_arc(tip, way),
+                    visible: true,
+                })
+            })
+            .unwrap_or_default();
         let Some(parts) = world.get_component::<Parts3d>(self.entity) else { return };
         let changed =
             self.walls.iter().any(|(key, node)| parts.0.get(node).is_none_or(|part| part.visible != (key == state)));
-        if !changed && parts.0.get(&self.bowl).is_some_and(|part| part.translation == offset) {
+        if !changed
+            && parts.0.get("brush") == Some(&brush)
+            && parts.0.get(&self.bowl).is_some_and(|part| part.translation == offset)
+        {
             return;
         }
         if let Some(parts) = world.get_component_mut::<Parts3d>(self.entity) {
@@ -105,8 +132,37 @@ impl Home {
                 parts.part(node).visible = key == state;
             }
             parts.part(&self.bowl).translation = offset;
+            *parts.part("brush") = brush;
         }
     }
+}
+
+/// Step close enough to work, just to the north of the bowl on the step.
+pub(crate) fn working_at(rules: &Rules) -> Option<rpg_core::Vec3> {
+    let state = &rules.scenario.state;
+    let mum = state.cast.get(MUM)?;
+    let target = mum.order.as_ref().and_then(|order| order.look.as_deref());
+    if mum.going.is_some()
+        || state.in_hand(MUM).is_some()
+        || !matches!(target, Some("painted_wall" | "mark_that_wanders" | "bare_wall" | "wall_clay"))
+    {
+        return None;
+    }
+    let wall = rules.content.place(state).things.get(WALL)?.at;
+    if !(0.3..1.0).contains(&(wall.x - mum.at.x)) || (wall.y - mum.at.y).abs() > 6.0 {
+        return None;
+    }
+    Some(rpg_core::Vec3::new(wall.x - 0.61, mum.at.y + 0.15, 0.0))
+}
+
+/// Mum has no painting clip. Guide her hand along the wall only while the rules have her working there.
+pub(crate) fn stroke(rules: &Rules, map: &Map, at: Vec3) -> Option<Vec3> {
+    let state = &rules.scenario.state;
+    let feet = working_at(rules)?;
+    let seconds = f64::from(u16::try_from(state.tick % 240).ok()?) / 60.0;
+    let swing = (seconds * std::f64::consts::PI).sin();
+    let point = rpg_core::Vec3::new(feet.x + 0.49, feet.y - 0.16 + 0.10 * swing, 1.20 + 0.08 * swing);
+    Some(map.point(point) + Vec3::Y * at.y)
 }
 
 pub(crate) fn holds_bowl(state: &rpg_core::State) -> bool {
@@ -217,5 +273,36 @@ mod tests {
             let visible: Vec<_> = home.walls.values().filter(|name| parts.0[*name].visible).collect();
             assert_eq!(visible, vec![&home.walls[state]]);
         }
+    }
+
+    #[test]
+    #[ignore = "needs the game art"]
+    fn mum_can_reach_the_paint() {
+        use crate::play::{self, Finish, Game};
+        use leptoskit_game::{Hand, Reach, leptoskit_3d::AntiAliasing};
+        let art =
+            std::env::var_os("RPG_ART").map_or_else(rpg_look::nearest_art, |folder| Ok(folder.into())).expect("art");
+        let place = rpg_look::Place::read(crate::LANDING, Some(&art)).expect("place");
+        let lib = library();
+        let scenario = lib.scenario("quest2-parcel").expect("scenario");
+        let rules = Rules::new(lib.content, scenario, Who::Hands);
+        let mut app = play::app(
+            rules,
+            &place,
+            &art,
+            false,
+            Finish { edges: AntiAliasing::OverTime, visibility: None, has_contact_shadows: true },
+        )
+        .expect("game");
+        let mum = app.world().get::<Game>().expect("game").people.drawn(MUM).expect("Mum");
+        let mut reaches = 0;
+        for _ in 0..240 {
+            app.update(1.0 / 60.0);
+            let actor = app.world().get_component::<Character>(mum).expect("actor");
+            if actor.hand(Hand::Right) == Reach::There {
+                reaches += 1;
+            }
+        }
+        assert!(reaches > 175, "{reaches} ticks at wall");
     }
 }
