@@ -152,13 +152,17 @@ def tube(name, centre, width, thickness, material, twists=0, sides=12):
         + b[:, None, :] * w[:, :, None]
         + np.array(frames)[:, None, :] * h[:, :, None]
     )
-    return grid(
+    obj = grid(
         name,
         points,
         np.stack((0.15 * t, 0.11 + 0.21 * a / (2 * np.pi)), 2),
         material,
         1,
     )
+    # The ring runs from tangent × n towards n. The grid's usual winding
+    # therefore points into the tube, including at the shoulder knot.
+    obj.data.flip_normals()
+    return obj
 
 
 def tie(mat):

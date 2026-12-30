@@ -2,6 +2,25 @@
 
 import bpy
 import numpy as np
+from mathutils import Vector
+
+
+def cloth_samples(tree, samples):
+    """Cosine-weight the sky visible within 38 mm of each cloth vertex."""
+    phase = np.arange(16) + 0.5
+    angle = phase * (np.pi * (3 - np.sqrt(5)))
+    r = np.sqrt(phase / len(phase))
+    rays = [
+        Vector(p)
+        for p in np.stack((r * np.cos(angle), r * np.sin(angle), np.sqrt(1 - r * r)), 1)
+    ]
+    values = []
+    for point, normal in samples:
+        start = point + normal * 0.0001
+        rot = normal.to_track_quat("Z", "Y")
+        count = sum(tree.ray_cast(start, rot @ d, 0.038)[0] is not None for d in rays)
+        values.append(1 - 0.85 * count / len(rays))
+    return np.array(values)
 
 
 def attach(tree, image, uv=None):

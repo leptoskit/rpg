@@ -421,13 +421,9 @@ def cloth_maps(lower, sash, roll, level):
     if level:
         rgb = fold_map(lower)
     else:
-        # Alternating warp and weft in the repeating colour UV. The tile
-        # averages to a flat tangent normal under mip filtering.
-        y, x = np.mgrid[:512, :512] * (np.pi / 4)
-        height = 0.077 * np.cos(x) * np.cos(y) + 0.048 * np.cos(2 * x)
-        du = np.roll(height, 1, axis=1) - np.roll(height, -1, axis=1)
-        dv = np.roll(height, 1, axis=0) - np.roll(height, -1, axis=0)
-        rgb = norm(np.stack((du, dv, np.ones_like(du)), axis=2)) * 0.5 + 0.5
+        import weave
+
+        rgb = weave.normal(512, 64, 64)
     h, w = rgb.shape[:2]
     image = bpy.data.images.new(
         "Cotton folds" if level else "Cotton weave", w, h, alpha=False, is_data=True

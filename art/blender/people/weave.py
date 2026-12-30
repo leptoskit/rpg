@@ -3,6 +3,18 @@
 import numpy as np
 
 
+def normal(size, warp_pairs, pick_pairs):
+    """One tile in Blender row order. Whole pairs keep both seams periodic."""
+    y, x = np.mgrid[:size, :size] * (2 * np.pi / size)
+    x *= warp_pairs
+    y *= pick_pairs
+    height = 0.077 * np.cos(x) * np.cos(y) + 0.048 * np.cos(2 * x)
+    du = np.roll(height, 1, axis=1) - np.roll(height, -1, axis=1)
+    dv = np.roll(height, 1, axis=0) - np.roll(height, -1, axis=0)
+    n = np.stack((du, dv, np.ones_like(du)), axis=2)
+    return n / np.linalg.norm(n, axis=2, keepdims=True) * 0.5 + 0.5
+
+
 def spin(rgb, warp, pick, yarn, rng):
     """Over and under, with stray undyed flecks in the yarn."""
     n = pick.shape[1]
