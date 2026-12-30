@@ -5,6 +5,7 @@ use rpg_core::autoplay::Player;
 use rpg_core::{Action, Content, Event, Going, HERO, Heading, Highlight, Pace, Recording, Scenario, View};
 
 use crate::camera::Camera;
+use crate::ground::Ground;
 use crate::hands::{Does, Hands};
 use crate::map::Map;
 
@@ -53,7 +54,7 @@ impl Rules {
     }
 
     /// Moves on by one tick.
-    pub(crate) fn step(&mut self, hands: &mut Hands, camera: &Camera, map: &Map) -> Vec<Event> {
+    pub(crate) fn step(&mut self, hands: &mut Hands, camera: &Camera, map: &Map, ground: &Ground) -> Vec<Event> {
         if self.is_over() {
             return Vec::new();
         }
@@ -64,7 +65,7 @@ impl Rules {
                 let now = self.scenario.state.tick;
                 recording.actions.iter().find(|recorded| recorded.tick == now).map(|recorded| recorded.action.clone())
             }
-            Who::Hands => self.by_hand(hands, camera, map),
+            Who::Hands => self.by_hand(hands, camera, map, ground),
         };
         let events = self.scenario.step(&self.content, action.as_ref());
         self.view = self.scenario.state.view(&self.content);
@@ -80,7 +81,7 @@ impl Rules {
     }
 
     /// One thing the player does this tick. What he does with his hands comes before where he goes.
-    fn by_hand(&mut self, hands: &mut Hands, camera: &Camera, map: &Map) -> Option<Action> {
+    fn by_hand(&mut self, hands: &mut Hands, camera: &Camera, map: &Map, ground: &Ground) -> Option<Action> {
         let pressing = self.scenario.state.pressing.is_some();
 
         if pressing && !hands.holds(Does::Touch) {
@@ -114,7 +115,7 @@ impl Rules {
 
         // Everything else that was pressed has no use now.
         hands.settle();
-        self.go(hands, camera, map).or_else(|| if pressing { None } else { self.look(camera, map) })
+        self.go(hands, camera, map, ground).or_else(|| if pressing { None } else { self.look(camera, map) })
     }
 
     fn touch(&self) -> Option<Action> {
@@ -129,8 +130,9 @@ impl Rules {
     }
 
     /// Sets off, turns or stops, if that is not what he does already.
-    fn go(&self, hands: &Hands, camera: &Camera, map: &Map) -> Option<Action> {
-        let going = self.scenario.state.cast.get(HERO)?.going.as_ref();
+    fn go(&self, hands: &Hands, camera: &Camera, map: &Map, ground: &Ground) -> Option<Action> {
+        let hero = self.scenario.state.cast.get(HERO)?;
+        let going = hero.going.as_ref();
         let way = if camera.is_free { leptoskit_game::glam::Vec2::ZERO } else { hands.way() };
 
         if way.length() < 0.05 {
@@ -142,6 +144,11 @@ impl Rules {
         }
 
         let to = level(map.heading(camera.level(way.normalize())))?;
+        // The village map continues beyond the last modelled ground. Leave
+        // room for his next footfall and let him turn back from the edge.
+        if ground.floor(map.point(hero.at.along(to, 0.4))).is_none() {
+            return going.map(|_| Action::Stop);
+        }
         let pace = if hands.holds(Does::Run) { Pace::Run } else { Pace::Walk };
         let is_same = going.is_some_and(|going| {
             going.pace == pace && matches!(going.heading, Heading::Direction(now) if agree(now, to) > SAME_WAY)

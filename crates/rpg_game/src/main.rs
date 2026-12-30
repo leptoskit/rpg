@@ -99,7 +99,7 @@ enum Command {
     },
 }
 
-const LANDING: &str = "landing-real/terms-09/shared";
+const LANDING: &str = "landing-real/terms-10/shared";
 
 #[derive(Args)]
 struct Start {

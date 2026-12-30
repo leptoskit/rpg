@@ -185,7 +185,7 @@ impl Game {
         let timing = Rc::clone(&self.timing);
         let timed = |part| timing.borrow_mut().begin(part);
         timed(Part::Rules);
-        let events = self.rules.step(&mut self.hands, &self.camera, &self.map);
+        let events = self.rules.step(&mut self.hands, &self.camera, &self.map, &self.ground);
         timed(Part::People);
         self.people.follow(world, (&self.rules, &self.things), &self.map, &self.ground, TICK);
         self.things.follow(world, (&self.rules, &self.people), (&self.map, &self.ground), TICK);
@@ -598,6 +598,64 @@ pub(crate) mod tests {
 
     fn steps(app: &mut GameApp, count: u32) {
         (0..count).for_each(|_| app.step_fixed());
+    }
+
+    #[test]
+    #[ignore = "needs the sealed Landing and Home"]
+    fn the_garden_fence_and_the_door_leave_the_right_ways_open() {
+        use leptoskit_game::winit::keyboard::KeyCode;
+        use rpg_core::Vec3 as Point;
+
+        let art =
+            std::env::var_os("RPG_ART").map_or_else(rpg_look::nearest_art, |folder| Ok(folder.into())).expect("art");
+        let place = Place::read(crate::LANDING, Some(&art)).expect("place");
+        let lib = library();
+        let scenario = lib.scenario("quest2-parcel").expect("parcel");
+        let rules = Rules::new(lib.content, scenario, Who::Hands);
+        let finish = Finish { edges: AntiAliasing::OverTime, visibility: None, has_contact_shadows: true };
+        let mut app = app(rules, &place, &art, false, finish).expect("game");
+        let game = at(&mut app);
+        let mut walk = |from: Point, direction: Point, ticks| {
+            let hero = game.rules.scenario.state.cast.get_mut(HERO).expect("boy");
+            hero.at = from;
+            hero.going = None;
+            game.camera.look_from(Vec3::ZERO, game.map.direction(direction));
+            game.hands.press(KeyCode::KeyW, true);
+            for _ in 0..ticks {
+                game.rules.step(&mut game.hands, &game.camera, &game.map, &game.ground);
+            }
+            game.hands.press(KeyCode::KeyW, false);
+            game.rules.step(&mut game.hands, &game.camera, &game.map, &game.ground);
+            game.rules.scenario.state.hero().at
+        };
+        for (x, y, slope) in [(61.215, 115.305, 0.50), (59.07, 119.625, 0.41), (61.78, 122.4, 0.32)] {
+            let middle = Point::new(x, y, 0.0);
+            let across = Point::new(1.0, slope, 0.0);
+            let stop = walk(middle.along(across, -1.0), across, 150);
+            assert!((x - 0.5..x - 0.2).contains(&stop.x), "{stop:?}");
+        }
+        let back = walk(Point::new(80.0, 126.0, 0.0), Point::new(1.0, 1.0, 0.0), 900);
+        assert!((81.0..88.0).contains(&back.x), "{back:?}");
+        let inside = walk(Point::new(66.0, 112.49, 0.0), Point::new(1.0, 0.0, 0.0), 295);
+        assert!(inside.x > 71.0, "{inside:?}");
+        assert!(game.ground.floor(game.map.point(back)).is_some());
+        for id in [
+            "room_water_pot",
+            "room_small_pot",
+            "room_basket",
+            "sleeping_mat",
+            "room_stool",
+            "room_pegs",
+            "room_wrapper",
+        ] {
+            let state = &game.rules.scenario.state;
+            let target = state.locate(&game.rules.content, id).expect("room thing");
+            let to = inside.look_to(target).expect("direction");
+            game.camera.turn(leptoskit_game::glam::Vec2::X, TICK);
+            game.camera.look_from(Vec3::ZERO, game.map.direction(to));
+            game.rules.step(&mut game.hands, &game.camera, &game.map, &game.ground);
+            assert_eq!(game.rules.scenario.state.looking_at(&game.rules.content, HERO), Some(id));
+        }
     }
 
     #[test]
