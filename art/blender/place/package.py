@@ -110,7 +110,7 @@ def compress(source, dest, inspect):
     inspect(dest)
 
 
-def encoder(tmp):
+def encoder(tmp, *, pad_woodland=False):
     """Share matching images across models and reject name collisions."""
     import texture_mips
 
@@ -125,7 +125,14 @@ def encoder(tmp):
         images[target] = key
         source = Path(tmp) / ("source.jpg" if mime == "image/jpeg" else "source.png")
         source.write_bytes(data)
-        texture_mips.encode(source, target, role, "bc5" if role == "normal" else "bc7", cutoff=cutoff)
+        texture_mips.encode(
+            source,
+            target,
+            role,
+            "bc5" if role == "normal" else "bc7",
+            cutoff=cutoff,
+            pad_mask=pad_woodland and target.name == "woodland_colour.ktx2",
+        )
         print(target.name, target.stat().st_size, flush=True)
 
     return encode
@@ -142,7 +149,7 @@ def build(out, place, inspect):
     for name in paths:
         shutil.copyfile(out / name, dest / name)
     with tempfile.TemporaryDirectory(dir=dest) as tmp:
-        models(out, dest, encoder(tmp), place, inspect)
+        models(out, dest, encoder(tmp, pad_woodland=place == "landing"), place, inspect)
     return dest
 
 

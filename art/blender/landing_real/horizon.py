@@ -11,7 +11,9 @@ if __name__ == "__main__":
 import bpy
 import layout
 import numpy as np
+import slope
 import texture_mips
+import track
 import trees
 from bank import broken_clay, footing_crumbs
 from kit import smoothstep, srgb
@@ -20,12 +22,9 @@ from place.geometry import Batch, colour, link, unit
 from place.plants import UP
 from props import shape
 from square_real import compounds
+from track import trail
 from woodland import atlas, cards
 from woodland.views import BUSH, FAR, SAPLING
-
-
-def trail(y):
-    return np.interp(y, [-40, -29, -22, -15, -10, -6, -3, 0, 4.3], [9, 7.6, 2.6, 4.1, 1.1, -0.51, -1.64, -1.58, -2.13])
 
 
 def grade(x, y):
@@ -42,7 +41,7 @@ def foot(x, y):
     return np.array([x, y, float(grade(x, y))])
 
 
-def apron(bank, soil):
+def apron(bank, soil, level):
     points = bank.points
     # Stitch to each actual tile edge, down to the corners of the last triangle.
     # The four wings fan out together, so no overlap shows through at low tide.
@@ -61,28 +60,50 @@ def apron(bank, soil):
             p[:, 2] = grade(*p[:, :2].T)
             rows.append(p)
         xyz = np.array(rows)
+        if dim == 1 and sign < 0:
+            land = slope.inland(bank, ids, xyz, soil, grade, level)
+            continue
         x, y, z = xyz.transpose(2, 0, 1)
         wear = smoothstep(1.78, 0.78, abs(x - trail(y)))
         colour = (0.34 + 0.68 * wear[..., None]) * [1, 0.86, 0.65]
         colour *= 1 - 0.70 * smoothstep(-0.18, -0.71, z)[..., None]
         batch = Batch()
-        relief, uv, *_ = bank.surface(xyz[:, :, :2].reshape(-1, 2), prints=False)
-        if dim == 1 and sign < 0:
-            xy = xyz[:, :, :2].reshape(-1, 2)
-            z[1:] += (relief - layout.ground(*xy.T)).reshape(z.shape)[1:]
-            # The open clay gives way to darker forest soil at different
-            # depths along the verge. Carry the last bank samples across
-            # the join instead of changing at the first strip of the hill.
-            span = 5.1 + 1.23 * np.sin(1.47 * x) + 0.52 * np.cos(3.7 * x)
-            fade = smoothstep(0, span, bound - y)[..., None]
-            colour = bank.tint[ids] * (1 - fade) + colour * fade
+        _, uv, *_ = bank.surface(xyz[:, :, :2].reshape(-1, 2), prints=False)
         batch.grid(xyz, colour, uv.reshape((*z.shape, 2)))
-        obj = batch.make("clay beyond the landing", soil)
-        if dim == 1 and sign < 0:
-            # Blender uses the geometric normal where the vector is zero.
-            normals = np.zeros_like(xyz)
-            normals[0] = bank.normals[ids]
-            obj.data.normals_split_custom_set_from_vertices(normals.reshape(-1, 3).tolist())
+        batch.make("clay beyond the landing", soil)
+    return land
+
+
+def leaf_edges(out):
+    """Keep grazing highlights from tracing a white line around each cutout."""
+    colour = texture_mips.pixels(out / "woodland_colour.png")
+    coverage = colour[..., 3]
+    normal = texture_mips.pixels(out / "woodland_normal.png")[..., :3] * 2 - 1
+    surface = texture_mips.pixels(out / "woodland_arm.png")[..., :3]
+    # A texel covers several waxy blades, sometimes edge-on. Broaden the
+    # reflection as the normal turns away and keep a front-facing component.
+    grazing = smoothstep(0.54, 0.10, normal[..., 2])
+    edge = np.maximum(grazing, smoothstep(0.99, 0.52, coverage))
+    # Across a discontinuity bilinear sampling can create a grazing normal
+    # even when both samples face the viewer. Cover the filter footprint.
+    for axis in (0, 1):
+        jumps = np.linalg.norm(np.diff(normal, axis=axis), axis=-1)
+        rows = np.moveaxis(edge, axis, 0)
+        split = np.moveaxis(smoothstep(0.47, 1.12, jumps), axis, 0)
+        rows[1:] = np.maximum(rows[1:], split)
+        rows[:-1] = np.maximum(rows[:-1], split)
+    surface[..., 1] += (0.84 - surface[..., 1]) * edge
+    # Bark has less green than the blade and stays brown through the
+    # green tint of the whole crown. Near twigs use opaque geometry.
+    wood = smoothstep(1.08, 0.95, colour[..., 1] / colour[..., 0].clip(0.01))
+    colour[..., :3] *= 1 - wood[..., None] * [0.26, 0.44, 0.29]
+    normal[..., 2] += (0.51 - normal[..., 2]) * grazing
+    normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
+    for field in (colour[..., :3], surface, normal):
+        texture_mips.bleed(field, coverage >= 0.5)
+    atlas.png(out / "woodland_colour.png", colour)
+    atlas.png(out / "woodland_normal.png", normal * 0.5 + 0.5)
+    atlas.png(out / "woodland_arm.png", surface)
 
 
 def creek_crowns(out, profiles):
@@ -174,12 +195,65 @@ def bend(profiles, inland, plant):
         plant(x, y, s, 2)
 
 
-def orchard(grove, profiles, level):
+def clear_profiles(batch, clearance, preview):
+    # Keep the entire masked quad away from the lens, including the
+    # transparent corners: these are not billboards that follow the eye.
+    quads = np.asarray(batch.v).reshape(-1, 4, 3)
+    dx = track.setback(quads, clearance)
+    mid = quads.mean(axis=1)
+    dx[mid[:, 1] > -4] = 0
+    x, y = mid[:, :2].T
+    quads[:, :, 2] += (grade(x + dx, y) - grade(x, y))[:, None]
+    quads[:, :, 0] += dx[:, None]
+    east, north = track.village(quads[:, :, :2].mean(axis=1)).T
+    yard = (east > track.CUT) & (north > track.SOUTH) & (north < track.NORTH)
+    uv = np.asarray(batch.uv).reshape(-1, 2, 2, 2)
+    colours = np.asarray(batch.c).reshape(-1, 2, 2, 3)
+    for i in np.flatnonzero(yard):
+        preview.grid(quads[i].reshape(2, 2, 3), colours[i], uv[i])
+    batch.v = quads[~yard].reshape(-1, 3)
+    batch.uv = uv[~yard].reshape(-1, 2)
+    batch.c = colours[~yard].reshape(-1, 3)
+    batch.f = batch.f[: len(batch.v) // 2]
+
+
+def undergrowth(wood, blades, level, land, side, preview):
+    """Solid leaves nearest the walk. The twigs share the opaque trunk material."""
+    for i in range(35):
+        rng = np.random.default_rng([1218 + side, i])
+        y = -6.3 - 0.71 * i + rng.uniform(-0.36, 0.36)
+        x = trail(y) + side * rng.uniform(2.4, 3.83)
+        east, north = track.village((x, y))
+        if math.hypot(east - 60.2, north - 109.2) < 1.05:
+            continue
+        stems, leaves = (wood, blades) if east < track.CUT else (preview["roots"], preview["grass"])
+        p = np.array([x, y, land(x, y)])
+        height = rng.uniform(0.45, 1.32)
+        fork = p + unit(i) * 0.105 + UP * height * 0.34
+        stems.tube([p - UP * 0.1, fork], [0.047, 0.02], [0.54, 0.38, 0.26], 5, caps=False)
+        for j in range(4):
+            axis = unit(i + j * 2.4)
+            tip = fork + axis * rng.uniform(0.2, 0.42) + UP * height * rng.uniform(0.17, 0.79)
+            elbow = (tip + fork) * 0.5 + unit(i + j) * 0.065
+            stems.tube([fork, elbow, tip], [0.021, 0.013, 0.004], [0.65, 0.42, 0.22], 4, caps=False)
+            leaves_rng = np.random.default_rng([127 + side, i, j])
+            for node in (tip, elbow):
+                trees.spray(leaves, node, i + j, 1.22, level, leaves_rng, count=[4, 3, 3, 2][level], veined=True)
+            # A washed root arches out of the bank before disappearing back into it.
+            if j < 2:
+                q = p + axis * 0.59
+                q[2] = land(*q[:2]) - 0.054
+                mid = (p + q) * 0.5
+                mid[2] = land(*mid[:2]) + 0.025
+                stems.tube([p + UP * 0.12, mid, q], [0.052, 0.029, 0.009], [0.44, 0.4, 0.27], 5, caps=False)
+
+
+def orchard(grove, profiles, level, leafy, land, preview, ferns):
     rng = np.random.default_rng(640)
     heel = Batch()
     for x, y, h, detail in [
         (3.9, -5, 1, 2),
-        (3.95, -13, 0.45, 1),
+        (6.25, -13, 0.45, 1),
         (-4.56, -14, 0.49, 1),
         (-1.68, -19, 0.52, 1),
         (7.8, -15, 1.03, 3),
@@ -213,9 +287,9 @@ def orchard(grove, profiles, level):
     heel.make("oil palm roots", grove.bark)
     # Trunks and understory stand on the rise. Use the Square's directional
     # profiles among the solid palms, facing the playable part of this bank.
+    stems = Batch()
+    screen = Batch()
     for side in [-1, 1]:
-        screen = Batch()
-        stems = Batch()
         for i in range(79):
             y = rng.uniform(-39, 2.2)
             x = trail(y) + side * rng.uniform(3.5, 33)
@@ -225,11 +299,6 @@ def orchard(grove, profiles, level):
             if p[2] < -0.2:
                 continue
             h = rng.uniform(3.9, 9.5)
-            q = p + UP * h + unit(i * 2.4) * rng.uniform(0.15, 1.3)
-            radius = rng.uniform(0.11, 0.34)
-            stems.tube(
-                [p - UP * 0.32, p + 0.45 * UP, q], radius * np.array([1.85, 1, 0.52]), [0.43, 0.42, 0.31], 5, caps=False
-            )
             cards.plant(
                 screen,
                 FAR,
@@ -243,10 +312,12 @@ def orchard(grove, profiles, level):
             cards.plant(
                 screen, SAPLING, p - UP * 0.19, 0.29, i, rng.uniform(0.68, 1.57), [0.52, 0.77, 0.48], eye=(0, 4, 1)
             )
-        screen.make("forest behind the path", profiles)
-        stems.make("forest trunks", grove.bark)
+        undergrowth(stems, leafy[side], level, land, side, preview)
+    clear_profiles(screen, 3.3, preview["trees"])
+    screen.make("forest behind the path", profiles)
+    stems.make("forest trunks", grove.bark)
     for side in [-1, 1]:
-        verge(grove, profiles, level, side)
+        verge(profiles, level, side, preview, ferns[side])
     # A broken line of saplings hides the uphill ends of the two tracks.
     screen = Batch()
     for x, y in [
@@ -272,9 +343,9 @@ def orchard(grove, profiles, level):
         (-12, -1),
         (-8, -2),
         (1, -16),
-        (3, -21),
+        (-2, -21),
         (1, -18),
-        (6, -20),
+        (8, -20),
         (9, -19),
         (8, -15),
     ]:
@@ -313,12 +384,13 @@ def orchard(grove, profiles, level):
         p = foot(-3.3 - 0.51 * i, rng.uniform(-17, -11))
         cards.plant(screen, FAR, p - 0.74 * UP, 0.17, i, rng.uniform(0.84, 1.56), [0.49, 0.74, 0.35], eye=(0, 4, 1))
         cards.plant(screen, BUSH, p - 0.52 * UP, 0.49, i, 1.75, [0.56, 0.81, 0.41], eye=(0, 4, 1))
+    clear_profiles(screen, 4.05, preview["trees"])
     screen.make("bushes behind the work area", profiles)
 
 
-def verge(grove, profiles, level, side):
+def verge(profiles, level, side, preview, edge):
     rng = np.random.default_rng(868 + side)
-    edge, brush = Batch(), Batch()
+    brush = Batch()
 
     def branch(x, y):
         # Worn cut across the right verge, lost behind the mango.
@@ -364,8 +436,23 @@ def verge(grove, profiles, level, side):
             plants.rosette(edge, p, h * 1.11, 11 + i, min(3, level + 2))
         else:
             cards.plant(brush, BUSH, p, rng.uniform(-1, 1), i, h, [0.97, 1, 0.69], eye=(0, 4, 1))
+    # Saplings across the high ridge break up the long skyline but
+    # leave the homeward turn and the camera clear.
+    for i in range(72):
+        y = rng.uniform(-36, -14)
+        p = foot(trail(y) + side * rng.uniform(4.5, 7.8), y)
+        cards.plant(
+            brush,
+            SAPLING if i % 3 else BUSH,
+            p - UP * 0.35,
+            i * 0.02,
+            i,
+            rng.uniform(0.56, 1.37),
+            [0.49, 0.72, 0.35],
+            eye=(3, -15, 2),
+        )
+    clear_profiles(brush, 4.05, preview["trees"])
     brush.make("verge thickets", profiles)
-    edge.make("fern banks", grove.green)
 
 
 def rack():
@@ -424,8 +511,10 @@ def mango(grove, level, green):
                 # Spur leaves vary in age, size and elevation.
                 lateral = bud + unit(a + 1.45 * (-1) ** k) * 0.29 + 0.044 * UP
                 stem.tube([bud, lateral], [0.006, 0.003], [0.48, 0.4, 0.32], 3, caps=False)
-                trees.spray(sprays, lateral, a + 1.4, 1.26, level, np.random.default_rng([k, j, i, 23]), veined=True)
-                trees.spray(sprays, bud, a, 1.16, level, np.random.default_rng([i, j, k]), veined=True)
+                trees.spray(
+                    sprays, lateral, a + 1.4, 1.26, max(1, level), np.random.default_rng([k, j, i, 23]), veined=True
+                )
+                trees.spray(sprays, bud, a, 1.16, max(1, level), np.random.default_rng([i, j, k]), veined=True)
             if i in (0, 3) and j % 2 == 0:
                 stalk = end - UP * 0.083
                 stem.tube([end, stalk], [0.003, 0.0015], [0.45, 0.51, 0.29], 4)
@@ -436,11 +525,11 @@ def mango(grove, level, green):
     leaves.make("bush mango canopy", grove.green)
 
 
-def grass(grove, land, green, level):
+def grass(grove, land, green, level, leafy, slope_height, preview, fern_banks):
     # Leave a break for the shortcut and work around the rack's feet.
     rng = np.random.default_rng(179)
     for side in (-1, 1):
-        grass, ferns, fallen = Batch(), Batch(), Batch()
+        grass, ferns, fallen = leafy[side], fern_banks[side], Batch()
         for i in range([196, 148, 112, 90][level]):
             y = rng.uniform(-8, 2.04 if side < 0 else 0.64)
             x = trail(y) + side * (1.66 + rng.uniform(-0.42, 0.89) + 0.18 * math.sin(3.8 * y))
@@ -455,10 +544,10 @@ def grass(grove, land, green, level):
             if i % 15 == 0 and abs(x - trail(y)) > 1.76 and y < -3:
                 plants.rosette(ferns, root - UP * 0.026, h * 0.39, i, level)
             # The outer blades turn over sooner and keep their dry tips.
-            for j in range([18, 9, 6, 4][level]):
+            for j in range([16, 9, 6, 4][level]):
                 a = j * 2.4 + i
                 length = h * rng.uniform(0.64, 1.48)
-                t = np.linspace(0, 1, [6, 5, 4, 3][level])[:, None]
+                t = np.linspace(0, 1, [5, 5, 4, 3][level])[:, None]
                 base = root + unit(a) * rng.uniform(0, 0.087) - UP * 0.03
                 path = (
                     base
@@ -476,6 +565,34 @@ def grass(grove, land, green, level):
         for i in range([66, 36, 22, 11][level]):
             x, y = rng.normal(-5.88 if side < 0 else 3.51, 0.86), rng.normal(1.27 if side < 0 else -0.6, 0.56)
             litter.blade(fallen, rng, level, (x, y), land, close=True, scale=1.24)
+        # Small groups leave bare patches on the bends. Keep these in the
+        # same material batches as the lower bank.
+        for i in range([295, 170, 102, 60][level]):
+            seed = np.random.default_rng([i, 557 + side])
+            patch = np.random.default_rng([i // 4, 233 + side])
+            y = patch.uniform(-33, -6.5) + seed.normal(0, 0.34)
+            x = trail(y) + side * max(1.36, patch.uniform(1.42, 3.1) + seed.normal(0, 0.16))
+            east, north = track.village((x, y))
+            if math.hypot(east - 60.2, north - 109.2) < 0.72:
+                continue
+            blades = preview["grass"] if east > track.CUT + 0.45 else grass
+            root = np.array([x, y, slope_height(x, y) - 0.036])
+            height = seed.uniform(0.13, 0.61) * (1 + 0.29 * math.sin(3.6 * y))
+            for j in range([6, 5, 4, 3][level]):
+                axis = unit(i + j * 2.4)
+                length = height * seed.uniform(0.7, 1.35)
+                t = np.array([0, 0.39, 0.71, 1])[:, None]
+                blade = root + length * (axis * (0.016 + 0.51 * t**2) + UP * t * (1.5 - seed.uniform(0.3, 1.14) * t))
+                across = unit(i + j * 2.4 + 1.57) + UP * t * seed.uniform(-1.0, 1.0)
+                edge = seed.uniform(0.004, 0.009) * (1 - 0.98 * t**2) * across
+                tint = srgb(seed.choice(["495827", "667537", "474f1d", "8f7432"]))
+                uv = np.stack(np.meshgrid([0.69, 0.72], t.ravel()), axis=-1)
+                blades.grid(np.stack([blade - edge, blade + edge], axis=1), ((0.27 + 0.91 * t) * tint)[:, None, :], uv)
+            if i % 3 == 0:
+                deposit = fallen if east < track.CUT + 0.45 else blades
+                for _ in range(2):
+                    xy = trail(y) + side * seed.uniform(0.74, 1.61), y + seed.normal(0, 0.23)
+                    litter.blade(deposit, seed, max(1, level), xy, slope_height, close=True, scale=1.65)
         grass.make("tussocks", green)
         if ferns.v:
             ferns.make("path ferns", grove.green)
@@ -592,15 +709,28 @@ def build(out, level, bank, plant, bark, green):
     profiles = cards.material(out)
     grove = plants.Grove(out, level, bark=bark)
     clay = soil(out)
-    apron(bank, clay)
+    land = apron(bank, clay, level)
+    track.publish(out)
     footing_crumbs(bank, level, clay)
     bend(creek_crowns(out, profiles), profiles, plant)
-    orchard(grove, profiles, level)
+    leafy = {-1: Batch(), 1: Batch()}
+    preview = {key: Batch() for key in ("trees", "roots", "grass")}
+    ferns = {-1: Batch(), 1: Batch()}
+    orchard(grove, profiles, level, leafy, land, preview, ferns)
     mango(grove, level, green)
-    grass(grove, bank.land, green, level)
+    grass(grove, bank.land, green, level, leafy, land, preview, ferns)
+    for name, label, mat in [
+        ("grass", "tussocks", green),
+        ("trees", "forest behind", profiles),
+        ("roots", "forest trunks", grove.bark),
+    ]:
+        preview[name].make(label + " home preview", mat)["home_preview"] = True
     point(grove, level, green, bank.land)
     tracks(level, bank.land)
+    before = set(bpy.context.scene.objects)
     compounds.houses(out, 3, [(foot(6.5, -36), 0.37, 3.3), (foot(-3.5, -40), 0.32, 2.91)])
+    for obj in set(bpy.context.scene.objects) - before:
+        obj["home_preview"] = True
 
 
 if __name__ == "__main__":
@@ -610,3 +740,4 @@ if __name__ == "__main__":
     folder = Path(sys.argv[sys.argv.index("--") + 1])
     forest_bake.atlas(folder)
     card_bake.bake(folder)
+    leaf_edges(folder)

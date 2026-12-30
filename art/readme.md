@@ -47,6 +47,8 @@ The level-zero JSON report includes a `frustums` entry for each direction. A dra
 
 `engine_turn_details.png` pairs the bank, work area, undergrowth and track with their reference drawings. `engine_film_sheet.png` checks the shelter from five frames of the second game film. The [camera samples](blender/landing_real/film-cameras.json) are in glTF metres, with a vertical field of view in degrees.
 
+Home joins the Landing at village X 62, from Y 104 to 130. Use the 53 positions and normals in `home_join.json` for the west edge of the yard at every detail level. Both arrays use village axes, with Z up. The vertex positions are in metres. Keep the half-metre overlap in the planting. Hide the seven nodes tagged `extras.home_preview` when Home loads. They carry the temporary ground, vegetation and two distant houses. Rebuild the indirect light for the resulting set of static meshes.
+
 To check that overlapping leaves add no haze through holes, run `blender -b --factory-startup -t 4 --python-exit-code 1 -P art/blender/place/check_haze.py -- out/art`. The 64 pixels inside the hole must match an unobstructed wall.
 
 Each audit reads the exported geometry. The counts include repeated meshes and objects behind the camera. The 60 m split uses root positions for trees. The distant mud shelf belongs to the far count. Start at level 0 for M2 Max and level 1 for M4. Actual draw calls and frame times depend on the renderer.
@@ -93,7 +95,7 @@ timeout 3600 python3 art/blender/landing_real/run.py out/art/landing-real --gpu 
 (cd out/art/landing-real && sha256sum --check --quiet locked.sha256)
 ```
 
-Point the loader at `shared/` for desktop or `web/` for web. Both have the same filenames and four identical models. The desktop camera file starts at level 0 and web at level 1. Web starts the wood, clay and silt at 1024², except for the adzed wood’s occlusion, roughness and metalness map at 512². Distant crowns keep 1024² colour and use 256² normals and surface properties. The 80 tile normals keep their original resolution. Each smaller mip is copied byte for byte, with the same BC5 or BC7 format and transfer function. These packages require BC texture support.
+Point the loader at `shared/` for desktop or `web/` for web. Both have the same filenames and four identical models. The desktop camera file starts at level 0 and web at level 1. Web starts the wood, clay and silt at 1024², except for the occlusion, roughness and metalness maps of adzed wood and tree bark at 512². Distant crowns keep 1024² colour and use 256² normals and surface properties. The 80 tile normals keep their original resolution. Each smaller mip is copied byte for byte, with the same BC5 or BC7 format and transfer function. These packages require BC texture support.
 
 Keep the single mask at 2048² on both. The first metre of prints is the reason. In a 52 × 52 texel patch centred at glTF (0.42, −3.38) in XZ, the decoded BC7 alpha peaks at 70/255 (13.7 mm). The 1K mip sampled back at the same centres peaks at 40/255 (7.8 mm). Only 17 samples still contain at least 5 mm of water, down from 40.
 
