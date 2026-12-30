@@ -61,18 +61,21 @@ def render(sc, out: Path, head, rotation, cameras):
     sc.camera = camera
     sc.view_settings.exposure = 0.54
     sc.render.resolution_x, sc.render.resolution_y = 480, 489
-    # The matching views preserve the lens scale and eye offset of each
-    # crop. Lock the first and last to true frontal and sagittal views.
+    # The first three use the fitted cameras exactly, so a pixel in the clay
+    # and the same pixel in the drawing can be compared directly.
     report = {"dimensions": measurements(head), "cameras": cameras.tolist()}
+    np.savez_compressed(
+        out / "head.npz",
+        # Back to the frame of the fit: Y up, Z forward, millimetres.
+        head=(head - eye)[:, [0, 2, 1]] * [1, 1, -1] @ rotation * 1000,
+        rotation=rotation,
+        eye=eye,
+        cameras=cameras,
+    )
     for i, view in enumerate(("front", "three", "side", "boy")):
         x, y, w, h = efiong.VIEWS[view if i < 3 else "three"]
         cam = cameras[i if i < 3 else 1].copy()
-        if i == 0:
-            cam[:3] = 0
-        elif i == 2:
-            # Rotation within the image plane preserves the true profile.
-            cam[:2] = [90, 0]
-        elif i == 3:
+        if i == 3:
             # Rest eye height in the boy's game rig. Use world up here,
             # independent of the head-to-body registration rotation.
             cam[:3] = [20, np.degrees(np.arcsin((eye[2] - 1.162) / 1.32)), 0]
@@ -99,4 +102,13 @@ def render(sc, out: Path, head, rotation, cameras):
         bpy.ops.render.render(write_still=True)
         bpy.data.objects.remove(key, do_unlink=True)
         bpy.data.objects.remove(fill, do_unlink=True)
+        if i == 3:
+            continue
+        # One hard light from the side shows a dent that soft light hides.
+        rake = studio.area(
+            sc, Vector(eye + axes @ [-1.3, 0.5, 0.45]), 32, 0.35, Vector(eye)
+        )
+        sc.render.filepath = str(out / f"cycles_{view}_rake.png")
+        bpy.ops.render.render(write_still=True)
+        bpy.data.objects.remove(rake, do_unlink=True)
     (out / "proportions.json").write_text(json.dumps(report, indent=2))

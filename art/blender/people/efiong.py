@@ -77,8 +77,8 @@ FRONT = {
     24: (430, 266),
     25: (456, 267),
     26: (472, 282),
-    27: (345, 315),
-    28: (345, 339),
+    27: (345, 306),
+    28: (345, 335),
     29: (346, 364),
     30: (346, 393),
     31: (306, 408),
@@ -98,13 +98,13 @@ FRONT = {
     45: (458, 325),
     46: (435, 333),
     47: (405, 333),
-    48: (282, 465),
+    48: (280, 464),
     49: (305, 447),
     50: (328, 437),
     51: (345, 440),
     52: (362, 437),
     53: (386, 446),
-    54: (405, 466),
+    54: (407.5, 465),
     55: (382, 488),
     56: (365, 498),
     57: (345, 502),
@@ -144,8 +144,8 @@ THREE = {
     23: (1134, 277),
     24: (1152, 269),
     25: (1165, 268),
-    27: (1102, 315),
-    28: (1110, 339),
+    27: (1101, 306),
+    28: (1109, 336),
     29: (1125, 363),
     30: (1147, 389),
     31: (1068, 406),
@@ -354,73 +354,86 @@ def face_normals(doc, data):
     doc["buffers"][0]["byteLength"] = len(data)
 
 
+def vertex_normals(points, faces):
+    """Area-weighted normals on the quads of the source mesh."""
+    a, b, c, d = points[faces].transpose(1, 0, 2)
+    flat = np.cross(c - a, d - b)
+    total = np.zeros_like(points)
+    for corner in faces.T:
+        np.add.at(total, corner, flat)
+    return total / np.maximum(np.linalg.norm(total, axis=1, keepdims=True), 1e-9)
+
+
+def relax(points, faces, amount, rounds):
+    """Even out small dents without shrinking the form under them."""
+    edges = np.vstack([faces[:, [i, (i + 1) % 4]] for i in range(4)])
+    edges = np.vstack((edges, edges[:, ::-1]))
+    valence = np.maximum(np.bincount(edges[:, 0], minlength=len(points)), 1)
+    for k in range(rounds):
+        total = np.zeros_like(points)
+        np.add.at(total, edges[:, 0], points[edges[:, 1]])
+        step = total / valence[:, None] - points
+        # Every second round pushes back out, as in Taubin's filter.
+        points += (0.5 if k % 2 == 0 else -0.52) * amount[:, None] * step
+
+
 def contour(mm):
-    """Only broad bilateral support here. The smile shapes own the dimple."""
-    x, y, z = mm[:11248].T
-    u = abs(x)
-    cheek = np.exp(-(((u - 51) / 17) ** 2) - ((y + 20) / 13) ** 2) * smooth(-49, -21, z)
-    hollow = np.exp(-(((u - 51) / 18) ** 2) - ((y + 45) / 18) ** 2) * smooth(
-        -57, -21, z
+    """Fine sculpting on the refitted head, placed by its own landmarks.
+
+    The outlines fix the width of the face, the jaw, the chin and the profile.
+    This only adds forms that no outline shows. Everything fades before the
+    silhouette of any of the three views.
+    """
+    import bases
+    import face
+
+    p = mm[:11248]
+    mark = lambda *k: p[np.array(face.L)[list(k)]]
+    x, y, z = p.T
+    u = np.abs(x)
+    faces = np.array(bases.topology()[:11144])
+    way = vertex_normals(p, faces)
+
+    def spot(a, b, w, h, depth=(-60, -35)):
+        return np.exp(-(((u - a) / w) ** 2) - ((y - b) / h) ** 2) * smooth(*depth, z)
+
+    # The scans carry small dents beside the mouth. Relax the open cheek only.
+    corner = np.abs(mark(54)[0])
+    calm = spot(corner[0] + 13, mark(54)[0, 1] - 1, 13, 22)
+    calm *= smooth(3, 9, np.hypot(u - corner[0] + 1, (y - mark(54)[0, 1]) * 1.4))
+    relax(p, faces, np.clip(1.6 * calm, 0, 0.9), 60)
+    # A high cheekbone, then the soft hollow under it.
+    out = 1.7 * spot(50, -19, 14, 8) - 2.4 * spot(49, -46, 13, 13)
+    # The brow bone follows the hairs. The orbit below it is full, not round.
+    brow = mark(22, 23, 24, 25, 26)
+    ridge = np.interp(u, brow[:, 0], brow[:, 1]) - 1.5
+    span = smooth(7, 17, u) * smooth(58, 44, u) * smooth(-40, -22, z)
+    out += 1.5 * span * np.exp(-(((y - ridge) / 5.0) ** 2))
+    fold = np.interp(u, *mark(42, 43, 44, 45)[:, :2].T) + 9.5
+    out += 0.9 * span * np.exp(-(((y - fold) / 2.6) ** 2))
+    # A straight, clear bridge: hollow its flanks and leave the profile alone.
+    # Then a groove between the ball of the nose and each broad wing.
+    top, tip = mark(27)[0, 1], mark(30)[0, 1]
+    along = smooth(top + 5, top - 6, y) * smooth(tip + 3, tip + 12, y)
+    out -= 0.85 * along * np.exp(-(((u - 11) / 4.5) ** 2)) * smooth(-14, -4, z)
+    out -= 0.4 * spot(12.5, tip + 1, 3.4, 5.5, (-2, 8))
+    # Upper lip: a raised border with a clear bow, and the two columns above.
+    edge = mark(51, 52, 53, 54)
+    top = np.interp(u, edge[:, 0], edge[:, 1])
+    lip = smooth(corner[0] - 1, corner[0] - 9, u) * smooth(-14, -4, z - edge[0, 2])
+    out += lip * (
+        0.75 * np.exp(-(((y - top) / 1.5) ** 2))
+        - 0.45 * np.exp(-(((y - top - 2.6) / 1.7) ** 2))
     )
-    temple = np.exp(-(((u - 66) / 16) ** 2) - ((y - 22) / 18) ** 2) * smooth(
-        -85, -42, z
+    base = mark(33)[0, 1]
+    column = lip * smooth(top - 0.5, top + 2.5, y) * smooth(base + 1, base - 3, y)
+    out += column * (
+        0.75 * np.exp(-(((u - 5.4) / 1.9) ** 2)) - 0.65 * np.exp(-((u / 2.6) ** 2))
     )
-    x += np.sign(x) * (1.75 * cheek - 1.95 * hollow - 1.7 * temple)
-    z += 2.85 * cheek - 1.35 * hollow
-    # Taper the mandibular line into the narrow chin without pulling
-    # the throat or reducing the distance between the jaw angles.
-    x *= 1 - 0.085 * smooth(-66, -99, y) * smooth(-119, -105, y) * smooth(-55, -15, z)
-    ear = smooth(71, 83, u) * smooth(43, 29, np.hypot(y + 14, z + 91))
-    x += np.sign(x) * 6.0 * ear
-    y += (3.8 + (y + 18) * 0.042) * ear
-    z += 3.0 * ear
-    # Lengthen the opening at its outer corner. The eyelid motion itself
-    # comes from the same blink and squint controls used in the performance.
-    canthus = np.exp(-(((u - 46) / 7.2) ** 2) - (y / 8.2) ** 2) * smooth(-24, -11, z)
-    x += np.sign(x) * 1.13 * canthus
-    y += 0.6 * canthus
-    lid = smooth(-14, 0, z) * smooth(14, 23, u) * smooth(53, 43, u)
-    # The projected cornea stood proud of the upper lid at rest. Seat
-    # the globes as rigid units and carry the lid over the central dome.
-    for start in (21451, 23021):
-        mm[start : start + 770] += [0, -2.22, -0.48]
-    upper = lid * smooth(-1.5, 2.6, y) * smooth(16, 7, y)
-    z += 1.65 * upper * np.exp(-(((u - 31) / 11) ** 4))
-    y -= 1.24 * upper
-    arch = 17.2 - 0.015 * (u - 32) ** 2
-    z += smooth(-24, -5, z) * np.exp(-(((u - 29) / 22) ** 4) - ((y - arch) / 8.5) ** 2)
-    crease = 8.3 - 0.017 * (u - 32) ** 2
-    z += lid * (
-        0.65 * np.exp(-(((y - crease - 2.5) / 3.0) ** 2))
-        - 0.82 * np.exp(-(((y - crease) / 1.6) ** 2))
-    )
-    fold = -9.8 + 0.023 * (u - 31) ** 2
-    z += lid * (
-        0.44 * np.exp(-(((y - fold - 3.5) / 3.4) ** 2))
-        - 0.42 * np.exp(-(((y - fold) / 1.7) ** 2))
-    )
-    # Carry the bow through both sides of the lip roll, stopping before
-    # the corners. Keep the centre seam closed.
-    lip = smooth(30, 14, u) * smooth(12, 24, z)
-    bow = -54.5 + 2.2 * np.exp(-(((u - 6) / 4) ** 2)) - 0.011 * u**2
-    z += lip * (
-        1.25 * np.exp(-(((y - bow) / 2.9) ** 2))
-        + 1.11 * np.exp(-(((y - bow + 4) / 4.1) ** 2))
-        - 0.78 * np.exp(-(((y - bow - 2.9) / 2.8) ** 2))
-    )
-    philtrum = np.exp(-(((y + 49) / 5.6) ** 2)) * lip
-    z += philtrum * (
-        0.88 * np.exp(-(((u - 4.8) / 2.2) ** 2)) - 0.44 * np.exp(-((u / 2.8) ** 2))
-    )
-    z += 1.36 * lip * np.exp(-(((y + 73.5) / 6.0) ** 2))
-    y -= lip * np.exp(-(((y + 65) / 4.2) ** 2)) * (0.31 * np.cos(u * 0.31) + 0.22)
-    # Bring the two lip margins into contact in the resting pose. The
-    # inner seam arches either side of the centre of the bow.
-    seam = y + 65.87 - 1.63 * smooth(0, 10, u)
-    y -= 0.87 * lip * np.tanh(seam / 0.55) * np.exp(-((seam / 4.1) ** 2))
-    # The captured bite sits below the fitted lip line. Seat both arches,
-    # tongue and gums as one rigid unit behind the lips.
-    mm[14062:21451] += [0, 3.35, 3.80]
+    low = mark(57, 56, 55, 54)
+    bottom = np.interp(u, low[:, 0], low[:, 1])
+    out += 0.55 * lip * np.exp(-(((y - bottom - 1.2) / 1.6) ** 2))
+    p += way * out[:, None]
     # The upper incisors just clear the lower lip. Raise the upper gum
     # with the crowns and keep the contacts around the curved arch.
     mm[14062:14630, 1] += 2.86

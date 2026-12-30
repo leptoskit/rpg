@@ -234,6 +234,36 @@ the pictures in the teeth and the creases.
   in daylight and the low Landing sun. Keep the forehead and cheeks
   visible in soft light and retain red-brown warmth through the shadows.
 
+### Trace the outlines, measure the jaw
+
+Efiong's first head passed nine published sizes. Its average landmark error
+from the front was 0.92% of face height. It still wasn't him: the chin was
+12 to 22 mm too wide. Three habits catch this before anyone paints skin.
+
+1. **Trace whole outlines in all three views.** Follow the jaw against the
+   neck, the far cheek, the far side of the nose and the profile, on a copy
+   four times the size. A mark on a jaw can sit exactly on the line while the
+   curve between two marks bulges.
+2. **Measure widths below the mouth.** Compare drawing and head from the same
+   camera at the mouth, below the lower lip, and 10 and 4 mm above the base of
+   the chin. Aim for 2 mm. Published ranges are far too wide to catch a wrong
+   chin, and most studies don't measure one.
+3. **Don't trust the average landmark error.** The detector guesses along the
+   jaw, and 478 points hide twenty bad ones. Report the worst distance from
+   each outline, and how many samples found no edge at all.
+
+[Efiong's fit](../art/blender/people/efiong_fit.toml) lists the traces under
+`[outlines]`. With `MIRRORED = True`, [refine.py](../art/blender/people/refine.py)
+chooses the identity again with the outlines included, moves each globe behind
+its drawn pupil with the lids around it, then bends the rest with one smooth
+symmetric field. It stops if the face model needs more than 2.6 standard
+deviations. Raise `identity` to pull the head towards the average face, and
+`bend` to make the field stiffer.
+
+Outlines say nothing about the cheekbone, the brow bone or the border of the
+lips. Sculpt those in `contour`, then look at the clay under one hard light
+from the side. Check the outlines again afterwards.
+
 ### Dense checks across views
 
 Use [face_match.py](../art/blender/people/face_match.py) outside Blender
