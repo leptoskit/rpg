@@ -11,17 +11,10 @@ import trees
 from kit import smoothstep, srgb
 from place import materials
 from place.geometry import Batch, colour, link, unit
-from place.limbs import STRIP, TILE, Branch, Detail, Side, Skin, normal
+from place.habit import DETAIL, UP, girth, lumps, nearest, scars, spline
+from place.limbs import STRIP, TILE, Branch, Side, Skin, normal
 
-UP = np.array([0.0, 0.0, 1.0])
 FLARE = 0.74  # Height at which the roots have merged into the bole.
-PIPE = 2.35
-DETAIL = (
-    Detail(least=0.15),
-    Detail(row=3.6, least=0.17, blend=2, crotch=4, thinnest=4, facet=0.10),
-    Detail(row=6, least=0.34, blend=1, crotch=2, thinnest=4, facet=0.17),
-    Detail(row=9, least=0.60, blend=1, crotch=2, thinnest=4, facet=0.26),
-)
 # Azimuth, reach and girth of each surface root, and how far it wanders sideways.
 ROOTS = (
     (0.35, 1.02, 1.00, 0.16),
@@ -32,67 +25,11 @@ ROOTS = (
     (5.42, 0.86, 0.88, 0.11),
 )
 GREY = np.array([0.65, 0.62, 0.575])
+SPLASH = np.array([0.80, 0.59, 0.42])  # Rain throws red clay up the foot of the tree.
 LEAF = np.array([0.20, 0.28, 0.22])
 TWIG = np.array([0.46, 0.395, 0.335])  # Young wood is red-brown and smooth.
 # Limb tips and elbows set the shape of the crown. The fruit hangs between them.
 FORK = np.array([0.16, -0.27, 1.95])
-
-
-def spline(points, step):
-    """A centripetal curve through every point, resampled evenly."""
-    p = np.asarray(points, float)
-    p = np.vstack([2 * p[0] - p[1], p, 2 * p[-1] - p[-2]])
-    out = []
-    for a, b, c, d in zip(p, p[1:], p[2:], p[3:]):
-        t1 = np.linalg.norm(b - a) ** 0.5
-        t2 = t1 + np.linalg.norm(c - b) ** 0.5
-        t3 = t2 + np.linalg.norm(d - c) ** 0.5
-        t = np.linspace(t1, t2, 24, endpoint=False)[:, None]
-        l = (a * (t1 - t) + b * t) / t1
-        m = (b * (t2 - t) + c * (t - t1)) / (t2 - t1)
-        r = (c * (t3 - t) + d * (t - t2)) / (t3 - t2)
-        l, r = (l * (t2 - t) + m * t) / t2, (m * (t3 - t) + r * (t - t1)) / (t3 - t1)
-        out.append((l * (t2 - t) + r * (t - t1)) / (t2 - t1))
-    out = np.vstack([*out, p[-2:-1]])
-    along = np.r_[0, np.cumsum(np.linalg.norm(np.diff(out, axis=0), axis=1))]
-    s = np.linspace(0, along[-1], max(3, round(along[-1] / step) + 1))
-    return np.column_stack([np.interp(s, along, out[:, k]) for k in range(3)])
-
-
-def girth(branch, base, tip):
-    """Wood above a side shoot is thinner by what that shoot feeds."""
-    s, e = branch.along, PIPE
-    shed = np.zeros(len(s))
-    for kid in branch.kids:
-        if kid.branch.end != "tip":
-            continue
-        w = kid.branch.width(0)
-        shed += w**e * smoothstep(kid.at - 0.6 * w, kid.at + 1.6 * w, s)
-    rest = base**e - tip**e - shed[-1]
-    if rest < 0:
-        shed *= (base**e - tip**e) / shed[-1]
-        rest = 0
-    branch.radius = np.maximum(tip, (base**e - shed - rest * s / s[-1]).clip(0) ** (1 / e))
-
-
-def nearest(branch, point):
-    i = int(np.argmin(np.linalg.norm(branch.path - point, axis=1)))
-    return branch.along[i]
-
-
-def scars(branch, places, tint=GREY):
-    """Old wounds: the bark has closed over a branch that was shed or cut."""
-    for s, angle, width, length, end in places:
-        d = branch.direction(s)
-        side = normal(np.cross(d, UP if abs(d[2]) < 0.8 else unit(0.3)))
-        out = math.cos(angle) * side + math.sin(angle) * np.cross(d, side)
-        start = branch.at(s)
-        reach = branch.width(s) + length
-        away = normal(out + d * (0.10 if end == "scar" else 0.55))
-        path = start + np.linspace(0, reach, 5)[:, None] * away
-        if end == "broken":
-            path += np.linspace(0, 1, 5)[:, None] ** 2 * UP * length * 0.22
-        branch.kids.append(Side(s, Branch(path, width * np.linspace(1, 0.86, 5), end=end, tint=tint)))
 
 
 def secondary(parent, s, angle, length, width, rng):
@@ -131,7 +68,7 @@ def skeleton():
         """Bend at each old side shoot, first one way and then the other."""
         tip, elbow = tips[i], elbows[i]
         out = normal((tip - elbow) * [1, 1, 0])
-        crown = tip + out * 0.42 + UP * (0.62 if i in (0, 3) else 0.86)
+        crown = tip + out * 0.62 + UP * (0.66 if i in (0, 3) else 1.17)
         path = spline([*start, elbow, tip, crown], 0.07)
         s = np.linspace(0, 1, len(path))[:, None]
         sway = normal(np.cross(out, UP))
@@ -172,7 +109,7 @@ def skeleton():
             first = max(first, forks[i] + 0.58)
         # Each collar needs its own length of limb.
         last = body.length * 0.965
-        stops = np.linspace(first, last, 1 + int((last - first) / 0.29))
+        stops = np.linspace(first, last, 1 + int((last - first) / 0.325))
         for j, s in enumerate(stops):
             s += rng.uniform(-0.03, 0.03)
             t = j / (len(stops) - 1)
@@ -283,9 +220,8 @@ def flare(skin, trunk, level):
         points += top * [1, 1, 0] * smoothstep(0, top[2], points[:, 2:])
         points += (points - points.mean(0)) * [1, 1, 0] * skin.lumps(points)[:, None] * 0.8
         shade = np.array([np.broadcast_to(tone, (rows + 1, 1))[k, 0] for _, tone in columns])[:, None] * GREY
-        # Rain splashes red clay up the foot of the tree.
         splash = smoothstep(0.40, 0.07, points[:, 2] + 0.05 * np.sin(np.arange(n) * 2.3))[:, None]
-        shade = shade * (1 + (np.array([0.80, 0.59, 0.42]) - 1) * splash)
+        shade = shade * (1 + (SPLASH - 1) * splash)
         v = np.zeros(n)
         if ring:
             # A crest is longer than the hollow beside it. Level the rows, or the plates shear.
@@ -298,22 +234,23 @@ def flare(skin, trunk, level):
     return ring, foot
 
 
-def lumps(p):
-    """Slow swellings. A limb is never quite round."""
-    x, y, z = np.asarray(p).T
-    broad = np.sin(5.1 * z + 3.2 * x + 1.7) * np.sin(7.3 * x - 5.7 * y + 0.6)
-    fine = np.sin(9.7 * z - 6.1 * y + 0.4) * np.sin(13.3 * y + 11.1 * x)
-    return 0.095 * broad + 0.065 * fine
-
-
-def leaf_card(batch, p, along, size, roll, tint, cell):
+def leaf_card(batch, p, along, size, roll, tint, cell, bend=0):
+    """A spray of leaves. With `bend` 1 it folds along its stalk, with 2 its tip curls over as well."""
     from place.plants import uv
 
     v = normal(along)
     side = normal(np.cross(v, UP + 1e-3))
     u = (math.cos(roll) * side + math.sin(roll) * np.cross(v, side)) * size / 2
     v = v * size
-    batch.grid([[p - u, p + u], [p + v - u, p + v + u]], tint, uv(cell, 2, 2))
+    if not bend:
+        batch.grid([[p - u, p + u], [p + v - u, p + v + u]], tint, uv(cell, 2, 2))
+        return
+    lift = np.cross(u, v) / size * 2
+    lift *= 1 if lift[2] > 0 else -1
+    x = np.array([-1, 0, 1])[None, :, None]
+    t = np.linspace(0, 1, bend + 1)[:, None, None]
+    fold, curl = 0.19 * abs(x) * (0.4 + 0.6 * t), (0.10 * np.sin(np.pi * t) - 0.22 * t**2) * (bend > 1)
+    batch.grid(p + t * v + x * u * 0.96 + (fold + curl) * lift * size, tint, uv(cell, 3, bend + 1))
 
 
 def shoots(skin, leaves, side, level):
@@ -344,8 +281,9 @@ def shoots(skin, leaves, side, level):
                 ]
             )
             r = 0.0075 * (1 - 0.3 * k / n)
+            near = level == 0 and start[2] < 3.6
             if level == 0 or (level == 1 and k % 2 == 0):
-                skin.twig(path if level == 0 else path[::2], r, TWIG)
+                skin.twig(path if near else path[::2], r, TWIG)
             cards = 9 if not end else 11
             tone = rng.uniform(0.72, 1.22)
             for c in range(cards):
@@ -362,7 +300,8 @@ def shoots(skin, leaves, side, level):
                 colour = np.array([0.49, 0.61, 0.41]) * tone * light
                 colour = 0.67 * colour * [0.4, 0.47, 0.51] + np.array([0.069, 0.092, 0.083])
                 x, y = (c % 2) * 256, 512 + ((c // 2 + k) % 2) * 256
-                leaf_card(leaves, p, along, size * grow, roll, colour, (x, y, x + 256, y + 256))
+                bend = int(p[2] < 3.1) + int(p[2] < 2.8) if level == 0 else 0
+                leaf_card(leaves, p, along, size * grow, roll, colour, (x, y, x + 256, y + 256), bend)
                 count += 1
     return count
 
@@ -371,8 +310,8 @@ def tree(level):
     """Bark and leaves about the foot of the tree, before they have materials."""
     trunk, limbs, side, low = skeleton()
     if level < 2:
-        scars(trunk, [(nearest(trunk, [0.04, -0.09, 0.90]), 2.2, 0.066, 0.022, "scar")])
-        scars(limbs[0], [(1.02, 1.2, 0.040, 0.12, "broken")])
+        scars(trunk, [(nearest(trunk, [0.04, -0.09, 0.90]), 2.2, 0.066, 0.022, "scar")], GREY)
+        scars(limbs[0], [(1.02, 1.2, 0.040, 0.12, "broken")], GREY)
     skin = Skin(DETAIL[level], lumps)
     if level >= 2:
         for body in limbs.values():
@@ -390,7 +329,14 @@ def tree(level):
             along = normal(path[2] - bow) + unit(a + 2.4 * k) * 0.7 - UP * 0.4
             x, y = (k % 2) * 256, 512 + (j % 2) * 256
             leaf_card(
-                leaves, p, along, 0.5, rng.uniform(0, math.tau), LEAF * rng.uniform(0.8, 1.2), (x, y, x + 256, y + 256)
+                leaves,
+                p,
+                along,
+                0.5,
+                rng.uniform(0, math.tau),
+                LEAF * rng.uniform(0.8, 1.2),
+                (x, y, x + 256, y + 256),
+                2 * (level == 0),
             )
     return skin, leaves, low
 
@@ -431,7 +377,7 @@ def grow(out, level, base, leaf, green):
 
 
 def runners(matrix, land):
-    """Where each root goes to ground in the world, the way it heads and its girth."""
+    """Where each root goes to ground in the world, the way it heads, its girth and its colour."""
     for a, reach, thick, wander in ROOTS:
         d = np.linspace(0.36, 0.92, 15) * reach
         side = wander * reach * smoothstep(0.25, reach, d)
@@ -441,4 +387,4 @@ def runners(matrix, land):
         # A leaning tree lifts the roots on one side and buries them on the other.
         shown = [k for k, (x, y, z) in enumerate(path) if z > land(x, y) + 0.02]
         k = min(max(shown, default=0), len(path) - 2)
-        yield path[k], normal((path[k + 1] - path[k]) * [1, 1, 0]), 0.050 * thick
+        yield path[k], normal((path[k + 1] - path[k]) * [1, 1, 0]), 0.050 * thick, 1.06 * GREY * SPLASH

@@ -10,6 +10,8 @@ import OpenImageIO as oiio
 from .limbs import STRIPS
 
 SIZE = 2048
+BRIGHT = 0.164  # Mean albedo of the mangroves' sheet. Trees across the creek keep the brightness they had.
+LUMA = np.array([0.2126, 0.7152, 0.0722])
 EDGE = 88  # Texels either side of a join that belong to the shared edge.
 
 
@@ -24,14 +26,21 @@ def calmest(height, rgb):
     # A shared edge repeats round the trunk. Avoid a dark or a pale one as well.
     drift = np.abs(light.mean(0) - light.mean()) / light.std()
     window = np.ones(2 * EDGE + 1) / (2 * EDGE + 1)
-    wrap = lambda f: np.convolve(np.r_[f[-EDGE:], f, f[:EDGE]], window, "valid")
-    return int(np.argmin(wrap(busy) + 2 * wrap(drift)))
+    cost = busy + 2 * drift
+    return int(np.argmin(np.convolve(np.r_[cost[-EDGE:], cost, cost[:EDGE]], window, "valid")))
 
 
-def strips(out, source, name="mango_bark"):
-    """Write `name`_{diff,nor_gl,arm}.png from the scan whose maps `source(kind)` finds."""
-    read = lambda kind: oiio.ImageBuf(str(source(kind))).get_pixels(oiio.FLOAT)[:, :, :3]
+def strips(out, source, name, tone):
+    """Write `name`_{diff,nor_gl,arm}.png from the scan whose maps `source(kind)` finds.
+
+    `tone` weathers the colour before it is cut.
+    """
+
+    def read(kind):
+        return oiio.ImageBuf(str(source(kind))).get_pixels(oiio.FLOAT)[:, :, :3]
+
     maps = {k: half(read(k)) for k in ("diff", "nor_gl", "arm")}
+    maps["diff"] = tone(maps["diff"])
     height = half(read("disp"))[:, :, 0]
     height = (height - np.percentile(height, 1)) / np.ptp(np.percentile(height, [1, 99]))
     maps["nor_gl"] = maps["nor_gl"] * 2 - 1
@@ -54,3 +63,35 @@ def strips(out, source, name="mango_bark"):
         image = oiio.ImageBuf(np.ascontiguousarray(data.clip(0, 1), np.float32))
         if not image.write(str(out / f"{name}_{kind}.png"), oiio.UINT8):
             raise RuntimeError(image.geterror())
+
+
+def plates(out, source):
+    """The bush mango's. In photographs of the species the palest plates are tan and 1.8 times
+    as bright as the bark between them. In the scan they are pink and 2.2 times as bright."""
+
+    def tone(rgb):
+        rgb = rgb**2.2
+        light = rgb @ LUMA
+        over = np.maximum(1, light / np.median(light))[..., None]
+        pale = np.clip(over - 1, 0, 1)
+        rgb = rgb * over**-0.26 * (1 - pale * [0, 0.01, 0.09])
+        return np.minimum.accumulate(rgb, -1) ** (1 / 2.2)  # Bark is never green or blue.
+
+    strips(out, source, "mango_bark", tone)
+
+
+def flakes(out, source):
+    """The mangroves'. Fresh orange flakes turn to pale lichen. In photographs of Rhizophora the lichen is
+    1.9 times as bright as the bark and the dark crust a third to a half. The scan is flatter than that."""
+
+    def tone(rgb):
+        rgb = rgb**2.2
+        light = rgb @ LUMA
+        over = (light / np.median(light))[..., None]
+        pale = over > 1
+        grey = np.where(pale, light[..., None] * [1.06, 1.0, 0.90], light[..., None] * [1.16, 0.98, 0.78])
+        rgb = (0.25 * rgb + 0.75 * grey) * over ** np.where(pale, 0.55, 1.1)
+        rgb *= BRIGHT / (rgb @ LUMA).mean()
+        return np.minimum.accumulate(rgb, -1) ** (1 / 2.2)
+
+    strips(out, source, "mangrove_bark", tone)

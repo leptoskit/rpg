@@ -14,6 +14,7 @@ here): https://github.com/jarikomppa/proctree
 
 import math
 from dataclasses import dataclass, field
+from itertools import groupby
 
 import numpy as np
 
@@ -96,6 +97,7 @@ class Detail:
 class Skin:
     def __init__(self, detail, lumps=None):
         self.detail, self.lumps = detail, lumps
+        self.flow = 1  # -1 while growing roots, so the sheet runs on through the waist of the tree.
         self.p, self.c, self.f, self.uv = [], [], [], []
 
     # --- vertices and faces
@@ -124,7 +126,7 @@ class Skin:
     def tri(self, ids, uv):
         if len(set(ids)) == 3:
             self.f.append(ids)
-            self.uv.append([(u / STRIPS, v) for u, v in uv])
+            self.uv.append([(self.flow * u / STRIPS, self.flow * v) for u, v in uv])
 
     def close(self, ring, point, tint):
         self.p.append(np.asarray(point, float))
@@ -142,20 +144,28 @@ class Skin:
 
     def grow(self, branch, ring, s):
         """Skin a branch from `s` on, splitting the ring wherever something grows from it."""
-        for kid in sorted(branch.kids, key=lambda k: k.at):
-            below = self.below(branch, kid)
-            if below < s - 0.6 * kid.branch.width(0):
-                raise ValueError(f"A limb at {kid.at:.2f} m starts inside the fork that ends at {s:.2f} m")
+        for at, node in groupby(sorted(branch.kids, key=lambda k: k.at), key=lambda k: k.at):
+            node = list(node)
+            below = min(self.below(branch, kid) for kid in node)
+            if below < s - 1.2 * node[0].branch.width(0):
+                raise ValueError(f"A limb at {at:.2f} m starts inside the fork that ends at {s:.2f} m")
             if below <= s + 0.25 * branch.width(s):
                 below = s
             ring, s = self.run(branch, ring, s, below)
-            ring, s = self.fork(branch, kid, ring, s)
+            ring, s = self.fork(branch, node, ring, s)
         if branch.end == "tip":
             ring, s = self.run(branch, ring, s, branch.length - 0.4 * branch.width(branch.length))
             self.close(ring, branch.path[-1], branch.tint)
         else:
             ring, s = self.run(branch, ring, s, branch.length)
             self.stop(branch, ring)
+
+    def grow_roots(self, branch, ring, s=0):
+        """Grow from the same ring the other way. A root leaves its trunk as a limb does."""
+        turned = Ring(ring.ids[::-1], -np.roll(ring.u[::-1, ::-1], -1, 0), -ring.v[::-1])
+        self.flow = -1
+        self.grow(branch, turned, s)
+        self.flow = 1
 
     @staticmethod
     def frame(points, centre, axis):
@@ -275,41 +285,51 @@ class Skin:
         reach = max(0, r - w * cos) / sin
         return s - w * sin + reach * cos - COLLAR * w
 
-    def fork(self, branch, kid, ring, s):
-        """Split a ring: grow the limb from its share, and hand back the parent's."""
+    def fork(self, branch, node, ring, s):
+        """Split a ring among everything that grows from one node. Hand back the parent's share."""
+        up = branch.direction(min(s, node[0].at))
+        low = np.ones(len(ring.ids), bool)  # What still stands on the last whole ring.
+        limbs = []
+        for kid in node:
+            limb = kid.branch
+            ahead = max(1.6 * branch.width(kid.at), 2.2 * limb.width(0))
+            (limb_ring, limb_low), (ring, low) = self.split(branch, kid, ring, low, branch.at(s), up, ahead)
+            axis = normal(limb.at(min(limb.length, ahead)) - branch.at(kid.at))
+            limbs.append((limb, *self.settle(limb, limb_ring, 0.0, axis, up, limb_low)))
+        ahead = max(1.6 * branch.width(kid.at), 2.2 * max(k.branch.width(0) for k in node))
+        axis = normal(branch.at(min(branch.length, kid.at + ahead)) - branch.at(kid.at))
+        rest = self.settle(branch, ring, kid.at, axis, up, low)
+        for limb in limbs:
+            self.grow(*limb)
+        return rest
+
+    def split(self, branch, kid, ring, low, foot, up, ahead):
+        """Give a limb its arc of the ring, and close both sides along a new line over the crotch."""
         limb, n = kid.branch, len(ring.ids)
         centre, r, w = branch.at(kid.at), branch.width(kid.at), limb.width(0)
-        ahead = max(1.6 * r, 2.2 * w)
         da = normal(branch.at(min(branch.length, kid.at + ahead)) - centre)
         db = normal(limb.at(min(limb.length, ahead)) - centre)
-        d = branch.direction(min(s, kid.at))
         points = np.array([self.p[i] for i in ring.ids])
-        p, q = self.share(points, branch.at(s), d, db - da, w / r)
+        p, q = self.share(points, foot, up, db - da, w / r)
         arc = (q - p) % n
+        if not all(low[(p + i) % n] for i in range(arc + 1)):
+            raise ValueError(f"Two limbs at {kid.at:.2f} m want the same side of the trunk")
         over = max(2, 2 * round(self.detail.crotch * min(1, w / 0.16) / 2))
         over = max(over, self.detail.thinnest - arc, self.detail.thinnest - (n - arc))
         ra, rb = branch.width(min(branch.length, kid.at + 0.5 * ahead)), limb.width(0.4 * ahead)
         saddle = centre + self.crotch(da, db, ra, rb, points[q] - points[p], over)
         top = self.ring(saddle, np.multiply(branch.tint, 0.42), np.zeros((len(saddle), 2)), np.zeros(len(saddle)))
-
-        base = ring.v.mean()
-        ends = []
-        for first, count, crown, body, axis, begin in (
-            (p, arc, top.ids, limb, db, 0.0),
-            (q, n - arc, top.ids[::-1], branch, da, kid.at),
+        base = ring.v[low].mean()
+        for first, count, crown, body, begin in (
+            (p, arc, top.ids, limb, 0.0),
+            (q, n - arc, top.ids[::-1], branch, kid.at),
         ):
             ids = [(first + i) % n for i in range(count + 1)]
-            start = np.r_[ring.ids[ids], crown]
             line = np.array([self.p[i] for i in (ring.ids[ids[-1]], *crown, ring.ids[ids[0]])])
             length = np.linalg.norm(np.diff(line, axis=0), axis=1).sum() / STRIP
             u = self.wrap(ring.u[ids[:-1]], len(crown) + 1, body.width(begin + ahead * 0.5), length)
             v = np.r_[ring.v[ids], np.full(len(crown), base)]
-            rate = np.clip(abs(u[:, 1] - u[:, 0]).sum() * STRIP / (math.tau * body.width(begin)), 0.75, FINEST)
-            first_ring = Ring(start, u, v)
-            ends.append(self.settle(body, first_ring, begin, axis, d, len(ids), rate, base))
-        limb_ring, limb_s = ends[0]
-        self.grow(limb, limb_ring, limb_s)
-        return ends[1]
+            yield Ring(np.r_[ring.ids[ids], crown], u, v), np.r_[low[ids], np.zeros(len(crown), bool)]
 
     @staticmethod
     def share(points, centre, up, towards, girth):
@@ -377,13 +397,18 @@ class Skin:
                 u[e] = a + (b - a) * i / m, a + (b - a) * (i + 1) / m
         return np.concatenate([kept, u])
 
-    def settle(self, body, ring, begin, axis, up, kept, rate, base):
-        """Rows that turn the fork's bent outline into the limb's first plain ring."""
+    def settle(self, body, ring, begin, axis, up, low):
+        """Rows that turn the fork's bent outline into the limb's first plain ring.
+
+        `low` marks the vertices that still stand on the last whole ring.
+        """
+        base = ring.v[~low].mean()
+        rate = np.clip(self.strips(ring) * STRIP / (math.tau * body.width(begin)), 0.75, FINEST)
         points = np.array([self.p[i] for i in ring.ids])
         r = body.width(begin)
         reach = float(((points - body.at(begin)) @ axis).max()) + 0.32 * r
         end = min(body.length, begin + reach)
-        first, side, angle = self.frame(points, body.at(begin), axis)
+        first, _, angle = self.frame(points, body.at(begin), axis)
         even = np.arange(len(angle)) * math.tau / len(angle)
         even += (angle - even).mean()
         angle = angle + (even - angle) * 0.55
@@ -391,10 +416,10 @@ class Skin:
         first = normal(first - (first @ way) * way)
         goal = self.plain(body, end, first, np.cross(way, first), angle)
         span = np.linalg.norm(goal - points, axis=1)[:, None]
-        leave = np.where(np.arange(len(points))[:, None] < kept, normal(up * 0.75 + axis * 0.5), axis)
-        v1 = base + span[:kept].mean() * rate / TILE
+        leave = np.where(low[:, None], normal(up * 0.75 + axis * 0.5), axis)
+        v1 = base + span[low].mean() * rate / TILE
         # The grain breaks over the crotch, so measure its height back from the plain ring.
-        ring.v[kept:] = v1 - span[kept:, 0] * rate / TILE
+        ring.v[~low] = v1 - span[~low, 0] * rate / TILE
         rows = self.detail.blend if r > 0.045 else max(1, self.detail.blend // 2)
         prev = ring
         for k in range(1, rows + 1):
@@ -404,7 +429,7 @@ class Skin:
             p = h[0] * points + h[1] * span * leave * 0.9 + h[2] * goal + h[3] * span * way * 0.9
             u = self.relax(ring.u, 0.5 * t)
             v = ring.v * (1 - t) + v1 * t
-            crease = np.where(np.arange(len(p)) < kept, 1, 1 - 0.38 * (1 - t) ** 2)[:, None]
+            crease = np.where(low, 1, 1 - 0.38 * (1 - t) ** 2)[:, None]
             new = self.ring(p, body.tint * crease, u, v)
             self.bridge(prev, new)
             prev = new

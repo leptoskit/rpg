@@ -4,12 +4,15 @@ import sys
 import unittest
 from collections import Counter
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / "landing_real"), str(HERE.parent), str(HERE.parents[1])]
 import mango
+import mangrove
+from place.habit import PIPE
 from place.limbs import Branch, Detail, Side, Skin
 
 
@@ -37,13 +40,15 @@ def edges(faces):
     return Counter((f[i], f[(i + 1) % 3]) for f in faces for i in range(3))
 
 
-class Limbs(unittest.TestCase):
-    def closed(self, skin, rim):
+class Closed(unittest.TestCase):
+    def closed(self, skin, rim=0):
         used = edges(skin.f)
         self.assertEqual(max(used.values()), 1, "two faces turn the same way over one edge")
         alone = [(a, b) for a, b in used if (b, a) not in used]
         self.assertEqual(len(alone), rim, "the skin has a hole")
 
+
+class Limbs(Closed):
     def test_one_closed_skin(self):
         for angle in (28, 45, 70, 90):
             for width in (0.03, 0.1, 0.17):
@@ -74,6 +79,14 @@ class Limbs(unittest.TestCase):
             off = u - u[0]
             self.assertLess(np.abs(off - np.round(off)).max(), 1e-5)
 
+    def test_two_limbs_leave_from_one_node(self):
+        for turn in (100, 140, 180):
+            with self.subTest(turn=turn):
+                a = np.radians(turn)
+                ends = [1.2, 0, 1.9], [1.2 * np.cos(a), 1.2 * np.sin(a), 1.8]
+                pair = [Side(1, Branch(np.linspace([0, 0, 1], end, 20), np.linspace(0.09, 0.02, 20))) for end in ends]
+                self.closed(skin(pair), 20)
+
     def test_limbs_cannot_share_a_collar(self):
         limbs = [Side(z, Branch(np.linspace([0, 0, z], [1.5, 0, z + 0.4], 20), np.full(20, 0.08))) for z in (1.0, 1.05)]
         with self.assertRaisesRegex(ValueError, "starts inside the fork"):
@@ -94,8 +107,38 @@ class BushMango(unittest.TestCase):
         trunk, limbs, *_ = mango.skeleton()
         for limb in limbs.values():
             self.assertTrue((np.diff(limb.radius) <= 1e-9).all())
-        fed = sum(limb.width(0) ** mango.PIPE for i, limb in limbs.items() if i in (0, 4, 5))
-        self.assertLess(fed, trunk.width(0) ** mango.PIPE)
+        fed = sum(limb.width(0) ** PIPE for i, limb in limbs.items() if i in (0, 4, 5))
+        self.assertLess(fed, trunk.width(0) ** PIPE)
+
+
+class Mangroves(Closed):
+    TREES = (
+        # The tree by the log and the tree by the shelter may spend 1.6 times their old triangles near the eye.
+        (mangrove.OLD, (18_496, 7_388, 3_090, 1_822), 1.6),
+        (mangrove.LOW, (14_684, 6_436, 2_966, 1_874), 1.6),
+        (mangrove.TALL, (14_684, 6_436, 2_966, 1_874), 1.5),
+    )
+
+    def test_roots_and_limbs_are_one_closed_skin(self):
+        for habit, *_ in self.TREES:
+            for level in range(4):
+                with self.subTest(seed=habit.seed, level=level), mock.patch.object(Skin, "twig"):
+                    self.closed(mangrove.tree(habit, level)[0])
+
+    def test_every_level_fits_its_budget(self):
+        for habit, old, near in self.TREES:
+            for level, was in enumerate(old):
+                with self.subTest(seed=habit.seed, level=level):
+                    skin, leaves = mangrove.tree(habit, level)
+                    self.assertLessEqual(len(skin.f) + len(leaves.f), was * (near if level == 0 else 1.5))
+                    self.assertTrue(np.isfinite(skin.p).all())
+                    self.assertLessEqual(np.max(skin.c), 1)
+
+    def test_every_root_goes_to_ground(self):
+        for habit, *_ in self.TREES:
+            for root in mangrove.props(habit, 0).kids:
+                for branch in (root.branch, *(kid.branch for kid in root.branch.kids)):
+                    self.assertLess(branch.path[-1][2], mangrove.LEVEL - 0.3)
 
 
 if __name__ == "__main__":
