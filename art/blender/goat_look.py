@@ -6,13 +6,17 @@ import bpy
 import scene
 from kit import srgb
 from mathutils import Vector
+from place.sheets import label
 
 
 def setup():
     sc = bpy.context.scene
-    sc.render.engine = "BLENDER_EEVEE"
-    sc.eevee.taa_render_samples = 16
-    sc.view_settings.view_transform = "Khronos PBR Neutral"
+    sc.render.engine = "CYCLES"
+    sc.cycles.samples = 8
+    sc.cycles.use_denoising = True
+    sc.cycles.transparent_max_bounces = 32
+    sc.view_settings.view_transform = "AgX"
+    sc.view_settings.look = "AgX - Medium High Contrast"
     sc.world = scene.sky(scene.LIGHT["noon"])
     bpy.ops.object.camera_add()
     sc.camera = bpy.context.object
@@ -43,9 +47,11 @@ def shot(out, name, eye, aim, width, size=(820, 660), ortho=False):
     camera.rotation_euler = delta.to_track_quat("-Z", "Y").to_euler()
     render = bpy.context.scene.render
     render.resolution_x, render.resolution_y = size
-    render.filepath = str(out / (name + ".png"))
+    path = out / f"cycles_{name}.png"
+    render.filepath = str(path)
     start = perf_counter()
     bpy.ops.render.render(write_still=True)
+    label(path, path, f"CYCLES  /  {name}", size[0])
     print(name, round(perf_counter() - start, 3))
 
 
@@ -64,7 +70,7 @@ def proofs(out, clay):
         shot(pics, "face", (0.8, -0.56, 0.71), (0.39, 0, 0.54), 0.408)
         shot(pics, "front", (2, 0, 0.55), (0.1, 0, 0.35), 0.96)
         shot(pics, "back", (-2, 0, 0.55), (-0.1, 0, 0.35), 0.96)
-        for level in range(3):
-            for i in range(3):
+        for level in range(4):
+            for i in range(4):
                 bpy.data.objects[f"village_doe_lod{i}"].hide_render = i != level
             shot(pics, f"lod{level}", (0.87, -1.9, 0.63), (0.08, 0, 0.34), 1.06)
