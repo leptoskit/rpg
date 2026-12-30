@@ -29,7 +29,7 @@ import scene
 import sunset
 import yard
 from place import blades, materials
-from survey import CAMERAS, ORIGIN, placement
+from survey import CAMERAS, ORIGIN, gltf, placement
 
 
 def grey(out):
@@ -45,7 +45,7 @@ def grey(out):
             o.rotation_euler.z = np.pi / 2
 
 
-def dressed(out, args):
+def dressed(out, args, track_file):
     from release import REFLECTION
 
     wood = materials.material("hewn wood", out, materials.WOOD)
@@ -53,10 +53,10 @@ def dressed(out, args):
 
     clay = horizon.soil(out)
     straw = blades.dried_palm(out, straw_only=True)
-    yard.build(out, args.level, clay, False)
+    ground = yard.build(out, args.level, clay, False, track_file)
     houses.build(args.level, clay, wood, straw, mural.material(out, "mural"), mural.material(out, args.state))
     household.build(args.level, wood, straw)
-    grove.build(out, args.level)
+    grove.build(out, args.level, ground)
 
 
 def main():
@@ -102,12 +102,13 @@ def main():
     if args.action == "grey":
         grey(out)
     else:
-        dressed(out, args)
+        dressed(out, args, args.landing / "landing_lod0.glb")
     for o in bpy.context.scene.objects:
         o.location = np.array(o.location) - ORIGIN
     bpy.context.view_layer.update()
     layout = placement()
     if args.action != "grey":
+        layout["anchors"].update({name: gltf(at) for name, at in household.ROOM.items()})
         layout.update(
             movable_nodes=sorted(household.MOVABLE),
             default_state=args.state,

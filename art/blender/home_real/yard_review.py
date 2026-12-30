@@ -114,7 +114,7 @@ FAULTS = [
 ]
 
 
-def sheet(args):
+def sheet(args, faults):
     """The contact sheet keeps each original pixel, including camera labels."""
     folder = args.work / "walk"
     frames = [folder / f"engine_{name}.png" for name in walk()]
@@ -141,13 +141,16 @@ def sheet(args):
                 "-annotate",
                 "+26+20",
                 "ENGINE    /    HOME    •    faults in order of severity\\n"
-                + "\\n".join(f"{i}.   {note}" for i, note in enumerate(FAULTS, 1)),
+                + "\\n".join(f"{i}.   {note}" for i, note in enumerate(faults, 1)),
                 key,
             )
             tiles.append(key)
         magick(*tiles, "+append", row)
         rows.append(row)
     magick(*rows, "-append", args.work / "engine_around.png")
+
+    if args.action == "around":
+        return
 
     panels = []
     for source, title in [(args.goat / "roof", "BEFORE"), (args.work / "goat", "HOME 02")]:
@@ -189,11 +192,16 @@ def sheet(args):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action", choices=["walk", "goat", "game", "sheet"])
+    p.add_argument("action", choices=["walk", "goat", "game", "sheet", "around"])
     for name in ("home", "review", "goat", "work", "engine"):
         p.add_argument(name, type=Path)
+    p.add_argument("--fault", action="append", help="A note for the last two spaces in the walk sheet")
     args = p.parse_args()
     if args.action == "sheet":
-        sheet(args)
+        sheet(args, FAULTS)
+    elif args.action == "around":
+        if not args.fault or len(args.fault) > 5:
+            p.error("Supply one to five --fault notes for the walk")
+        sheet(args, args.fault)
     else:
         draw(args)
