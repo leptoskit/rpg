@@ -2,6 +2,7 @@
 
 import math
 
+import bmesh
 import bpy
 import numpy as np
 from mathutils import Vector
@@ -43,7 +44,8 @@ def mesh(name, material, points, faces, uv, tint=1, wet=None):
 
 
 class Batch:
-    def __init__(self):
+    def __init__(self, *, weld=False):
+        self.weld = weld
         self.v = []
         self.uv = []
         self.f = []
@@ -68,6 +70,10 @@ class Batch:
         axis = np.empty_like(path)
         axis[1:-1] = path[2:] - path[:-2]
         axis[0], axis[-1] = path[1] - path[0], path[-1] - path[-2]
+        # A closed reed has a single tangent at its join and no cut faces.
+        loop = self.weld and len(path) > 3 and np.linalg.norm(path[-1] - path[0]) < 1e-7
+        if loop:
+            axis[0] = axis[-1] = path[1] - path[-2]
         axis /= np.linalg.norm(axis, axis=1, keepdims=True).clip(1e-8)
         # Parallel transport keeps the seam on the same side through a bend.
         tangent = Vector(axis[0]).orthogonal().normalized()
@@ -77,6 +83,8 @@ class Batch:
             tangent = (tangent - v * tangent.dot(v)).normalized()
             basis.append(tuple(tangent))
         u = np.asarray(basis)[:, None, :]
+        if loop:
+            u[-1] = u[0]
         v = np.cross(axis[:, None, :], u)
         angle = np.linspace(0, 2 * math.pi, sides + 1)[None, :, None]
         direction = u * np.cos(angle) + v * np.sin(angle)
@@ -85,10 +93,13 @@ class Batch:
         uneven = 1 + rough * (np.sin(3 * angle + distance[:, None, None] * 4) + 0.6 * np.cos(7 * angle - 1.3))
         p = path[:, None, :] + direction * rad * uneven
         uv = np.stack(np.meshgrid(angle.ravel() * rad.mean(), distance), axis=-1) * scale
+        if loop:
+            # Repeat a whole number of grain tiles along the circumference.
+            uv[..., 1] *= max(1, round(distance[-1] * scale)) / (distance[-1] * scale)
         c = np.broadcast_to(tint, p.shape)
         start = len(self.v)
         self.grid(p, c, uv)
-        if caps:
+        if caps and not loop:
             for end in (0, -1):
                 a = start if end == 0 else start + (len(path) - 1) * (sides + 1)
                 k = len(self.v)
@@ -101,6 +112,14 @@ class Batch:
     def make(self, name, material, origin=None):
         points = self.v if origin is None else np.asarray(self.v) - origin
         obj = mesh(name, material, points, self.f, self.uv, self.c)
+        if self.weld:
+            # Keep UV splits on loops but let both sides share a smooth normal.
+            edit = bmesh.new()
+            edit.from_mesh(obj.data)
+            bmesh.ops.remove_doubles(edit, verts=list(edit.verts), dist=1e-6)
+            edit.to_mesh(obj.data)
+            edit.free()
+            obj.data.update()
         if origin is not None:
             obj.location = origin
         return obj

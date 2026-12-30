@@ -10,8 +10,32 @@ from layout import FRONT, GABLES, POSTS, SKEW
 from mathutils.bvhtree import BVHTree
 from place import blades, litter, occlusion
 from place.geometry import Batch, link, unit
-from place.materials import BARK, material
-from place.palm import folded_end, mat_of_leaves, pole, wrap
+from place.materials import WOOD, material
+from place.palm import folded_end, mat_of_leaves, wrap
+from place.palm import pole as sapling
+
+
+def pole(batch, start, end, radius, rng, level):
+    """Keep the crooked sapling and its scars, with the rough outer bark stripped off."""
+    first = len(batch.v)
+    sapling(batch, start, end, radius, rng, level, tint=(1.19, 0.83, 0.54), peeled=True)
+    # Run the fibres along the pole. Take a different strip from within the
+    # board for each member, clear of the split on either side of the scan.
+    x, y, z = start
+    phase = 5.7 * x + 3.9 * y + 2.3 * z
+    uv = np.asarray(batch.uv[first:])
+    uv *= [0.234, 0.57]
+    uv += [0.49 + 0.025 * math.sin(phase), math.cos(phase)]
+    batch.uv[first:] = uv
+
+
+def stripped(out):
+    if wood := bpy.data.materials.get("stripped poles"):
+        return wood
+    wood = material("stripped poles", out, WOOD)
+    normal = next(n for n in wood.node_tree.nodes if n.type == "NORMAL_MAP")
+    normal.inputs["Strength"].default_value = 0.125
+    return wood
 
 
 def weathered(batch):
@@ -67,17 +91,20 @@ def straw_visibility(courses):
 
 
 def roof(out, level, *, bake=False):
-    timber, ropes = Batch(), Batch()
+    timber, ropes = Batch(weld=True), Batch()
     rng = np.random.default_rng(75)
     # Keep the main frame. At a five-degree sun even a slight change
     # in the bend of a post moves its shadow across the path.
     for y in GABLES:
+        # Keep three twisted strands in the foreground. At the rear gable
+        # each winding projects to a single cord from the stool.
+        binding = level if y == GABLES[0] else max(1, level)
         for x, z, r in POSTS:
             pole(timber, (x, y, -0.085), (x - 0.057, y + 0.022, z), r, rng, 0)
-            wrap(ropes, (x - 0.041, y, 1.867), r + 0.009, level, 4 if level < 2 else 2)
+            wrap(ropes, (x - 0.041, y, 1.867), r + 0.009, binding, 4 if level < 2 else 2)
         pole(timber, (-2.93, y + 0.052, 1.925), (-0.22, y + 0.052, 1.772), 0.053, rng, 0)
         pole(timber, (-2.33, y + 0.041, 2.68), (-0.49, y + 0.04, 2.54), 0.039, rng, 0)
-        wrap(ropes, (-1.233, y + 0.011, 2.6), 0.077, level, 3)
+        wrap(ropes, (-1.233, y + 0.011, 2.6), 0.077, binding, 3)
         for x in (-3.35, 0.11):
             pole(timber, (-1.24, y - 0.072, 3.31), (x, y - 0.072, 1.72), 0.044, rng, 0)
     for x, z in [(-1.23, 3.33), (-2.67, 1.925), (-0.36, 2.19)]:
@@ -210,7 +237,7 @@ def roof(out, level, *, bake=False):
     if bake:
         straw_visibility(slopes)
         occlusion.bake(("palm verge", "palm undersides"), radius=0.2495)
-    timber.make("shelter", material("pole bark", out, BARK))
+    timber.make("shelter", stripped(out))
     ropes.make("lashings", fiber)
 
 

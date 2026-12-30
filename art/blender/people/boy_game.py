@@ -348,20 +348,8 @@ def cloth_visibility(obj):
     tree = BVHTree.FromPolygons(
         [v.co for v in me.vertices], [p.vertices[:] for p in me.polygons]
     )
-    phase = np.arange(16) + 0.5
-    angle = phase * (np.pi * (3 - np.sqrt(5)))
-    r = np.sqrt(phase / len(phase))
-    rays = [
-        Vector(p)
-        for p in np.stack((r * np.cos(angle), r * np.sin(angle), np.sqrt(1 - r * r)), 1)
-    ]
-    values = []
-    for v in me.vertices:
-        start = v.co + v.normal * 0.0001
-        rot = v.normal.to_track_quat("Z", "Y")
-        count = sum(tree.ray_cast(start, rot @ d, 0.038)[0] is not None for d in rays)
-        values.append(1 - 0.85 * count / len(rays))
-    occlusion.visibility(me, np.array(values))
+    samples = ((v.co, v.normal) for v in me.vertices)
+    occlusion.visibility(me, occlusion.cloth_samples(tree, samples))
 
 
 def outfit(clothes, arm, level):

@@ -24,9 +24,10 @@ def downshift(source, target, width=1024):
     fmt, _, w, h, depth, layers, faces, count, compression = struct.unpack_from("<9I", data, 12)
     if (w, h, depth, layers, faces, count, compression) != (2048, 2048, 0, 0, 1, 12, 0):
         raise ValueError(f"Expected a full 2048 mip chain in {source.name}")
-    if width not in (1024, 256):
+    first_by_width = {1024: 1, 512: 2, 256: 3}
+    if width not in first_by_width:
         raise ValueError(f"Unsupported web texture width {width}")
-    first = 1 if width == 1024 else 3
+    first = first_by_width[width]
     # Let KTX-Software write the new level index, alignment and format descriptor.
     # No decoding, resizing or second lossy encode.
     with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
@@ -62,7 +63,7 @@ def downshift(source, target, width=1024):
         raise ValueError(f"Block or colour space mismatch in {target.name}")
 
 
-def build(out, place, texture_count, *, full_size=(), quarter_size=()):
+def build(out, place, texture_count, *, full_size=(), widths=None):
     desktop, web = out / "shared", out / "web"
     web.mkdir(exist_ok=True)
     ground = json.loads((desktop / "ground.json").read_text())
@@ -78,7 +79,7 @@ def build(out, place, texture_count, *, full_size=(), quarter_size=()):
             if width <= 1024:
                 shutil.copyfile(source, target)
             else:
-                downshift(source, target, 256 if source.name in quarter_size else 1024)
+                downshift(source, target, (widths or {}).get(source.name, 1024))
         elif source.name == "look.json":
             look = json.loads(source.read_text())
             look["model"] = f"{place}_lod1.glb"

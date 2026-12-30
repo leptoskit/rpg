@@ -14,11 +14,11 @@ from close_hair import read
 from skin_from_target import sample
 
 
-def accessor(doc, data, index):
-    """Read the dense position, skin or UV fields emitted by Blender."""
+def accessor(doc, data, index, *, raw=False):
+    """View a dense Blender field. Opt in to stored integers for colour edits."""
     a = doc["accessors"][index]
     v = doc["bufferViews"][a["bufferView"]]
-    if "sparse" in a or a.get("normalized"):
+    if "sparse" in a or (a.get("normalized") and not raw):
         raise ValueError("Expected dense unquantised skin data")
     dtype = np.dtype(
         {5126: "<f4", 5125: "<u4", 5123: "<u2", 5121: "u1"}[a["componentType"]]

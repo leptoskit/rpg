@@ -23,6 +23,7 @@ def lock(out, shared, dad=False, web=False, *, proof=False):
         out / name
         for name in (
             "look.json",
+            "home_join.json",
             "ground.json",
             "cycles_sky.exr",
             "cycles_wide.png",
@@ -194,7 +195,15 @@ def main():
 
         # Retain the silhouette mip on distant crowns. Their roughness and
         # normal fields are lower frequency and can start two levels later.
-        delivery.build(out, "landing", 101, quarter_size=("woodland_arm.ktx2", "woodland_normal.ktx2"))
+        # Preserve grain in colour and normals. Use the smoother surface
+        # fields one mip down to pay for the close-up meshes.
+        widths = {
+            "woodland_arm.ktx2": 256,
+            "woodland_normal.ktx2": 256,
+            "adze_arm.ktx2": 512,
+            "tree_bark_03_arm_2k.ktx2": 512,
+        }
+        delivery.build(out, "landing", 101, widths=widths)
         sizes = json.loads((out / "web" / "sizes.json").read_text())
         # The level-one web payload and the complete set each get 12 MB
         # beyond the sealed Landing that preceded the path extension.

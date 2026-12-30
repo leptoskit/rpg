@@ -11,7 +11,7 @@ from .geometry import Batch, unit
 UP = np.array([0.0, 0.0, 1.0])
 
 
-def pole(batch, start, end, r, rng, level, tint=(0.87, 0.78, 0.64)):
+def pole(batch, start, end, r, rng, level, tint=(0.87, 0.78, 0.64), *, peeled=False):
     a, b = np.array(start), np.array(end)
     length = np.linalg.norm(b - a)
     count = max(5, int(length * 14 / (1 + level)))
@@ -19,16 +19,19 @@ def pole(batch, start, end, r, rng, level, tint=(0.87, 0.78, 0.64)):
     middle = np.sin(t * np.pi)
     p = a + (b - a) * t[:, None] + np.outer(middle, rng.uniform(-0.022, 0.022, 3))
     p += np.outer(np.sin(3.5 * np.pi * t), rng.uniform(-0.008, 0.008, 3))
-    radii = r * (1.07 - 0.17 * t + 0.039 * np.sin(t * 19) + rng.normal(0, 0.024, count))
+    radii = r * (1.07 - 0.17 * t + 0.039 * np.sin(t * 19) + rng.normal(0, 0.009 if peeled else 0.024, count))
     c = np.array(tint) * rng.uniform(0.78, 1.12)
     stain = np.clip((p[:, 2] - p[0, 2]) / 0.21, 0, 1) if b[2] > a[2] + 0.5 else t * 0 + 1
+    sides = max(6, round(240 * r / (1 + level)))
+    if peeled and b[2] > a[2] + 1:
+        sides = max(sides, 22 // (1 + level))
     batch.tube(
         p,
         radii,
         c * (0.125 + 0.875 * stain[:, None, None]) * (1 + 1.12 * np.exp(-(((p[:, 2:3, None] - 1.07) / 0.21) ** 2))),
-        max(6, round(240 * r / (1 + level))),
+        sides,
         1.45,
-        rough=0.043,
+        rough=0.009 if peeled else 0.043,
     )
     if level == 0 and length > 1.3 and r > 0.04:
         for i in rng.integers(2, count - 2, 3):
@@ -183,6 +186,7 @@ def basket(b, at, radius, height, level, rng):
         b.tube([point(a, t, 0) for t in (0, 0.32, 0.69, 1)], 0.007, [1.23, 0.91, 0.59], 4)
     rows = max(5, int(height / (0.014 + level * 0.008)))
     for j, t in enumerate(np.linspace(0, 1, rows)):
+        first = len(b.uv)
         p = [point(i * 2 * math.pi / count, t, (-1) ** (i + j) * 0.006) for i in range(count + 1)]
         b.tube(
             p,
@@ -190,4 +194,7 @@ def basket(b, at, radius, height, level, rng):
             np.array([1.62, 1.08, 0.63]) * rng.uniform(0.68, 1.47),
             5 if level == 0 else 3,
         )
+        if b.weld:
+            # Each course comes from a different length of cane.
+            b.uv[first:] = np.asarray(b.uv[first:]) + [(0.317 * j) % 1, (0.577 * j) % 1]
     b.tube([at, at + UP * 0.016], radius * 0.90, [0.57, 0.44, 0.33], count)
