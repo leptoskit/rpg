@@ -28,6 +28,7 @@ TOOLS = {
     "knife": ("r", (-0.094, -0.467, 0.682)),
 }
 FIRST, LAST = 45, 225
+GLANCE = (4.4, 5.6)
 
 
 def quat(v):
@@ -106,13 +107,19 @@ class Skeleton:
                 if side == "l" and finger != "thumb":
                     # Flex around the lower rim, just short of the front face.
                     angle = {
-                        "index": -0.060,
-                        "middle": -0.135,
+                        "index": -0.067 if k == 1 else -0.141,
+                        "middle": -0.154,
                         "ring": -0.14,
-                        "pinky": -0.042,
+                        "pinky": 0.070 if k == 1 else -0.161,
                     }[finger]
+                    spread = (
+                        {"index": -0.144, "pinky": 0.105}.get(finger, 0)
+                        if k == 1
+                        else 0
+                    )
                     grip[name] = (
-                        Quaternion(palm.inverted() @ Vector((1, 0, 0)), angle)
+                        Quaternion(palm.inverted() @ Vector((0, 1, 0)), spread)
+                        @ Quaternion(palm.inverted() @ Vector((1, 0, 0)), angle)
                         @ grip[name]
                     )
                 palm = aim
@@ -290,6 +297,16 @@ def carving(skel, frames):
         pose = source.copy()
         board, blade, inspect = work(t)
         weight = curve(t, [(0, 0), (1.45, 1), (7.55, 1), (9, 0)])
+        # Swing the knee around the line from hip to ankle, preserving
+        # both position and orientation of the planted foot.
+        for side, sign in (("l", -1), ("r", 1)):
+            thigh,foot="thigh_"+side,"foot_"+side
+            hip=skel.world(pose,thigh)
+            ankle=skel.world(pose,foot)
+            axis=(ankle.translation-hip.translation).normalized()
+            rotation=Quaternion(axis,math.radians(2.2)*sign*weight)
+            pose[thigh]=skel.world(pose,"pelvis").to_quaternion().inverted() @ rotation @ hip.to_quaternion()
+            pose[foot]=skel.world(pose,"calf_"+side).to_quaternion().inverted() @ ankle.to_quaternion()
         look = curve(t, [(0, 0), (1.01, 1), (7.88, 1), (9, 0)])
         for name, angle in [
             ("spine_01", 0.282),
@@ -306,6 +323,10 @@ def carving(skel, frames):
         eyes = (skel.offset["eye_l"] + skel.offset["eye_r"]) * 0.5
         for _ in range(3):
             q = (q @ forward).rotation_difference(aim - head.translation - q @ eyes) @ q
+        # Leave eleven degrees of the downward look to the eyes. On the
+        # lifted return he can pause without assuming anyone is beside him.
+        right = Vector((0, 0, 1)).cross(q @ forward).normalized()
+        q = Quaternion(right, -math.radians(11 + 6 * inspect)) @ q
         pose["Head"] = source["Head"].slerp(
             skel.world(pose, "neck_01").to_quaternion().inverted() @ q, look
         )
@@ -341,6 +362,7 @@ def append(doc, data):
     new[LAST] = new[FIRST]
     time = timeline(action, doc, data)[0]
     action["name"] = "carve"
+    action["extras"]["glance"] = list(GLANCE)
     labels = action["extras"]["labels"]
     for label in labels:
         if label["name"].startswith("hand_"):
@@ -383,7 +405,7 @@ def tools(out, skeleton):
     import game
 
     studio.new(1)
-    board = wrap.paddle(out)
+    board = wrap.paddle(out, rounded=True)
     handle, blade = wrap.knife(fitted=True)
     game.join_parts(blade, [handle])
     sockets = {}

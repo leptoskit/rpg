@@ -73,7 +73,95 @@ def points(frame, xyz):
     return xyz @ np.asarray(frame.to_3x3()).T + np.array(frame.translation)
 
 
-def check(terms, model, folder):
+def head_turn(sk, pose, yaw, lift):
+    """Set yaw from actor forward and lift from the keyed pitch, in degrees."""
+    head = sk.world(pose, "Head")
+    rest = sk.world({"hips": sk.offset["pelvis"]}, "Head")
+    forward = (
+        head.to_quaternion() @ rest.to_quaternion().inverted() @ Vector((0, -1, 0))
+    )
+    pitch = math.asin(forward.z) + math.radians(lift)
+    return (
+        Matrix.Rotation(math.radians(yaw), 4, "Z")
+        @ Matrix.Rotation(-pitch, 4, "X")
+        @ rest.to_quaternion().to_matrix().to_4x4()
+    )
+
+
+def triangles(obj):
+    faces = np.empty((len(obj.data.polygons), 3), "i")
+    obj.data.polygons.foreach_get("vertices", faces.ravel())
+    return faces
+
+
+def turns(sc, sk, samples, tools, skin, panel):
+    """Sweep the jaw over the shoulder, hands and raised knife at every pause key."""
+    face = next(o for o in sc.objects if o.type == "MESH" and o.data.name == "Face")
+    rest = motion_proof.coords(face)
+    jaw = triangles(face)
+    jaw = jaw[(rest[jaw, 2].min(1) > 1.48) & (rest[jaw, 1].max(1) < -0.028)]
+    head = sk.world({"hips": sk.offset["pelvis"]}, "Head")
+    local = points(head.inverted(), rest)
+    weights = np.array(
+        [
+            sum(
+                g.weight
+                for g in v.groups
+                if face.vertex_groups[g.group].name in {"Head", "jaw", "eye_l", "eye_r"}
+            )
+            for v in face.data.vertices
+        ]
+    )
+    if not len(jaw) or weights[jaw].max() < 0.99:
+        raise ValueError("Missing jaw weights")
+    graph = bpy.context.evaluated_depsgraph_get()
+    start, end = [round(t * 30) for t in carve.GLANCE]
+    tests = 0
+    failures = []
+    for i in range(start, end + 1):
+        sc.frame_set(i)
+        pose = samples[i]
+        original = sk.world(pose, "Head")
+        skinning = motion_proof.coords(face.evaluated_get(graph)) - weights[
+            :, None
+        ] * points(original, local)
+        geometry = [
+            (motion_proof.coords(o.evaluated_get(graph)), triangles(o))
+            for o in (skin, panel)
+        ]
+        geometry.extend(
+            (points(placed(sk, pose, s), xyz), tri) for s, xyz, tri in tools.values()
+        )
+        obstacles = []
+        for vertices, faces in geometry:
+            selected = faces[vertices[faces, 2].max(1) > 0.84]
+            if len(selected):
+                obstacles.append(
+                    BVHTree.FromPolygons(vertices, selected, all_triangles=True)
+                )
+        for yaw in range(-70, 71, 10):
+            for lift in range(0, 41, 10):
+                turned = head_turn(sk, pose, yaw, lift)
+                turned.translation = original.translation
+                vertices = skinning + weights[:, None] * points(turned, local)
+                tree = BVHTree.FromPolygons(vertices, jaw, all_triangles=True)
+                tests += 1
+                if any(tree.overlap(other) for other in obstacles):
+                    failures.append((i, yaw, lift))
+    print(
+        "Jaw sweep",
+        tests,
+        "poses",
+        len(failures),
+        "crossings",
+        failures[:5],
+        flush=True,
+    )
+    if failures:
+        raise ValueError("Inspect the glance limits")
+
+
+def check(terms, model, folder, sweep):
     _, bark = scene_log(terms)
     sc = studio.new(1)
     sc.render.fps = 30
@@ -91,6 +179,8 @@ def check(terms, model, folder):
         o for o in sc.objects if o.type == "MESH" and o.data.name == "Lap wrap"
     )
     grid, _ = proof.lap_grid(panel.data)
+    if sweep:
+        turns(sc, sk, samples, tools, skin, panel)
     for o in sc.objects:
         if o.type == "MESH" and o not in (skin, panel):
             o.hide_set(True)
@@ -164,7 +254,64 @@ def check(terms, model, folder):
     )
 
 
-def picture(terms, model, packed, folder, frame, width, samples):
+def player_pose(model, library, path, sk, sample, frame, glance):
+    """Hold the game-only look and closed smile on a scratch copy for both cameras."""
+    clip_proof.stage(model, library, path, ["carve"])
+    _, doc, tail = read(path)
+    binary = bytearray(tail[8:])
+    nodes = {o["name"]: o for o in doc["nodes"] if "name" in o}
+    head = sk.world(sample, "Head")
+    if glance:
+        if not carve.GLANCE[0] <= frame / 30 <= carve.GLANCE[1]:
+            raise ValueError("Glance outside the pause")
+        turn = head_turn(sk, sample, -70, 30).to_quaternion()
+        rotation = sk.world(sample, "neck_01").to_quaternion().inverted() @ turn
+        action = doc["animations"][0]
+        channel = next(
+            c
+            for c in action["channels"]
+            if doc["nodes"][c["target"]["node"]]["name"] == "Head"
+        )
+        track = doc["accessors"][action["samplers"][channel["sampler"]]["output"]]
+        view = doc["bufferViews"][track["bufferView"]]
+        if track["componentType"] != 5122 or track["count"] != 271:
+            raise ValueError("Expected Dad's packed head keys")
+        values = np.frombuffer(
+            binary, "<i2", offset=view["byteOffset"], count=4 * track["count"]
+        ).reshape(-1, 4)
+        values[:] = np.rint(np.array(carve.xyzw(rotation)) * 32767)
+        head = Matrix.LocRotScale(head.translation, turn, None)
+        # The neighbouring seat is 98 cm to his right in terms-07.
+        target = Vector((-0.98, -SET_BACK, 0.94))
+        weights = {
+            "mouthSmile": 0.35,
+            "cheekSquint": 0.24,
+            "eyeSquint": 0.16,
+            "mouthClose": 0.12,
+        }
+    else:
+        board, _, inspect = carve.work(frame / 30)
+        target = board @ Vector((0.016 + 0.105 * inspect, -0.485, 0.638))
+        weights = {"eyeLookDown": 0.34}
+    for side in "lr":
+        n = "eye_" + side
+        eye = head @ sk.offset[n]
+        front = sk.world(
+            {"hips": sk.offset["pelvis"]}, n
+        ).to_quaternion().inverted() @ Vector((0, -1, 0))
+        local = head.to_quaternion().inverted() @ (target - eye)
+        nodes[n]["rotation"] = carve.xyzw(
+            (sk.rest[n] @ front).rotation_difference(local) @ sk.rest[n]
+        )
+    for mesh in doc["meshes"]:
+        if mesh["name"] in ("Face", "Whiskers"):
+            names = mesh.get("extras", {}).get("targetNames", [])
+            if names:
+                mesh["weights"] = [weights.get(n.rsplit("_", 1)[0], 0.0) for n in names]
+    clip_proof.write(path, doc, binary)
+
+
+def picture(terms, model, packed, folder, frame, width, samples, glance):
     """Two cameras, one Carve sample, with the same tool placement in both renderers."""
     anchor, _ = scene_log(terms)
 
@@ -186,10 +333,11 @@ def picture(terms, model, packed, folder, frame, width, samples):
         doc, tail[8:], next(a for a in doc["animations"] if a["name"] == "carve")
     )[frame]
     # Stage only the requested pose for the engine bench. Keep the game files separate.
-    scratch = folder / "landing"
+    suffix = "_glance" if glance else ""
+    scratch = folder / ("landing" + suffix)
     scratch.mkdir(exist_ok=True)
     stage = scratch / "packed.glb"
-    clip_proof.stage(packed, lib, stage, ["carve"])
+    player_pose(packed, lib, stage, sk, sample, frame, glance)
     figures = [
         {
             "at": "seat_dad",
@@ -226,7 +374,10 @@ def picture(terms, model, packed, folder, frame, width, samples):
     placement = bpy.data.objects["seat_dad"].matrix_world.copy()
     placement.translation += carve.UP @ offset
     before = set(sc.objects)
-    arm = clip_proof.load(sc, model, lib, ["carve"])
+    actor = scratch / "cycles.glb"
+    player_pose(model, lib, actor, sk, sample, frame, glance)
+    bpy.ops.import_scene.gltf(filepath=str(actor))
+    arm = next(o for o in set(sc.objects) - before if o.type == "ARMATURE")
     clip_proof.select_clip(sc, arm, "carve")
     sc.frame_set(frame)
     for fig in figures[1:]:
@@ -244,7 +395,7 @@ def picture(terms, model, packed, folder, frame, width, samples):
         camera.location = carve.UP @ Vector(settings["eye"])
         studio.aim(camera, carve.UP @ Vector(settings["target"]))
         camera.data.angle = math.radians(settings["fov_degrees"])
-        sc.render.filepath = str(folder / f"cycles_carve_{name}.png")
+        sc.render.filepath = str(folder / f"cycles_carve{suffix}_{name}.png")
         bpy.ops.render.render(write_still=True)
 
 
@@ -255,6 +406,8 @@ if __name__ == "__main__":
     parser.add_argument("folder", type=Path)
     parser.add_argument("--packed", type=Path)
     parser.add_argument("--frame", type=int, default=64)
+    parser.add_argument("--glance", action="store_true")
+    parser.add_argument("--sweep", action="store_true")
     parser.add_argument("--width", type=int, default=448)
     parser.add_argument("--samples", type=int, default=8)
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
@@ -267,6 +420,7 @@ if __name__ == "__main__":
             args.frame,
             args.width,
             args.samples,
+            args.glance,
         )
     else:
-        check(args.terms, args.actor, args.folder)
+        check(args.terms, args.actor, args.folder, args.sweep)

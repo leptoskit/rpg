@@ -442,7 +442,7 @@ def cloth_maps(lower, sash, roll, level):
     tree.links.new(bump.outputs[0], bs.inputs["Normal"])
 
 
-def paddle(out):
+def paddle(out, *, rounded=False):
     m = simple("Pale adzed wood", (0.47, 0.266, 0.11), 0.68)
     rng = np.random.default_rng(231)
     y, x = np.mgrid[0:256, 0:1024]
@@ -470,15 +470,29 @@ def paddle(out):
     image = t.nodes.new("ShaderNodeTexImage")
     image.image = tex
     t.links.new(image.outputs[0], t.nodes["Principled BSDF"].inputs["Base Color"])
-    t, a = np.mgrid[0:1:51j, 0:6.2831853:13j]
-    # Resolve the rounded nose separately from the long straight shaft.
-    t[-2:] = [[0.986], [1.0]]
+    if rounded:
+        # Use closely spaced sections at the nose. Keep a narrow land
+        # along each side for the bevel left by the last knife passes.
+        nose = np.linspace(0, 1.54, 12)
+        t, a = np.meshgrid(
+            np.r_[np.arange(47) * 0.02, 0.938 + 0.062 * np.sin(nose)],
+            np.linspace(0, 2 * np.pi, 17),
+            indexing="ij",
+        )
+    else:
+        t, a = np.mgrid[0:1:51j, 0:6.2831853:13j]
+        t[-2:] = [[0.986], [1.0]]
     width = np.interp(
         t,
         [0, 0.02, 0.05, 0.48, 0.61, 0.76, 0.9, 0.96, 0.986, 1],
         [0.002, 0.021, 0.016, 0.018, 0.04, 0.072, 0.065, 0.057, 0.042, 0.004],
     )
     width[1:-2] = (width[:-3] + 2 * width[1:-2] + width[2:-1]) * 0.25
+    thickness = (0.014 - 0.0035 * smooth(0.48, 0.68, t)) * np.sin(a)
+    if rounded:
+        width[-len(nose) :] = 0.062 * np.cos(nose[:, None])
+        thickness += 0.0017 * smooth(0.851, 0.91, t) * np.sin(3 * a)
+        thickness[-len(nose) :] *= 0.40 + 0.60 * np.cos(nose[:, None])
     axis = norm(np.array([1, 0.018, 0.225]))
     side = norm(np.cross(axis, [0, -1, 0.45]))
     normal = np.cross(axis, side)
@@ -486,7 +500,7 @@ def paddle(out):
         [-0.745, -0.488, 0.452]
         + 1.127 * t[:, :, None] * axis
         + (width * np.cos(a))[:, :, None] * side
-        + ((0.014 - 0.0035 * smooth(0.48, 0.68, t)) * np.sin(a))[:, :, None] * normal
+        + thickness[:, :, None] * normal
     )
     points[:, :, 1] += (
         0.0025 * np.exp(-(((t - 0.69) / 0.045) ** 2)) * np.sin(127 * t + 3 * a)
@@ -512,6 +526,10 @@ def paddle(out):
             loop[uv].uv = (0.96 if loop.vert.co.x > 0 else 0.03, 0.46)
     bm.to_mesh(obj.data)
     bm.free()
+    if rounded:
+        for face in obj.data.polygons:
+            if face.center.x > 0.256 and abs(face.normal.dot(side)) > 0.27:
+                face.use_smooth = False
     return obj
 
 
