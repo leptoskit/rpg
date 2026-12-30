@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -38,17 +39,15 @@ def sheet(out, review, engine):
     with tempfile.TemporaryDirectory(dir=out) as directory:
         scene = Path(directory)
         (scene / "look.json").write_text(json.dumps(look))
-        (scene / "approach").symlink_to(review / "approach")
+        shutil.copytree(review / "approach", scene / "approach")
         # Bind a different set of three maps without touching the release.
         for source in packed.iterdir():
             if source.name != "look.json" and source.name not in maps[initial].values():
-                (scene / source.name).symlink_to(source)
+                shutil.copyfile(source, scene / source.name)
         panels = []
         for camera, state in [("arrive", initial), *(("wall", s) for s in maps)]:
             for role, uri in maps[initial].items():
-                link = scene / uri
-                link.unlink(missing_ok=True)
-                link.symlink_to(packed / maps[state][role])
+                shutil.copyfile(packed / maps[state][role], scene / uri)
             shot = out / f"engine_{camera}_{state}.png"
             subprocess.run(
                 [
