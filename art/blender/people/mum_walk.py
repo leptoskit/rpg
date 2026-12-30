@@ -129,7 +129,31 @@ def skin(co, vertex, u):
     return mix
 
 
-def cuts(rest, u, v):
+def close_edge(points, u, faces):
+    """Roll the outside selvedge onto the first turn of the cloth.
+
+    Without the return, a side view looks directly into the dark space
+    between the two layers. Keep the narrow fold at the tuck.
+    """
+    from mathutils.bvhtree import BVHTree
+
+    inner = faces[(u[faces] < 0.39).all(1)]
+    tree = BVHTree.FromPolygons(points, inner, all_triangles=True)
+    x, y, z = points.T
+    press = smooth(0.88, 0.969, u) * smooth(1.23, 1.169, z)
+    for i in np.flatnonzero(press):
+        hit, _, _, _ = tree.ray_cast((x[i], -0.40, z[i]), (0, 1, 0), 0.39)
+        if hit is not None:
+            y[i] += press[i] * np.clip(hit.y - y[i] - 0.0018, -0.008, 0.040)
+
+
+def tuck_calf(height):
+    """Keep a band of continuous skin inside the rear hem as the heel rises."""
+    band = (height > 0.265) & (height < 0.36)
+    height[band] += 0.021 * smooth(0.265, 0.333, height[band])
+
+
+def cuts(rest, u, v, faces):
     """Return absolute coordinates for the four travelling cuts and three folds."""
     height = rest[:, 2]
     lower = smooth(0.82, 0.535, height)
@@ -176,12 +200,13 @@ def cuts(rest, u, v):
         )
         points += fit[:, None] * (guide - points)
         x += (
-            0.028
-            * smooth(0.18, 0.28, u)
+            0.024
+            * smooth(0.163, 0.284, u)
             * smooth(0.402, 0.31, u)
-            * smooth(0.56, 0.676, z)
+            * smooth(0.53, 0.676, z)
             * smooth(0.80, 0.72, z)
         )
+        close_edge(points, u, faces)
         yield name, points
     for name, axis, offset in zip(
         FRONT,
@@ -220,7 +245,8 @@ def dress(panel, arm):
         ),
     )
     panel.shape_key_add(name="Basis")
-    for name, points in cuts(rest, u, v):
+    faces = np.array([p.vertices[:] for p in mesh.polygons])
+    for name, points in cuts(rest, u, v, faces):
         key = panel.shape_key_add(name=name, from_mix=False)
         key.data.foreach_set("co", points.astype("f").ravel())
 
@@ -238,8 +264,15 @@ def leading_leg(arm):
     shin = foot * (1 - f[:, None]) + knee * f[:, None]
     lead = smooth(-0.15, 0.15, shin[1, 1] - shin[0, 1])
     cross = 0.5 + (lead * shin[0, 0] + (1 - lead) * shin[1, 0]) / 0.135
+    top = 0.014 - knee[:, 1].min()
+    bottom = 0.032 - shin[:, 1].min()
+    # The hem hangs from the knee instead of tracing a retreating calf.
+    bend = max(top - bottom + 0.045, 0)
+    passing = smooth(0.422, 0.215, abs(foot[0, 1] - foot[1, 1]))
+    top -= passing * min(0.013, 0.25 * bend)
+    bottom += passing * min(0.041, 0.75 * bend)
     return np.clip(
-        [(0.014 - knee[:, 1].min()) / KNEE, (0.032 - shin[:, 1].min()) / SHIN, cross],
+        [top / KNEE, bottom / SHIN, cross],
         0,
         1,
     )
