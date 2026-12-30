@@ -571,6 +571,43 @@ pub(crate) mod tests {
     }
 
     #[test]
+    #[ignore = "needs the game art"]
+    fn he_carries_the_bowl_while_mum_walks_and_returns_it_to_the_step() {
+        use leptoskit_game::{Character, Parts3d};
+        let art =
+            std::env::var_os("RPG_ART").map_or_else(rpg_look::nearest_art, |folder| Ok(folder.into())).expect("art");
+        let place = Place::read(crate::LANDING, Some(&art)).expect("place");
+        let library = library();
+        let scenario = library.scenario("quest2-wall").expect("scenario");
+        let rules = Rules::new(library.content, scenario, Who::Player(curious()));
+        let finish = Finish { edges: AntiAliasing::OverTime, visibility: None, has_contact_shadows: true };
+        let mut app = app(rules, &place, &art, false, finish).expect("game");
+        let mum = at(&mut app).people.drawn(MUM).expect("Mum");
+        let mut carried = 0;
+        for _ in 0..3600 {
+            app.update(TICK);
+            let mut bowl = None;
+            app.world().for_each_read::<(Entity, &Parts3d)>(|(_, parts)| {
+                if let Some(part) = parts.0.get("white_bowl") {
+                    bowl = Some(part.translation);
+                }
+            });
+            let offset = bowl.unwrap_or_default();
+            if crate::home::holds_bowl(&at(&mut app).rules.scenario.state) {
+                assert!(offset.y > 0.3, "the bowl is still on the ground");
+                if app.world().get_component::<Character>(mum).expect("Mum").motion() == Some("walk") {
+                    carried += 1;
+                }
+            } else if carried > 0 {
+                assert_eq!(offset, Vec3::ZERO);
+                assert!(carried > 60);
+                return;
+            }
+        }
+        panic!("the bowl never came back after {carried} ticks of walking");
+    }
+
+    #[test]
     fn a_whole_scenario_ends_as_it_does_without_a_picture() {
         let mut app = game("quest2-parcel", Who::Player(curious()));
 

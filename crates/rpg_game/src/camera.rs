@@ -625,6 +625,27 @@ mod tests {
     }
 
     #[test]
+    fn he_can_watch_the_carving_without_hiding_the_hands_or_the_face() {
+        let ground = yard(None);
+        let head = Vec3::new(-0.20, 1.40, -1.50);
+        let hands = Vec3::new(-0.18, 0.72, -1.0);
+        let subject = Subject { near: Some(head), work: Some(hands), ..at(Vec3::ZERO, Vec3::NEG_Z) };
+        let mut camera = Camera::new(subject);
+        for _ in 0..300 {
+            camera.turn(Vec2::ZERO, STEP);
+            camera.follow(subject, &ground, &[head.with_y(0.0)], STEP);
+        }
+        let across = |at: Vec3| {
+            let seen = camera.rotation().inverse() * (at - camera.eye);
+            seen.x / (-seen.z * LENS * ASPECT)
+        };
+        for point in [hands, head] {
+            assert!(across(point).abs() < INSIDE.x);
+            assert!((across(point) - across(Vec3::Y)).abs() > 0.25);
+        }
+    }
+
+    #[test]
     fn it_stays_out_of_people() {
         let ground = yard(None);
         let mut camera = Camera::new(at(Vec3::ZERO, Vec3::NEG_Z));
