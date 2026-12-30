@@ -29,11 +29,15 @@ def normalise(meshes):
         rgba = np.empty((len(attr.data), 4), np.float32)
         attr.data.foreach_get("color", rgba.ravel())
         buffers[mesh] = rgba
-        name = mesh.materials[0].name
-        peaks[name] = max(peaks.get(name, 1), float(rgba[:, :3].max()))
+        # All material slots on one mesh share the same vertex buffer.
+        peak = float(rgba[:, :3].max())
+        for mat in mesh.materials:
+            peaks[mat.name] = max(peaks.get(mat.name, 1), peak)
     try:
         for mesh, rgba in buffers.items():
             gain = peaks[mesh.materials[0].name]
+            if any(peaks[mat.name] != gain for mat in mesh.materials):
+                raise ValueError(f"{mesh.name}: material slots need different tint gains")
             scaled = rgba.copy()
             scaled[:, :3] /= gain
             check(scaled, mesh.name)
