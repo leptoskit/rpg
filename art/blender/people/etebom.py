@@ -20,15 +20,21 @@ ENAMEL = (0.33, 0.24, 0.15)
 NAIL_EDGE = (0.33, 0.19, 0.107)
 HAND_CREASE = 2.25
 PALM_CURVATURE = 1.6
-SCLERA = 0.95
+SCLERA = 0.80
 SCLERA_WHITE = (0.156, 0.119, 0.083)
-IRIS_VEIL = 0.48
+IRIS_VEIL = 0.42
+# Age greys the brown. The stored values are display values.
+IRIS_COLOUR = (0.275, 0.202, 0.142)
+IRIS_LIMBUS = 0.36
+# A slight shadow in the skin of the socket. The folds make the rest.
+EYE_STAIN = 0.22
 LASH_TINT = 0.16
 LASH_SCATTER = 0.50
 SCLERA_SHADOW = 0.71
 # The listener is sitting a little lower, on the other side of the board.
 GAZE = (0.0, -1.6, -0.228)
-BLINK = 0.005
+# The loose upper lid rests low. The drawing opens 6.5 mm at the pupil.
+BLINK = 0.19
 LID_RELIEF = {"crease_height": 6.3, "lid_depth": 0.70}
 
 PROFILE_FIT = "etebom_fit.toml"
@@ -251,7 +257,7 @@ def contour(mm):
     x += np.tanh(x / 13) * chin * 5.1 * smooth(54, 25, u)
     z += chin * (1.5 * form(18, -95, 16, 14) + 1.6 * form(0, -95, 14, 13))
     y -= chin * (1.4 * form(20, -104, 11, 10) - 0.2 * form(0, -105, 10, 10))
-    trough = -16.2 + 0.021 * (u - 30) ** 2
+    trough = -12.8 + 0.019 * (u - 30) ** 2
     socket = smooth(-21, 1, z) * smooth(11, 21, u) * smooth(54, 43, u)
 
     def roll(line, width):
@@ -262,8 +268,8 @@ def contour(mm):
     overhang = smooth(24, 44, u)
     arch = 10.1 - 0.013 * (u - 32) ** 2 - 2.7 * overhang
     z += socket * (
-        3.95 * roll(trough + 5, 6.0)
-        - 1.35 * roll(trough - 1, 3.0)
+        2.55 * roll(trough + 4.4, 4.6)
+        - 0.95 * roll(trough - 0.6, 2.8)
         + (3.4 + 2.75 * overhang) * roll(arch, 4.1)
     )
     y -= socket * (
@@ -326,6 +332,20 @@ def contour(mm):
         )
         * smooth(48, 25, u)
     )
+    meet_lips(mm)
+
+
+def meet_lips(mm):
+    """Raise the lower lip to the upper one, or the teeth glint through the seam."""
+    import face
+
+    x, y, z = mm[:11248].T
+    inner = mm[face.L[60:68]]
+    upper, lower = inner[:5], inner[[0, 7, 6, 5, 4]]
+    gap = np.interp(x, upper[:, 0], upper[:, 1] - lower[:, 1])
+    below = y - np.interp(x, upper[:, 0], (upper[:, 1] + lower[:, 1]) / 2)
+    near = (below < 0) * smooth(-8, -1, below) * smooth(3, 12, z)
+    y += (gap + 0.3) * near * smooth(23.5, 19, abs(x))
 
 
 def relax_collar(bm, eye_z):
@@ -369,9 +389,10 @@ def complexion(g, v, L, colour, height, roughness):
 
 
 def blink_travel(across):
-    # A 9.1 mm opening at the pupil, with 1.2 mm left after the ICT
-    # blink. The inside corner needs more travel than the outer fold.
-    return 1.04 + 0.28 * smooth(0.041, 0.025, across)
+    # The ICT blink leaves 1.2 mm open on these lids. The inside corner
+    # needs more travel than the outer fold. Part of it is spent at rest.
+    whole = 1.04 + 0.28 * smooth(0.041, 0.025, across)
+    return (whole - BLINK) / (1 - BLINK)
 
 
 def scalp_boundary(x, y):
@@ -418,6 +439,11 @@ def growth(surface, L, source):
     moustache = smooth(30, 21, u) * smooth(0, 2, above) * smooth(14, 8, above)
     jaw = np.maximum(jaw, moustache * smooth(-7, -16, y))
     jaw *= 1 - 0.38 * smooth(33, 24, u) * smooth(-1, 3, above)
+    # The moustache runs round the corner of the mouth into the beard.
+    link = (
+        np.exp(-(((u - 30) / 4.6) ** 2)) * smooth(7, 1, above) * smooth(-27, -18, above)
+    )
+    jaw = np.maximum(jaw, 0.82 * link * smooth(4, -6, y))
     # Broaden the white tuft below the chin without filling its dimple.
     tip = smooth(-61, -84, z) * smooth(50, 29, u) * smooth(41, 9, y)
     jaw = np.maximum(jaw, tip)
@@ -434,14 +460,14 @@ def growth(surface, L, source):
     # At three-quarter view the tightly curled mass stands about 20 mm
     # above the crown. The outer shell stops at 76% of this growth length.
     ripple = np.sin(0.33 * x + 0.45 * y + 0.27 * z)
-    scalp = 0.004 + 0.023 * smooth(-16, 58, z) + 0.0015 * ripple
+    scalp = 0.005 + 0.021 * smooth(-42, 38, z) + 0.0015 * ripple
     scalp *= 1 - 0.24 * smooth(54, 71, u) * smooth(83, 36, z)
     scalp *= 1 - 0.59 * chevron * smooth(24, 4, z - height)
     # Short enough for the upper cheek to show through. The chin tuft
     # turns down in the same direction as the longer hair on the jaw.
     longest = smooth(47, 7, u) * smooth(-67, -86, z) * smooth(39, 9, y)
     whisker = (
-        np.minimum(length, 0.0035) + tip * (0.013 + 0.001 * ripple) + longest * 0.008
+        np.minimum(length, 0.0035) + tip * (0.011 + 0.001 * ripple) + longest * 0.011
     )
     length = np.where(crown > beard, scalp, whisker)
     return crown, beard, length

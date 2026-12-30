@@ -738,11 +738,30 @@ trials. Creases follow the neutral mesh through the normal bake. Fit
 the nails after shaping the joints. Narrow fingers towards their bones
 so that the two sides of a web cannot fold past each other.
 
-Use the same shell, crossed hooks and surface normals as the boy. Bind
-both halves of a beard tuft at the same point on the neutral face. A
-smile must carry the entire curl with it. Check the sparse grey whiskers
-against the cheeks and the longer tuft against the sky. Inspect the
-smile and full blink through both pupil centres.
+[silver.py](../art/blender/people/silver.py) builds his hair, because
+grey hair shows its shape by the shade between curls and not by its
+outline alone. A bed of painted springs carries the mass, open sprays
+stand out of it, and single hairs finish the edge. White, grey and dark
+strands keep their own colour in the picture. The tint on each vertex
+only shades them. Hair that faces the sky gives up some blue, or the
+crown turns blue in open shade. From the far temple you look under the
+front of the bed, so a lining closes it there.
+
+The three mip rules in `alphaTiles`, `alphaRidge` and the sheet's own
+contrast keep the curls as lines at a distance. Without them they join
+into flat plates. Bind both halves of a beard tuft at the same point on
+the neutral face, so a smile carries the entire curl. The lids rest
+19% closed (`BLINK`), and `blink_travel` gives that part back so a blink
+still shuts. Check the seam of the lips at 800 pixels: a gap of half a
+millimetre shows the teeth.
+
+```sh
+blender -b -t 4 --factory-startup --python-exit-code 1 \
+  -P art/blender/people/test_silver.py
+```
+
+Judge the hair with the smoothing over time that the game uses. Four
+samples in one frame make single hairs look broken.
 
 Use the head for the skin packing step below with `--ear-x 0.073`.
 In both Cycles and the engine aim at (0, 1.610, 0.051) metres in glTF

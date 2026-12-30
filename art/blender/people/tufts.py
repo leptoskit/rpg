@@ -59,14 +59,14 @@ def shade(rgb, height, visibility):
     rgb[768:960] *= (0.68 + light[:, None] * [0.75, 0.74, 0.73])[:, None, :]
 
 
-def project(alpha, raster, *, single=False):
+def project(alpha, raster):
     """Bake open hooks, with a different spring axis and phase for every hair."""
     from boy import PORTRAIT_COILS
 
     rng = np.random.default_rng(945)
     for i in range(16):
         paths = []
-        for j in range(1 if single else 2):
+        for j in range(2):
             _, _, _, radius, pitch, _ = PORTRAIT_COILS[(i + j) % 2]
             # Take part of one turn. Look obliquely along the spring axis
             # so the projected hook encloses a little clear space.
@@ -89,7 +89,7 @@ def project(alpha, raster, *, single=False):
             h = rng.uniform(0.55, 0.68)
             width = rng.uniform(0.47, 0.56)
             strand *= [width, h] / strand.max(0)
-            u = (1 - width) / 2 if single else 0.055 if j == 0 else 0.945 - width
+            u = 0.055 if j == 0 else 0.945 - width
             tip = rng.uniform(0.81, 0.928) if j == 0 else rng.uniform(0.736, 0.83)
             strand += [u, tip - h]
             start = [strand[0, 0] + rng.uniform(-0.045, 0.045), 0.055]
@@ -103,7 +103,7 @@ def project(alpha, raster, *, single=False):
                 np.roll(line, (x, y), axis=(0, 1))
                 for y in range(-3, 4)
                 for x in range(-3, 4)
-                if x * x + y * y <= (4 if single else 10)
+                if x * x + y * y <= 10
             ]
         )
         y, x = divmod(i, 8)
@@ -112,54 +112,22 @@ def project(alpha, raster, *, single=False):
         alpha[y : y + TILE, x : x + TILE] = bundle
 
 
-def clump(points, normals):
-    """Rounded locks in rest space. Half a wave spans about 8–15 mm."""
-    waves = np.array(
-        [[289, -121, 91], [77, 254, 167], [-99, 116, 319], [207, 196, -167]]
-    )
-    phase = points @ waves.T
-    crest = np.sin(phase).mean(axis=1)
-    # Tilt the fibres away from the top of each lock, with no change
-    # in the component perpendicular to the skin before normalisation.
-    gradient = np.cos(phase) @ waves * (0.0024 / len(waves))
-    tangent = gradient - (gradient * normals).sum(1)[:, None] * normals
-    return crest, norm(normals - tangent)
-
-
-def cards(
-    append,
-    p,
-    n,
-    faces,
-    mask,
-    distance,
-    level,
-    *,
-    count=None,
-    skin=None,
-    silver=False,
-    eye_centre=None,
-):
+def cards(append, p, n, faces, mask, distance, level):
     """Place crossed pairs on the outer ground, thinning over the last 12 mm."""
     rng = np.random.default_rng(446)
-    if count is None:
-        count = PAIRS[level]
+    count = PAIRS[level]
     # One sample per small cell avoids clumps of identical roots. The
     # taper belongs to the same masks that drive the baked undercoat.
     field = smooth(0.12, 0.92, mask) * smooth(0, 0.012, distance)
-    samples = field if skin is None else np.column_stack((field, skin))
-    roots, normals, sample = scatter(
-        rng, (p, n, faces, None), 0.21 + 0.79 * field, 6 * count, field=samples
+    roots, normals, edge = scatter(
+        rng, (p, n, faces, None), 0.21 + 0.79 * field, 6 * count, field=field
     )
-    edge = sample if skin is None else sample[:, 0]
     cell = np.floor(roots / (0.0029, 0.004, 0.008)[level])
     _, first = np.unique(cell, axis=0, return_index=True)
     ids = np.sort(first)[:count]
     if len(ids) != count:
         raise ValueError("Too little scalp for the requested tuft spacing")
     root, normal, edge = roots[ids], normals[ids], edge[ids]
-    if silver:
-        crest, normal = clump(root, normal)
     tangent = norm(np.cross(normal, rng.normal(size=root.shape)))
     lean = np.tan(np.deg2rad(rng.uniform(-25, 25, (count, 1))))
     up = norm(normal + lean * tangent)
@@ -168,32 +136,9 @@ def cards(
     # Shorter locks above the ears stay close to the tapering ground.
     height = 0.002 + edge * rng.uniform(0.0017, 0.0026, count)
     height *= 1 - 0.22 * smooth(0.71, 0.97, abs(normal[:, 0]))
-    bind = None
-    if skin is not None:
-        # Follow the same barycentric root on the face through every shape.
-        # Both planes of each pair must move as a unit, including their tips.
-        bind = np.repeat(np.tile(sample[ids, 1:], (2, 1)), 4, axis=0)
-        height *= 0.72
     # Taller cards have broader turns. Keep a few loose 4 mm hooks
     # among the tighter 2 mm ones, even far inside the hairline.
     width = (height + 0.00105 + edge * 0.0022) * rng.uniform(0.87, 1.22, count)
-    if silver:
-        # A single open turn on each plane, longest on the hanging whiskers.
-        width = rng.uniform(0.004, 0.0076, count)
-        height = rng.uniform(0.005, 0.0115, count) * (0.85 + 0.34 * crest)
-        x, y, z = (root if eye_centre is None else root - eye_centre).T
-        if skin is None:
-            pepper = 0.18 + 0.34 * smooth(0.043, 0.156, y)
-            height *= 0.64 + 0.36 * edge
-        else:
-            chin = smooth(-0.053, -0.09, z) * smooth(0.054, 0.023, abs(x))
-            pepper = 0.39 - 0.35 * chin
-            lip = smooth(0.032, 0.022, abs(x)) * smooth(-0.061, -0.049, z)
-            height *= 0.58 + 0.18 * chin + 0.34 * lip
-            fall = 0.44 + 0.51 * chin + 0.72 * lip
-            up = norm(up - np.array([0, 0, 1]) * fall[:, None])
-            a = norm(np.cross(up, across[count:]))
-            across = np.vstack((a, np.cross(up, a)))
     size = (1, 1.18, 1.36)[level]
     base = np.tile(root - normal * 0.00039, (2, 1))
     rise = size * np.tile(up * height[:, None], (2, 1))
@@ -211,14 +156,6 @@ def cards(
     tile = np.column_stack((index % 8 * 128, 768 + index // 8 * TILE))
     uv = (tile[:, None] + TILE * np.array([[0, 0], [1, 0], [1, 1], [0, 1]])) / 1024
     shade = np.tile([0.42, 0.42, 0.85, 0.85], count * 2)
-    visibility = np.tile([0.30, 0.30, 0.91, 0.91], count * 2)
-    if silver:
-        # A subpixel card can cover a sample far from the pixel centre.
-        # Extrapolating a light tip there produces a white flash. Keep
-        # the gradient in the filtered hook texture for silver hair.
-        grey = np.where(rng.random(count) < pepper, 0.25, 0.79)
-        shade = np.repeat(np.tile(grey * (0.94 + 0.06 * crest), 2), 4)
-        visibility.fill(0.67)
     coverage = np.repeat(np.where(short, 0.5, 1.0), 4)
     append(
         points.reshape(-1, 3),
@@ -226,7 +163,6 @@ def cards(
         uv,
         3,
         np.repeat(light, 4, axis=0),
-        visibility,
+        np.tile([0.30, 0.30, 0.91, 0.91], count * 2),
         np.column_stack((shade, shade, shade, coverage)),
-        bind,
     )

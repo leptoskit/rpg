@@ -65,7 +65,6 @@ def main():
     os.environ["PEOPLE_SOURCES"] = str(art / "people-study/downloads")
     import bake
     import bases
-    import coils
     import etebom
     import expression
     import eyes
@@ -73,10 +72,10 @@ def main():
     import materials
     import model
     import notices
+    import silver
     import skin
     import strands
     import studio
-    import tufts
 
     profile = etebom
     out = art / (profile.NAME + "-real")
@@ -95,20 +94,7 @@ def main():
     o.data.materials[0] = mat
     eyes.lashes(sc, L, materials, o)
     strands.brows(sc, o, L, 1.1, swept=True)
-    groom = coils.build(
-        o,
-        L,
-        out,
-        0,
-        beard=True,
-        growth=growth,
-        batch=True,
-        brow_width=1.16,
-        inner_brow=0.68,
-        pigment=(0.84, 0.74, 0.62),
-        tufts=tufts,
-        silver=True,
-    )
+    groom = silver.build(o, L, out, growth)
     parts = game.oral_parts(o, H, f, profile, 0)
     delta = {
         p.stem: expression.displacement(p.stem, H, R, rest, profile=profile)

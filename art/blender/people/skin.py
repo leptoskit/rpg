@@ -359,7 +359,11 @@ def skin(L, profile, projection=(), *, finish=None):
         col = g.mix(g.mul(A["cheek"], 0.41), col, (0.158, 0.066, 0.039))
         col = g.mix(g.mul(A["nose"], 0.4), col, (0.140, 0.054, 0.034))
         col = g.mix(g.mul(A["fore"], 0.25), col, (0.146, 0.081, 0.046))
-    col = g.mix(g.mul(A["dark"], 0.72), col, (0.070, 0.028, 0.018))
+    col = g.mix(
+        g.mul(A["dark"], getattr(profile, "EYE_STAIN", 0.72)),
+        col,
+        (0.070, 0.028, 0.018),
+    )
     mole = g.mul(
         inv(g.step(0.05, 0.11, g.vor(wv, 0.013))),
         g.step(

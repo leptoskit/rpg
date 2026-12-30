@@ -270,7 +270,9 @@ def split_groom(groom, H, delta):
 SCLERA_WHITE = (0.165, 0.115, 0.075)
 
 
-def iris_texture(white=SCLERA_WHITE, *, veil=0.0):
+def iris_texture(
+    white=SCLERA_WHITE, *, veil=0.0, stroma=(0.155, 0.094, 0.047), limbus=0.59
+):
     """Radial stroma, dark limbus and pupil on a single shared disc."""
     y, x = (np.mgrid[:512, :512] + 0.5) / 256 - 1
     r = np.hypot(x, y)
@@ -288,8 +290,8 @@ def iris_texture(white=SCLERA_WHITE, *, veil=0.0):
         fibres += np.interp(k, np.arange(frequency), noise, period=frequency)
     band = 0.12 * np.sin(27 * r + 0.32 * fibres)
     brightness = np.clip(0.80 + 0.15 * fibres + band, 0.42, 1.48)
-    colour = brightness[:, :, None] * [0.155, 0.094, 0.047]
-    colour *= 1 - 0.59 * smooth(0.75, 0.88, r[:, :, None])
+    colour = brightness[:, :, None] * stroma
+    colour *= 1 - limbus * smooth(0.75, 0.88, r[:, :, None])
     if veil:
         # A soft, incomplete pale ring just inside the coloured rim.
         ring = veil * np.exp(-(((r - 0.917) / 0.063) ** 2))
@@ -329,6 +331,8 @@ def eyes(H, level, profile):
     image = iris_texture(
         getattr(profile, "SCLERA_WHITE", SCLERA_WHITE),
         veil=getattr(profile, "IRIS_VEIL", 0.0),
+        stroma=getattr(profile, "IRIS_COLOUR", (0.155, 0.094, 0.047)),
+        limbus=getattr(profile, "IRIS_LIMBUS", 0.59),
     )
     disc = studio.simple("Iris beneath cornea", (1, 1, 1), TEAR_ROUGHNESS)
     tree = disc.node_tree

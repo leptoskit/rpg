@@ -162,7 +162,7 @@ def relief(landmarks, strength):
             start = u + rng.uniform(-2, 0.8)
             dx = np.linspace(0, rng.uniform(12, 20), 9)
             z = h - 2.9 + 1.20 * i + dx * slope + rng.normal(0, 0.21, len(dx))
-            line(np.stack([start + dx, z], 1), (0.44, 0.56, 0.72, 0.52, 0.41)[i], 0.81)
+            line(np.stack([start + dx, z], 1), (0.60, 0.84, 1.05, 0.80, 0.58)[i], 0.74)
             if i in (1, 3, 4):
                 line(
                     [
@@ -173,9 +173,47 @@ def relief(landmarks, strength):
                     0.15,
                     0.4,
                 )
-        x = np.linspace(13, u + 4, 18)
-        z = -16 + 0.024 * (x - 29) ** 2 + rng.normal(0, 0.23, len(x))
-        line(np.stack([x, z], 1), 0.49, 1.02)
+        # Loose skin folds over the lid plate, falls past the outer corner
+        # and joins the first of those creases. A shallower fold follows it.
+        lids = marks[36:42] if side < 0 else marks[[45, 44, 43, 42, 47, 46]]
+        a, b = lids[:4, [0, 2]] * [side, 1], lids[[0, 5, 4, 3]][:, [0, 2]] * [side, 1]
+        for rise, inner, reach, drop, depth, width in (
+            (4.3, 1.6, 8.5, -4.2, 0.95, 0.66),
+            (7.4, 3.6, 12.5, -1.6, 0.46, 0.62),
+            (10.2, 6.8, 9.0, 3.2, 0.24, 0.55),
+        ):
+            x = np.linspace(a[3, 0] + 1, a[0, 0] + reach, 30)
+            t = (x - a[3, 0]) / (a[0, 0] - a[3, 0])
+            z = np.interp(x, a[::-1, 0], a[::-1, 1])
+            z += inner + (rise - inner) * np.sin(np.pi * np.clip(t, 0, 1) * 0.72) ** 0.8
+            past = np.clip((t - 0.86) / (t[-1] - 0.86), 0, 1)
+            z += (a[0, 1] + drop - z) * past**1.3 + rng.normal(0, 0.10, len(x))
+            line(np.stack([x, z], 1), depth, width)
+        # The lower lid has a ledge, then a pouch closed by one long crease.
+        for fall, depth, width in (
+            (-3.0, 0.26, 0.55),
+            (-9.8, 0.62, 0.86),
+            (-13.4, 0.30, 0.66),
+        ):
+            x = np.linspace(b[3, 0] - 1, b[0, 0] + (2 if fall < -5 else -2), 26)
+            t = np.clip((x - b[3, 0]) / (b[0, 0] - b[3, 0]), 0, 1)
+            z = np.interp(x, b[::-1, 0], b[::-1, 1])
+            z += fall * (0.42 + 0.58 * np.sin(np.pi * (0.12 + 0.72 * t)))
+            line(np.stack([x, z + rng.normal(0, 0.14, len(x))], 1), depth, width)
+        # Crepe skin between them, drawn out and down from the nose.
+        for _ in range(34):
+            x, z = rng.uniform(14, 45), rng.uniform(-24, -9)
+            run = rng.uniform(3, 8)
+            tilt = 0.030 * (x - 29) + rng.normal(0, 0.16)
+            line(
+                [
+                    (x, z),
+                    (x + 0.5 * run, z + tilt * run * 0.4),
+                    (x + run, z + tilt * run),
+                ],
+                rng.uniform(0.09, 0.19),
+                0.34,
+            )
         w, m = abs(marks[ala, 0]), abs(marks[lip, 0])
         low = marks[lip, 2]
         # A curved nasolabial valley beside the larger cheek roll.
