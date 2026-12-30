@@ -20,11 +20,29 @@ GROUND = {
 }
 
 
-def separate(source, dest, store_image):
+def shared_colours(paths):
+    """Use the brightest version of each albedo across LODs, even if its mesh disappears."""
+    best = {}
+    for path in paths:
+        doc, binary = gpu_textures.read(path)
+        for image in doc["images"]:
+            extras = image.get("extras", {})
+            gain = extras.get("tintGain", 1)
+            name = image["name"]
+            if gain <= best.get(name, (1,))[0]:
+                continue
+            view = doc["bufferViews"][image["bufferView"]]
+            start = view.get("byteOffset", 0)
+            best[name] = gain, extras["tintSource"], binary[start : start + view["byteLength"]]
+    return best
+
+
+def separate(source, dest, store_image, colours=None):
     doc, binary = gpu_textures.read(source)
     views = doc["bufferViews"]
     removed = set()
     roles = gpu_textures.image_roles(doc)
+    ratios = {}
     for i, image in enumerate(doc["images"]):
         index = image.pop("bufferView")
         removed.add(index)
@@ -33,7 +51,18 @@ def separate(source, dest, store_image):
         name = image["name"]
         target = dest.parent / (GROUND.get(name, name) + ".ktx2")
         if name not in GROUND and name not in GROUND.values():
-            store_image(target, binary[start : start + view["byteLength"]], image["mimeType"], *roles[i])
+            data = binary[start : start + view["byteLength"]]
+            if colours and name in colours:
+                gain, digest, shared = colours[name]
+                extras = image.get("extras", {})
+                if extras.get("tintSource", hashlib.sha256(data).hexdigest()) != digest:
+                    raise ValueError(f"Different albedo sources across levels: {name}")
+                ratios[i] = extras.get("tintGain", 1) / gain
+                data = shared
+                image["mimeType"] = "image/png"
+            store_image(target, data, image["mimeType"], *roles[i])
+        elif image.get("extras", {}).get("tintGain", 1) > 1:
+            raise ValueError(f"Terrain layers require an unscaled fallback: {name}")
         image.update(uri=target.name, mimeType="image/ktx2")
     # Remove the image data itself, keeping all accessor indices valid.
     packed = bytearray()
@@ -55,10 +84,16 @@ def separate(source, dest, store_image):
     for key in ("extensionsUsed", "extensionsRequired"):
         doc[key] = sorted({*doc.get(key, []), "KHR_texture_basisu"})
     for mat in doc["materials"]:
+        pbr = mat.get("pbrMetallicRoughness", {})
+        if "baseColorTexture" in pbr:
+            tex = doc["textures"][pbr["baseColorTexture"]["index"]]
+            ratio = ratios.get(tex["extensions"]["KHR_texture_basisu"]["source"], 1)
+            if ratio != 1:
+                rgba = pbr.get("baseColorFactor", [1, 1, 1, 1])
+                pbr["baseColorFactor"] = [*(c * ratio for c in rgba[:3]), rgba[3]]
         if mat.get("alphaMode") == "MASK":
             # gltfpack cannot see cutout alpha through the KTX2 container.
-            mat["pbrMetallicRoughness"]["baseColorFactor"] = [1, 1, 1, 0.999]
-        pbr = mat.get("pbrMetallicRoughness", {})
+            pbr.setdefault("baseColorFactor", [1, 1, 1, 1])[3] = 0.999
         orm = pbr.get("metallicRoughnessTexture")
         if orm:
             image = doc["textures"][orm["index"]]["extensions"]["KHR_texture_basisu"]["source"]
@@ -110,7 +145,7 @@ def compress(source, dest, inspect):
     inspect(dest)
 
 
-def encoder(tmp, *, pad_woodland=False):
+def encoder(tmp, *, pad_woodland=False, widths=None):
     """Share matching images across models and reject name collisions."""
     import texture_mips
 
@@ -131,6 +166,7 @@ def encoder(tmp, *, pad_woodland=False):
             role,
             "bc5" if role == "normal" else "bc7",
             cutoff=cutoff,
+            max_side=(widths or {}).get(target.name),
             pad_mask=pad_woodland and target.name == "woodland_colour.ktx2",
         )
         print(target.name, target.stat().st_size, flush=True)
@@ -138,7 +174,7 @@ def encoder(tmp, *, pad_woodland=False):
     return encode
 
 
-def build(out, place, inspect):
+def build(out, place, inspect, *, widths=None):
     dest = out / "shared"
     dest.mkdir(exist_ok=True)
     ground = json.loads((out / "ground.json").read_text())
@@ -149,16 +185,18 @@ def build(out, place, inspect):
     for name in paths:
         shutil.copyfile(out / name, dest / name)
     with tempfile.TemporaryDirectory(dir=dest) as tmp:
-        models(out, dest, encoder(tmp, pad_woodland=place == "landing"), place, inspect)
+        models(out, dest, encoder(tmp, pad_woodland=place == "landing", widths=widths), place, inspect)
     return dest
 
 
 def models(out, dest, encode, place, inspect):
     ground = json.loads((out / "ground.json").read_text())
-    for level in reversed(range(4)):
-        name = f"{place}_lod{level}.glb"
+    paths = [out / f"{place}_lod{level}.glb" for level in reversed(range(4))]
+    colours = shared_colours(paths)
+    for path in paths:
+        name = path.name
         loose = dest / "unpacked.glb"
-        separate(out / name, loose, encode)
+        separate(path, loose, encode, colours)
         compress(loose, dest / name, inspect)
         loose.unlink()
     for tile in ground["tiles"]:

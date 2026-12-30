@@ -33,7 +33,13 @@ def lock(out, shared, dad=False, web=False, *, proof=False):
             "cycles_waterline_plain.png",
         )
     ]
-    for pattern in ("landing_lod?.glb", "landing_lod?.json", "*.ktx2", "terrain/*_normal.png"):
+    for pattern in (
+        "landing_lod?.glb",
+        "landing_lod?.json",
+        "landing_lod?.tints.json",
+        "*.ktx2",
+        "terrain/*_normal.png",
+    ):
         files.extend(sorted(out.glob(pattern)))
     if dad:
         files.append(out / "dad_with_paddle.glb")
@@ -189,7 +195,7 @@ def main():
     if args.shared:
         from place import footprint
 
-        footprint.measure(out / "shared", "landing", 101)
+        footprint.measure(out / "shared", "landing", 104)
     if args.web:
         from place import web as delivery
 
@@ -198,17 +204,18 @@ def main():
         # Preserve grain in colour and normals. Use the smoother surface
         # fields one mip down to pay for the close-up meshes.
         widths = {
+            "inland_colour.ktx2": 256,
+            "litter_colour.ktx2": 512,
             "woodland_arm.ktx2": 256,
             "woodland_normal.ktx2": 256,
             "adze_arm.ktx2": 512,
             "tree_bark_03_arm_2k.ktx2": 512,
         }
-        delivery.build(out, "landing", 101, widths=widths)
+        delivery.build(out, "landing", 104, widths=widths)
         sizes = json.loads((out / "web" / "sizes.json").read_text())
-        # The level-one web payload and the complete set each get 12 MB
-        # beyond the sealed Landing that preceded the path extension.
-        if sizes["levels"][1]["disk"] > 56_453_862 + 12_000_000 or sizes["all_levels_disk"] > 72_046_210 + 12_000_000:
-            raise ValueError("Landing web payload grew by more than 12 MB")
+        # Allow at most 1 MB above the measured terms-08 packages.
+        if sizes["levels"][1]["disk"] > 61_335_397 + 1_000_000 or sizes["all_levels_disk"] > 83_938_565 + 1_000_000:
+            raise ValueError("Landing web payload grew by more than 1 MB")
         if args.bench:
             blender("web.py", "--bench", args.bench.resolve())
     if args.proof:

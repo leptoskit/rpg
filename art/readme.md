@@ -95,11 +95,13 @@ timeout 3600 python3 art/blender/landing_real/run.py out/art/landing-real --gpu 
 (cd out/art/landing-real && sha256sum --check --quiet locked.sha256)
 ```
 
-Point the loader at `shared/` for desktop or `web/` for web. Both have the same filenames and four identical models. The desktop camera file starts at level 0 and web at level 1. Web starts the wood, clay and silt at 1024², except for the occlusion, roughness and metalness maps of adzed wood and tree bark at 512². Distant crowns keep 1024² colour and use 256² normals and surface properties. The 80 tile normals keep their original resolution. Each smaller mip is copied byte for byte, with the same BC5 or BC7 format and transfer function. These packages require BC texture support.
+Point the loader at `shared/` for desktop or `web/` for web. Both have the same filenames and four identical models. The desktop camera file starts at level 0 and web at level 1. Web starts the wood, clay and silt at 1024², except for the occlusion, roughness and metalness maps of adzed wood and tree bark at 512². The spear colour uses 512². Web uses 512² for litter and 256² for inland clay. Distant crowns keep 1024² colour and use 256² normals and surface properties. The 80 tile normals keep their original resolution. Each smaller mip is copied byte for byte, with the same BC5 or BC7 format and transfer function. These packages require BC texture support.
 
 Keep the single mask at 2048² on both. The first metre of prints is the reason. In a 52 × 52 texel patch centred at glTF (0.42, −3.38) in XZ, the decoded BC7 alpha peaks at 70/255 (13.7 mm). The 1K mip sampled back at the same centres peaks at 40/255 (7.8 mm). Only 17 samples still contain at least 5 mm of water, down from 40.
 
-The six frames behind `engine_web_sheet.png` use level 1 and 1920 × 1080 in both columns. They compare the 1K and 2K source mips before block compression. The script makes temporary self-contained GLBs with PNG textures so the bench can read all three normal channels until its BC5 shader reconstructs Z. Keep the shipped normals in BC5. The bench prints the features it omits. Until it draws the three ground layers and mask, the foot view tests the fallback material and the tile normal.
+Each `landing_lodN.tints.json` lists linear gain, material peaks and the number of texels that would exceed one. The exporter divides each material’s vertex RGB by one scalar. It moves that gain into the albedo, limiting each bright texel by its largest channel to preserve hue. Materials and levels sharing a map recover their own gain through the base colour factor. The spear, ground away from the tiles and fallen leaves have separate variants so their highlights do not change the cane, tiled ground or roof.
+
+The six frames in `engine_web_sheet.png` compare the shipped web and desktop BC mip chains on the same level 1 mesh at 1920 × 1080. Use a bench with BC5 normal reconstruction and BC7 colour support.
 
 To compare again after a renderer change, use Blender's image libraries and the same release bench.
 
