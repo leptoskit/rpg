@@ -106,6 +106,7 @@ def inspect(path):
     # Count every placement before culling, including the removable Home approach.
     # Terms 09 had 1,928,239 triangles and 1,272 single-primitive placements.
     # The return bank now carries the first two solid rows of hill trees.
+    # Terms 13 lets the twelve trees along the walk spend up to 1.6 times their old triangles near the eye.
     audit.inspect(
         path,
         "landing",
@@ -114,7 +115,7 @@ def inspect(path):
         check_nodes,
         extension_limit=462_000,
         limits={0: 1_928_239 * 11 // 10},
-        near_limit_l0=1_320_000,
+        near_limit_l0=1_376_000,
         original_ground=(192_831, 66_370, 23_380, 12_076),
         view_counts=turn.audit,
     )

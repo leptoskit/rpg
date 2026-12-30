@@ -1892,6 +1892,23 @@ use = "base"
 priority = "village-slice"
 
 [[asset]]
+id = "polyhaven-japanese-zelkova-bark"
+name = "Japanese Zelkova Bark"
+author = "Charlotte Baglioni (Poly Haven)"
+source_url = "https://polyhaven.com/a/japanese_zelkova_bark"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Japanese Zelkova Bark\" by Charlotte Baglioni (Poly Haven), CC0 1.0, https://polyhaven.com/a/japanese_zelkova_bark"
+format = ["JPEG"]
+notes = "Used on the mangroves at the Landing: smooth grey-brown bark with pale flakes, close to the lichen-spotted bark of Rhizophora racemosa. The four maps and their SHA-256 digests are in assets/landing-scans.json."
+category = "surface"
+style = "Smooth grey-brown bark with small pale flakes."
+restyle = "light"
+use = "base"
+priority = "village-slice"
+
+[[asset]]
 id = "polyhaven-brown-mud-02"
 name = "Brown Mud 02"
 author = "Rob Tuytel (Poly Haven)"

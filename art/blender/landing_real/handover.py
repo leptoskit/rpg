@@ -5,6 +5,7 @@ import math
 import struct
 from pathlib import Path
 
+import trunks
 import turn
 
 
@@ -108,5 +109,8 @@ def write(out):
             "Camera haze and environment lighting",
         ],
         "terrain": "ground.json",
+        # Trunks within reach of the walk. `at` is the foot of the trunk, straight below its middle at
+        # chest height. `radius` is measured there, and `roots` is as far as they reach at knee height.
+        "trunks": trunks.measure(out / model),
     }
     (out / "look.json").write_text(json.dumps(data, indent=2) + "\n")

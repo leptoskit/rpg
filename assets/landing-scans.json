@@ -145,6 +145,35 @@
           "bytes": 4743072
         }
       ]
+    },
+    "japanese_zelkova_bark": {
+      "id": "polyhaven-japanese-zelkova-bark",
+      "author": "Charlotte Baglioni (Poly Haven)",
+      "licence": "CC0-1.0",
+      "source_url": "https://polyhaven.com/a/japanese_zelkova_bark",
+      "credit": "\"Japanese Zelkova Bark\" by Charlotte Baglioni (Poly Haven), CC0 1.0, https://polyhaven.com/a/japanese_zelkova_bark",
+      "files": [
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/japanese_zelkova_bark/japanese_zelkova_bark_diff_4k.jpg",
+          "sha256": "88d4230b3eebef1a6e73b28b9d7099da7373eca7c93387f86ccd798aaf8663be",
+          "bytes": 16662995
+        },
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/japanese_zelkova_bark/japanese_zelkova_bark_nor_gl_4k.jpg",
+          "sha256": "154d5ce1fbca28428f77ce030b68cdb6a82738e66c71fd72e6c05b95a2575783",
+          "bytes": 16748917
+        },
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/japanese_zelkova_bark/japanese_zelkova_bark_arm_4k.jpg",
+          "sha256": "ff72512b9cda1056d5e9e680f86342cb130703022194646979ec7599d462bd51",
+          "bytes": 11137470
+        },
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/japanese_zelkova_bark/japanese_zelkova_bark_disp_4k.jpg",
+          "sha256": "68d9ff3b596135d405d19143835f8fc2150035dbd62e9474ba88ee1025a1db17",
+          "bytes": 4589696
+        }
+      ]
     }
   },
   "bank": {

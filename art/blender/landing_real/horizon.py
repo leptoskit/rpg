@@ -708,9 +708,10 @@ def point(grove, level, green, land):
     """A bank-side mangrove bows over the creek. Keep each toe on the bed."""
     rng = np.random.default_rng(7615)
     wood, leaves = trees.tree(694, level, veined=True)
+    tidal = bpy.data.materials["tidal bark"]
     root = np.array([10.98, 0.66, layout.WATER - 0.18])
     for batch, mat, label in [
-        (wood, grove.bark, "spit mangrove"),
+        (wood, tidal, "spit mangrove"),
         (leaves, green, "spit crown"),
     ]:
         points = np.asarray(batch.v)
@@ -766,7 +767,7 @@ def point(grove, level, green, land):
             tip = end + unit(j * 2.4 + i) * rng.uniform(0.19, 0.44) + UP * rng.uniform(-0.28, 0.48)
             knees.tube([end, tip], [0.011, 0.005], [0.47, 0.44, 0.31], 4)
             trees.spray(shoots, tip, a, 1.81, level, rng, veined=True)
-    knees.make("low prop roots", grove.bark)
+    knees.make("low prop roots", tidal)
     shoots.make("creek seedlings", green)
     fallen.make("tide litter", bpy.data.materials["spent leaves"])
 
