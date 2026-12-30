@@ -112,16 +112,21 @@ def project(alpha, raster):
         alpha[y : y + TILE, x : x + TILE] = bundle
 
 
-def cards(append, p, n, faces, mask, distance, level):
+def cards(
+    append, p, n, faces, mask, distance, level, *, count=None, skin=None, silver=False
+):
     """Place crossed pairs on the outer ground, thinning over the last 12 mm."""
     rng = np.random.default_rng(446)
-    count = PAIRS[level]
+    if count is None:
+        count = PAIRS[level]
     # One sample per small cell avoids clumps of identical roots. The
     # taper belongs to the same masks that drive the baked undercoat.
     field = smooth(0.12, 0.92, mask) * smooth(0, 0.012, distance)
-    roots, normals, edge = scatter(
-        rng, (p, n, faces, None), 0.21 + 0.79 * field, 6 * count, field=field
+    samples = field if skin is None else np.column_stack((field, skin))
+    roots, normals, sample = scatter(
+        rng, (p, n, faces, None), 0.21 + 0.79 * field, 6 * count, field=samples
     )
+    edge = sample if skin is None else sample[:, 0]
     cell = np.floor(roots / (0.0029, 0.004, 0.008)[level])
     _, first = np.unique(cell, axis=0, return_index=True)
     ids = np.sort(first)[:count]
@@ -136,6 +141,12 @@ def cards(append, p, n, faces, mask, distance, level):
     # Shorter locks above the ears stay close to the tapering ground.
     height = 0.002 + edge * rng.uniform(0.0017, 0.0026, count)
     height *= 1 - 0.22 * smooth(0.71, 0.97, abs(normal[:, 0]))
+    bind = None
+    if skin is not None:
+        # Follow the same barycentric root on the face through every shape.
+        # Both planes of each pair must move as a unit, including their tips.
+        bind = np.repeat(np.tile(sample[ids, 1:], (2, 1)), 4, axis=0)
+        height *= 0.72
     # Taller cards have broader turns. Keep a few loose 4 mm hooks
     # among the tighter 2 mm ones, even far inside the hairline.
     width = (height + 0.00105 + edge * 0.0022) * rng.uniform(0.87, 1.22, count)
@@ -156,6 +167,13 @@ def cards(append, p, n, faces, mask, distance, level):
     tile = np.column_stack((index % 8 * 128, 768 + index // 8 * TILE))
     uv = (tile[:, None] + TILE * np.array([[0, 0], [1, 0], [1, 1], [0, 1]])) / 1024
     shade = np.tile([0.42, 0.42, 0.85, 0.85], count * 2)
+    visibility = np.tile([0.30, 0.30, 0.91, 0.91], count * 2)
+    if silver:
+        # A subpixel card can cover a sample far from the pixel centre.
+        # Extrapolating a light tip there produces a white flash. Keep
+        # the gradient in the filtered hook texture for silver hair.
+        shade.fill(0.53)
+        visibility.fill(0.67)
     coverage = np.repeat(np.where(short, 0.5, 1.0), 4)
     append(
         points.reshape(-1, 3),
@@ -163,6 +181,7 @@ def cards(append, p, n, faces, mask, distance, level):
         uv,
         3,
         np.repeat(light, 4, axis=0),
-        np.tile([0.30, 0.30, 0.91, 0.91], count * 2),
+        visibility,
         np.column_stack((shade, shade, shade, coverage)),
+        bind,
     )

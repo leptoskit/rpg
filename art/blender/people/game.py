@@ -962,7 +962,10 @@ def build(
     if names and hasattr(profile, "shapes"):
         delta = profile.shapes(H, names, level, out)
     else:
-        delta = {key: expression.displacement(key, H, R, rest) for key in names}
+        delta = {
+            key: expression.displacement(key, H, R, rest, profile=profile)
+            for key in names
+        }
     if names:
         whiskers = split_groom(groom, H, delta)
         # The copy already carries the same Head weights and armature.

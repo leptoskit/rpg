@@ -135,11 +135,14 @@ def smile_relief(H, side):
     return width * delta
 
 
-def displacement(name, H, R, rest):
+def displacement(name, H, R, rest, *, profile=None):
     v = swap(face.delta(name) @ R.T) / 1000
     key = name.split("_")[0]
     if key in rest:
         v *= 1 - rest[key]
+    if key == "eyeBlink" and hasattr(profile, "blink_travel"):
+        sign = 1 if name.endswith("_L") else -1
+        v[:11248, 2] *= profile.blink_travel(sign * H[:11248, 0])
     if key in ("eyeWide", "mouthSmile", "jawOpen", "browInnerUp"):
         counter = {
             "eyeWide": "eyeBlink",
@@ -199,7 +202,7 @@ def pose(o, H, R, rest, name, weight_scale=1, *, profile=None):
     else:
         delta = sum(
             (
-                weight * displacement(key, H, R, rest)
+                weight * displacement(key, H, R, rest, profile=profile)
                 for key, weight in POSES[name].items()
             ),
             np.zeros_like(H),

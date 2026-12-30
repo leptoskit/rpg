@@ -74,7 +74,7 @@ def scatter(rng, S, w, n, *, field=None):
     )
     if field is None:
         return samples
-    return *samples, np.einsum("ij,ij->i", b, field[t[i]])
+    return *samples, np.einsum("ij,ij...->i...", b, field[t[i]])
 
 
 def coil(rng, root, d, length, r, turns, k, lie=0.0):

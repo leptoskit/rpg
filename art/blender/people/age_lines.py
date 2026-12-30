@@ -1,7 +1,97 @@
-"""Creases tied to the brow, canthi, cheeks and throat of the neutral head."""
+"""Ageing features anchored to the neutral head and hand skeleton."""
+
+import itertools
 
 import bpy
 import numpy as np
+
+
+def hands(mesh, joints):
+    """Thin the finger shafts and carve the spaces between extensor tendons.
+
+    Use the fitted joints before the nail plates are cast. All local distances
+    below are in mm. The pads beyond the last joint keep their original shape.
+    """
+    from hands import FINGERS
+    from model import swap
+    from sculpt import smooth
+    from strands import norm
+
+    points = np.array([v.co for v in mesh.vertices]) * 1000
+    normals = np.array([v.normal for v in mesh.vertices])
+    wear = mesh.attributes["wear"].data
+    stain = np.empty(len(points), "f")
+    wear.foreach_get("value", stain)
+    for side, sign in (("l", 1), ("r", -1)):
+
+        def joint(name, side=side):
+            return swap(joints[side + "_" + name][None])[0] * 1000
+
+        wrist = joint("wrist")
+        along = norm(joint("middle1") - wrist)
+        across = norm(joint("index1") - joint("pinky1"))
+        dorsal = sign * norm(np.cross(across, along))
+        ids = np.flatnonzero(np.linalg.norm(points - wrist, axis=1) < 220)
+        p, n = points[ids], normals[ids]
+        a, b = (p - wrist) @ along, (p - wrist) @ across
+        back = smooth(0.13, 0.81, n @ dorsal)
+        hollows = np.zeros(len(p))
+        bases = [joint(f + "1") - wrist for f in FINGERS[1:]]
+        for u, v in itertools.pairwise(bases):
+            mid = (u + v) / 2
+            t = a / (mid @ along)
+            centre = (mid @ across) * (0.53 + 0.47 * t)
+            mask = back * smooth(0.08, 0.51, t) * smooth(1.12, 0.84, t)
+            hollows += mask * np.exp(-(((b - centre) / 5.4) ** 2))
+
+        # Two tributaries fork off the vein crossing the wrist.
+        trunk = 6 + 7 * np.sin(0.083 * a + sign)
+        branch = np.zeros(len(p))
+        for start, slope in ((11, -0.57), (35, 0.54)):
+            line = trunk + (a - start) * slope + 1.8 * np.sin(0.16 * (a - start))
+            vein = smooth(start - 2, start + 8, a) * smooth(84, 59, a)
+            branch += back * vein * np.exp(-(((b - line) / 3.1) ** 2))
+        relief = 1.35 * branch - 1.95 * hollows
+        stain[ids] += 0.16 * branch + 0.10 * hollows
+
+        # Each vertex belongs to the closest bone. This prevents a thin
+        # finger from inheriting the neighbouring finger's knuckle.
+        best = np.full(len(p), np.inf)
+        fingers = np.zeros_like(p)
+        folds = np.zeros(len(p))
+        for finger in FINGERS:
+            chain = [joint(finger + k) for k in ("1", "2", "3", "_null")]
+            for i, (base, end) in enumerate(itertools.pairwise(chain)):
+                axis = norm(end - base)
+                length = np.linalg.norm(end - base)
+                t = (p - base) @ axis
+                radial = p - base - np.clip(t, 0, length)[:, None] * axis
+                dist = np.linalg.norm(radial, axis=1)
+                keep = dist < best
+                best[keep] = dist[keep]
+                d = np.where(t < length / 2, t, t - length)
+                width = (p - base) @ norm(np.cross(axis, dorsal))
+                # Bony prominences with loose transverse folds on the back.
+                pad = np.exp(-((d / 6.8) ** 2))
+                crease = d + 0.035 * width**2 + 0.14 * width
+                ripple = pad * back * np.cos(crease * 1.22)
+                factor = smooth(17, 10, dist)
+                if i == 0:
+                    factor *= smooth(-10, 4, t)
+                if i == 2:
+                    factor *= smooth(6, 1, t)
+                # Contract towards the bone, not along the skin normal.
+                # Opposing normals at a web can be less than 1 mm apart.
+                radius = np.maximum(9, dist)
+                roll = 0.69 * pad - 0.99 * (1 - pad)
+                delta = radial * (roll / radius)[:, None] - n * (0.49 * ripple)[:, None]
+                fingers[keep] = (factor[:, None] * delta)[keep]
+                folds[keep] = (factor * np.maximum(ripple, 0))[keep]
+        points[ids] += n * relief[:, None] + fingers
+        stain[ids] += 0.26 * folds
+    mesh.vertices.foreach_set("co", (points * 0.001).astype("f").ravel())
+    wear.foreach_set("value", np.clip(stain, 0, 1))
+    mesh.update()
 
 
 def relief(landmarks, strength):

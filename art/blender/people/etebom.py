@@ -337,9 +337,8 @@ def relax_collar(bm, eye_z):
         )
 
 
-BAKE_SOURCES = ("etebom", "age_lines", "work")
+BAKE_SOURCES = ("etebom", "age_lines", "work", "tufts")
 SKIN_TINT = (1.22, 1.00, 0.87)
-OCCLUSION_STRENGTH = {"Curls and fibres": 0.36}
 IRIS_RADIUS = 0.0052
 CORNEA_RISE = (0.00042, 0.00042, 0.00038, 0.00032)
 
@@ -350,13 +349,19 @@ def complexion(g, v, L, colour, height, roughness):
     return age_lines.skin(g, v, L, colour, height, roughness, strength=1.0)
 
 
-def hairline(x, y):
+def blink_travel(across):
+    # A 9.1 mm opening at the pupil, with 1.2 mm left after the ICT
+    # blink. The inside corner needs more travel than the outer fold.
+    return 1.04 + 0.28 * smooth(0.041, 0.025, across)
+
+
+def scalp_boundary(x, y):
     """Scalp boundary in millimetres from the eye centre."""
     theta = np.degrees(np.arctan2(abs(x), 76 - y))
     height = np.interp(
         theta,
         [0, 19, 34, 45, 53, 60, 68, 78, 95, 112, 140, 180],
-        [92, 92, 91, 72, 60, 36, 12, -7, -11, -21, -43, -49],
+        [82, 93, 89, 69, 55, 31, 9, -8, -11, -21, -43, -49],
     )
     height += (
         2.3 * np.sin(x * 0.17)
@@ -366,52 +371,78 @@ def hairline(x, y):
     return height, theta
 
 
-def growth(surface, L):
+def growth(surface, L, source):
     """A receding arc, open through the crown, with whiskers tight to the cheek."""
     import coils
 
     p, _, _, attr = surface
     x, y, z = (p - L[36:48].mean(0)).T * 1000
-    height, theta = hairline(x, y)
+    height, theta = scalp_boundary(x, y)
     chevron = smooth(88, 0, theta) * smooth(30, 77, z)
     jaw = attr["beard"]
     # Sparse short sideburns down to the angle, full on the chin. Avoid
     # floating fibres beneath the lips and behind the ear.
     u = abs(x)
     side = smooth(46, 61, u) * smooth(73, 64, u) * smooth(14, 43, y) * smooth(61, 51, y)
-    side *= smooth(10, -8, z) * smooth(-71, -41, z)
-    jaw = np.maximum(jaw * (1 - 0.31 * smooth(26, 47, u)), side * 0.63)
+    side *= smooth(23, 3, z) * smooth(-71, -41, z)
+    jaw = np.maximum(jaw * (1 - 0.12 * smooth(26, 47, u)), side * 0.79)
+    # Leave a thumb's width of open cheek below each eye. From the side
+    # the beard joins the temple, curving under the cheekbone to the chin.
+    ridge = np.interp(u, [21, 32, 41, 52, 63], [-71, -62, -52, -34, -22])
+    cheek = smooth(ridge + 10, ridge - 7, z) * smooth(19, 34, u)
+    cheek *= smooth(68, 45, y) * smooth(-102, -81, z)
+    jaw = np.maximum(jaw, 0.75 * cheek)
+    # Skin shows through above the turn of the jaw and beside the ear.
+    jaw *= 1 - 0.31 * smooth(26, 48, u) * smooth(-74, -32, z)
+    lip = L[48:55] - L[36:48].mean(0)
+    above = z - np.interp(x, lip[:, 0] * 1000, lip[:, 2] * 1000)
+    moustache = smooth(30, 21, u) * smooth(0, 2, above) * smooth(14, 8, above)
+    jaw = np.maximum(jaw, moustache * smooth(-7, -16, y))
     # Broaden the white tuft below the chin without filling its dimple.
     tip = smooth(-61, -84, z) * smooth(50, 29, u) * smooth(41, 9, y)
     jaw = np.maximum(jaw, tip)
     jaw *= smooth(73, 57, y) * smooth(-114, -94, z)
+    # In the closed pose the inner cheek lies within the same spatial
+    # mask as the jaw. Only the outer ICT surface can bear whiskers.
+    jaw[source >= 11248] = 0
     crown, beard, length = coils.groom(
         surface, L, True, edge=lambda *_: (z - height) * 0.001, beard_density=jaw
     )
-    crown *= 1 - 0.28 * chevron
-    length = np.where(
-        crown > beard,
-        length * 0.81,
-        length * (1 - 0.32 * smooth(28, 55, u)) + 0.018 * tip,
-    )
+    crown *= 1 - 0.13 * chevron
+    crown *= 0.18 + 0.82 * smooth(-6, 15, z - height)
+    # The flared ear rises above the usual temple mask. Keep the helix clear.
+    crown *= 1 - smooth(72, 76, u) * smooth(23, 17, z)
+    # The silhouette in the side drawing stands 13 mm above the crown.
+    # Leave room for the crossed hooks above the supporting surface.
+    ripple = np.sin(0.33 * x + 0.45 * y + 0.27 * z)
+    scalp = 0.003 + 0.012 * smooth(-9, 70, z) + 0.0015 * ripple
+    scalp *= 1 - 0.24 * smooth(54, 71, u) * smooth(83, 36, z)
+    scalp *= 1 - 0.59 * chevron * smooth(24, 4, z - height)
+    # Short enough for the upper cheek to show through. The chin tuft
+    # turns down in the same direction as the longer hair on the jaw.
+    whisker = np.minimum(length, 0.0035) + tip * (0.015 + 0.0015 * ripple)
+    length = np.where(crown > beard, scalp, whisker)
     return crown, beard, length
 
 
 def prepare(sc, o, H, L, joints, out, size):
+    import age_lines
     import bake
     import bpy
     import coils
     import hands
     import skin
     import strands
+    import tufts
     import work
 
     work.sculpt(o, joints, L, hand_relief=1.35)
+    age_lines.hands(o.data, joints)
     nails = hands.build(sc, o, joints)
     skin.masks(o.data, L, L[8, 2] - 0.06, sys.modules[__name__])
     o.modifiers.clear()
     bpy.context.view_layer.update()
-    field = growth(strands.surface(o), L)
+    field = growth(strands.surface(o), L, bake.source_indices(o.data))
     o.data.attributes["scalp_tint"].data.foreach_set("value", field[0].astype("f"))
     o.data.attributes["beard"].data.foreach_set("value", field[1].astype("f"))
     o.data.materials[0] = skin.skin(L, sys.modules[__name__])
@@ -422,6 +453,8 @@ def prepare(sc, o, H, L, joints, out, size):
         L,
         True,
         growth=field,
-        root_colours=((0.052, 0.036, 0.028), (0.235, 0.198, 0.162)),
+        inner_brow=0.46,
+        tufts=tufts,
+        root_colours=((0.046, 0.032, 0.021), (0.32, 0.262, 0.197)),
     )
     return bake.maps(o, out, size, sys.modules[__name__]), field, nails

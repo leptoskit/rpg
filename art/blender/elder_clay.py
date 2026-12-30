@@ -57,7 +57,7 @@ def measure(out, profile, mesh, centre, camera, basis):
 
     # Trace the hairline itself, even though the groom is hidden.
     x, y, z = p.T
-    edge = z - profile.hairline(x, y)[0]
+    edge = z - profile.scalp_boundary(x, y)[0]
     ij = np.asarray([e.vertices[:] for e in mesh.edges])
     a, b = ij[(edge[ij[:, 0]] * edge[ij[:, 1]] < 0) & (y[ij[:, 0]] < 38)].T
     w = edge[a] / (edge[a] - edge[b])

@@ -734,15 +734,23 @@ timeout 620 blender -b -t 4 --factory-startup --python-exit-code 1 \
 This writes `etebom_L0.glb` and `etebom_hands.glb` to
 `out/art/etebom-real/portrait/` alongside their notices. These are
 isolated studies before dressing and rigging. Set `--size 1024` for
-trials. Creases follow the neutral mesh through the normal bake. Check
-the sparse grey whiskers against the cheeks and the longer tuft against
-the sky. Inspect the smile and full blink through both pupil centres.
+trials. Creases follow the neutral mesh through the normal bake. Fit
+the nails after shaping the joints. Narrow fingers towards their bones
+so that the two sides of a web cannot fold past each other.
+
+Use the same shell, crossed hooks and surface normals as the boy. Bind
+both halves of a beard tuft at the same point on the neutral face. A
+smile must carry the entire curl with it. Check the sparse grey whiskers
+against the cheeks and the longer tuft against the sky. Inspect the
+smile and full blink through both pupil centres.
 
 Use the head for the skin packing step below with `--ear-x 0.073`.
-In both Cycles and the engine aim at (0, 1.615, 0.054) metres in glTF
-coordinates from 1.6 m away. Turn the camera −28° about Y and frame
+In both Cycles and the engine aim at (0, 1.610, 0.051) metres in glTF
+coordinates from 1.6 m away. Turn the camera −34° about Y and frame
 26 cm at 400, 130 and 65 pixels. Keep the same crop in open shade,
-direct sun and backlight.
+direct sun and backlight. At 130 and 65 pixels, step the camera from
+−30° to −38° in two-degree increments. Inspect the beard and crown for
+flashes between adjacent frames at the original resolution.
 
 ## Pack skin for the engine
 

@@ -247,26 +247,6 @@ def undercoat(
     t.links.new(bump.outputs[0], bs.inputs["Normal"])
 
 
-def wisps(alpha):
-    """Open bends for silver hair. Closed turns sparkle against a bright sky."""
-    rng = np.random.default_rng(43)
-    t = np.linspace(0.0, 1.0, 72)
-    for i in range(16):
-        y, x = divmod(i, 8)
-        wraps = rng.uniform(0.68, 1.18) if y else rng.uniform(1.15, 1.86)
-        phase = rng.uniform(0, np.pi * 2)
-        curves = []
-        for _ in range(5):
-            angle = (wraps + rng.normal(0, 0.12)) * 2 * np.pi * t + phase
-            radius = rng.uniform(0.10, 0.22) * np.minimum(1, 5 * t)
-            u = rng.uniform(0.39, 0.61) + radius * np.sin(angle + rng.normal(0, 0.47))
-            v = 0.10 + t * rng.uniform(0.53, 0.73) + radius * 0.46 * np.cos(angle)
-            curves.append(np.stack([u, v], 1))
-        tile = raster(np.array(curves), 64)
-        tile *= smooth(0.94, 0.56, np.arange(64)[:, None] / 64)
-        alpha[768 + y * 64 : 832 + y * 64, x * 128 : x * 128 + 64] = tile
-
-
 def atlas(folder, rng, pigment=None, tufts=None, *, resolve=False, silver=False):
     """The coiled tile has a wraparound gutter. The top strip holds edge tufts."""
     resolve = resolve and not tufts and pigment is None
@@ -284,8 +264,6 @@ def atlas(folder, rng, pigment=None, tufts=None, *, resolve=False, silver=False)
     alpha[:768] = np.pad(density, ((128, 128), (256, 256)), mode="wrap")
     if tufts:
         tufts.project(alpha, raster)
-    elif silver:
-        wisps(alpha)
     else:
         # Cut through a spring at an angle. Each patch carries a root and
         # two offset turns. Keep a gutter around the 64 px square at every mip.
@@ -340,11 +318,9 @@ def atlas(folder, rng, pigment=None, tufts=None, *, resolve=False, silver=False)
         rgb[960:, 960:] = (0.085, 0.072, 0.064)
         rgb[960:, 768:896] = (0.66, 0.60, 0.53)
         alpha[960:, 768:896] = 1
-        # Alternate dark roots and unpigmented strands within each clump.
-        ridge = np.pad(
-            tuft_tile(resolve=True)[1], ((128, 128), (256, 256)), mode="wrap"
-        )
-        rgb[:768] *= (0.70 + 0.49 * ridge + 0.12 * shape)[:, :, None]
+        # Preserve detail in pale coils. The dark scalp recipe boosts
+        # highlights beyond a white fibre's reflectance.
+        rgb[:960] = 0.94 * np.tanh(rgb[:960] / 0.94)
     elif tufts:
         # Give the brows their own warm strip alongside the darker lashes.
         rgb[960:, 768:896] = (0.218, 0.134, 0.076)
@@ -528,8 +504,8 @@ def build(
     crown, facial, lengths = (
         growth if growth is not None else groom(S, landmarks, beard)
     )
-    if tufts and beard:
-        raise ValueError("The tufts and beard share the same atlas strip")
+    if silver and not tufts:
+        raise ValueError("Silver hair needs the shared coil atlas")
     images = atlas(folder, rng, pigment, tufts, resolve=beard, silver=silver)
     # Reduce coverage by layer while sharing one colour/normal pair.
     depths = (
@@ -587,7 +563,7 @@ def build(
             if close
             else ((760, 455), (520, 280), (352, 180), (140, 76))[level]
         )
-        count_faces = tufts.SHELL[level] if tufts else budget[chin]
+        count_faces = tufts.SHELL[level] if tufts and not chin else budget[chin]
         cutoff = 0.075 if chin else 0.16 if tufts else 0.30
         lip_mask = None
         if chin:
@@ -620,9 +596,12 @@ def build(
         # the central tile so no triangle interpolates across a texture seam.
         axis = abs(n[f].mean(1)).argmax(1)
         axes = np.array([[1, 2], [0, 2], [0, 1]])[axis]
-        pitch = 0.069 if tufts else 0.076
+        pitch = 0.089 if silver else 0.069 if tufts else 0.076
         if chin:
-            pitch = np.where(lip_mask[near[f]].any(axis=1), 0.042, 0.065)[:, None, None]
+            lip_pitch, cheek_pitch = (0.068, 0.089) if silver else (0.042, 0.065)
+            pitch = np.where(lip_mask[near[f]].any(axis=1), lip_pitch, cheek_pitch)[
+                :, None, None
+            ]
         base = np.take_along_axis(p[f], axes[:, None, :], axis=2) / pitch
         # Paint a density field into COLOR_0 in rest space. The glTF
         # alpha test multiplies the fibre sample by the interpolated
@@ -649,7 +628,7 @@ def build(
                 density = smooth(0.14, 0.74, w) ** 0.83
                 density *= 0.83 + 0.17 * tuft
         density *= 0.93 + 0.07 * np.cos(611 * x + 309 * y - 87 * z)
-        if tufts:
+        if tufts and not chin:
             height, density = tufts.underlayer(
                 lengths[near], w, distance, density, level
             )
@@ -662,9 +641,12 @@ def build(
             fringe = smooth(0.028, 0.018, abs(x)) * smooth(0.009, 0.003, above)
             fringe *= smooth(-0.0008, 0.0004, above) * smooth(0.0, -0.008, y)
             density = np.maximum(density, 0.75 * fringe)
-        for depth in depths:
+        # Carry sparse hooks right up to the cheek on the same atlas as
+        # the crown. Only the longer hairs need two layers underneath.
+        layers = (0.38, 0.76) if tufts and chin and level < 2 else depths
+        for depth in layers:
             loft, coverage = height, density
-            core = tufts and len(depths) > 1 and depth == depths[0]
+            core = tufts and not chin and len(depths) > 1 and depth == depths[0]
             if core:
                 # The dense bed stops behind the hairline. Only hooks and
                 # scattered cards carry the last 25 mm down to the temples.
@@ -689,7 +671,13 @@ def build(
             band = np.clip(np.floor(2.52 * depth + 0.14 * chin), 0, 2).astype(int)
             if tufts:
                 band = 0
-                shade *= tufts.GROUND * (0.62 if core else 1)
+                if chin:
+                    # Each layer starts at the original density. Mutating it
+                    # in place would also thin the next pass over the lip.
+                    coverage = coverage * (0.72 + 0.33 * smooth(0.004, 0.014, height))
+                    shade *= 0.90
+                else:
+                    shade *= (0.85 if silver else tufts.GROUND) * (0.62 if core else 1)
             rgba = np.column_stack((shade, shade, shade, coverage))
             append(
                 layer,
@@ -702,7 +690,21 @@ def build(
                 p if chin else None,
             )
         if tufts and level < 3:
-            tufts.cards(append, layer, n, f, w, distance, level)
+            pairs = None
+            if beard:
+                pairs = ((1550, 960), (745, 430), (65, 25))[level][chin]
+            tufts.cards(
+                append,
+                layer,
+                n,
+                f,
+                w,
+                distance,
+                level,
+                count=pairs,
+                skin=p if chin else None,
+                silver=silver,
+            )
         if not chin and level < 2 and curl_clearance is not None:
             coat = BVHTree.FromPolygons(layer.tolist(), f.tolist(), all_triangles=True)
     if level < 2 and not tufts:
@@ -792,9 +794,6 @@ def build(
                 rise = np.minimum(rise, reach + 0.0005)
             else:
                 rise *= 0.85 + 0.15 * smooth(0.003, 0.006, reach)
-            if silver:
-                h *= 1.35 if chin else 0.92
-                rise *= rng.uniform(0.71, 1.01, amount)
             growth_axis = norm(
                 n
                 + [0, 0.13 if not chin else 0, -0.69 if chin else -0.1]
@@ -878,7 +877,7 @@ def build(
                 tex[:, 0] -= 0.16
             paint_brow = None
             if silver and name == "hair_brows":
-                pigment_scale = rng.uniform(0.09, 0.84, len(path)) ** 1.4
+                pigment_scale = rng.uniform(0.21, 1.0, len(path)) ** 1.15
                 paint_brow = np.ones((len(ribbon), 4))
                 paint_brow[:, :3] = np.repeat(pigment_scale, 2 * (cuts + 1))[:, None]
             append(

@@ -76,6 +76,7 @@ def main():
     import skin
     import strands
     import studio
+    import tufts
 
     profile = etebom
     out = art / (profile.NAME + "-real")
@@ -93,7 +94,7 @@ def main():
     shader.inputs["Specular IOR Level"].default_value = skin.specular(profile)
     o.data.materials[0] = mat
     eyes.lashes(sc, L, materials, o)
-    strands.brows(sc, o, L, 0.80)
+    strands.brows(sc, o, L, 0.80, swept=True)
     groom = coils.build(
         o,
         L,
@@ -102,14 +103,15 @@ def main():
         beard=True,
         growth=growth,
         batch=True,
-        brow_width=0.72,
-        pigment=(0.92, 0.875, 0.819),
+        brow_width=0.79,
+        inner_brow=0.46,
+        pigment=(0.84, 0.74, 0.62),
+        tufts=tufts,
         silver=True,
-        curl_clearance=0.003,
     )
     parts = game.oral_parts(o, H, f, profile, 0)
     delta = {
-        p.stem: expression.displacement(p.stem, H, R, rest)
+        p.stem: expression.displacement(p.stem, H, R, rest, profile=profile)
         for p in sorted(bases.ICT.glob("*.obj"))
         if not p.stem.startswith(("generic_", "identity"))
     }
