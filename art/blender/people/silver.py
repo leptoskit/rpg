@@ -547,12 +547,13 @@ def mane(groom, S, mask, length, eye, ranks, rng):
     layer(groom, bed, f, n, share, ranks, tint, 0.80, 0)
     # Past the brow of the head you look under the hem. Give it a lining
     # without holes, or the sky shows between the curls. Start it where the
-    # coat is full, because it throws a solid shadow. Its normals are those of
-    # the coat outside, because light comes through hair and not round it.
+    # coat is full, because it throws a solid shadow. Light comes through hair,
+    # so the lining faces the sky and neither side of the head.
     solid = smooth(0.60, 0.88, grown)
     ahead = p[f][:, :, 1].min(axis=1) < eye[1] + 0.085
     hem = f[ahead & (d[f].min(axis=1) < 0.056)][:, ::-1]
-    layer(groom, bed, hem, n, solid, ranks, tint, 0.90, 0)
+    open_sky = np.broadcast_to(norm([0, -0.60, 0.80]), n.shape)
+    layer(groom, bed, hem, open_sky, solid, ranks, tint, 0.90, 0)
     # Sprays stand at the outline, and lean over where the head faces you.
     front = smooth(0.030, 0.0, S[0][:, 1] - eye[1] - 0.004)
     full = mask * smooth(0.001, 0.016 + 0.012 * front, depth)
@@ -638,6 +639,8 @@ def whiskers(groom, S, mask, length, landmarks, ranks, rng):
     n = smooth_normals(n, f)
     reach, d = length[near], depth[near]
     down = fall(p, n, reach)
+    # The coat starts on the skin, or the sky shows between it and the lip.
+    seat = 0.2 + 0.8 * smooth(0.002, 0.014, d)
     chin = smooth(0.007, 0.018, reach)
     thin = 1 - 0.45 * moustache[near]
     for i, (at, share, sky) in enumerate(((0.22, 0.96, 0.78), (0.56, 0.90, 0.86))):
@@ -645,7 +648,7 @@ def whiskers(groom, S, mask, length, landmarks, ranks, rng):
         share = share * thin * (0.60 + 0.40 * chin)
         layer(
             groom,
-            p + down * (0.0005 + at * reach)[:, None],
+            p + down * (0.0005 + at * reach * seat)[:, None],
             f,
             norm(n + 0.3 * down),
             share,
@@ -664,6 +667,7 @@ def whiskers(groom, S, mask, length, landmarks, ranks, rng):
         560,
     )
     reach, m = mix(length), len(root)
+    seat = 0.2 + 0.8 * smooth(0.002, 0.014, mix(depth))
     up = norm(fall(root, normal, reach) + rng.normal(0, 0.34, (m, 3)))
     # The moustache combs outwards and hangs over the lip.
     comb = mix(moustache.astype(float))
@@ -685,7 +689,9 @@ def whiskers(groom, S, mask, length, landmarks, ranks, rng):
     patch *= smooth(-0.088, -0.078, root[:, 2] - eye[2]) * (1 - comb)
     picture = np.array(BEARD_TUFTS)[rng.integers(0, len(BEARD_TUFTS), m)]
     groom.cards(
-        root + up * (rng.uniform(0.10, 0.52, m) * reach)[:, None] + normal * 0.0010,
+        root
+        + up * (rng.uniform(0.10, 0.52, m) * reach * seat)[:, None]
+        + normal * 0.0010,
         up * tall[:, None],
         side,
         picture,
