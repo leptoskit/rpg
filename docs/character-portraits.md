@@ -477,8 +477,10 @@ the clips with `clip_proof.load(..., scaled=True)` and switch with
 back to rest when switching from run to walk. Sample the original
 keys and the intervening motion at 60 Hz. Check the woven fabric
 separately from the loose ends, and look from behind as well as the
-side. For this fit, keep contact within 5 mm and check that no finger
-or knee comes through the opposite side. Inspect the lap from 40 cm
+side. For every character, keep L0 and L1 skin penetration within 5 mm
+with none visible, and at L2 and L3 keep everyone covered with no skin
+showing through the cloth over more than one pixel at 1080p and the
+game's field of view from 6 m and 20 m respectively. Inspect the lap from 40 cm
 above the ground, then test the halfway blends in both directions with
 `idle`, `walk` and `run`. Crouching still needs its own fit.
 
@@ -610,7 +612,7 @@ visibility, including Dad's weaker occlusion. A lighter specular weight
 on the crown keeps a narrow sunlit rim. Where the face shares the hair
 material, keep the original on the moving brows, lashes and beard.
 On Dad, narrow the opaque outline of the loose curls by multiplying
-their vertex alpha by 0.52. Keep the dense layers and the boy's mask
+their vertex alpha by 0.33. Keep the dense layers and the boy's mask
 unchanged.
 
 Finish the dressed PNG exports in fresh directories. Mum skips the crown

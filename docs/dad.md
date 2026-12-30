@@ -337,3 +337,84 @@ change over 3% fails the proof. See the adjacent `.threads.json` for the
 edge counts and the worst compression and extension of each cut. This
 measures the authored shapes. It does not bound strain between keys or
 after skeletal skinning.
+
+## Carving with the dressed actor
+
+Use the same four standing meshes and the same library for the whole visit.
+The library keeps its original 20 actions and appends `carve`. The body
+and the five cloth controls play at 30 Hz. The tools remain independent
+objects. In glTF metres, set the actor 0.064 m along local −Z from
+`seat_dad`, with feet at grade. The marker is 0.52 m along local +X
+from the centre of the log, giving a horizontal distance of 0.524 m
+after the offset. The bark under the marker is 0.4076 m above grade.
+
+Enter at the end of `sit_down` or from `sit`. Start `carve` at zero.
+At 1.5 s parent the paddle to `hand_l` and the knife to `hand_r`. Each
+tool origin is its grip. Use the translation in `grips.json` in the
+wrist frame with identity rotation. Repeat 1.5–7.5 s while working.
+To finish, release at 7.5 s and play to 9 s before returning to `sit`
+or starting `get_up`. The JSON also gives the actor-space transforms for
+both hand-offs. The original sit supplies the small sway of the pelvis.
+
+The game can aim his head and eyes at someone nearby during
+`extras.glance` (4.4–5.6 s). The proof samples yaw up to 70° on either
+side of actor forward and lifts up to 40° from the keyed angle. Away
+from the pause, aim the eyes at the wood. The library has no gaze or
+smile curves. The glance proof stages a look at the second seat on
+temporary copies only.
+
+### Rebuild the hand-off
+
+Use the `dad_tool` function above, the uncompressed cotton exports and
+the matching approved library. Use fresh output directories. Keep the
+source library and the delivered notices together. The first pass fits
+the beard before packing so the jaw, chin and moustache each keep their
+own alpha threshold. The next two passes fit the existing seated shape
+and its normals. Only L1 gets a cutout fringe and loses the covered
+tops of the knees.
+
+```sh
+cotton=out/art/boy-real/cotton01
+source_dir="$cotton/shipping/dad"
+work=out/art/dad-carve/build
+game=out/art/dad-carve/shipping/dad
+terms=out/art/landing-real/terms-07
+mkdir -p "$game"
+dad_tool carve "$source_dir/dad_clips.glb" "$work"
+dad_tool whiskers "$work/raw" "$cotton/first/"dad_L?.glb
+dad_tool hem_cover "$work/dad_clips.glb" "$work/draped" "$work/raw/"dad_L?.glb
+dad_tool cloth_normals "$work/dad_clips.glb" "$work/fitted" "$work/draped/"dad_L?.glb
+dad_tool fringe "$work/final" "$work/fitted/dad_L1.glb"
+for level in 0 2 3
+do
+  cp "$work/fitted/dad_L$level.glb" "$work/final/"
+done
+for actor in "$work/final/"dad_L?.glb
+do
+  timeout 500 blender -b -t 4 --factory-startup --python-exit-code 1 \
+    -P art/gpu_textures.py -- "$actor" "$game/${actor##*/}"
+done
+cp "$work/"*.glb "$work/grips.json" "$source_dir/"*.txt "$game/"
+(cd "$game" && shasum -a 256 *.glb *.txt grips.json > SHA256SUMS)
+dad_tool carve_proof "$terms" "$work/final/dad_L0.glb" "$work" --sweep
+for level in 0 1
+do
+  dad_tool motion_proof "$work/final/dad_L$level.glb" "$work/dad_clips.glb" \
+    --only sit_down sit carve get_up
+done
+dad_tool motion_proof "$work/final/dad_L1.glb" "$work/dad_clips.glb" --folds
+dad_tool carve_proof "$terms" "$work/final/dad_L1.glb" "$work" \
+  --packed "$game/dad_L1.glb" --frame 189 --switch 2 6
+```
+
+For the other switch views use `--switch 2` on L0, `--switch 6 20` on
+L2 and `--switch 20` on L3. Each stages the same log, ground, sun,
+tools and actor in the generated look folder. Render the corresponding
+`switch_2m`, `switch_6m` and `switch_20m` cameras with the look tool at
+1080, 360 and 108 pixels square. These centre crops preserve the pixel
+pitch of the Landing's 1080p wide camera. Inspect far contacts at that
+scale. The close-up depth test alone rejects hidden overlaps on those cuts.
+
+The fold report counts each lap quad whose area normal opposes the sum
+of its edge neighbours' unit normals. This can flag a deep pleat. Inspect
+the rendered surface and the gap between layers before changing the cut.

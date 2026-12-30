@@ -10,6 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import surface_map
 from lap_shape import accessor
 
+DAD_HOOKS = 0.33
+
 
 def visibility(strength):
     """Keep the shell ramp on the middle row and give the tips their own strip."""
@@ -40,7 +42,7 @@ def map_cards(doc, data, part, dad):
         # The mask clips a soft perimeter into solid rings against the sky.
         # Narrow just the loose fibres, leaving the dense shells untouched.
         colour = accessor(doc, data, attrs["COLOR_0"], raw=True)
-        colour[vertices, 3] = np.rint(colour[vertices, 3] * 0.52)
+        colour[vertices, 3] = np.rint(colour[vertices, 3] * DAD_HOOKS)
     return len(vertices)
 
 

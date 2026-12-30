@@ -440,6 +440,36 @@ def fair_join(mesh, head, influences, band):
     mesh.update()
 
 
+def carving_hand(left):
+    """Resting grip frame and middle knuckle in the tool modeller's coordinates."""
+    d = Vector((0.05, -0.968, -0.20) if left else (0.36, -0.84, -0.38)).normalized()
+    thumb = Vector((-1, 0, 0.01) if left else (1, 0, 0.05))
+    x = d.cross(thumb).normalized()
+    basis = Matrix((x, d, x.cross(d))).transposed()
+    knuckle = Vector((0.176, -0.531, 0.563) if left else (-0.088, -0.500, 0.704))
+    return basis, knuckle
+
+
+def carving_finger(left, finger):
+    """Three phalanx directions around the paddle rim or the knife handle."""
+    directions = (
+        [(0.02, -0.50, 0.92), (-0.17, 0.26, 1), (-0.24, 0.52, 0.7)]
+        if left
+        else [(-0.22, -0.10, -0.95), (-0.18, 0.9, -0.31), (0.01, 0.78, 0.68)]
+    )
+    if finger == "thumb":
+        directions = (
+            [(0.75, 0.33, 0.62), (0.64, 0.16, 0.73), (0.44, -0.20, 0.65)]
+            if left
+            else [
+                (0.62, -0.83, -0.15),
+                (-0.21, -0.8, -0.48),
+                (-0.74, -0.05, -0.31),
+            ]
+        )
+    return directions
+
+
 def sit(rig, cut=(0, 0, 0)):
     bones = rig.pose.bones
     for bone in bones:
@@ -498,11 +528,7 @@ def sit(rig, cut=(0, 0, 0)):
         shoulder = bones["upperarm_" + s].head.copy()
         elbow = bones["lowerarm_" + s].head.copy()
         l1, l2 = (elbow - shoulder).length, (hand.head - elbow).length
-        d = Vector((0.05, -0.968, -0.20) if left else (0.36, -0.84, -0.38)).normalized()
-        thumb = Vector((-1, 0, 0.01) if left else (1, 0, 0.05))
-        x = d.cross(thumb).normalized()
-        basis = Matrix((x, d, x.cross(d))).transposed()
-        knuckle = Vector((0.176, -0.531, 0.563) if left else (-0.088, -0.500, 0.704))
+        basis, knuckle = carving_hand(left)
         if not left:
             knuckle += Vector(cut)
         wrist = knuckle - basis @ (
@@ -522,21 +548,7 @@ def sit(rig, cut=(0, 0, 0)):
         hand.matrix = Matrix.Translation(hand.head) @ basis.to_4x4()
         bpy.context.view_layer.update()
         for finger in FINGERS:
-            directions = (
-                [(0.02, -0.50, 0.92), (-0.17, 0.26, 1), (-0.24, 0.52, 0.7)]
-                if left
-                else [(-0.22, -0.10, -0.95), (-0.18, 0.9, -0.31), (0.01, 0.78, 0.68)]
-            )
-            if finger == "thumb":
-                directions = (
-                    [(0.75, 0.33, 0.62), (0.64, 0.16, 0.73), (0.44, -0.20, 0.65)]
-                    if left
-                    else [
-                        (0.62, -0.83, -0.15),
-                        (-0.21, -0.8, -0.48),
-                        (-0.74, -0.05, -0.31),
-                    ]
-                )
+            directions = carving_finger(left, finger)
             for k, forward in enumerate(directions, 1):
                 b = bones[f"{finger}_0{k}_{s}"]
                 r = b.matrix.to_3x3()
