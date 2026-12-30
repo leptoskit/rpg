@@ -9,8 +9,14 @@ import bpy
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE), str(HERE.parent), str(HERE.parents[1]), str(HERE.parent / "square_real")]
-import dawn
+sys.path[:0] = [
+    str(HERE),
+    str(HERE.parent),
+    str(HERE.parents[1]),
+    str(HERE.parent / "square_real"),
+    str(HERE.parent / "landing_real"),
+]
+import sunset
 import grove
 import household
 import houses
@@ -38,7 +44,7 @@ def dressed(out, args):
     wood = materials.material("hewn wood", out, materials.WOOD)
     clay = materials.material("inland clay", out, materials.CLAY)
     straw = blades.material(out, "dried palm", 0.84, straw_only=True)
-    yard.build(out, args.level, clay, args.review)
+    yard.build(out, args.level, clay, False)
     houses.build(args.level, clay, wood, straw, mural.material(out, "mural"), mural.material(out, args.state))
     household.build(args.level, wood, straw)
     grove.build(out, args.level)
@@ -47,21 +53,24 @@ def dressed(out, args):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("out", type=Path)
-    p.add_argument("action", choices=["grey", "bake", "render", "export", "pack"])
+    p.add_argument("action", choices=["grey", "bake", "render", "export", "pack", "approach", "stick"])
+    p.add_argument("--landing", type=Path, required=True)
     p.add_argument("--views", nargs="+", choices=list(CAMERAS), default=list(CAMERAS))
     p.add_argument("--level", type=int, choices=range(4), default=0)
     p.add_argument("--width", type=int, default=1672)
     p.add_argument("--samples", type=int, default=16)
     p.add_argument("--gpu", action="store_true")
-    p.add_argument(
-        "--review", action="store_true", help="Add stand-in ground west of the seam for the standalone bench only"
-    )
+    p.add_argument("--review", action="store_true", help="Include the adjoining Landing for review only")
     p.add_argument("--state", choices=mural.STATES, default="wet")
     args = p.parse_args(sys.argv[sys.argv.index("--") + 1 :])
     out = args.out.resolve()
     bpy.ops.wm.read_factory_settings(use_empty=True)
+    if args.action == "stick":
+        return sunset.stick(out, args)
+    if args.action == "approach":
+        return sunset.approach(args.landing, out)
     if args.action == "bake":
-        dawn.bake(out)
+        sunset.prepare(args.landing, out)
         mural.bake(out)
         yard.bake(out)
         return
@@ -88,13 +97,18 @@ def main():
         (out / "placement.json").write_text(json.dumps(layout, indent=2) + "\n")
     if args.action == "grey":
         bpy.ops.export_scene.gltf(filepath=str(out / "home_grey.glb"), export_format="GLB", export_animations=False)
-        dawn.write(out, "home_grey.glb")
+        sunset.write(out, "home_grey.glb", args)
     elif args.action == "render":
-        dawn.render(out, args)
+        sunset.write(out, f"home_lod{args.level}.glb", args)
+        sunset.render(out, args)
     else:
         from place import occlusion
         from place.export import export
 
+        if args.review:
+            import texture_mips
+
+            texture_mips.encode(out / "home_mask.png", out / "home_mask.ktx2", "data")
         occlusion.bake(household.MOVABLE)
         export(out, args.level, "home", yard.GROUND, compact=True)
         model = f"home_lod{args.level}.glb"
@@ -103,7 +117,7 @@ def main():
             from release import inspect
 
             inspect(out / model)
-        dawn.write(out, model)
+        sunset.write(out, model, args)
 
 
 if __name__ == "__main__":

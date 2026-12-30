@@ -23,7 +23,7 @@ UP = np.array([0.0, 0.0, 1.0])
 
 def pot(mat, level, name, at, r, h, colour, paint=None):
     # Lathe a hollow clay belly, roll the lip and turn down into the neck.
-    b = Batch()
+    b = Batch(weld=True)
     bowl = paint is not None
     shape = (
         [
@@ -77,7 +77,11 @@ def pot(mat, level, name, at, r, h, colour, paint=None):
         soot = 0.065 + 0.16 * z[:, None] + 0.041 * np.sin(angle * 7) + 0.053 * np.sin(angle * 5 + z[:, None])
         tint *= soot[:, :, None]
     if bowl:
-        tint[6:9, ::3] = paint
+        # A dried rim and a few runs of pigment, with a continuous lip.
+        stain = np.maximum(0, np.cos(3 * angle + 0.7)) ** 14 + np.maximum(0, np.cos(7 * angle - 0.3)) ** 24
+        coverage = np.clip(0.68 * stain + (np.arange(len(shape))[:, None] >= 7), 0, 1)
+        coverage[:4] = 0
+        tint += (paint - tint) * coverage[..., None]
         b.tube([[0, 0, 0.84 * h], [0, 0, 0.87 * h]], r * 0.914, paint, 34 - 6 * level)
     b.grid(p, tint, np.stack(np.meshgrid(angle.ravel() * r, np.linspace(0, 2.1 * h, len(shape))), -1))
     b.make(name, mat).location = at
@@ -95,9 +99,9 @@ def build(level, wood, straw):
         a = unit(i * 2.4)
         b.tube([[0.012, -0.065, -0.023], np.array([0.012, -0.096, -0.035]) + a * 0.014], 0.004, white, 4)
     b.make("brush", wood).location = (66.41, 116.965, 0.285)
-    pot(clay, level, "water_jar", (63.91, 106.94, 0.12), 0.303, 0.69, [0.315, 0.145, 0.067])
-    pot(clay, level, "small_jar", (63.45, 107.08, 0.026), 0.247, 0.54, [0.474, 0.248, 0.126])
-    root = np.array([65.1, 107.91, 0])
+    pot(clay, level, "water_jar", (65.61, 108.16, 0.003), 0.303, 0.69, [0.315, 0.145, 0.067])
+    pot(clay, level, "small_jar", (65.04, 108.12, 0.003), 0.247, 0.54, [0.474, 0.248, 0.126])
+    root = np.array([66.74, 109.32, 0])
     pot(clay, level, "cooking_pot", root + UP * 0.192, 0.243, 0.318, [0.295, 0.137, 0.073])
     for i in range(3):
         b = Batch()
@@ -106,7 +110,7 @@ def build(level, wood, straw):
             [UP * z for z in [-0.01, 0.041, 0.159, 0.225, 0.263]],
             [0.119, 0.151, 0.131, 0.115, 0.071],
             [0.069, 0.058, 0.05],
-            14 - level * 2,
+            14 + i - level * 2,
             rough=0.109,
         )
         b.make(f"hearth_{i + 1}", dark).location = root + 0.275 * a
@@ -124,7 +128,7 @@ def build(level, wood, straw):
     b.make("fire", dark).location = root
     b = Batch()
     for i in range(18):
-        p = [65.9 + 0.135 * (i % 4), 107.16, 0.056 + 0.1 * (i // 4)]
+        p = [66.32 + 0.135 * (i % 4), 108.12, 0.056 + 0.1 * (i // 4)]
         b.tube([p, p + rng.uniform(-0.05, 0.05, 3) + [0, 0.52, 0.02]], 0.061, 0.83, 7, rough=0.112)
     b.make("kindling", wood)
     b = Batch()
@@ -140,4 +144,4 @@ def build(level, wood, straw):
         )
     for y in [0.025, 0.835]:
         b.tube([[0, y, 0.02], [1.52, y, 0.02]], 0.013, [0.236, 0.123, 0.06], 7)
-    b.make("mat", straw).location = (63.25, 107.40, 0.01)
+    b.make("mat", straw).location = (63.61, 109.15, 0.003)
