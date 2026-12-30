@@ -124,8 +124,8 @@ impl Rules {
         }
 
         let prompt = self.view.prompts.get(self.picked)?;
-        let verb = Some(prompt.verb.clone());
-        Some(if prompt.hold_ticks > 0 { Action::Hold(verb) } else { Action::Use(verb) })
+        let id = Some(prompt.id.clone());
+        Some(if prompt.hold_ticks > 0 { Action::Hold(id) } else { Action::Use(id) })
     }
 
     /// Sets off, turns or stops, if that is not what he does already.

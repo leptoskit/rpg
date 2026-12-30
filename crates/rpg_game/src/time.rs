@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use leptoskit_game::RenderStats;
 
-/// Frames left out at the start, while the engine makes its pipelines.
+/// Frames left out once the cover is off.
 const WARM: u64 = 60;
 
 /// What the game itself does in a tick.
@@ -26,9 +26,14 @@ pub(crate) struct Timing {
     ours: [Duration; PARTS.len()],
     parts: [Vec<Duration>; PARTS.len()],
     now: Option<(Part, Instant)>,
+    /// How long the picture was covered at the start, and whether it was in the last frame.
+    covered: Duration,
+    was_covered: bool,
+    /// How many frames there have been since.
+    seen: u64,
     /// What the first frame took, with everything that is loaded in it.
     first: Duration,
-    /// The longest of the others while the engine made its pipelines, and which it was.
+    /// The longest of the first ones without a cover, and which it was.
     longest: (Duration, u64),
     gpu: Vec<Duration>,
     cpu: Vec<Duration>,
@@ -40,19 +45,26 @@ pub(crate) struct Timing {
 }
 
 impl Timing {
-    pub(crate) fn add(&mut self, stats: &RenderStats) {
+    pub(crate) fn add(&mut self, stats: &RenderStats, is_covered: bool) {
         self.picture = stats.picture;
         self.triangles = stats.triangles;
 
         let ours = std::mem::take(&mut self.ours);
 
-        if stats.frames < WARM {
-            match stats.frames {
-                0 | 1 => {}
-                2 => self.first = stats.interval,
-                frame => self.longest = self.longest.max((stats.interval, frame)),
-            }
+        if stats.frames == 2 {
+            self.first = stats.interval;
+        }
 
+        // The cover stays on the screen until the first frame without it is there.
+        if std::mem::replace(&mut self.was_covered, is_covered) || is_covered {
+            self.covered += stats.interval;
+            return;
+        }
+
+        self.seen += 1;
+
+        if self.seen <= WARM {
+            self.longest = self.longest.max((stats.interval, self.seen));
             return;
         }
 
@@ -103,6 +115,7 @@ impl Timing {
         let mut lines = vec![
             format!("{} frames at {width}×{height}", self.apart.len()),
             format!("The first took {:.1} ms", self.first.as_secs_f64() * 1e3),
+            format!("It was covered for {:.1} s", self.covered.as_secs_f64()),
             format!("The longest of the next {WARM} was {:.1} ms, before frame {which}", longest.as_secs_f64() * 1e3),
         ];
         let all = [("GPU", &self.gpu), ("CPU", &self.cpu), ("From one frame to the next", &self.apart)];

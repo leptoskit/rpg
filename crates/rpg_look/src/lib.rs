@@ -20,3 +20,4 @@ pub use cli::{Size, main, nearest_art};
 pub use label::Pen;
 pub use place::{Place, read_model};
 pub use shot::must_be_named;
+pub use stage::SHADOWS;

@@ -155,7 +155,7 @@ impl State {
     pub(crate) fn is_wanted(&self, content: &Content, verb: &Verb) -> bool {
         let has_what_it_takes = match verb.verb.as_str() {
             "throw" => self.in_hand(HERO).is_some(),
-            "carry" => self.in_hand(HERO) != Some(verb.on.as_str()),
+            "carry" => self.things.get(&verb.on).is_none_or(|thing| thing.held_by.is_none()),
             _ => true,
         };
 
@@ -207,7 +207,9 @@ impl State {
         }
 
         let prompts = self.prompts(content);
-        let prompt = prompts.into_iter().find(|prompt| word.is_none_or(|word| prompt.verb == word));
+        // The id is that one and no other. Several can have the same word, for several people to give something to.
+        let by_id = prompts.iter().find(|prompt| word == Some(prompt.id.as_str()));
+        let prompt = by_id.or_else(|| prompts.iter().find(|prompt| word.is_none_or(|word| prompt.verb == word)));
         let prompt = prompt.ok_or_else(|| match word {
             Some(word) => format!("there is nothing to {word} here"),
             None => "there is nothing to use here".to_owned(),

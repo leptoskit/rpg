@@ -5,7 +5,7 @@
 
 use crate::condition::Condition;
 use crate::scene::Beat;
-use crate::{Content, Event, State, Vec3};
+use crate::{Content, Event, HERO, State, Vec3};
 
 /// One thing that happens to something by itself.
 #[derive(Clone, Debug)]
@@ -27,7 +27,7 @@ pub(crate) struct Change {
 }
 
 impl State {
-    /// Lets time work on everything that somebody has changed.
+    /// Lets time work on everything that somebody has changed, but not on what is in his hands.
     pub(crate) fn pass_time(&mut self, content: &Content, events: &mut Vec<Event>) {
         // Nothing changes by itself until somebody has touched it.
         if self.things.is_empty() {
@@ -50,7 +50,7 @@ impl State {
     fn is_due(&self, content: &Content, change: &Change) -> bool {
         self.things.get(&change.on).is_some_and(|thing| {
             thing.is.as_ref().is_some_and(|is| change.from.contains(is))
-                && thing.held_by.is_none()
+                && thing.held_by.as_deref() != Some(HERO)
                 && self.tick.saturating_sub(thing.since) >= u64::from(change.ticks)
         }) && change.when.iter().all(|condition| condition.holds(self, content))
     }

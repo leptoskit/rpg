@@ -44,7 +44,11 @@ pub(crate) enum Beat {
     },
     Remember(String),
     Give(String),
-    Take(String),
+    /// Out of his hands. Something he picked up can go into somebody else's.
+    Take {
+        what: String,
+        to: Option<String>,
+    },
     Order {
         who: String,
         /// Where they come in, if they are not here yet.
@@ -164,7 +168,7 @@ impl Beat {
     /// `it`, as in a condition.
     pub(crate) fn about(mut self, it: &str) -> Self {
         if let Self::Becomes { on: what, .. }
-        | Self::Take(what)
+        | Self::Take { what, .. }
         | Self::Hear { from: what, .. }
         | Self::See { at: what, .. }
         | Self::Ripple(Ripple { at: what, .. }) = &mut self
@@ -491,20 +495,7 @@ impl State {
                 self.hero_mut().carrying.push(Carried::new(item, None));
                 events.push(Event::Gained { item: item.clone() });
             }
-            Beat::Take(item) => {
-                let at = self.hero().at;
-                self.hero_mut().carrying.retain(|carried| carried.item != *item);
-
-                // Something he had picked up is gone from the world. What its state shows is where he stood.
-                if self.in_hand(HERO) == Some(item.as_str())
-                    && let Some(thing) = self.things.get_mut(item)
-                {
-                    thing.held_by = None;
-                    thing.at = Some(Vec3::new(at.x, at.y, 0.0));
-                }
-
-                events.push(Event::Lost { item: item.clone() });
-            }
+            Beat::Take { what, to } => self.take_away(what, to.as_deref(), events),
             Beat::Order { who, enters, order } => self.give_order(content, who, enters.as_deref(), order, events),
             Beat::Becomes { on, is, at } => self.become_like(content, on, is, *at, events),
             Beat::Startle(plant) => self.startle(plant, events),

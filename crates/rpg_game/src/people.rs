@@ -14,6 +14,7 @@ use rpg_look::{Place, read_model};
 use crate::boy::{self, Boy};
 use crate::camera::{turn_between, yaw_of};
 use crate::ground::{FEET, Ground};
+use crate::handover::{self, CARRY, GIVE, TAKE};
 use crate::map::Map;
 use crate::rules::Rules;
 use crate::things::Things;
@@ -25,8 +26,8 @@ pub(crate) struct Walks {
     who: &'static str,
     /// In the art folder. The next export is a new name here.
     file: &'static str,
-    /// The file the moves are in, if it is not the model's own.
-    from: Option<&'static str>,
+    /// The file with their clips, for all their levels of detail.
+    clips: &'static str,
     moves: &'static [Move],
 }
 
@@ -34,8 +35,6 @@ pub(crate) struct Walks {
 struct Move {
     name: &'static str,
     clip: &'static str,
-    /// Which seconds of the clip. All of it without them.
-    part: Option<(f32, f32)>,
     /// Whether it plays once, by the clock.
     is_once: bool,
 }
@@ -43,7 +42,7 @@ struct Move {
 impl Move {
     /// A clip under its own name, over and over.
     const fn loops(name: &'static str) -> Self {
-        Self { name, clip: name, part: None, is_once: false }
+        Self { name, clip: name, is_once: false }
     }
 
     const fn once(name: &'static str) -> Self {
@@ -53,19 +52,23 @@ impl Move {
 
 /// The boy's movements: clips without a model, for all his levels of detail. `docs/motion.md` says how they join. `set_off`
 /// and `stop` are left out: the rules set off and stop in one tick, and a body that takes a second over it would slide.
-const CHILD: &str = "boy-real/boy_clips.glb";
+const CHILD: &str = "boy-real/fitted01/boy_clips.glb";
+
+/// The same for Dad. His cloth catches in the clips that are not in it.
+const ADULT: &str = "dad-ready/dad_clips.glb";
 
 pub(crate) const WALKERS: [Walks; 2] = [
     Walks {
         who: HERO,
-        file: "../game/boy-stride02/boy_L0.glb",
-        from: Some(CHILD),
+        file: "../game/boy-fitted01/boy_L0.glb",
+        clips: CHILD,
         moves: &[
             Move::loops("walk"),
             Move::loops("run"),
             Move::loops("idle"),
             Move::once(boy::RESTS[0]),
             Move::once(boy::RESTS[1]),
+            Move::once(boy::RESTS[2]),
             Move::once("turn_left_45"),
             Move::once("turn_left_90"),
             Move::once("turn_right_45"),
@@ -74,23 +77,25 @@ pub(crate) const WALKERS: [Walks; 2] = [
             Move::loops("sit"),
             Move::once("get_up"),
             Move::once("pick_up"),
+            Move::once(GIVE),
+            Move::loops(CARRY),
         ],
     },
-    // His one clip is a whole take: he walks, stops and turns. He stands with his feet together as it starts, and later
-    // goes two steps straight ahead.
     Walks {
         who: DAD,
-        file: "dad-real/dad_L0.glb",
-        from: None,
+        file: "../game/dad-ready/dad_L0.glb",
+        clips: ADULT,
         moves: &[
-            Move { name: "walk", clip: "Walk", part: Some((5.1667, 6.3667)), is_once: false },
-            Move { name: "idle", clip: "Walk", part: Some((0.0, 0.3)), is_once: false },
+            Move { clip: "walk_wrapped", ..Move::loops("walk") },
+            Move::loops("idle"),
+            Move::once(TAKE),
+            Move::loops(CARRY),
         ],
     },
 ];
 
 /// Dad, carving, and the hand that has the knife.
-const SITTER: &str = "dad-real/dad_seated_L0.glb";
+const SITTER: &str = "../game/dad-fit/dad_seated_L0.glb";
 const KNIFE_HAND: &str = "hand_r";
 
 /// The spot where Dad sits, the node his seated model hangs from, and how close to the spot he is when he is on it.
@@ -118,6 +123,8 @@ struct Walker {
     entity: Entity,
     at: Vec3,
     yaw: f32,
+    /// Whether somebody is giving them something, and their eyes and hands are on that.
+    is_taking: bool,
 }
 
 pub(crate) struct People {
@@ -152,18 +159,15 @@ impl People {
         for walks in &WALKERS {
             let (model, body, motions) = walks.read(art)?;
             let mut character = Character::new(&body, &motions).playing("idle").stand_on(FEET);
-
-            if walks.who == HERO {
-                // His clips breathe and shift by themselves.
-                character.set_idle_motion(0.0);
-            }
+            // The clips breathe and shift by themselves.
+            character.set_idle_motion(0.0);
 
             let entity = app.world_mut().spawn((Transform3d::IDENTITY, Mesh3d::new(model), character));
 
             if walks.who == HERO {
                 boy = Some(Boy::new(entity, yaw_of(log)));
             } else {
-                walkers.push(Walker { who: walks.who, entity, at: Vec3::NAN, yaw: f32::NAN });
+                walkers.push(Walker { who: walks.who, entity, at: Vec3::NAN, yaw: f32::NAN, is_taking: false });
             }
         }
 
@@ -203,7 +207,13 @@ impl People {
             let Some(person) = rules.scenario.state.cast.get(walker.who) else { continue };
             let before = walker.at;
             walker.at = stand(map, ground, person.at, before.y, seconds);
-            let yaw = yaw_of(map.direction(person.facing));
+            let gift = self.boy.as_ref().and_then(|boy| Some((boy.at, boy.gives()?)));
+            let gift = gift.filter(|(_, (gift, _))| gift.to == walker.who && person.going.is_none());
+            let yaw = gift
+                .map_or_else(|| yaw_of(map.direction(person.facing)), |(giver, _)| handover::facing(walker.at, giver));
+            // The clips begin in the same step.
+            let taken = gift.and_then(|(_, (gift, seconds))| Some((gift, seconds?)));
+            walker.is_taking = gift.is_some();
             let turned = walker.yaw + turn_between(walker.yaw, yaw) * (1.0 - (-TURNS * seconds).exp());
             walker.yaw = if turned.is_finite() { turned } else { yaw };
 
@@ -215,7 +225,15 @@ impl People {
             let speed = (walker.at - before).with_y(0.0).length() / seconds;
 
             if let Some(character) = world.get_component_mut::<Character>(walker.entity) {
-                character.play(Cue::new(if speed > STANDS { "walk" } else { "idle" }).over(0.25));
+                let clip = match taken {
+                    _ if speed > STANDS => "walk",
+                    Some(_) => TAKE,
+                    None => "idle",
+                };
+                character.play(Cue::new(clip).over(0.25));
+                // By the rules it is his from the start. By eye it is still in the hand that gives it.
+                let has = rules.scenario.state.in_hand(walker.who).filter(|_| gift.is_none() || taken.is_some());
+                handover::take(character, things, has, taken);
             }
 
             show(world, walker.entity, !self.is_seated);
@@ -256,11 +274,21 @@ impl People {
         self.seated.filter(|_| who == DAD && self.is_seated).or_else(on_feet)
     }
 
+    /// Whether what somebody has by the rules can be seen in a hand: theirs, or his while he gives it to them.
+    pub(crate) fn shows_in_hand(&self, who: &str, what: &str) -> bool {
+        let is_on_its_way = self.boy.as_ref().is_some_and(|boy| boy.holds.as_deref() == Some(what));
+        is_on_its_way || self.drawn(who).is_some()
+    }
+
     /// Has somebody look at something, or wherever they like. Dad's hands stay with the paddle he carves.
     pub(crate) fn look(&self, world: &mut World, who: &str, gaze: Option<Gaze>) {
         let holds_on = who == DAD && self.is_seated;
         // He watches what his hands do. The clip has that in it.
-        let gaze = gaze.filter(|_| who != HERO || self.boy.as_ref().is_none_or(|boy| !boy.is_busy()));
+        let is_busy = match who {
+            HERO => self.boy.as_ref().is_some_and(Boy::is_busy),
+            _ => self.walkers.iter().any(|walker| walker.who == who && walker.is_taking),
+        };
+        let gaze = gaze.filter(|_| !is_busy);
         let Some(entity) = self.drawn(who) else { return };
 
         if let Some(character) = world.get_component_mut::<Character>(entity) {
@@ -290,18 +318,16 @@ pub(crate) type Read = (Arc<Asset>, Arc<Body>, Arc<Motions>);
 
 impl Walks {
     pub(crate) fn read(&self, art: &Path) -> Result<Read, String> {
-        let steps: Vec<&str> =
+        let steps: Vec<_> =
             self.moves.iter().filter(|one| matches!(one.name, "walk" | "run")).map(|one| one.clip).collect();
-        let (model, body) = labelled(&art.join(self.file), if self.from.is_none() { &steps } else { &[] })?;
-        let from = self.from.map(|file| labelled(&art.join(file), &steps)).transpose()?;
-        let mover = from.as_ref().map_or(&body, |(_, body)| body);
+        let (model, body) = labelled(&art.join(self.file), &[])?;
+        let (_, mover) = labelled(&art.join(self.clips), &steps)?;
         let mut motions = Motions::new();
 
-        for Move { name, clip, part, is_once } in self.moves {
+        for Move { name, clip, is_once } in self.moves {
             let motion = Motion::new(*name).clip(*clip);
-            let motion = if let Some((from, to)) = part { motion.between(*from, *to) } else { motion };
             let motion = if *is_once { motion.once().timed() } else { motion };
-            motions = motions.with(mover, &motion).map_err(|error| format!("{}: {name}: {error}", self.file))?;
+            motions = motions.with(&mover, &motion).map_err(|error| format!("{}: {name}: {error}", self.clips))?;
         }
 
         Ok((model, body, Arc::new(motions)))
@@ -372,8 +398,7 @@ pub(crate) fn rise(floor: f32, height: f32, seconds: f32) -> f32 {
 mod tests {
     use super::*;
 
-    /// In Dad's take he walks toward one side of the model. The engine has to turn that to the way the model faces, or he
-    /// would go sideways.
+    /// The engine turns a clip to the way the model faces. If it got that wrong, he would go sideways.
     #[test]
     #[ignore = "it needs the models in out/art"]
     fn two_steps_go_straight_ahead_at_a_walk() {
@@ -397,6 +422,20 @@ mod tests {
             assert!(gone.normalize().z > 0.99, "{gone}");
             assert!((0.6..1.6).contains(&(gone.z / long)), "{} m/s", gone.z / long);
             assert!(turned.abs() < 0.1, "{turned}");
+        }
+    }
+
+    /// The two who hand something over each have a clip, and this has one number for both.
+    #[test]
+    #[ignore = "it needs the models in out/art"]
+    fn it_changes_hands_when_both_clips_say_so() {
+        let art = std::env::var_os("RPG_ART").map_or_else(rpg_look::nearest_art, |folder| Ok(folder.into()));
+        let art = art.expect("there is an art folder");
+
+        for (file, clip) in [(CHILD, GIVE), (ADULT, TAKE)] {
+            let clips = read_model(&art.join(file)).expect("it is there");
+            let label = clips.clip_labels(clip).iter().find(|label| label.name == "passes").expect("it says when");
+            assert!((label.start - crate::handover::PASSES).abs() < 1e-3, "{clip}: {} s", label.start);
         }
     }
 

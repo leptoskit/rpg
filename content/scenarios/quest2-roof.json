@@ -19,7 +19,7 @@
         }
       },
       "uyai": {
-        "at": [57.4, 122.2, 0],
+        "at": [62.4, 113.2, 0],
         "order": {
           "follow": "hero",
           "doing": "following him, three steps behind",

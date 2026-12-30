@@ -116,6 +116,9 @@ pub(crate) struct Air {
     pub(crate) ground: [f32; 3],
     /// How far one can see, in metres.
     pub(crate) visibility: f32,
+    /// How far away the haze begins, in metres. Real air has it at 0.
+    #[serde(default)]
+    pub(crate) haze_start: f32,
     /// How much of the sky's light reaches the haze close by, from 0 to 1.
     pub(crate) haze_light: f32,
 }
@@ -326,6 +329,7 @@ impl Air {
             ("glow", colour(self.glow), "must be from 0 to 100"),
             ("ground", self.ground.into_iter().all(share), "must be from 0 to 1"),
             ("visibility", self.visibility >= 1.0, "must be at least 1"),
+            ("haze_start", self.haze_start >= 0.0, "can't be less than 0"),
             ("haze_light", share(self.haze_light), "must be from 0 to 1"),
         ] {
             if !good {
@@ -441,6 +445,7 @@ mod tests {
         for (was, is, says) in [
             (r#""blend": 0, "#, "", "sky.draw: missing field `blend`"),
             (r#""visibility": 2810"#, r#""visibility": 0"#, "sky.draw.visibility: must be at least 1"),
+            (r#""haze_light""#, r#""haze_start": -1, "haze_light""#, "sky.draw.haze_start: can't be less than 0"),
             (r#""haze_light": 0.3"#, r#""haze_light": 3"#, "sky.draw.haze_light: must be from 0 to 1"),
         ] {
             assert!(text.contains(was), "{was}");

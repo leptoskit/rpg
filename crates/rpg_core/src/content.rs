@@ -606,7 +606,7 @@ impl Content {
         });
         let leaves: Vec<(&String, &String)> = states.map(|how| (&verb.on, how)).chain(others).collect();
         let matters =
-            |beat: &Beat| matches!(beat, Beat::Quest { .. } | Beat::Give(_) | Beat::Take(_) | Beat::Startle(_));
+            |beat: &Beat| matches!(beat, Beat::Quest { .. } | Beat::Give(_) | Beat::Take { .. } | Beat::Startle(_));
 
         let waits = self.scenes.iter().flat_map(|scene| &scene.beats).filter_map(|beat| match beat {
             Beat::Wait(wait) => Some(wait.until.iter().chain(wait.nudge.iter().flat_map(|nudge| &nudge.when))),
@@ -650,7 +650,15 @@ impl Content {
                 Beat::Quest { quest, step } => report.check(at, self.check_step(quest, step)),
                 Beat::Remember(flag) => report.check(at, self.check_flag(flag)),
                 Beat::Give(item) => report.check(at, self.check_item(item)),
-                Beat::Take(item) => report.check(at, self.check_holdable(item)),
+                Beat::Take { what, to: None } => report.check(at, self.check_holdable(what)),
+                Beat::Take { what, to: Some(who) } => {
+                    report.check(at, self.check_person(who));
+
+                    if !self.is_loose(what) {
+                        report
+                            .add(at, format!("\"{what}\" has to be a `loose` thing before somebody else can hold it"));
+                    }
+                }
                 Beat::Becomes { on, .. } => report.check(at, self.check_findable(on)),
                 Beat::Startle(plant) => report.check(at, self.check_plant(plant)),
                 Beat::Hear { from: place, .. }

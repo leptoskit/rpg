@@ -93,6 +93,8 @@ impl Pens {
         let pad = small.line() / 2;
 
         match words {
+            // A film waits for each picture until it has everything.
+            Words::Cover => {}
             Words::Label(lines) => {
                 for (line, y) in lines.iter().zip((pad..).step_by(small.line() as usize)) {
                     small.write_over(picture, pad, y, line);

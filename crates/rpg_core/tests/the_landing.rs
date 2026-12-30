@@ -194,7 +194,7 @@ fn what_he_moves_is_put_right_again() {
         assert_eq!(is(&game, &content, &format!("is {thing} {is_now}")), !has_to_go, "{thing}");
 
         if has_to_go {
-            put(&mut game, HERO, 54.0, 115.0);
+            put(&mut game, HERO, 56.3, 109.0);
             wait(&mut game, &content, 0.1);
             assert!(is(&game, &content, &format!("is {thing} {is_now}")), "{thing}");
         }

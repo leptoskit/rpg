@@ -124,7 +124,11 @@ fn what_is_in_his_hand_can_be_eaten_or_given_away() {
     assert!(offered(&game, &content).contains(&give));
     act(&mut game, &content, "use give");
     assert_eq!(game.state.in_hand(HERO), None);
-    wait(&mut game, &content, 6.0);
+    assert_eq!(game.state.in_hand("uyai"), Some("bush_mango_bruised"));
+    assert!(!offered(&game, &content).iter().any(|(_, on)| *on == give.1), "he can't have it back");
+    wait(&mut game, &content, 9.0);
+    assert!(is(&reload(&game, &content), &content, "is bush_mango_bruised eaten"));
+    assert_eq!(game.state.in_hand("uyai"), None);
     assert_eq!(lines(&game)[3..], ["Q2-465", "Q2-466"]);
     assert!(finish(&mut game, &content, &player(Style::Careful, &[])));
 }
@@ -142,11 +146,47 @@ fn a_green_mango_stays_in_his_hand() {
     wait(&mut game, &content, 4.0);
     assert_eq!(lines(&game), ["Q2-454"]);
 
+    // Dad has a question about it.
+    let mut kept = game.clone();
+    put(&mut kept, HERO, 40.2, 93.2);
+    wait(&mut kept, &content, 1.0);
+    act(&mut kept, &content, "use give_dad_the_bitten_mango");
+    assert_eq!(kept.state.in_hand("dad"), Some("bush_mango_green"));
+    wait(&mut kept, &content, 12.0);
+    assert_eq!(lines(&kept)[1..], ["Q2-467", "Q2-468", "Q2-469"]);
+
     // The goat has no such trouble.
     put(&mut game, "goat", 39.3, 96.0);
     act(&mut game, &content, "use give");
-    assert!(is(&game, &content, "is bush_mango_green eaten"));
     assert_eq!(game.state.in_hand(HERO), None);
+    wait(&mut game, &content, 4.0);
+    assert!(is(&game, &content, "is bush_mango_green eaten"));
+}
+
+/// He carries it about, and lays it beside him when he sits down.
+#[test]
+fn dad_keeps_the_mango_he_is_given() {
+    let content = content();
+    let mut game = scenario("quest2-parcel", &content);
+    put(&mut game, HERO, 39.6, 95.2);
+    touch(&mut game, &content, "carry", "bush_mango_ripe");
+    put(&mut game, HERO, 40.2, 93.2);
+    put(&mut game, "uyai", 40.6, 94.2);
+    wait(&mut game, &content, 1.0);
+    let now = offered(&game, &content);
+    assert!(now.iter().filter(|(verb, _)| verb == "give").count() > 1, "she would have it too: {now:?}");
+    act(&mut game, &content, "use give_dad_a_mango");
+    assert_eq!(game.state.in_hand(HERO), None);
+    game = reload(&game, &content);
+    assert_eq!(game.state.in_hand("dad"), Some("bush_mango_ripe"));
+    wait(&mut game, &content, 12.0);
+    assert_eq!(lines(&game), ["Q2-467", "Q2-468", "Q2-469"]);
+
+    common::play_until(&mut game, &content, &player(Style::Careful, &[]), "near dad dad_seat 0.3");
+    wait(&mut game, &content, 0.1);
+    assert!(is(&game, &content, "is bush_mango_ripe put_by"));
+    assert_eq!(game.state.in_hand("dad"), None);
+    assert!(finish(&mut game, &content, &player(Style::Careful, &[])));
 }
 
 #[test]
@@ -229,11 +269,11 @@ fn a_canoe_only_leaves_on_a_falling_tide() {
 #[test]
 fn he_stands_on_what_he_climbs_until_he_goes() {
     let content = content();
-    let mut game = on_the_way(&content, 49.0, 105.6);
+    let mut game = on_the_way(&content, 54.2, 106.0);
     let ground = game.state.hero().at;
 
     touch(&mut game, &content, "climb", "hollow_root");
-    assert_eq!(game.state.hero().at, Vec3::new(48.2, 105.4, 1.1));
+    assert_eq!(game.state.hero().at, Vec3::new(53.4, 106.0, 1.1));
     assert!(is(&game, &content, "is hollow_root scraped"));
     wait(&mut game, &content, 2.0);
     game = reload(&game, &content);
@@ -286,7 +326,7 @@ fn the_clay_is_swept_again_and_mentioned_all_the_same() {
 
     // Mum can read.
     let mut game = scenario("quest2-wall", &content);
-    put(&mut game, HERO, 59.6, 121.0);
+    put(&mut game, HERO, 64.6, 112.0);
     touch(&mut game, &content, "scuff", "home_clay");
     common::play_until(&mut game, &content, &player(Style::Careful, &[]), "quest q2 carry");
     assert!(lines(&game).contains(&"Q2-286"));
@@ -315,7 +355,7 @@ fn a_hen_goes_up_on_the_roof_and_mum_sees_it() {
     let content = content();
 
     for (style, line) in [(Style::Careful, true), (Style::Hasty, true)] {
-        let mut game = on_the_way(&content, 55.4, 113.0);
+        let mut game = on_the_way(&content, 59.0, 109.2);
         touch(&mut game, &content, "shoo", "grey_hen");
         assert!(is(&game, &content, "is grey_hen flapping"));
         wait(&mut game, &content, 3.0);
@@ -378,7 +418,7 @@ fn a_leaf_crosses_the_pool_and_the_goat_eats_it() {
 #[test]
 fn a_root_answers() {
     let content = content();
-    let mut game = on_the_way(&content, 49.0, 105.6);
+    let mut game = on_the_way(&content, 54.2, 106.0);
     touch(&mut game, &content, "knock", "hollow_root");
     wait(&mut game, &content, 2.0);
 
@@ -396,7 +436,7 @@ fn a_root_answers() {
     assert!(finish(&mut game, &content, &player(Style::Careful, &[])));
 
     // Nobody up there would see a net if he had only climbed it.
-    let mut game = on_the_way(&content, 49.0, 105.6);
+    let mut game = on_the_way(&content, 54.2, 106.0);
     touch(&mut game, &content, "climb", "hollow_root");
     wait(&mut game, &content, 0.1);
     assert!(is(&game, &content, "is gift bare"));
@@ -453,7 +493,7 @@ fn efiong_goes_after_his_canoe() {
         touch(&mut game, &content, "untie", "efiongs_rope");
 
         if !stays {
-            put(&mut game, HERO, 54.0, 115.0);
+            put(&mut game, HERO, 56.3, 109.0);
         }
 
         wait_until(&mut game, &content, "is efiongs_canoe tied_to_dads_canoe");
@@ -528,7 +568,7 @@ fn somebody_or_something_notices_all_of_it() {
 #[test]
 fn she_does_what_he_did_a_little_later_and_worse() {
     let content = content();
-    let mut game = on_the_way(&content, 59.6, 121.0);
+    let mut game = on_the_way(&content, 64.6, 112.0);
     touch(&mut game, &content, "scuff", "home_clay");
 
     wait(&mut game, &content, 1.9);
@@ -565,13 +605,13 @@ fn what_he_cannot_use_is_never_in_the_way() {
 #[test]
 fn she_goes_to_where_he_stood() {
     let content = content();
-    let mut game = on_the_way(&content, 53.2, 113.0);
+    let mut game = on_the_way(&content, 56.5, 107.8);
     touch(&mut game, &content, "kick", "home_pod");
     let pod = game.state.locate(&content, "home_pod");
     wait_until(&mut game, &content, "did uyai kick_a_pod 1");
 
     assert_eq!(game.state.locate(&content, "home_pod"), pod, "she missed");
-    assert!(game.state.cast["uyai"].at.distance(Vec3::new(53.2, 113.0, 0.0)) <= 1.0);
+    assert!(game.state.cast["uyai"].at.distance(Vec3::new(56.5, 107.8, 0.0)) <= 1.0);
 }
 
 /// The automatic player no longer has her do these two. Somebody at the keyboard
@@ -589,12 +629,12 @@ fn walks_up_and_waits(at: (f64, f64), word: &str, thing: &str, her_turn: &str) {
 
 #[test]
 fn she_kicks_a_pod_after_somebody_at_the_keyboard_does() {
-    walks_up_and_waits((49.5, 109.5), "kick", "home_pod", "did uyai kick_a_pod 1");
+    walks_up_and_waits((53.5, 103.9), "kick", "home_pod", "did uyai kick_a_pod 1");
 }
 
 #[test]
 fn she_shoos_a_hen_after_somebody_at_the_keyboard_does() {
-    walks_up_and_waits((52.0, 110.0), "shoo", "grey_hen", "did uyai shoo_a_hen 1");
+    walks_up_and_waits((56.3, 109.0), "shoo", "grey_hen", "did uyai shoo_a_hen 1");
 }
 
 #[test]
@@ -626,7 +666,7 @@ fn she_never_talks_over_anybody_and_never_gets_in_the_way() {
 #[test]
 fn she_would_rather_be_with_him() {
     let content = content();
-    let mut game = on_the_way(&content, 59.6, 121.0);
+    let mut game = on_the_way(&content, 64.6, 112.0);
     touch(&mut game, &content, "scuff", "home_clay");
     act(&mut game, &content, "run to landing");
     wait(&mut game, &content, 20.0);
@@ -635,7 +675,7 @@ fn she_would_rather_be_with_him() {
     assert!(is(&game, &content, "near uyai hero 12"), "she is on her way after him");
 
     // Somebody else has asked her for something.
-    let mut game = on_the_way(&content, 59.6, 121.0);
+    let mut game = on_the_way(&content, 64.6, 112.0);
     touch(&mut game, &content, "scuff", "home_clay");
     game.state.cast.get_mut("uyai").expect("Uyai").order = None;
     wait(&mut game, &content, 10.0);
@@ -656,7 +696,7 @@ fn nobody_copies_him_in_quest_one() {
 #[test]
 fn a_save_remembers_what_she_was_about_to_do() {
     let content = content();
-    let mut game = on_the_way(&content, 59.6, 121.0);
+    let mut game = on_the_way(&content, 64.6, 112.0);
     touch(&mut game, &content, "scuff", "home_clay");
 
     for _ in 0..ticks(6.0) {

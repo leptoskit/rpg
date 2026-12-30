@@ -11,6 +11,7 @@ use rpg_core::HERO;
 
 use crate::camera::{turn_between, yaw_of};
 use crate::ground::Ground;
+use crate::handover::{CARRY, GIVE, Gift, LIFTS, PASSES};
 use crate::map::Map;
 use crate::people::{STANDS, TURNS, put, rise, stand};
 use crate::rules::Rules;
@@ -43,15 +44,15 @@ const REACHES: f32 = 0.9;
 pub(crate) const HAND_THEN: Vec3 = Vec3::new(-0.243, 0.041, 0.26);
 
 /// How high his hips are, and how much room he needs around them, in metres.
-const HIPS: f32 = 0.55;
+pub(crate) const HIPS: f32 = 0.55;
 const ELBOW_ROOM: f32 = 0.24;
 
 /// He gets up faster than the clip, and without its first part, because he is wanted elsewhere.
 const GETS_UP: (f32, f32) = (1.9, 0.2);
 
-/// What he does while he waits, beside `idle`, and how long he waits for it, in seconds. The second is seldom: one time in
-/// `SELDOM`, and never twice in a row. `idle_look` and `idle_scratch_leg` are left out until his cloth settles on his knees.
-pub(crate) const RESTS: [&str; 2] = ["idle_shift", "idle_scratch_arm"];
+/// What he does while he waits, beside `idle`, and how long he waits for it, in seconds. All but the first are seldom: one
+/// time in `SELDOM`, and never twice in a row. `idle_scratch_leg` is left out until his cloth settles on that knee.
+pub(crate) const RESTS: [&str; 3] = ["idle_shift", "idle_scratch_arm", "idle_look"];
 const WAITS: (f32, f32) = (8.0, 20.0);
 const SELDOM: usize = 4;
 
@@ -77,6 +78,7 @@ struct Seat {
 enum Then {
     Sits(Seat),
     PicksUp(String),
+    Gives(Gift),
 }
 
 #[derive(Clone, Debug)]
@@ -96,12 +98,16 @@ enum Act {
         what: String,
         for_seconds: f32,
     },
+    Gives {
+        gift: Gift,
+        for_seconds: f32,
+    },
 }
 
 pub(crate) struct Boy {
     pub(crate) entity: Entity,
     pub(crate) at: Vec3,
-    yaw: f32,
+    pub(crate) yaw: f32,
     act: Act,
     /// The clip that turns him where he stands, and the way he will face.
     turn: Option<(&'static str, f32)>,
@@ -132,7 +138,7 @@ impl Boy {
             Act::Free | Act::GetsUp(_) => None,
             Act::StepsUp { yaw, .. } => Some(ahead(yaw)),
             Act::SitsDown(seat) | Act::Sits(seat) => Some(ahead(seat.yaw)),
-            Act::PicksUp { .. } => Some(ahead(self.yaw)),
+            Act::PicksUp { .. } | Act::Gives { .. } => Some(ahead(self.yaw)),
         }
     }
 
@@ -140,6 +146,15 @@ impl Boy {
     pub(crate) fn bends_for(&self) -> Option<&str> {
         match &self.act {
             Act::StepsUp { then: Then::PicksUp(what), .. } | Act::PicksUp { what, .. } => Some(what),
+            _ => None,
+        }
+    }
+
+    /// What he is giving to somebody, and for how long he has been at it. Before that he is on his way to them.
+    pub(crate) const fn gives(&self) -> Option<(&Gift, Option<f32>)> {
+        match &self.act {
+            Act::StepsUp { then: Then::Gives(gift), .. } => Some((gift, None)),
+            Act::Gives { gift, for_seconds } => Some((gift, Some(*for_seconds))),
             _ => None,
         }
     }
@@ -176,7 +191,12 @@ impl Boy {
             self.holds.clone_from(&self.has);
         }
 
-        self.take_hold(state.in_hand(HERO), things, ground, is_going);
+        let holder = |what: &String| state.things.get(what)?.held_by.as_ref();
+        let given = self.has.as_ref().and_then(|what| {
+            let to = holder(what).filter(|who| *who != HERO)?;
+            Some(Gift { what: what.clone(), to: to.clone(), at: map.point(state.cast.get(to)?.at) })
+        });
+        self.take_hold(state.in_hand(HERO), given, things, ground, is_going);
         self.change(world, seat, is_going, seconds);
         self.go((world, ground), ruled, facing, is_going, seconds);
         self.rise(world, ground, ruled, seconds);
@@ -210,17 +230,25 @@ impl Boy {
     }
 
     /// Notices what the rules have put in his hand, or taken out of it.
-    fn take_hold(&mut self, has: Option<&str>, things: &Things, ground: &Ground, is_going: bool) {
+    fn take_hold(&mut self, has: Option<&str>, given: Option<Gift>, things: &Things, ground: &Ground, is_going: bool) {
         if self.has.as_deref() == has {
             return;
         }
 
         self.has = has.map(str::to_owned);
         let at = has.and_then(|what| things.lies(what));
+        let is_free = !is_going && matches!(self.act, Act::Free);
+
+        // It stays in his hand until the other hand has it.
+        if let Some(gift) = given.filter(|gift| is_free && self.holds.as_ref() == Some(&gift.what)) {
+            let (to, yaw) = gift.place(self.at, ground);
+            self.act = Act::StepsUp { to, yaw, then: Then::Gives(gift), left: STEP_UP };
+            return;
+        }
 
         // There is no clip for it on the go, or for what nobody has made a model of.
         self.holds = match (&self.has, at) {
-            (Some(what), Some(at)) if !is_going && matches!(self.act, Act::Free) => {
+            (Some(what), Some(at)) if is_free => {
                 let (to, yaw) = self.beside(at, ground);
                 self.act = Act::StepsUp { to, yaw, then: Then::PicksUp(what.clone()), left: STEP_UP };
                 None
@@ -238,15 +266,9 @@ impl Boy {
             let yaw = faces + turn;
             ((at - turned(yaw) * HAND_THEN.with_y(0.0)).with_y(self.at.y), yaw)
         };
-        let has_room = |(to, _): &(Vec3, f32)| {
-            let to = *to + Vec3::Y * HIPS;
-            (0..8_u8)
-                .map(|part| ahead(f32::from(part) * std::f32::consts::FRAC_PI_4) * ELBOW_ROOM)
-                .all(|side| ground.blocked(to + side, to).is_none())
-        };
         // If there is none he bends down where he is, and reaches.
         let hand = yaw_of(turned(0.0) * HAND_THEN.with_y(0.0).normalize());
-        TURNS.into_iter().map(place).find(has_room).unwrap_or((self.at, faces - hand))
+        TURNS.into_iter().map(place).find(|(to, _)| has_room(*to, ground)).unwrap_or((self.at, faces - hand))
     }
 
     /// The way to go to be at `to`, past whatever stands in between.
@@ -286,6 +308,7 @@ impl Boy {
                     then if !is_there && left > 0.0 => Act::StepsUp { to, yaw, then, left: left - seconds },
                     Then::Sits(seat) => Act::SitsDown(seat),
                     Then::PicksUp(what) => Act::PicksUp { what, for_seconds: 0.0 },
+                    Then::Gives(gift) => Act::Gives { gift, for_seconds: 0.0 },
                 }
             }
             Act::SitsDown(on) | Act::Sits(on) if seat.is_none() => Act::GetsUp(on),
@@ -301,13 +324,23 @@ impl Boy {
 
                 Act::PicksUp { what, for_seconds }
             }
+            Act::Gives { gift, .. } if is_going || is_done(GIVE) => self.leave(Then::Gives(gift)),
+            Act::Gives { gift, for_seconds } => {
+                let for_seconds = for_seconds + seconds;
+
+                if for_seconds >= PASSES {
+                    self.holds.clone_from(&self.has);
+                }
+
+                Act::Gives { gift, for_seconds }
+            }
             act => act,
         };
     }
 
-    /// He is wanted elsewhere. What he was going to pick up is in his hand.
+    /// He is wanted elsewhere. What he was going to pick up is in his hand, and what he was giving is not.
     fn leave(&mut self, then: Then) -> Act {
-        if matches!(then, Then::PicksUp(_)) {
+        if !matches!(then, Then::Sits(_)) {
             self.holds.clone_from(&self.has);
         }
 
@@ -375,7 +408,7 @@ impl Boy {
             }
             Act::SitsDown(seat) | Act::GetsUp(seat) => (self.at + stride(), seat.yaw),
             Act::Sits(seat) => (seat.at, seat.yaw),
-            Act::PicksUp { .. } => (self.at, self.yaw),
+            Act::PicksUp { .. } | Act::Gives { .. } => (self.at, self.yaw),
         };
         self.at = at.with_y(height);
         self.yaw += turn_between(self.yaw, yaw) * (1.0 - (-TURNS * seconds).exp());
@@ -418,7 +451,12 @@ impl Boy {
             Act::Sits(_) => Cue::new("sit").over(BLEND),
             Act::GetsUp(_) => Cue::new("get_up").speed(GETS_UP.0).from(GETS_UP.1).over(0.15),
             Act::PicksUp { .. } => Cue::new("pick_up").over(BLEND),
+            Act::Gives { .. } => Cue::new(GIVE).over(BLEND),
         };
+        // An arm that carries would go into his thighs when he bends or sits.
+        let is_upright = matches!(self.act, Act::Free | Act::StepsUp { then: Then::Gives(_), .. });
+        let carries = is_upright && self.holds.is_some();
+        character.set_layer(CARRY, f32::from(u8::from(carries)), LIFTS);
 
         if !matches!(self.act, Act::Free) || !is_still {
             self.rest.left = WAITS.0;
@@ -450,7 +488,7 @@ impl Rest {
             return "idle";
         }
 
-        self.last = usize::from(self.last == 0 && self.roll(SELDOM) == 0);
+        self.last = if self.last == 0 && self.roll(SELDOM) == 0 { 1 + self.roll(RESTS.len() - 1) } else { 0 };
         self.left = WAITS.0 + (WAITS.1 - WAITS.0) * self.roll(100) as f32 / 100.0;
         RESTS[self.last]
     }
@@ -463,11 +501,19 @@ impl Rest {
     }
 }
 
+/// Whether nothing solid is within reach of his elbows when he stands at `at`.
+pub(crate) fn has_room(at: Vec3, ground: &Ground) -> bool {
+    let at = at + Vec3::Y * HIPS;
+    (0..8_u8)
+        .map(|part| ahead(f32::from(part) * std::f32::consts::FRAC_PI_4) * ELBOW_ROOM)
+        .all(|side| ground.blocked(at + side, at).is_none())
+}
+
 /// A model turned to face the way a camera with this yaw looks.
-fn turned(yaw: f32) -> Quat {
+pub(crate) fn turned(yaw: f32) -> Quat {
     Quat::from_rotation_y(yaw + std::f32::consts::PI)
 }
 
-fn ahead(yaw: f32) -> Vec3 {
+pub(crate) fn ahead(yaw: f32) -> Vec3 {
     turned(yaw) * Vec3::Z
 }

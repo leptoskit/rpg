@@ -7,7 +7,7 @@ use rpg_core::{HERO, Shown};
 
 use crate::boy::Boy;
 use crate::people::DAD;
-use crate::play::Game;
+use crate::play::{Cover, Game};
 use crate::things::MOVES;
 
 /// The longest line, in letters.
@@ -37,10 +37,16 @@ pub(crate) enum Words {
     },
     /// What is said, and what he can answer. In the middle, at the bottom.
     Spoken(Vec<String>),
+    /// Nothing but dark, until the picture is there.
+    Cover,
 }
 
 /// Everything there is to read now.
 pub(crate) fn words(game: &Game, aspect: f32) -> Vec<Words> {
+    if game.cover != Cover::Off {
+        return vec![Words::Cover];
+    }
+
     let mut words = Vec::new();
     let spoken = spoken(game);
 
@@ -61,7 +67,7 @@ pub(crate) fn words(game: &Game, aspect: f32) -> Vec<Words> {
 
 /// What drew this, and what is not what it seems.
 fn label(game: &Game) -> Vec<String> {
-    let mut lines = vec!["ENGINE, the game. Dad is an early model.".to_owned()];
+    let mut lines = vec!["ENGINE, the game".to_owned()];
 
     if game.has_panel {
         lines.extend(wrap(&format!("Not drawn: {}, and all below.", undrawn(game).join(", "))));
@@ -260,6 +266,7 @@ pub(crate) fn screen(words: Vec<Words>) -> Element {
 
 fn drawn(words: Words) -> Element {
     match words {
+        Words::Cover => View().class("absolute left-0 top-0 w-full h-full bg-black"),
         Words::Label(lines) => column(lines, "absolute left-4 top-3"),
         Words::Panel(lines) => column(lines, "absolute right-4 top-4 p-2 bg-black/60"),
         Words::Prompt { at: (across, down), has_mark, line, is_left, held } => {

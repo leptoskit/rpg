@@ -159,7 +159,7 @@ pub enum Action {
     /// Look at something. It lasts until he next sets off.
     Look(Heading),
     /// Tap the button for the prompt on the screen, or for the one with this
-    /// verb when there are several.
+    /// id or this word when there are several.
     Use(Option<String>),
     /// Press it and keep it down.
     Hold(Option<String>),

@@ -44,7 +44,7 @@ fn every_option_can_be_picked_and_every_line_is_heard() {
     let both_ways: BTreeSet<_> =
         options.iter().flat_map(|id| [(false, (*id).to_owned()), (true, (*id).to_owned())]).collect();
 
-    assert_eq!(written.len(), 59 + 140);
+    assert_eq!(written.len(), 59 + 143);
     assert_eq!(heard, written);
     assert_eq!(picked, both_ways);
 }
@@ -146,6 +146,10 @@ fn he_is_never_held_for_long() {
 /// a leaf in his hands, and on the way to the Landing with Uyai behind him. The
 /// last two are from before the Landing was laid out like its model, with
 /// Efiong's canoe on the loose and then caught.
+///
+/// Home has moved since, to the end of the track. In the four where he stands at
+/// the wall in the middle of a scene (`asking`, `letting_go`, `pressing` and
+/// `what_goat`), the people there moved with it, or he could never reach it.
 const OLD_SAVES: [(&str, &str); 17] = [
     ("listening", include_str!("saves/listening.json")),
     ("sent", include_str!("saves/sent.json")),

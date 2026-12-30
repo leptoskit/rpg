@@ -195,6 +195,19 @@ pub(crate) fn switch(renderer: &mut Renderer, look: &Look, switches: Switches) -
     Ok(())
 }
 
+/// The sun's shadows: three maps, which end 5, 18 and 120 m ahead.
+pub const SHADOWS: ShadowConfig = ShadowConfig {
+    enabled: true,
+    cascades: 3,
+    resolution: 1024,
+    max_distance: 120.0,
+    split_lambda: 0.9,
+    depth_bias: 0.0,
+    normal_bias: 0.0,
+    pcf_radius: 1.5,
+    sun_width: 0.53,
+};
+
 pub(crate) fn settings(look: &Look, switches: Switches) -> Result<Render3dSettings, String> {
     let anti_aliasing = if switches.over_time { AntiAliasing::OverTime } else { AntiAliasing::Samples };
     let local_exposure = (switches.local_exposure && is_exposed_locally(look)).then(LocalExposure::natural);
@@ -209,7 +222,7 @@ pub(crate) fn settings(look: &Look, switches: Switches) -> Result<Render3dSettin
     Ok(Render3dSettings {
         backdrop: if sky.is_some() && switches.sky { Backdrop::Sky } else { Backdrop::Color(NO_SKY) },
         sky,
-        shadows: ShadowConfig { enabled: switches.shadows, ..ShadowConfig::default() },
+        shadows: ShadowConfig { enabled: switches.shadows, ..SHADOWS },
         post_process: if switches.post { post_process } else { PostProcessConfig::default() },
         // A sky brings its own, and the engine then leaves this out.
         exposure: look.file.exposure_ev.exp2(),
@@ -263,6 +276,7 @@ pub(crate) fn sky(look: &Look) -> Option<Sky> {
         glow: air.glow,
         ground: air.ground,
         visibility: air.visibility,
+        haze_start: air.haze_start,
         haze_light: air.haze_light,
         ev100: (LUX / 1.2).log2() - look.file.exposure_ev,
     })
@@ -336,8 +350,9 @@ fn outdoor_light(look: &Look, sky: &Sky) -> Vec<String> {
             sky.sky_illuminance, sun.sun_to_sky_ratio,
         ),
         format!(
-            "Haze: {:.0} m of visibility. {:.0}% of the sky's light reaches the haze close by.",
+            "Haze: {:.0} m of visibility, from {:.0} m on. {:.0}% of the sky's light reaches the haze close by.",
             sky.visibility,
+            sky.haze_start,
             sky.haze_light * 100.0,
         ),
         format!("Exposure: ev100 {:.2}, which is Blender's {:+} EV.", sky.ev100, look.file.exposure_ev),

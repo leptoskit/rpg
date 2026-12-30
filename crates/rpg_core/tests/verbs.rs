@@ -12,7 +12,7 @@ const STOOL_DOOR_AND_LAMP: &str = r#"
 [[thing]]
 id = "mums_stool"
 name = "Mum's stool"
-at = [58.0, 122.7, 0.3]
+at = [63.0, 113.7, 0.3]
 loose = true
 
 [[verb]]
@@ -32,7 +32,7 @@ hands = "He drops onto it."
 [[thing]]
 id = "door"
 name = "the street door"
-at = [57.8, 123.5, 0.9]
+at = [62.8, 114.5, 0.9]
 state = "shut"
 
 [[verb]]
@@ -56,7 +56,7 @@ becomes = "shut"
 [[thing]]
 id = "lamp"
 name = "the palm-oil lamp"
-at = [59.4, 122.6, 0.6]
+at = [64.4, 113.6, 0.6]
 state = "out"
 
 [[verb]]
@@ -85,8 +85,8 @@ fn content() -> Content {
 
 fn did(verb: &str, on: &str, is: Option<&str>) -> Event {
     let at = match on {
-        "mums_stool" => Vec3::new(58.0, 122.7, 0.3),
-        _ => Vec3::new(57.8, 123.5, 0.9),
+        "mums_stool" => Vec3::new(63.0, 113.7, 0.3),
+        _ => Vec3::new(62.8, 114.5, 0.9),
     };
 
     Event::Did { who: HERO.to_owned(), verb: verb.to_owned(), on: on.to_owned(), is: is.map(str::to_owned), at }

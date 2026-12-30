@@ -13,7 +13,7 @@ use rpg_look::read_model;
 
 use crate::ground::Ground;
 use crate::map::Map;
-use crate::people::put;
+use crate::people::{People, put};
 use crate::rules::Rules;
 
 /// Where the small models are, in the art folder.
@@ -110,18 +110,28 @@ impl Things {
     }
 
     /// Puts everything that nobody holds where the rules have it.
-    pub(crate) fn follow(&mut self, world: &mut World, rules: &Rules, (map, ground): (&Map, &Ground), seconds: f32) {
+    pub(crate) fn follow(
+        &mut self,
+        world: &mut World,
+        (rules, people): (&Rules, &People),
+        (map, ground): (&Map, &Ground),
+        seconds: f32,
+    ) {
         let state = &rules.scenario.state;
 
         for loose in &mut self.loose {
-            let is_his = state.in_hand(rpg_core::HERO) == Some(loose.id.as_str());
+            let holder = state.things.get(&loose.id).and_then(|thing| thing.held_by.as_deref());
             let shown = rules.view.things.iter().find(|thing| thing.id == loose.id);
-            let is_hidden = shown.is_none_or(|thing| thing.shows.iter().any(|shown| shown.hidden));
+            // Nor is what somebody has who is not drawn.
+            let is_hidden = shown.is_none_or(|thing| thing.shows.iter().any(|shown| shown.hidden))
+                || holder.is_some_and(|who| !people.shows_in_hand(who, &loose.id));
             show(world, loose.entity, !is_hidden);
 
-            if is_his || is_hidden {
-                // Where it flies from when he lets go.
-                if is_his && let Some(place) = world.get_component::<Transform3d>(loose.entity) {
+            if holder.is_some() || is_hidden {
+                // Where it flies from when they let go.
+                if holder.is_some()
+                    && let Some(place) = world.get_component::<Transform3d>(loose.entity)
+                {
                     loose.at = place.translation;
                 }
 
@@ -155,6 +165,18 @@ impl Things {
         // Along its own axes, and it lies turned.
         let up = loose.turned.inverse() * Vec3::Y;
         Some((loose.entity, Touch::at(loose.entity).facing(up).grip(loose.grip).above(loose.above)))
+    }
+
+    /// The same for a palm that comes from the other side, under his.
+    pub(crate) fn touch_from_below(&self, id: &str) -> Option<(Entity, Touch)> {
+        let loose = self.loose.iter().find(|loose| loose.id == id)?;
+        let down = loose.turned.inverse() * Vec3::NEG_Y;
+        Some((loose.entity, Touch::at(loose.entity).facing(down).grip(loose.grip).above(loose.above)))
+    }
+
+    /// Half of how high something is, in metres.
+    pub(crate) fn half(&self, id: Option<&str>) -> f32 {
+        self.loose.iter().find(|loose| Some(loose.id.as_str()) == id).map_or(0.0, |loose| loose.low)
     }
 
     /// Moves the parts of the place, once a frame.

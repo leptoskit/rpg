@@ -226,6 +226,8 @@ pub(super) struct BeatEntry {
     set: Option<String>,
     give: Option<String>,
     take: Option<String>,
+    /// Into whose hands, for `take`.
+    to: Option<String>,
     order: Option<String>,
     becomes: Option<String>,
     hear: Option<String>,
@@ -661,6 +663,10 @@ impl BeatEntry {
             return Err("`seconds` must be between 0 and 600".to_owned());
         }
 
+        if self.to.is_some() && self.take.is_none() {
+            return Err("`to` is for `take`".to_owned());
+        }
+
         if let Some(id) = self.line {
             let says = need(self.says, "says")?;
             let ticks = self.seconds.map_or_else(|| time_to_say(&says), ticks).max(1);
@@ -735,7 +741,8 @@ impl BeatEntry {
             return Ok(Beat::Light(time));
         }
 
-        let hands = self.give.map(Beat::Give).or(self.take.map(Beat::Take));
+        let to = self.to;
+        let hands = self.give.map(Beat::Give).or(self.take.map(|what| Beat::Take { what, to }));
 
         hands
             .or(self.set.map(Beat::Remember))

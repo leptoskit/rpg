@@ -48,7 +48,7 @@ radius = 9
 id = "home"
 number = 4
 name = "Home"
-at = [70, 126]
+at = [75, 117]
 radius = 12
 
 [[landmark]]
@@ -192,98 +192,115 @@ at = [125, 121]
 # Mum paints here, an arm's length from the wall.
 id = "west_wall"
 name = "the west wall of Home"
-at = [61.2, 126.1]
+at = [66.2, 117.1]
 
 [[spot]]
 # Where she started, by the door. She has to step round Uyai's feet to get there.
 id = "door_end_of_the_wall"
 name = "the door end of the painted wall"
-at = [60.7, 122.1]
+at = [65.7, 113.1]
 radius = 0.1
 
 [[spot]]
 id = "bare_end_of_the_wall"
 name = "the bare end of the painted wall"
-at = [61.1, 128.2]
+at = [66.1, 119.2]
 radius = 0.1
 
 [[spot]]
 id = "wall_beside_mum"
 name = "the wall beside Mum"
-at = [61.3, 127.0]
+at = [66.3, 118]
 radius = 0.35
 
 [[spot]]
 id = "under_the_paint"
 name = "the foot of the painted wall"
-at = [61.5, 124.4]
+at = [66.5, 115.4]
 
 [[spot]]
 id = "wall_beside_him"
 name = "the wall beside the two of them"
-at = [61.3, 127.9]
+at = [66.3, 118.9]
 radius = 0.2
 
 [[spot]]
 id = "home_south_east"
 name = "the south-east corner of Home"
-at = [80.5, 117.5]
+at = [85.5, 108.5]
 
 [[spot]]
 id = "home_south_west"
 name = "the south-west corner of Home"
-at = [59.5, 117.5]
+at = [64.5, 108.5]
 
 [[spot]]
 id = "home_west"
 name = "the ground in front of the painted wall"
-at = [58.8, 123.5]
+at = [63.8, 114.5]
 
 [[spot]]
 id = "behind_home"
 name = "the yard behind Home"
-at = [75, 133.5]
+at = [80, 124.5]
 
 # The ridge of the roof goes all the way round the court, two metres in from the walls.
 
 [[spot]]
 id = "roof_back"
 name = "the far end of the roof"
-at = [75, 130, 5.8]
+at = [80, 121, 5.8]
 
 [[spot]]
 id = "roof_corner"
 name = "the corner of the roof"
-at = [64, 130, 5.8]
+at = [69, 121, 5.8]
 radius = 0.2
 
 [[spot]]
 id = "roof_edge"
 name = "the roof above the painted wall"
-at = [64, 126.6, 5.8]
+at = [69, 117.6, 5.8]
 radius = 0.15
 
 [[spot]]
 # Where Dad comes to a stop: close enough to help, and not close enough to be asked about a goat.
 id = "end_of_the_wall"
 name = "the end of the painted wall"
-at = [58.6, 122.4]
+at = [63.6, 113.4]
 radius = 0.3
 
 [[spot]]
 id = "under_the_roof"
 name = "the ground below the goat"
-at = [60.6, 128.9]
+at = [65.6, 119.9]
 
 [[spot]]
 id = "path_home"
 name = "the path from the Landing"
 at = [45.6, 97.7]
 
+# From here to the wall, people follow the track in the model of the Landing.
+
+[[spot]]
+id = "past_the_rack"
+name = "the path beyond the net rack"
+at = [49, 97.9]
+
+[[spot]]
+id = "by_the_root"
+name = "the bend by the hollow root"
+at = [53.5, 103.9]
+
 [[spot]]
 id = "nearly_home"
 name = "the last of the path home"
-at = [54, 115]
+at = [56.3, 109]
+
+[[spot]]
+id = "last_turn"
+name = "the last turn before the painted wall"
+at = [62.4, 111.2]
 
 # The Landing, where the model has it: see docs/places.md. Dad stands on the path side of the spear.
 
@@ -342,7 +359,7 @@ spots = ["by_the_board", "home_south_east", "home_south_west", "home_west"]
 
 [[path]]
 id = "home_to_landing"
-spots = ["home_west", "nearly_home", "path_home", "by_the_net"]
+spots = ["home_west", "last_turn", "nearly_home", "by_the_root", "past_the_rack", "path_home", "by_the_net"]
 
 [[path]]
 id = "along_the_landing"
@@ -397,7 +414,7 @@ at = [93, 124.15, 0.4]
 [[thing]]
 id = "painted_wall"
 name = "the painted wall"
-at = [62, 124.6, 1.7]
+at = [67, 115.6, 1.7]
 
 # Three places on the wall, and three questions about them. They can be looked at from anywhere in
 # front of it, and they are where art/blender/painted_wall.py paints them.
@@ -405,26 +422,26 @@ at = [62, 124.6, 1.7]
 [[thing]]
 id = "mark_with_ears"
 name = "a mark with ears"
-at = [62, 125.5, 0.9]
+at = [67, 116.5, 0.9]
 range = 6
 
 [[thing]]
 id = "mark_that_wanders"
 name = "a long mark that wanders off the edge"
-at = [62, 123.6, 1.3]
+at = [67, 114.6, 1.3]
 range = 6
 
 [[thing]]
 id = "bare_wall"
 name = "the bare clay, where the marks stop"
-at = [62, 128.4, 1.1]
+at = [67, 119.4, 1.1]
 range = 6
 
 [[thing]]
 # dry, wet, pressed while the button is down, printed, and then two_prints for good.
 id = "wall_clay"
 name = "the clay beside Mum's paint"
-at = [62, 127.0, 0.9]
+at = [67, 118, 0.9]
 state = "dry"
 shows.wet = [{ wet = true }]
 shows.pressed = [{ wet = true }]
@@ -437,7 +454,7 @@ shows.two_prints = [
 [[thing]]
 id = "home_roof"
 name = "the roof"
-at = [64, 127.0, 5.8]
+at = [69, 118, 5.8]
 
 [[thing]]
 # bare, covered when he sees the boy coming, and noticed if the boy looks closer.
@@ -501,7 +518,7 @@ shows.swept_again = []
 [[thing]]
 id = "home_clay"
 name = "the swept clay by Mum's door"
-at = [59.6, 122]
+at = [64.6, 113]
 state = "swept"
 shows.scuffed = [{ mark = { what = "heel_curve", size = 0.7 } }]
 shows.scuffed_twice = [
@@ -531,7 +548,7 @@ shows.split = [{ mark = { what = "white_fluff", size = 1.5 } }]
 [[thing]]
 id = "home_pod"
 name = "a seed pod on the path home"
-at = [52.6, 112.1]
+at = [55.9, 106.9]
 state = "whole"
 loose = true
 shows.split = [{ mark = { what = "white_fluff", size = 1.5 } }]
@@ -539,7 +556,7 @@ shows.split = [{ mark = { what = "white_fluff", size = 1.5 } }]
 [[thing]]
 id = "brown_hen"
 name = "a brown hen"
-at = [73, 115.8]
+at = [78, 106.8]
 state = "pecking"
 shows.flapping = [{ moved = [0, 0, 0.3] }]
 shows.on_the_roof = []
@@ -547,7 +564,7 @@ shows.on_the_roof = []
 [[thing]]
 id = "grey_hen"
 name = "a grey hen"
-at = [56.6, 113.4]
+at = [60.2, 109.2]
 state = "pecking"
 shows.flapping = [{ moved = [0, 0, 0.3] }]
 shows.on_the_roof = []
@@ -556,7 +573,7 @@ shows.on_the_roof = []
 # The lowest bit of the painted wall, under where Mum has got to.
 id = "low_wall"
 name = "the bottom of the wall, where nobody is looking"
-at = [62, 126.2, 0.5]
+at = [67, 117.2, 0.5]
 state = "bare"
 shows.marked = [{ mark = { what = "charcoal_goat", size = 0.25 } }]
 shows.marked_twice = [
@@ -601,7 +618,7 @@ shows.settled = []
 # One of the flat roots of a smaller silk-cotton. It stands up beside the path like a wall.
 id = "hollow_root"
 name = "a root as tall as he is"
-at = [48.2, 105.4, 1.1]
+at = [53.4, 106, 1.1]
 state = "mossy"
 shows.scraped = [{ mark = { what = "toe_scrape", size = 0.2 } }]
 
@@ -776,6 +793,8 @@ prop = { model = "beach_stone", node = "beach_stone", high = 0.026, grip = 0.02,
 
 # Bush mangoes, as long as his palm is wide. A tree leans over the end of the path, and they lie where they
 # fell. Each is what its name says, and `eaten` is a mango no longer: it is the stone, with hair on it.
+# `given` is on its way to somebody's mouth. One that Dad has is `kept`, and `put_by` once he has sat
+# down and laid it beside him.
 
 [[thing]]
 id = "bush_mango_ripe"
@@ -784,6 +803,9 @@ at = [39.86, 94.53]
 state = "whole"
 loose = true
 prop = { model = "bush_mango", node = "bush_mango_ripe", high = 0.052 }
+shows.given = []
+shows.kept = []
+shows.put_by = []
 shows.eaten = [{ hidden = true }, { mark = { what = "mango_stone", size = 0.05 } }]
 
 [[thing]]
@@ -793,6 +815,9 @@ at = [39.75, 93.7]
 state = "whole"
 loose = true
 prop = { model = "bush_mango", node = "bush_mango_bruised", high = 0.052 }
+shows.given = []
+shows.kept = []
+shows.put_by = []
 shows.eaten = [{ hidden = true }, { mark = { what = "mango_stone", size = 0.05 } }]
 
 [[thing]]
@@ -803,6 +828,9 @@ state = "whole"
 loose = true
 prop = { model = "bush_mango", node = "bush_mango_green", high = 0.052 }
 shows.bitten = [{ mark = { what = "small_teeth", size = 0.03 } }]
+shows.given = []
+shows.kept = [{ mark = { what = "small_teeth", size = 0.03 } }]
+shows.put_by = [{ mark = { what = "small_teeth", size = 0.03 } }]
 shows.eaten = [{ hidden = true }]
 
 [[thing]]
@@ -877,7 +905,7 @@ circle = [100, 100, 3.5]
 [[obstacle]]
 # Its roots reach further, and one of them comes right up to the path.
 name = "the smaller silk-cotton"
-circle = [45.6, 107.6, 1.8]
+circle = [50.6, 107.5, 1.8]
 
 [[obstacle]]
 name = "the Meeting Shed"
@@ -886,7 +914,7 @@ box = [94, 120, 106, 128]
 [[obstacle]]
 # Its walls. The roof reaches a little over a metre further, and he can stand under that.
 name = "Home"
-box = [62, 120, 78, 132]
+box = [67, 111, 83, 123]
 
 [[obstacle]]
 name = "Etebom's house"
@@ -1116,7 +1144,7 @@ on = "brown_hen"
 from = "flapping"
 after = 2.5
 becomes = "on_the_roof"
-at = [64.3, 124.8, 5.8]
+at = [69.3, 115.8, 5.8]
 then = [{ set = "hen_on_the_roof" }]
 
 [[change]]
@@ -1124,7 +1152,7 @@ on = "grey_hen"
 from = "flapping"
 after = 2.5
 becomes = "on_the_roof"
-at = [64.5, 123.6, 5.8]
+at = [69.5, 114.6, 5.8]
 then = [{ set = "hen_on_the_roof" }]
 
 # --- The Spring.
@@ -1327,8 +1355,49 @@ verb = "give"
 prompt = "Give it to Uyai."
 hands = "He holds it out without looking at her, as if it had nothing to do with him. She takes it with both hands."
 when = ["has hero it", "near hero uyai 1.6"]
-becomes = "eaten"
-then = [{ take = "it" }]
+becomes = "given"
+then = [{ take = "it", to = "uyai" }]
+
+# Dad doesn't eat it. He knows what it means when somebody gives him something.
+[[verb]]
+id = "give_dad_a_mango"
+on = ["bush_mango_ripe", "bush_mango_bruised"]
+verb = "give"
+prompt = "Give it to Dad."
+hands = "Straight out in front of him, with a straight arm and a straight face. Dad looks at the mango, and then for longer at him, and takes it from below."
+when = [
+  "has hero it",
+  "near hero dad 1.6",
+  "still dad 0.5",
+  "done q2_a_net",
+  "not near dad dad_seat 0.5",
+  # He has one hand for it.
+  "not has dad bush_mango_ripe",
+  "not has dad bush_mango_bruised",
+  "not has dad bush_mango_green",
+]
+becomes = "kept"
+then = [{ take = "it", to = "dad" }, { set = "dad_has_a_mango" }]
+
+# The green one is no present until somebody has bitten it.
+[[verb]]
+id = "give_dad_the_bitten_mango"
+on = "bush_mango_green"
+verb = "give"
+prompt = "Give it to Dad."
+hands = "Bitten side down. Dad takes it from below, and turns it over."
+when = [
+  "has hero it",
+  "is it bitten",
+  "near hero dad 1.6",
+  "still dad 0.5",
+  "done q2_a_net",
+  "not near dad dad_seat 0.5",
+  "not has dad bush_mango_ripe",
+  "not has dad bush_mango_bruised",
+]
+becomes = "kept"
+then = [{ take = "it", to = "dad" }, { set = "dad_has_a_mango" }]
 
 # She isn't particular. The stone goes the same way.
 [[verb]]
@@ -1338,8 +1407,34 @@ verb = "give"
 prompt = "Give it to the goat."
 hands = "Flat on his palm, with the fingers bent well back. It is gone before he has finished holding it out, and he counts them."
 when = ["has hero it", "near hero goat 1.6"]
+becomes = "given"
+then = [{ take = "it", to = "goat" }]
+
+# It is held out, and taken, and then it is gone.
+[[change]]
+on = ["bush_mango_ripe", "bush_mango_bruised"]
+from = "given"
+after = 3.5
+when = ["has uyai it"]
+becomes = "eaten"
+then = [{ take = "it" }]
+
+[[change]]
+on = ["bush_mango_ripe", "bush_mango_bruised", "bush_mango_green"]
+from = "given"
+after = 3.5
+when = ["has goat it"]
 becomes = "eaten"
 then = [{ take = "it" }, { hear = "goat", sound = "a stone, being cracked" }]
+
+[[change]]
+on = ["bush_mango_ripe", "bush_mango_bruised", "bush_mango_green"]
+from = "kept"
+after = 0
+when = ["near dad dad_seat 0.3"]
+becomes = "put_by"
+at = [34.1, 83.7]
+then = [{ take = "it" }]
 
 # --- The shallows. Water up to the ankles, and somebody will have to dry them both.
 
