@@ -24,7 +24,7 @@ use crate::gaze::{Attention, Sees};
 use crate::ground::{Ground, top};
 use crate::hands::{Does, Hands};
 use crate::map::Map;
-use crate::people::{DAD, People, put, stand};
+use crate::people::{DAD, MUM, People, put, stand};
 use crate::rules::{Rules, Who};
 use crate::things::{MOVES, Things};
 use crate::time::{Part, Timing};
@@ -63,6 +63,7 @@ pub(crate) struct Game {
     ground: Ground,
     pub(crate) people: People,
     things: Things,
+    home: Option<crate::home::Home>,
     attention: Attention,
     pub(crate) camera: Camera,
     eye: Entity,
@@ -122,6 +123,7 @@ impl Game {
             leads: true,
             partner: None,
             near: None,
+            work: None,
             low: None,
         });
         let eye = app.world_mut().spawn((Transform3d::from_translation(camera.eye), lens));
@@ -131,6 +133,7 @@ impl Game {
             ground,
             people,
             things,
+            home: None,
             attention: Attention::default(),
             camera,
             eye,
@@ -185,8 +188,8 @@ impl Game {
 
         self.attention.follow(&self.rules.view, TICK);
 
-        for who in [HERO, DAD] {
-            self.people.look(world, who, self.gaze(who));
+        for who in [HERO, DAD, MUM] {
+            self.people.look(world, who, self.gaze(who), &mut self.attention);
         }
 
         self.slides = self.people.slides(world);
@@ -220,7 +223,11 @@ impl Game {
             };
             let (partner, near) = (self.partner(), self.near());
             let others: Vec<_> = self.people.others().collect();
-            let subject = Subject { at: self.feet, facing, leads, partner, near, low };
+            let work = self.people.hands(world).filter(|at| {
+                let to = (*at - self.feet).with_y(0.0);
+                to.length() < 3.5 && to.normalize_or_zero().dot(facing) > 0.5 && low.is_none()
+            });
+            let subject = Subject { at: self.feet, facing, leads: leads || work.is_some(), partner, near, work, low };
             self.camera.follow(subject, &self.ground, &others, TICK);
         }
 
@@ -258,6 +265,9 @@ impl Game {
     /// Once a frame.
     fn shift(&mut self, world: &mut World) {
         let seconds = world.get::<Time>().map_or(TICK, |time| time.delta);
+        if let Some(home) = &self.home {
+            home.shift(world, &self.rules, &self.people);
+        }
         self.things.shift(world, &self.rules, &self.map, seconds);
     }
 
@@ -270,7 +280,16 @@ impl Game {
     fn gaze(&self, who: &str) -> Option<Gaze> {
         let is_working = self.people.is_seated;
 
-        match self.attention.of(who, &self.rules.view, self.rules.picked, is_working)? {
+        let attention = self.attention.of(who, &self.rules.view, self.rules.picked, is_working);
+        if who == MUM && attention.is_none() {
+            let feet = self.people.feet_of(MUM)?;
+            if let Some(brush) = crate::home::stroke(&self.rules, &self.map, feet) {
+                return Some(Gaze::at(brush));
+            }
+            let order = self.rules.scenario.state.cast.get(MUM)?.order.as_ref()?;
+            return self.place_of(order.look.as_deref()?).map(Gaze::at);
+        }
+        match attention? {
             // About where the eyes of somebody who is not drawn would be.
             Sees::Person(id) => self.people.drawn(&id).map(Gaze::at).or_else(|| self.place_of(&id).map(Gaze::at)),
             Sees::Thing(id) => self.place_of(&id).map(Gaze::at),
@@ -278,15 +297,19 @@ impl Game {
         }
     }
 
-    /// The top of Dad's head, while he and the boy are talking and not far apart.
+    /// The top of the listener's head, while they are talking and not far apart.
     fn partner(&self) -> Option<Vec3> {
         let who = self.rules.view.scene.as_ref()?.who.as_deref()?;
-        matches!(who, HERO | DAD).then(|| self.near())?
+        matches!(who, HERO | DAD | MUM).then(|| self.near())?
     }
 
-    /// The top of Dad's head, while the boy is near enough to talk with him.
+    /// The nearest parent in speaking distance.
     fn near(&self) -> Option<Vec3> {
-        self.people.head_of(DAD).filter(|head| head.distance(self.feet) < FAR_TO_TALK)
+        [DAD, MUM]
+            .into_iter()
+            .filter_map(|id| self.people.head_of(id))
+            .filter(|head| head.distance(self.feet) < FAR_TO_TALK)
+            .min_by(|a, b| a.distance(self.feet).total_cmp(&b.distance(self.feet)))
     }
 
     /// Where the faces are in the picture, his and Dad's: the left, the top, the right and the bottom of each, from 0 to 1.
@@ -295,7 +318,7 @@ impl Game {
         const LONG: f32 = 0.34;
         let right = self.camera.rotation() * Vec3::X * HALF;
         let boy = Some(self.feet + Vec3::Y * 1.3);
-        [boy, self.people.head_of(DAD)].into_iter().flatten().filter_map(move |head| {
+        [boy, self.people.head_of(DAD), self.people.head_of(MUM)].into_iter().flatten().filter_map(move |head| {
             let (left, top) = self.on_screen(head - right, aspect)?;
             let (right, bottom) = self.on_screen(head + right - Vec3::Y * LONG, aspect)?;
             Some([left, top, right, bottom])
@@ -353,10 +376,11 @@ pub(crate) fn app(
     Finish { edges, visibility, has_contact_shadows }: Finish,
 ) -> Result<GameApp, String> {
     let map = Map::new(rules.content.place(&rules.scenario.state), MODEL)?;
-    let ground = Ground::new(place.model())?;
+    let mut ground = Ground::new(place.model())?;
     let mut app = GameApp::new();
     app.add_plugin(CharacterPlugin);
     let scenery = place.fill(app.world_mut())?;
+    let home = crate::home::Home::new(app.world_mut(), art, &map, &mut ground)?;
     ground.lay(app.world_mut());
 
     if let Some(water) = place.water(|at| ground.height(Vec3::new(at.x, 0.0, at.y)))? {
@@ -378,17 +402,14 @@ pub(crate) fn app(
     let people = People::new(&mut app, art, place, (&rules, &things), &map, &ground)?;
     let (_, lens) = place.camera(LENS)?;
     let mut game = Game::new(&mut app, rules, (map, ground), (people, things), lens);
+    game.home = Some(home);
     game.has_panel = has_panel;
     game.not_drawn = place.not_drawn();
     game.not_drawn.push(format!(
-        "Of what he touches, only stones, mangoes and the parts of these move: {}. No marks are left on anything.",
+        "He can move stones, mangoes, the paint bowl and parts of {}. Only the slip beside Mum keeps prints.",
         MOVES.join(", ")
     ));
     game.not_drawn.push("The place and the people have one level of detail each, at every distance.".to_owned());
-    game.not_drawn.push(
-        "Home: Mum's wall is missing, its two houses are a third of their size, and bushes stand on the way there."
-            .to_owned(),
-    );
 
     if let Some(metres) = visibility {
         game.not_drawn.push(format!("The haze is not the scene's own: one sees {metres} m through it."));
@@ -547,6 +568,43 @@ pub(crate) mod tests {
 
     fn steps(app: &mut GameApp, count: u32) {
         (0..count).for_each(|_| app.step_fixed());
+    }
+
+    #[test]
+    #[ignore = "needs the game art"]
+    fn he_carries_the_bowl_while_mum_walks_and_returns_it_to_the_step() {
+        use leptoskit_game::{Character, Parts3d};
+        let art =
+            std::env::var_os("RPG_ART").map_or_else(rpg_look::nearest_art, |folder| Ok(folder.into())).expect("art");
+        let place = Place::read(crate::LANDING, Some(&art)).expect("place");
+        let library = library();
+        let scenario = library.scenario("quest2-wall").expect("scenario");
+        let rules = Rules::new(library.content, scenario, Who::Player(curious()));
+        let finish = Finish { edges: AntiAliasing::OverTime, visibility: None, has_contact_shadows: true };
+        let mut app = app(rules, &place, &art, false, finish).expect("game");
+        let mum = at(&mut app).people.drawn(MUM).expect("Mum");
+        let mut carried = 0;
+        for _ in 0..3600 {
+            app.update(TICK);
+            let mut bowl = None;
+            app.world().for_each_read::<(Entity, &Parts3d)>(|(_, parts)| {
+                if let Some(part) = parts.0.get("white_bowl") {
+                    bowl = Some(part.translation);
+                }
+            });
+            let offset = bowl.unwrap_or_default();
+            if crate::home::holds_bowl(&at(&mut app).rules.scenario.state) {
+                assert!(offset.y > 0.3, "the bowl is still on the ground");
+                if app.world().get_component::<Character>(mum).expect("Mum").motion() == Some("walk") {
+                    carried += 1;
+                }
+            } else if carried > 0 {
+                assert_eq!(offset, Vec3::ZERO);
+                assert!(carried > 60);
+                return;
+            }
+        }
+        panic!("the bowl never came back after {carried} ticks of walking");
     }
 
     #[test]

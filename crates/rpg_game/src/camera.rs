@@ -89,6 +89,8 @@ pub(crate) struct Subject {
     /// The top of the head of somebody near him, whether they talk or not. It keeps posts from hiding them, so that it
     /// is in its place before a talk begins.
     pub(crate) near: Option<Vec3>,
+    /// The work he is watching. Leave room for the hands as well as the face.
+    pub(crate) work: Option<Vec3>,
     /// What he bends down for. It looks down far enough to see it.
     pub(crate) low: Option<Vec3>,
 }
@@ -340,7 +342,9 @@ impl Camera {
                 false => 9.0,
             };
             let filled = if is_filled(ground, others, self.pivot, rotation, back) { 4.0 } else { 0.0 };
-            let unseen = if subject.partner.is_some_and(|head| !sees(head)) { talks } else { 0.0 };
+            let unseen = subject.partner.is_some_and(|head| !sees(head))
+                || subject.work.is_some_and(|hands| !sees(hands) || subject.near.is_some_and(|head| !sees(head)));
+            let unseen = if unseen { talks } else { 0.0 };
             let across = rotation * Vec3::X * FACE;
             let hidden = |pivot: Vec3, head: Vec3| {
                 let eye = pivot + rotation * back;
@@ -459,7 +463,7 @@ mod tests {
     const STEP: f32 = 1.0 / 60.0;
 
     fn at(at: Vec3, facing: Vec3) -> Subject {
-        Subject { at, facing, leads: true, partner: None, near: None, low: None }
+        Subject { at, facing, leads: true, partner: None, near: None, work: None, low: None }
     }
 
     #[test]
@@ -618,6 +622,27 @@ mod tests {
             seen.x / (-seen.z * LENS * ASPECT)
         };
         assert!(across(head) - across(Vec3::Y) > 0.3, "{} and {}", across(head), across(Vec3::Y));
+    }
+
+    #[test]
+    fn he_can_watch_the_carving_without_hiding_the_hands_or_the_face() {
+        let ground = yard(None);
+        let head = Vec3::new(-0.20, 1.40, -1.50);
+        let hands = Vec3::new(-0.18, 0.72, -1.0);
+        let subject = Subject { near: Some(head), work: Some(hands), ..at(Vec3::ZERO, Vec3::NEG_Z) };
+        let mut camera = Camera::new(subject);
+        for _ in 0..300 {
+            camera.turn(Vec2::ZERO, STEP);
+            camera.follow(subject, &ground, &[head.with_y(0.0)], STEP);
+        }
+        let across = |at: Vec3| {
+            let seen = camera.rotation().inverse() * (at - camera.eye);
+            seen.x / (-seen.z * LENS * ASPECT)
+        };
+        for point in [hands, head] {
+            assert!(across(point).abs() < INSIDE.x);
+            assert!((across(point) - across(Vec3::Y)).abs() > 0.25);
+        }
     }
 
     #[test]

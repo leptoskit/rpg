@@ -46,6 +46,8 @@ pub(crate) struct Attention {
     is_near: bool,
     /// How much of a glance is left, in seconds.
     glance: f32,
+    waiting: bool,
+    looking_up: bool,
 }
 
 impl Attention {
@@ -64,7 +66,18 @@ impl Attention {
 
         let apart = apart(view, HERO, DAD).unwrap_or(f64::INFINITY);
         self.glance = if apart < NEAR && !self.is_near { GLANCE } else { (self.glance - seconds).max(0.0) };
+        self.waiting |= apart < NEAR && !self.is_near;
         self.is_near = apart < if self.is_near { FAR } else { NEAR };
+        self.waiting &= self.is_near;
+    }
+
+    /// Keep one greeting per visit until the knife pauses. Leave if the boy has gone.
+    pub(crate) fn greets(&mut self, pause: bool) -> bool {
+        self.looking_up = pause && self.is_near && (self.waiting || self.looking_up);
+        if self.looking_up {
+            self.waiting = false;
+        }
+        self.looking_up
     }
 
     /// What `who` looks at while Dad carves, or doesn't. `None` is wherever they like.
@@ -169,6 +182,23 @@ mod tests {
         says(&mut view, DAD);
         minds.follow(&view, TICK);
         assert_eq!(minds.of(HERO, &view, 0, false), None);
+    }
+
+    #[test]
+    fn he_waits_for_the_cut_to_finish_and_only_greets_once() {
+        let mut minds = Attention::default();
+        minds.follow(&quiet(1.0), TICK);
+        assert!(!minds.greets(false));
+        minds.follow(&quiet(1.0), 6.0);
+        assert!(minds.greets(true));
+        assert!(minds.greets(true));
+        assert!(!minds.greets(false));
+        assert!(!minds.greets(true));
+        minds.follow(&quiet(5.0), TICK);
+        minds.follow(&quiet(2.0), TICK);
+        assert!(minds.greets(true));
+        minds.follow(&quiet(5.0), TICK);
+        assert!(!minds.greets(true));
     }
 
     #[test]
