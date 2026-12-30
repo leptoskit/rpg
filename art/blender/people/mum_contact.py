@@ -151,16 +151,30 @@ def audit(actor, library, writer):
                     tail[name].append(pose(arm, keys))
             yield i / 2
 
+    def gait(name):
+        # The two walks also blend at equal phase anywhere in the loop.
+        clip_proof.select_clip(sc, arm, name)
+        samples = []
+        for frame in np.linspace(
+            0, float(names[name][-1]) * sc.render.fps / sc.render.fps_base, 73
+        ):
+            sc.frame_set(int(frame), subframe=frame % 1)
+            samples.append(pose(arm, keys))
+        return samples
+
     def blend(left, right):
-        for i, (a, b) in enumerate(zip(tail[left], head[right], strict=True)):
+        for i, (a, b) in enumerate(zip(left, right, strict=True)):
             mix(arm, keys, a, b)
             yield i
 
     results = [record(name, frames(name, times)) for name, times in names.items()]
+    ordinary, wrapped = gait("walk"), gait("walk_wrapped")
     arm.animation_data_clear()
     keys.animation_data_clear()
+    results.append(record("walk+walk_wrapped_phase", blend(ordinary, wrapped)))
     results.extend(
-        record(f"{left}+{right}", blend(left, right)) for left, right in transitions()
+        record(f"{left}+{right}", blend(tail[left], head[right]))
+        for left, right in transitions()
     )
     return all(results)
 
