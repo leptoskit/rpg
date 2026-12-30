@@ -285,5 +285,5 @@ def sweepings(bank, level):
     loose = rng.uniform([-3.7, 2.55], [1.9, 7.25], (32, 2))
     swept = litter.drift(578, 46, 0.16, [(-3.16, 4.26), (-2.22, 3.94), (-1.81, 3.88), (-1.14, 2.67)])
     for xy in np.concatenate((loose, swept)):
-        litter.blade(leaves, rng, level, xy, bank.land)
-    leaves.make("fallen leaves", material("dry litter"))
+        litter.blade(leaves, rng, level, xy, bank.land, masked=True)
+    leaves.make("fallen leaves", bpy.data.materials["spent leaves"])

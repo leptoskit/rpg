@@ -448,21 +448,21 @@ class Bank:
             d = unit(a) * r
             b = unit(a + 1.57) * r * rng.uniform(0.38, 0.91)
             center = np.array([x, y, z[k]])
-            tint = np.array([0.168, 0.086, 0.044])
-            tint *= rng.uniform(0.61, 1.39) * (1 - wet[k] * 0.49)
+            tint = np.array([0.095, 0.066, 0.043])
+            tint *= rng.uniform(0.85, 1.25) * (1 - wet[k] * 0.52)
             ring = np.linspace(0, 2 * np.pi, 7, endpoint=False)
             base = np.cos(ring)[:, None] * d + np.sin(ring)[:, None] * b
             # A broken plateau slopes into the clay on three sides. Carry
             # the high side through the centre instead of forming a peak.
             first = len(batch.v)
-            h = r * rng.uniform(0.31, 0.65)
-            lip = np.array([0.71, 1.13, 0.42, -0.21, -0.58, -0.37, 0.84])
-            ridge = base * rng.uniform(0.64, 1.21, (7, 1))
+            h = r * rng.uniform(0.18, 0.38)
+            lip = np.array([0.45, 0.62, 0.25, -0.15, -0.35, -0.22, 0.48])
+            ridge = base * rng.uniform(0.76, 1.12, (7, 1))
             ridge[:, 2] = lip * h
-            batch.v.append(center - 0.17 * d + [0, 0, h])
+            batch.v.append(center - 0.14 * d + [0, 0, h])
             batch.v.extend(center + ridge)
             batch.f.extend((first, first + 1 + j, first + 1 + (j + 1) % 7) for j in range(7))
-            batch.c.extend([tint * 1.25] + [tint * 0.81] * 7)
+            batch.c.extend([tint * 1.05] + [tint * 0.72] * 7)
             batch.uv.extend([(0, 0)] * 8)
         broken_clay(batch, level, self.land)
         # Kicked out from under the stool and log, along the edges of the swept space.
@@ -558,20 +558,20 @@ def broken_clay(batch, level, land, runs=None):
             a = rng.uniform(0, math.tau)
             size = rng.uniform(0.023, 0.068) * (0.39 if y > 22 else 1)
             u, v = size * unit(a), size * rng.uniform(0.36, 0.87) * unit(a + math.pi / 2)
-            angles = np.arange(6) * math.pi / 3 + rng.uniform(-0.29, 0.29, 6)
+            angles = np.arange(6) * math.pi / 3 + rng.uniform(-0.18, 0.18, 6)
             rim = np.outer(np.cos(angles), u) + np.outer(np.sin(angles), v)
-            rim *= rng.uniform(0.71, 1.21, (6, 1))
-            height = size * rng.uniform(0.091, 0.31)
+            rim *= rng.uniform(0.80, 1.12, (6, 1))
+            height = size * rng.uniform(0.06, 0.19) * (0.65 if y > 22 else 1)
             foot = rim + [x, y, 0]
             foot[:, 2] = [land(px, py) - size * 0.16 for px, py, _ in foot]
             centre = np.array([x, y, land(x, y)])
-            lip = centre + rim * rng.uniform(0.42, 0.87, (6, 1)) + 0.19 * u
-            lip[:, 2] += height * (rng.uniform(0.28, 0.89, 6) + 0.36 * np.cos(angles))
-            tint = np.array([0.071, 0.031, 0.013]) * rng.uniform(0.37, 1.51)
+            lip = centre + rim * rng.uniform(0.50, 0.82, (6, 1)) + 0.12 * u
+            lip[:, 2] += height * (rng.uniform(0.24, 0.68, 6) + 0.22 * np.cos(angles))
+            tint = np.array([0.062, 0.043, 0.028]) * rng.uniform(0.85, 1.25)
             start = len(batch.v)
-            batch.v.extend([*foot, *lip, centre + 0.17 * u + [0, 0, height]])
+            batch.v.extend([*foot, *lip, centre + 0.12 * u + [0, 0, height]])
             batch.uv.extend([(0, 0)] * 13)
-            batch.c.extend(tint * np.r_[[0.42] * 6, rng.uniform(0.62, 1.31, 6), 1.04][:, None])
+            batch.c.extend(tint * np.r_[[0.52] * 6, rng.uniform(0.68, 1.0, 6), 0.98][:, None])
             for j in range(6):
                 p, q = start + j, start + (j + 1) % 6
                 batch.f.extend([(p, q, p + 6), (q, q + 6, p + 6), (p + 6, q + 6, start + 12)])
