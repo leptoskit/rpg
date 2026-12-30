@@ -704,14 +704,29 @@ material sets `occlusionTexture.texCoord` to one.
 
 ## Etebom's portrait and hands
 
-[Etebom](../art/blender/people/etebom.py) has one approved view. Mark the
-visible features on the 1122 × 1402 three-quarter portrait. Leave the
-front and profile observations empty. The fitter keeps a stronger yaw
-prior to limit the trade between camera angle and facial depth. Inspect
-the nose and jaw in profile separately. The drawing does not constrain
-the hidden contour.
+Use `target_etebom_turnaround.png` (1983 × 793) for [Etebom’s
+shape](../art/blender/people/etebom.py) and groom. The seated portrait
+guides his expression. The front drawing turns about five degrees. Fit
+that turn in the camera and keep the neutral ICT skin symmetric. Fit all
+three views together, including the profile outline and the [span
+constraints](../art/blender/people/etebom_fit.toml). The identity penalty
+limits changes in depth. Apply the soft tissue forms after the fit and
+keep expressions in the face shapes.
+
+The clay check writes five views and `registration.json` under
+`out/art/etebom-real/clay/`. Compare each of the first three views
+with the corresponding crop at half opacity. Check the lips, nostrils
+and ear roots from below. Report offsets in millimetres at eye depth,
+positive right and down. Treat the chin under the beard as an estimate.
+Compare the surface spans with the adult male 5th–95th percentiles
+in [FAA HF-STD-001B, exhibit 5.12.3.2.1, item 14](https://hf.tc.faa.gov/publications/2016-12-human-factors-design-standard/full_text.pdf#page=542)
+for crown to chin and [ISO/TS 16976-2, table 3](https://cdn.standards.iteh.ai/samples/67529/0f95cb22b6b546fdbff01d48a569ba2b/ISO-TS-16976-2-2015.pdf#page=10)
+for the other spans. These population samples provide a scale check.
 
 ```sh
+timeout 210 blender -b -t 4 --factory-startup --python-exit-code 1 \
+  -P art/blender/elder_clay.py -- out/art clay --views front three side low boy
+
 timeout 620 blender -b -t 4 --factory-startup --python-exit-code 1 \
   -P art/blender/elder.py -- out/art --size 2048 --label portrait
 ```

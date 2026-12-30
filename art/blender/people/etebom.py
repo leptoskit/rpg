@@ -1,4 +1,4 @@
-"""Etebom Asuquo, measured on the approved 1122 × 1402 seated portrait."""
+"""Etebom Asuquo. Observations on the 1983 × 793 neutral turnaround."""
 
 import sys
 
@@ -6,13 +6,12 @@ import dad
 import numpy as np
 from sculpt import smooth
 
-EXTRA = dad.EXTRA
 NAME = "etebom"
-TURNAROUND = "target_etebom_portrait.png"
-WORK = TURNAROUND
+TURNAROUND = "target_etebom_turnaround.png"
+WORK = "target_etebom_portrait.png"
 AGE = 74
-BODY = [-1.9, -1.9, 0.2, -0.3]
-HEAD_SCALE = 1.07
+BODY = dad.BODY
+HEAD_SCALE = 1.0
 BEARD = True
 HAIR = "tight_coils"
 TONGUE = False
@@ -22,182 +21,260 @@ NAIL_EDGE = (0.33, 0.19, 0.107)
 HAND_CREASE = 2.25
 SCLERA = 0.95
 SCLERA_SHADOW = 0.71
-GAZE = (-0.64, -1.31, -0.148)
-BLINK = -0.095
-REST = {"browDown": 0.0}
-LID_RELIEF = {"crease_height": 6.0, "lid_depth": 1.36}
+GAZE = (0.0, -1.6, 0.0)
+BLINK = 0.0
+LID_RELIEF = {"crease_height": 6.8, "lid_depth": 1.1}
 
-# Only the three-quarter camera is observed. Do not invent a reverse view
-# or turn a beard silhouette into the shape of the jaw underneath it.
+PROFILE_FIT = "etebom_fit.toml"
+MIRRORED = True
+EXTRA = dad.EXTRA + [10527, 10270, 8207, 8482, 1641, 3850]
 START = np.array(
-    [[0, 0, 0, 2.0, 560, 232], [32, 2, -1.5, 1.98, 574, 233], [90, 0, 0, 2.0, 560, 232]]
+    [
+        [5, 0, 0, 2.69, 364, 327],
+        [37, 0, 0, 2.69, 1140, 326],
+        [90, 0, 0, 2.68, 1834, 320],
+    ]
 )
-FRONT = {}
-PROFILE = {}
-THREE = {
-    0: (445, 224),
-    1: (447, 256),
-    2: (451, 286),
-    3: (461, 316),
-    4: (475, 344),
-    5: (493, 364),
-    6: (517, 385),
-    7: (546, 399),
-    8: (573, 406),
-    17: (480, 202),
-    18: (496, 191),
-    19: (518, 187),
-    20: (541, 193),
-    21: (558, 205),
-    22: (606, 206),
-    23: (624, 197),
-    24: (643, 196),
-    25: (657, 201),
-    26: (665, 207),
-    27: (585, 229),
-    28: (590, 251),
-    29: (598, 266),
-    30: (605, 286),
-    31: (560, 304),
-    32: (579, 308),
-    33: (599, 312),
-    34: (613, 310),
-    35: (625, 305),
-    36: (492, 230),
-    37: (514, 225),
-    38: (537, 227),
-    39: (555, 236),
-    40: (536, 238),
-    41: (514, 236),
-    42: (604, 238),
-    43: (622, 232),
-    44: (641, 231),
-    45: (654, 237),
-    46: (641, 241),
-    47: (620, 241),
-    48: (521, 342),
-    49: (544, 342),
-    50: (565, 342),
-    51: (578, 346),
-    52: (589, 344),
-    53: (606, 347),
-    54: (617, 352),
-    55: (604, 361),
-    56: (585, 367),
-    57: (573, 368),
-    58: (552, 364),
-    59: (535, 355),
-    60: (529, 345),
-    61: (554, 350),
-    62: (575, 353),
-    63: (597, 353),
-    64: (613, 353),
-    66: (575, 354),
-    68: (548, 291),
-    69: (632, 299),
-    73: (367, 191),
-    75: (401, 305),
-    77: (352, 230),
-    79: (418, 249),
+VIEWS = {
+    "front": (20, 0, 660, 760),
+    "three": (655, 0, 660, 760),
+    "side": (1321, 0, 660, 760),
 }
-VIEWS = {"three": (302, 0, 438, 506, -32, 574, 233, 1.98)}
-# Independent spans (mm) set the lens scale and bound the hidden side.
-ANATOMY = [
-    (45, 36, 0, 94, 1.6),
-    (42, 39, 0, 34, 1.6),
-    (-2, -1, 0, 48, 1.6),
-    (54, 48, 0, 56, 1.6),
-    (27, 33, 1, 47, 1.2),
-    (33, 8, 1, 59, 1.4),
-    (33, 51, 1, 17, 1),
-    (51, 57, 1, 15, 1.7),
-    (30, 33, 2, 14, 1.5),
-    (51, 8, 2, 11, 1.4),
-    (57, 8, 2, 8, 1.4),
-    (51, 33, 2, 5, 1.3),
-    (27, 39, 2, 10, 1.0),
-    (27, 42, 2, 10, 1.0),
-    (13, 3, 0, 118, 1.5),
-]
-
-
-def relief(p, d):
-    # Set the seam a little higher on his right. Keep hidden depth close
-    # to the fitted arch, since there is no side view to triangulate.
-    d[48:68, 2] *= 0.38
-    d[48:68, 1] += np.clip(-p[48:68, 0] / 26, -1, 1) * 1.45
-    d[[48, 54, 60, 64], 1] += [3.4, 2.6, 2.4, 1.9]
-    d[55:60, 1] -= 1.4
-    d[30, 1] -= 4.2
-    d[30, 2] -= 1.0
-    d[33, 1] -= 2.6
-    d[[31, 35, 68, 69], 2] += 2.7
-    d[[36, 45], 0] += [-1.7, 1.7]
-    d[[37, 38, 43, 44], 2] += 0.55
-    d[[40, 41, 46, 47], 2] += 0.56
-    d[19:25, 2] += 0.55
-    d[19:25, 1] += [-1.6, 0.4, 4.0, 3.4, 0.55, -2.3]
-    d[28:31, 0] += [0.6, 1.0, 0.85]
+FRONT = {
+    0: (183, 320),
+    1: (185, 376),
+    2: (195, 421),
+    3: (207, 465),
+    4: (233, 512),
+    12: (464, 514),
+    13: (494, 466),
+    14: (508, 420),
+    15: (518, 377),
+    16: (524, 321),
+    17: (229, 284),
+    18: (253, 272),
+    19: (284, 265),
+    20: (312, 269),
+    21: (336, 281),
+    22: (397, 282),
+    23: (420, 273),
+    24: (451, 270),
+    25: (481, 276),
+    26: (507, 291),
+    27: (369, 320),
+    28: (370, 347),
+    29: (371, 371),
+    30: (372, 407),
+    31: (333, 432),
+    32: (335, 435),
+    33: (371, 449),
+    34: (397, 438),
+    35: (408, 433),
+    36: (237, 328),
+    37: (265, 316),
+    38: (298, 315),
+    39: (333, 332),
+    40: (303, 333),
+    41: (264, 331),
+    42: (407, 334),
+    43: (430, 320),
+    44: (461, 318),
+    45: (491, 334),
+    46: (461, 337),
+    47: (427, 336),
+    48: (297, 506),
+    49: (321, 495),
+    50: (350, 490),
+    51: (369, 494),
+    52: (387, 491),
+    53: (416, 496),
+    54: (438, 505),
+    55: (417, 520),
+    56: (389, 531),
+    57: (368, 533),
+    58: (344, 530),
+    59: (319, 520),
+    60: (303, 506),
+    61: (338, 506),
+    62: (368, 508),
+    63: (404, 506),
+    64: (433, 505),
+    66: (368, 509),
+    68: (304, 418),
+    69: (435, 418),
+    73: (127, 282),
+    74: (563, 284),
+    75: (170, 454),
+    76: (520, 458),
+    77: (97, 348),
+    78: (584, 347),
+    79: (169, 368),
+    80: (527, 366),
+}
+THREE = {
+    0: (940, 316),
+    1: (942, 377),
+    2: (956, 417),
+    3: (974, 466),
+    17: (1030, 285),
+    18: (1055, 274),
+    19: (1080, 265),
+    20: (1105, 269),
+    21: (1123, 282),
+    22: (1189, 281),
+    23: (1203, 271),
+    24: (1217, 272),
+    26: (1239, 282),
+    27: (1140, 319),
+    28: (1150, 349),
+    29: (1165, 373),
+    30: (1182, 402),
+    31: (1136, 426),
+    33: (1174, 442),
+    35: (1199, 427),
+    36: (1022, 328),
+    37: (1056, 315),
+    38: (1086, 313),
+    39: (1112, 327),
+    40: (1085, 332),
+    41: (1055, 330),
+    42: (1168, 329),
+    43: (1188, 318),
+    44: (1211, 317),
+    45: (1228, 324),
+    46: (1210, 334),
+    47: (1187, 334),
+    48: (1089, 505),
+    49: (1116, 492),
+    50: (1147, 487),
+    51: (1163, 491),
+    52: (1176, 486),
+    53: (1190, 488),
+    54: (1199, 497),
+    55: (1185, 512),
+    57: (1156, 528),
+    59: (1112, 520),
+    60: (1093, 504),
+    62: (1162, 502),
+    64: (1193, 497),
+    66: (1162, 504),
+    68: (1107, 409),
+    69: (1211, 417),
+    73: (803, 283),
+    75: (861, 458),
+    77: (759, 350),
+    79: (872, 361),
+}
+PROFILE = {
+    17: (1811, 280),
+    19: (1831, 264),
+    21: (1855, 268),
+    27: (1848, 308),
+    28: (1871, 345),
+    29: (1893, 370),
+    30: (1919, 405),
+    31: (1851, 425),
+    33: (1885, 440),
+    36: (1796, 327),
+    37: (1816, 316),
+    38: (1834, 312),
+    41: (1816, 328),
+    48: (1842, 504),
+    51: (1901, 481),
+    57: (1893, 516),
+    62: (1893, 499),
+    66: (1893, 502),
+    68: (1849, 408),
+    73: (1565, 281),
+    75: (1611, 455),
+    77: (1516, 344),
+    79: (1616, 365),
+}
 
 
 def contour(mm):
-    """Shape the soft tissue in eye-relative ICT coordinates, millimetres."""
+    """Bilateral soft tissue changes after the statistical fit."""
     x, y, z = mm[:11248].T
     u = abs(x)
 
-    def spot(a, b, w, h):
-        return np.exp(-(((u - a) / w) ** 2) - ((y - b) / h) ** 2)
+    def form(at, level, width, height):
+        return np.exp(-(((u - at) / width) ** 2) - ((y - level) / height) ** 2)
 
-    temple = spot(66, 17, 14, 22) * smooth(-69, -35, z)
-    hollow = spot(49, -40, 16, 17) * smooth(-36, -8, z)
-    cheek = spot(46, -19, 18, 11) * smooth(-32, -9, z)
-    x += np.sign(x) * (-4.1 * temple - 1.5 * hollow + 2.1 * cheek)
-    z += 4.4 * cheek - 1.5 * hollow
-    z += 4.25 * spot(35, -31, 16, 15) * smooth(-25, 3, z)
-    z += 2.55 * spot(18, -32, 10, 6) * smooth(5, 14, z)
-    y -= 1.65 * spot(7, -30, 12, 9) * smooth(15, 24, z)
-    z += 1.65 * spot(8, -61, 19, 9) * smooth(3, 12, z)
-    # His smile starts at one corner, lifting the cheek above it.
-    y += (2.2 - 0.019 * x) * spot(33, -44, 16, 18) * smooth(-17, 4, z)
-    # The lower bag sits above an oblique tear trough and a high cheek.
-    skin = smooth(-20, 0, z)
-    z += skin * (
-        2.6 * spot(32, -9, 16, 4)
-        - 1.4 * spot(31, -13.8, 15, 2.2)
-        + 1.1 * spot(32, 10, 19, 5.5)
-        + 0.6 * spot(14, 13, 8, 9)
+    # The helix rises to the brow. The lobe hangs at the nasal floor.
+    # Feather the root into the mastoid, leaving the parietal breadth alone.
+    pinna = (
+        smooth(48, 69, u)
+        * smooth(-31, -74, z)
+        * smooth(-158, -115, z)
+        * smooth(-85, -48, y)
+        * smooth(49, 10, y)
     )
-    # Fold runs down past the corner of the mouth, with a roll outside.
-    fold = 22 + 0.48 * (-y - 36) - 0.006 * (y + 49) ** 2
+    # Only the free rim stands out laterally.
+    x += np.sign(x) * 6.4 * smooth(76, 93, u) * pinna
+    z += pinna * (2.9 + 0.195 * (z + 88))
+    y += pinna * (7.8 + 0.185 * y)
+
+    temple = form(66, 20, 15, 24) * smooth(-86, -43, z)
+    hollow = form(51, -44, 17, 18) * smooth(-61, -27, z)
+    cheek = form(43, -20, 17, 12) * smooth(-47, -18, z)
+    x += np.sign(x) * (-4.3 * temple - 4.8 * hollow + 1.2 * cheek)
+    z += 3.3 * cheek - 3.9 * hollow
+    mask = smooth(-16, 1, z)
+    trough = -15 + 0.023 * (u - 31) ** 2
+    socket = mask * smooth(14, 21, u) * smooth(52, 42, u)
+
+    def roll(line, width):
+        return np.exp(-(((y - line) / width) ** 2))
+
+    z += socket * (
+        2.1 * roll(trough + 3.8, 4.4)
+        - 1.2 * roll(trough, 2.55)
+        + 2.9 * roll(10 - 0.017 * (u - 32) ** 2, 4.4)
+    )
+    # Round the alae and tip. Keep the philtrum and lip seam at rest.
+    wing = form(19, -37, 8.5, 8.5) * smooth(5, 19, z)
+    x += np.sign(x) * 2.1 * wing
+    z += 1.1 * wing + smooth(19, 30, z) * (
+        1.35 * form(8, -32, 7, 8) - 0.5 * form(0, -27, 9, 13)
+    )
+    y += 1.2 * wing - 0.85 * form(8, -42, 6, 6) * smooth(11, 21, z)
+    z += mask * (
+        1.25 * form(10, -61, 13, 3.9)
+        - 1.1 * form(8, -57, 16, 3.2)
+        + 1.2 * form(0, -73, 18, 3.4)
+    )
+    fold = 33 - 0.011 * (y + 67) ** 2
     z += (
-        skin
-        * smooth(-30, -43, y)
-        * smooth(-75, -57, y)
+        smooth(-22, -1, z)
+        * smooth(-31, -48, y)
+        * smooth(-79, -61, y)
         * (
-            1.35 * np.exp(-(((u - fold - 5) / 4.6) ** 2))
-            - 1.35 * np.exp(-(((u - fold) / 2.6) ** 2))
+            2.7 * np.exp(-(((u - fold - 4.7) / 6.7) ** 2))
+            - 1.45 * np.exp(-(((u - fold) / 3.6) ** 2))
         )
     )
-    ear = smooth(61, 77, u) * smooth(-46, -72, z) * smooth(58, 39, abs(y))
-    y += (10.4 + 0.052 * y) * ear
-    x -= (1.6 + 1.5 * smooth(-18, -43, y)) * np.sign(x) * ear
-    z += 4.5 * ear * smooth(0, -42, y)
 
 
 def relax_collar(bm, eye_z):
-    """Thin the neck below the ear, stopping short of the clavicles."""
+    """Taper below the jaw and follow the paired muscles to the collarbones."""
     for v in bm.verts:
         x, y, z = v.co
-        h = 1000 * (z - eye_z)
-        if not (-193 < h < -65 and abs(x) < 0.10):
+        level = (z - eye_z) * 1000
+        if not -193 < level < -61 or abs(x) > 0.106:
             continue
-        w = smooth(-193, -147, h) * smooth(-65, -109, h) * smooth(0.1, 0.061, abs(x))
-        v.co.x *= 1 - 0.24 * w
-        v.co.y += w * (0.009 * smooth(0.02, -0.029, y) - 0.005 * smooth(0.04, 0.08, y))
-        tendon = abs(x) * 1000 - (34 + (h + 145) * 0.46)
-        cord = np.exp(-((tendon / 8.5) ** 2))
-        throat = np.exp(-((x / 0.009) ** 2) - ((h + 132) / 19) ** 2)
-        v.co.y -= w * smooth(-0.009, -0.049, y) * (0.006 * cord + 0.003 * throat)
+        w = (
+            smooth(-193, -136, level)
+            * smooth(-61, -109, level)
+            * smooth(0.106, 0.064, abs(x))
+        )
+        v.co.x *= 1 - 0.233 * w
+        line = abs(x) * 1000 - (25 + 0.39 * (level + 137))
+        relief = 7.5 * np.exp(-((line / 7) ** 2)) - 3.2 * np.exp(-((x / 0.011) ** 2))
+        v.co.y += w * (
+            0.009 * smooth(0.020, -0.037, y)
+            - 0.004 * smooth(0.040, 0.081, y)
+            - 0.001 * smooth(0.036, -0.018, y) * relief
+        )
 
 
 BAKE_SOURCES = ("etebom", "age_lines", "work")
@@ -213,23 +290,29 @@ def complexion(g, v, L, colour, height, roughness):
     return age_lines.skin(g, v, L, colour, height, roughness, strength=1.0)
 
 
-def growth(surface, L):
-    """A receding arc, open through the crown, with whiskers tight to the cheek."""
-    import coils
-
-    p, _, _, attr = surface
-    x, y, z = (p - L[36:48].mean(0)).T * 1000
+def hairline(x, y):
+    """Scalp boundary in millimetres from the eye centre."""
     theta = np.degrees(np.arctan2(abs(x), 76 - y))
     height = np.interp(
         theta,
         [0, 19, 34, 45, 53, 60, 68, 78, 95, 112, 140, 180],
-        [82, 84, 85, 70, 60, 36, 12, -7, -11, -21, -43, -49],
+        [92, 92, 91, 72, 60, 36, 12, -7, -11, -21, -43, -49],
     )
     height += (
         2.3 * np.sin(x * 0.17)
         + 1.7 * np.sin(y * 0.41 + x * 0.12)
         + 1.2 * np.cos(x * 0.61)
     )
+    return height, theta
+
+
+def growth(surface, L):
+    """A receding arc, open through the crown, with whiskers tight to the cheek."""
+    import coils
+
+    p, _, _, attr = surface
+    x, y, z = (p - L[36:48].mean(0)).T * 1000
+    height, theta = hairline(x, y)
     chevron = smooth(88, 0, theta) * smooth(30, 77, z)
     jaw = attr["beard"]
     # Sparse short sideburns down to the angle, full on the chin. Avoid

@@ -41,23 +41,30 @@ class ProfileFit(unittest.TestCase):
     points = np.array([[-5, 0], [-2, 6], [3, 0], [7, 6], [-1, 2], [2, 2]])
     edges = np.array([[0, 1], [3, 2], [4, 5]])
 
-    def test_one_portrait_keeps_unseen_cameras_at_rest(self):
-        start = np.array([[yaw, 0, 0, 2, 50, 50] for yaw in (0, 32, 90)], float)
-        target = SimpleNamespace(
-            EXTRA=[],
-            START=start,
-            ANATOMY=[(0, 1, 0, 10, 1)],
-            FRONT={},
-            THREE={0: (42, 61), 1: (59, 60), 2: (59, 40), 3: (42, 41)},
-            PROFILE={},
+    def test_symmetry_applies_to_identity_and_neutral_mesh(self):
+        # One vertex differs by 0.02 mm from its exact reflection, like
+        # the rounded neutral OBJ. Pairs must still be one to one.
+        v = np.array([[-4.0, 1, 0], [4.02, 1, 0], [0, 2, 0]])
+        basis = np.array([[[-1.0, 0, 3], [2, 0, 1], [1, 2, 3]]])
+        with patch.object(face, "V", v):
+            self.addCleanup(face.mirror_pairs.cache_clear)
+            face.mirror_skin(basis)
+            face.mirror_skin(v)
+        np.testing.assert_allclose(v[:, 0], [-4.01, 4.01, 0])
+        np.testing.assert_allclose(basis[0], [[-1.5, 0, 2], [1.5, 0, 2], [0, 2, 3]])
+
+    def test_unpaired_skin_rejected(self):
+        with self.assertRaisesRegex(ValueError, "Cannot pair"):
+            face.mirror_pairs()
+
+    def test_span_prior_uses_mirrored_basis_and_extra_marks(self):
+        basis = np.zeros_like(face.IDS)
+        basis[:, 3, 0] = 2
+        A, b, _ = face.rows(
+            [[len(face.L), 0, 0, 11, 1]], [3], neutral=face.V, identity=basis
         )
-        with (
-            patch.object(face, "IDS", np.repeat(face.IDS, 100, axis=0)),
-            patch.object(face, "delta", return_value=np.zeros_like(face.V)),
-        ):
-            _, _, cameras = face.fit(target)
-        np.testing.assert_allclose(cameras[[0, 2]], start[[0, 2]])
-        self.assertFalse(np.allclose(cameras[1], start[1]))
+        np.testing.assert_allclose(A, [[2.0]])
+        np.testing.assert_allclose(b, [1.0])
 
     def test_visible_edge_for_both_directions(self):
         for sign, expected in ((-1, [-4, -3]), (1, [13 / 3, 17 / 3])):

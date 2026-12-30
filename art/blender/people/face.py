@@ -2,6 +2,7 @@
 
 import json
 import tomllib
+from functools import lru_cache
 from pathlib import Path
 
 import bases as B
@@ -14,14 +15,20 @@ AL, AR = 4853, 5312
 X, Y, ZZ = 0, 1, 2
 
 
-def rows(T):
-    p = lambda a: L[a] if a >= 0 else {-1: AL, -2: AR}[a]
+def rows(T, extra=(), *, neutral=None, identity=None):
+    anchors = L + list(extra)
+
+    def point(index):
+        return anchors[index] if index >= 0 else {-1: AL, -2: AR}[index]
+
+    neutral = V if neutral is None else neutral
+    identity = IDS if identity is None else identity
     A, b = [], []
     for i, j, ax, t, w in T:
-        i, j = p(i), p(j)
-        s = np.sign(V[i, ax] - V[j, ax]) or 1
-        A.append(w * s * (IDS[:, i, ax] - IDS[:, j, ax]))
-        b.append(w * (t - s * (V[i, ax] - V[j, ax])))
+        i, j = point(i), point(j)
+        s = np.sign(neutral[i, ax] - neutral[j, ax]) or 1
+        A.append(w * s * (identity[:, i, ax] - identity[:, j, ax]))
+        b.append(w * (t - s * (neutral[i, ax] - neutral[j, ax])))
     return np.array(A), np.array(b), T
 
 
@@ -43,12 +50,34 @@ def project(p, camera):
     return q[:, :2] * [camera[3], -camera[3]] / (1 - q[:, 2:] / DISTANCE) + camera[4:]
 
 
-from functools import lru_cache
-
-
 @lru_cache(maxsize=64)
 def delta(name):
     return B.read_v(B.ICT / f"{name}.obj") * 10 - V
+
+
+@lru_cache(maxsize=1)
+def mirror_pairs():
+    """Correspondences on the unposed ICT skin, independent of the chosen identity."""
+    skin = V[:11248]
+    positions = {tuple(point): i for i, point in enumerate(skin)}
+    reflected = skin * [-1, 1, 1]
+    pairs = np.array([positions.get(tuple(point), -1) for point in reflected])
+    for i in np.flatnonzero(pairs < 0):
+        pairs[i] = np.argmin(np.sum((skin - reflected[i]) ** 2, axis=1))
+    if (
+        not np.array_equal(pairs[pairs], np.arange(len(pairs)))
+        or np.max(abs(skin[pairs] - reflected)) > 0.05
+    ):
+        raise ValueError(
+            "Cannot pair ICT neutral skin vertices across the sagittal plane"
+        )
+    return pairs
+
+
+def mirror_skin(values):
+    pairs = mirror_pairs()
+    skin = values[..., : len(pairs), :]
+    skin[:] = (skin + skin[..., pairs, :] * [-1, 1, 1]) * 0.5
 
 
 def fit(target):
@@ -80,9 +109,6 @@ def fit(target):
         np.full(100, 1.45), 3, 3, 2, 2, np.tile([0.28, 0.35, 0.65, 12, 0.04, 0.04], 3)
     ]
     penalty[-6] = 3.0
-    if sum(bool(view) for view in views) == 1:
-        # Without a second angle the solver can collapse depth into yaw.
-        penalty[104::6] = 3.0
 
     def points(x):
         p = base + np.tensordot(x[:104], basis, 1)
@@ -96,9 +122,6 @@ def fit(target):
             0.26 * (A @ x[:100] - b),
         ]
         for i, (view, cam) in enumerate(zip(views, x[104:].reshape(3, 6))):
-            if not view:
-                # A single portrait has no evidence for the hidden profile.
-                continue
             keys = list(view)
             diff = (project(p[keys], cam) - np.array(list(view.values()))) / cam[3]
             weights = np.array(
@@ -224,7 +247,12 @@ def fit_profile(target, config):
     edges = np.column_stack((q.ravel(), np.roll(q, 1, axis=1).ravel()))
     # Only the outward skin of the neutral head can define the profile.
     edges = edges[np.all((abs(base[:, 0]) < 48)[edges], axis=1)]
-    A, b, _ = rows(options["prior"])
+    if getattr(target, "MIRRORED", False):
+        mirror_skin(base)
+        mirror_skin(basis)
+        A, b, _ = rows(options["prior"], target.EXTRA, neutral=base, identity=basis)
+    else:
+        A, b, _ = rows(options["prior"])
     eye = np.eye(len(basis))
     penalty = options["identity"]
     prior = np.linalg.lstsq(
@@ -326,6 +354,12 @@ def warp(head, target, cameras):
     """
     origin = head[L[36:48]].mean(0)
     mm = (head - origin) * 1000
+    if getattr(target, "MIRRORED", False):
+        # Retain the three-view statistical fit. No independent depth
+        # controls at individual lip, canthus or nose vertices.
+        mirror_skin(mm)
+        target.contour(mm)
+        return origin + mm / 1000
     p = mm[L + target.EXTRA]
     views = (target.FRONT, target.THREE, target.PROFILE)
     controls = (
@@ -397,8 +431,6 @@ def warp(head, target, cameras):
     if hasattr(target, "contour"):
         target.contour(mm)
     for cam, obs in zip(cameras, views):
-        if not obs:
-            continue
         diff = project(mm[np.array(L + target.EXTRA)[list(obs)]], cam) - np.array(
             list(obs.values())
         )

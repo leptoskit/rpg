@@ -72,19 +72,16 @@ def relief(landmarks, strength):
             x = np.linspace(12 + j, u + 8 - j, 16)
             z = -9 - 3.25 * j + 0.022 * (x - 30) ** 2 + rng.normal(0, 0.34, len(x))
             line(np.stack([x, z], 1), 0.28 - j * 0.051, 0.54)
-        line([(4, 6), (5, 12), (5.2, 18), (8, 24), (10, 27)], 0.42, 0.76)
-        line([(11, 8), (9, 13), (12, 21)], 0.21, 0.5)
         w, m = abs(marks[ala, 0]), abs(marks[lip, 0])
         low = marks[lip, 2]
-        line(
-            [(w + 4, -32), (w + 7, -39), (m + 3, -48), (m + 5, low), (m + 3, low - 10)],
-            0.45,
-            0.81,
-        )
+        # A curved nasolabial valley beside the larger cheek roll.
+        t = np.linspace(0, 1, 18)
+        x = w + 7 + (m - w - 1) * (1 - (1 - t) ** 2.4)
+        line(np.stack([x, -31 + (low + 23) * t], 1), 0.28, 1.67)
         line(
             [(m - 2, low), (m + 1, low - 2), (m + 2, low - 9), (m + 1, low - 14)],
-            0.32,
-            0.59,
+            0.24,
+            1.16,
         )
         for k in range(9):
             x = rng.uniform(33, 51)
@@ -100,6 +97,35 @@ def relief(landmarks, strength):
         )
         fold(np.stack([x, z], 1), [0.47, 0.19, 0.38, 0.34, 0.19, 0.33, 0.45][i], 0.94)
     image[:, :, :2] *= strength
+    return image
+
+
+def carve(mesh, landmarks):
+    """Cut the same fine folds into the subdivided clay in physical millimetres."""
+    from sculpt import smooth
+
+    points = np.empty((len(mesh.vertices), 3), "f")
+    normals = np.empty_like(points)
+    mesh.vertices.foreach_get("co", points.ravel())
+    mesh.vertices.foreach_get("normal", normals.ravel())
+    x, y, z = (1000 * (points - landmarks[36:48].mean(0))).T
+    u = (x + 80) * 6.4
+    v = (z + 176) * 6.4
+    visible = (u >= 0) & (u < 1023) & (v >= 0) & (v < 1535) & (y < 120)
+    a, b = u[visible], v[visible]
+    i, j = a.astype(int), b.astype(int)
+    data = relief(landmarks, 1.0)[:, :, 0]
+    lower = data[j, i] * (1 - a + i) + data[j, i + 1] * (a - i)
+    upper = data[j + 1, i] * (1 - a + i) + data[j + 1, i + 1] * (a - i)
+    front = smooth(68, 25, y - 52 * smooth(-85, -135, z)) * smooth(69, 56, abs(x))
+    cut = front[visible] * (lower * (1 - b + j) + upper * (b - j))
+    points[visible] += normals[visible] * cut[:, None] * 0.001
+    mesh.vertices.foreach_set("co", points.ravel())
+    mesh.update()
+
+
+def fold_image(landmarks, strength):
+    image = relief(landmarks, strength)
     result = bpy.data.images.new(
         "Rest folds", 1024, 1536, float_buffer=True, is_data=True
     )
@@ -129,7 +155,10 @@ def skin(g, v, L, colour, height, roughness, *, strength):
         _1=g.stretch(g.n("TexNoise", 1, Vector=v, Scale=480), 0.003, 0.003, 0),
     )
     data = g.n(
-        "TexImage", 0, {"image": relief(L, strength), "extension": "EXTEND"}, Vector=uv
+        "TexImage",
+        0,
+        {"image": fold_image(L, strength), "extension": "EXTEND"},
+        Vector=uv,
     )
     # The throat recedes behind the plane of the eyes.
     depth = g.add(y, g.mul(-0.052, g.step(-0.085, -0.135, z)))
