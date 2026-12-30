@@ -22,7 +22,7 @@ def visibility(strength):
     return np.repeat(ramp[:, :, None], 3, axis=2)
 
 
-def map_cards(doc, data, part):
+def map_cards(doc, data, part, dad):
     """Find whole cards by their atlas row. The upper quarter holds the hooks."""
     attrs = part["attributes"]
     faces = accessor(doc, data, part["indices"]).reshape(-1, 3)
@@ -36,12 +36,18 @@ def map_cards(doc, data, part):
     # Map that span to texel centres 7 and 23 without changing the alpha mask.
     uv[vertices, 0] = (7.5 + 16 * (uv[vertices, 0] > 0.5)) / 32
     uv[vertices, 1] = 0.125
+    if dad and vertices.size:
+        # The mask clips a soft perimeter into solid rings against the sky.
+        # Narrow just the loose fibres, leaving the dense shells untouched.
+        colour = accessor(doc, data, attrs["COLOR_0"], raw=True)
+        colour[vertices, 3] = np.rint(colour[vertices, 3] * 0.52)
     return len(vertices)
 
 
 def shade(doc, data):
     """Fit the sky visibility and low-sun highlight on the boy's and Dad's hair."""
-    if not any(n.get("name") in {"Boy", "Dad"} for n in doc["nodes"]):
+    names = {n.get("name") for n in doc["nodes"]}
+    if not names.intersection({"Boy", "Dad"}):
         raise ValueError("This pass needs the boy's or Dad's loose curl atlas")
     (crown,) = (m for m in doc["meshes"] if m["name"] == "Coils")
     (part,) = crown["primitives"]
@@ -64,7 +70,7 @@ def shade(doc, data):
         doc["materials"].append(mat)
     mat["name"] = "Crown coils"
     mat["extensions"]["KHR_materials_specular"]["specularFactor"] = 0.052
-    if map_cards(doc, data, part):
+    if map_cards(doc, data, part, "Dad" in names):
         old = mat["occlusionTexture"]
         sampler = doc["textures"][old["index"]]["sampler"]
         rgb = visibility(old.get("strength", 1))
