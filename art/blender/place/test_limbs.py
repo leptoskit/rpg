@@ -1,0 +1,102 @@
+"""Run with Blender's Python: Blender -b -P art/blender/place/test_limbs.py"""
+
+import sys
+import unittest
+from collections import Counter
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE.parent / "landing_real"), str(HERE.parent), str(HERE.parents[1])]
+import mango
+from place.limbs import Branch, Detail, Side, Skin
+
+
+def fork(angle, width=0.1):
+    """One limb, `angle` degrees off a straight bole."""
+    a = np.radians(angle)
+    path = np.linspace([0, 0, 1], [1.5 * np.sin(a), 0, 1 + 1.5 * np.cos(a)], 20)
+    return skin([Side(1, Branch(path, np.linspace(width, 0.02, 20)))])
+
+
+def skin(limbs):
+    """A bole of radius 0.2 and what grows from it."""
+    bole = Branch(np.linspace([0, 0, 0], [0, 0, 3], 40), np.linspace(0.2, 0.05, 40), limbs)
+    wood = Skin(Detail())
+    n = 20
+    turn = np.arange(n) * 2 * np.pi / n
+    points = np.column_stack([0.2 * np.cos(turn), 0.2 * np.sin(turn), np.zeros(n)])
+    u = np.column_stack([np.arange(n), np.arange(1, n + 1)]) * 2 / n
+    wood.grow(bole, wood.ring(points, (1, 1, 1), u, np.zeros(n)), 0)
+    return wood
+
+
+def edges(faces):
+    """How often each directed edge is used."""
+    return Counter((f[i], f[(i + 1) % 3]) for f in faces for i in range(3))
+
+
+class Limbs(unittest.TestCase):
+    def closed(self, skin, rim):
+        used = edges(skin.f)
+        self.assertEqual(max(used.values()), 1, "two faces turn the same way over one edge")
+        alone = [(a, b) for a, b in used if (b, a) not in used]
+        self.assertEqual(len(alone), rim, "the skin has a hole")
+
+    def test_one_closed_skin(self):
+        for angle in (28, 45, 70, 90):
+            for width in (0.03, 0.1, 0.17):
+                with self.subTest(angle=angle, width=width):
+                    self.closed(fork(angle, width), 20)
+
+    def test_faces_look_outward(self):
+        skin = fork(50)
+        p, f = np.array(skin.p), np.array(skin.f)
+        # The volume of a mesh with outward faces is positive. The open foot lies at zero.
+        volume = np.einsum("ij,ij->i", p[f[:, 0]], np.cross(p[f[:, 1]], p[f[:, 2]])).sum() / 6
+        self.assertGreater(volume, 0.15)
+
+    def test_grain_breaks_only_on_whole_strips(self):
+        """Neighbouring faces agree on the bark, or differ by strips whose edges match."""
+        skin = fork(45)
+        ridge = {i for i, c in enumerate(skin.c) if max(c) < 0.5}
+        seen = {}
+        for ids, uv in zip(skin.f, skin.uv):
+            for i, (u, v) in zip(ids, uv):
+                seen.setdefault(i, []).append((u * 4, v))
+        # A limb ends in one point, the last corner of every face around it.
+        tips = {f[2] for f in skin.f} - {i for f in skin.f for i in f[:2]}
+        self.assertEqual(len(tips), 2)
+        for i in seen.keys() - ridge - tips:
+            u, v = np.array(seen[i]).T
+            self.assertLess(np.ptp(v), 1e-5)
+            off = u - u[0]
+            self.assertLess(np.abs(off - np.round(off)).max(), 1e-5)
+
+    def test_limbs_cannot_share_a_collar(self):
+        limbs = [Side(z, Branch(np.linspace([0, 0, z], [1.5, 0, z + 0.4], 20), np.full(20, 0.08))) for z in (1.0, 1.05)]
+        with self.assertRaisesRegex(ValueError, "starts inside the fork"):
+            skin(limbs)
+
+
+class BushMango(unittest.TestCase):
+    def test_every_level_fits_its_budget(self):
+        old = (17_730, 9_474, 5_610, 5_394)
+        for level, was in enumerate(old):
+            skin, leaves, _ = mango.tree(level)
+            count = len(skin.f) + len(leaves.f)
+            self.assertLessEqual(count, was * (1.5 if level < 2 else 1), f"level {level}")
+            self.assertTrue(np.isfinite(skin.p).all())
+            self.assertLessEqual(np.max(skin.c), 1)
+
+    def test_wood_thins_at_every_shoot(self):
+        trunk, limbs, *_ = mango.skeleton()
+        for limb in limbs.values():
+            self.assertTrue((np.diff(limb.radius) <= 1e-9).all())
+        fed = sum(limb.width(0) ** mango.PIPE for i, limb in limbs.items() if i in (0, 4, 5))
+        self.assertLess(fed, trunk.width(0) ** mango.PIPE)
+
+
+if __name__ == "__main__":
+    sys.exit(not unittest.main(argv=[__file__], exit=False).result.wasSuccessful())

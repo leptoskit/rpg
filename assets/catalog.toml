@@ -1875,6 +1875,23 @@ use = "base"
 priority = "village-slice"
 
 [[asset]]
+id = "polyhaven-bark-willow-02"
+name = "Bark Willow 02"
+author = "Charlotte Baglioni (Poly Haven)"
+source_url = "https://polyhaven.com/a/bark_willow_02"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Bark Willow 02\" by Charlotte Baglioni (Poly Haven), CC0 1.0, https://polyhaven.com/a/bark_willow_02"
+format = ["JPEG"]
+notes = "Used on the bush mangoes at the Landing, whose old bark also lifts in long grey plates. The four maps and their SHA-256 digests are in assets/landing-scans.json."
+category = "surface"
+style = "Grey plates lifting off tan wood."
+restyle = "light"
+use = "base"
+priority = "village-slice"
+
+[[asset]]
 id = "polyhaven-brown-mud-02"
 name = "Brown Mud 02"
 author = "Rob Tuytel (Poly Haven)"

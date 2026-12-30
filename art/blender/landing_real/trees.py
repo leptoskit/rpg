@@ -5,7 +5,7 @@ import math
 import bpy
 import numpy as np
 import stilt
-from kit import srgb
+from kit import smoothstep, srgb
 from layout import WATER
 from place import blades, plants
 from place.geometry import Batch, link, unit
@@ -227,7 +227,7 @@ def palm(seed, lod):
     return b, f
 
 
-def seedlings(bark, green, level, land):
+def seedlings(bark, green, level, land, mangoes):
     """A clutch of young mangroves just inside the first painter."""
     stems, leaves = Batch(), Batch()
     for i, (x, y, height) in enumerate(
@@ -256,17 +256,27 @@ def seedlings(bark, green, level, land):
     # Tangled surface roots follow the clay instead of floating over the depressions.
     for index, (x, y) in enumerate([(-6.61, 13.6), (-8.62, 15.11), (-6.86, 12.02), (-9.66, 18.2), (-9.72, 21.29)]):
         root_rng = np.random.default_rng([1282, index])
+        # A bush mango's roots carry on from its own buttresses.
+        flare = mangoes.get(index, [])
         for k in range(9 // (level + 1)):
-            a = k * 2.4
+            a, start, girth, tint = k * 2.4, np.array([x, y, land(x, y)]), 0.044, np.array([0.72, 0.59, 0.43])
+            if k < len(flare):
+                start, way, girth = flare[k]
+                a = math.atan2(way[1], way[0])
             t = np.linspace(0, 1, 10 if level == 0 else 7)
-            v = unit(a)[:2] * root_rng.uniform(1.39, 2.28)
-            xy = [x, y] + t[:, None] * v + unit(a + 1.57)[:2] * (np.sin(9 * t + k) * t * 0.104)[:, None]
+            if k < len(flare):
+                # Leave the pale root before taking the colour of the wet ground.
+                tint = tint + ([0.80, 0.72, 0.62] * (1 - smoothstep(0.05, 0.6, t))[:, None])[:, None]
+                girth = girth * (0.35 + 0.65 * smoothstep(0, 0.16, t))
+            v = unit(a)[:2] * root_rng.uniform(1.39, 2.28) * (0.8 if k < len(flare) else 1)
+            xy = start[:2] + t[:, None] * v + unit(a + 1.57)[:2] * (np.sin(9 * t + k) * t * 0.104)[:, None]
             heights = np.array([land(u, v) for u, v in xy])
             z = heights + 0.013 * np.sin(11 * t + k) - 0.009 - 0.039 * t**5
+            z += (start[2] - 0.03 - z) * (1 - smoothstep(0, 0.28, t)) * (k < len(flare))
             stems.tube(
                 np.column_stack([xy, z]),
-                0.044 * (1 - t) + 0.012,
-                [0.72, 0.59, 0.43],
+                girth * (1 - t) + 0.012,
+                tint,
                 7 if not level else 6,
                 caps=False,
                 rough=0.13,
@@ -321,12 +331,13 @@ def seedlings(bark, green, level, land):
 
 def forest(out, level, bank_mesh):
     import horizon
+    import mango
 
     land = bank_mesh.land
     rng = np.random.default_rng(270)
     bark = material("tidal bark", out, BARK)
     green = material("wax leaf", rough=0.29)
-    stems, crowns = {}, {}
+    stems, crowns, mangoes = {}, {}, {}
 
     def plant(x, y, scale, lod, oil=False, *, lean=0, shoulder=None):
         lod = min(3, lod + level)
@@ -342,7 +353,7 @@ def forest(out, level, bank_mesh):
             size = (scale, scale, scale * (0.94 + 0.12 * math.sin(shoulder * 1.38)))
             lean = 0.18 * math.sin(1.45 * shoulder + 0.26)
         if shoulder in (3, 5, 8):
-            sources = mango
+            sources = fruit_tree
             z += 0.11
         else:
             if shoulder is None:
@@ -375,16 +386,17 @@ def forest(out, level, bank_mesh):
             o.rotation_euler.z = rot
             o.rotation_euler.y = lean
             o.scale = size
+            if sources is fruit_tree:
+                mangoes[{3: 1, 5: 3, 8: 4}[shoulder]] = list(mango.runners(np.array(o.matrix_basis), land))
         return np.array(o.location) + np.array(o.rotation_euler.to_matrix()) @ (FORK * size)
 
     living = blades.material(out, "gable leaves", 0.37)
     grove = plants.Grove(out, level, bark=bark)
     original = set(bpy.context.scene.objects)
-    mango = horizon.mango(grove, level, living)
+    fruit_tree = mango.grow(out, level, horizon.foot(-6.7, -5.13), grove.green, living)
     for obj in set(bpy.context.scene.objects) - original:
         obj["extension"] = True
     near_sprays(bark, living, level)
-    seedlings(bark, living, level, land)
     for i in range(10):
         y = 5.84 + i * 3.09
         plant(
@@ -394,6 +406,7 @@ def forest(out, level, bank_mesh):
             0 if i < 2 else (1 if i < 4 else 2),
             shoulder=i,
         )
+    seedlings(bark, living, level, land, mangoes)
     plant(-6.34, 9.14, 0.89, 1, shoulder=10)
     plant(-6.61, 13.6, 0.82, 1, shoulder=11)
     for i in range(12):
