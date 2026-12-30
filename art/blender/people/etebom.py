@@ -15,7 +15,7 @@ HEAD_SCALE = 1.0
 BEARD = True
 HAIR = "tight_coils"
 TONGUE = False
-TOOTH_WIDTH = 1.0
+TOOTH_WIDTH = 1.045
 ENAMEL = (0.33, 0.24, 0.15)
 NAIL_EDGE = (0.33, 0.19, 0.107)
 HAND_CREASE = 2.25
@@ -38,7 +38,38 @@ BLINK = 0.19
 LID_RELIEF = {"crease_height": 6.3, "lid_depth": 0.70}
 
 PROFILE_FIT = "etebom_fit.toml"
+CREASES = "etebom_creases.toml"
 MIRRORED = True
+# He smiles with his cheeks and his eyes, and his lips stay together. So do
+# they when he is surprised. His teeth are for speech.
+POSES = {
+    "smile": {
+        "mouthSmile_L": 0.58,
+        "mouthSmile_R": 0.52,
+        "mouthDimple_L": 0.22,
+        "mouthDimple_R": 0.20,
+        "mouthPress_L": 0.20,
+        "mouthPress_R": 0.20,
+        "cheekSquint_L": 0.62,
+        "cheekSquint_R": 0.56,
+        "cheekRaiser_L": 0.30,
+        "cheekRaiser_R": 0.28,
+        "eyeSquint_L": 0.34,
+        "eyeSquint_R": 0.34,
+        "eyeBlink_L": 0.04,
+        "eyeBlink_R": 0.05,
+    },
+    "surprise": {
+        "browInnerUp_L": 0.86,
+        "browInnerUp_R": 0.86,
+        "browOuterUp_L": 0.69,
+        "browOuterUp_R": 0.69,
+        "eyeWide_L": 0.31,
+        "eyeWide_R": 0.31,
+        "jawOpen": 0.05,
+        "mouthClose": 0.05,
+    },
+}
 FOLD_STRENGTH = 1.0
 HAIRLINE = (1126, 91)
 SURFACE_MARKS = [
@@ -215,6 +246,8 @@ PROFILE = {
 
 def contour(mm):
     """Bilateral soft tissue changes after the statistical fit."""
+    import age_lines
+
     x, y, z = mm[:11248].T
     u = abs(x)
 
@@ -324,14 +357,15 @@ def contour(mm):
         - 1.12 * form(28, -74, 4.3, 9)
     )
     y -= front * (1.6 * form(42, -34, 12, 17) + 1.5 * form(33, -77, 13, 10))
-    z += (
-        front
-        * (
-            0.52 * roll(39 + 1.8 * np.cos(u * 0.12), 3.8)
-            - 0.46 * roll(36 + 1.6 * np.cos(u * 0.12), 2.8)
-        )
-        * smooth(48, 25, u)
-    )
+    # The deep creases bend the skin itself. A soft roll stands above each one.
+    for crease in age_lines.traced(CREASES):
+        if crease["clay"]:
+            gap, along, _ = age_lines.along_path(x, y, crease["points"])
+            press = front * crease["depth"] * np.sin(np.pi * along.clip(0, 1)) ** 0.6
+            z += press * (
+                0.38 * np.exp(-(((gap - 3.4) / 1.9) ** 2))
+                - 0.50 * np.exp(-((gap / 1.25) ** 2))
+            )
     meet_lips(mm)
 
 
@@ -353,7 +387,27 @@ def relax_collar(bm, eye_z):
     for v in bm.verts:
         x, y, z = v.co
         level = (z - eye_z) * 1000
-        if not -193 < level < -61 or abs(x) > 0.106:
+        if not -193 < level < -46 or abs(x) > 0.106:
+            continue
+        # The long muscle behind the jaw stands out between two hollows. All
+        # three run down from the ear towards the pit of the throat.
+        drop = -level - 61
+        muscle = (
+            smooth(-46, -72, level)
+            * smooth(-188, -150, level)
+            * smooth(0.030, 0.044, abs(x))
+        )
+        for start, slope, deep, wide in (
+            (-0.017, -0.13, 3.4, 5.4),
+            (-0.011, -0.16, 1.8, 2.6),
+        ):
+            valley = 1000 * (y - start) - slope * drop
+            v.co.x -= (
+                np.sign(x) * 0.001 * muscle * deep * np.exp(-((valley / wide) ** 2))
+            )
+        ridge = 1000 * (y + 0.030) + 0.13 * drop
+        v.co.x += np.sign(x) * 0.0030 * muscle * np.exp(-((ridge / 6.0) ** 2))
+        if level > -61:
             continue
         w = (
             smooth(-193, -136, level)
@@ -363,11 +417,12 @@ def relax_collar(bm, eye_z):
         v.co.x *= 1 - 0.233 * w
         line = abs(x) * 1000 - (24 + 0.39 * (level + 137))
         tendon = abs(x) * 1000 - (12 + 0.17 * (level + 137))
+        # Loose skin hangs between the cords in soft rings.
         relief = (
-            7.5 * np.exp(-((line / 7.5) ** 2))
-            + 4.95 * np.exp(-((tendon / 5.8) ** 2))
-            - 2.7 * np.exp(-((x / 0.010) ** 2))
-            + 1.3 * np.sin(0.36 * level + (x / 0.035) ** 2)
+            8.6 * np.exp(-((line / 7.0) ** 2))
+            + 6.6 * np.exp(-((tendon / 5.2) ** 2))
+            - 4.2 * np.exp(-((x / 0.009) ** 2))
+            + 1.9 * np.sin(0.36 * level + (x / 0.035) ** 2)
         )
         v.co.y += w * (
             0.009 * smooth(0.020, -0.037, y)
@@ -385,7 +440,16 @@ CORNEA_RISE = (0.00042, 0.00042, 0.00038, 0.00032)
 def complexion(g, v, L, colour, height, roughness):
     import age_lines
 
-    return age_lines.skin(g, v, L, colour, height, roughness, strength=FOLD_STRENGTH)
+    return age_lines.skin(
+        g,
+        v,
+        L,
+        colour,
+        height,
+        roughness,
+        strength=FOLD_STRENGTH,
+        creases=age_lines.traced(CREASES),
+    )
 
 
 def blink_travel(across):
@@ -395,30 +459,112 @@ def blink_travel(across):
     return (whole - BLINK) / (1 - BLINK)
 
 
-def scalp_boundary(x, y):
-    """Scalp boundary in millimetres from the eye centre."""
-    theta = np.degrees(np.arctan2(abs(x), 76 - y))
-    height = np.interp(
-        theta,
-        [0, 19, 34, 45, 53, 60, 68, 78, 95, 112, 140, 180],
-        [90, 88, 81, 66, 49, 29, 9, -8, -11, -21, -43, -49],
+# The edge of the hair, traced in all three views and laid out flat around the
+# crown. Degrees from the crown: to one side, then towards the face. The front
+# is an uneven M: a thin forelock between two deep temples.
+CROWN_POLE = np.array([0.0, 80.0, 25.0])
+SCALP_EDGE = np.array(
+    [
+        [-3, 71.5],
+        [7, 71],
+        [15, 66],
+        [21.5, 60],
+        [25, 52],
+        [24, 43],
+        [23.5, 35],
+        [28, 30],
+        [38, 30.5],
+        [49, 33],
+        [57, 37],
+        [64, 46],
+        [70, 51],
+        [78, 54],
+        [88, 49],
+        [97, 44.5],
+        [105, 44],
+        [113, 42],
+        [123, 41],
+        [124, 30],
+        [113, 21],
+        [101, 14],
+        [94, -6],
+        [91, -33],
+        [90.5, -61],
+        [90, -77],
+        [86, -89],
+        [77, -100],
+        [60, -108],
+        [42, -112],
+        [-3, -115],
+    ]
+)
+# How far in from that edge the coat is full, at the same corners, in mm.
+SCALP_THIN = np.array(
+    [16, 17, 19, 20, 20, 18, 14, 13, 14, 16, 18, 20, 22, 22, 20, 17]
+    + [14, 11, 9, 7, 6, 5, 5, 6, 7, 8, 9, 10, 10, 10, 10]
+)
+
+
+def crown_map(x, y, z):
+    """Where a point of the scalp lies on the flat map of the crown."""
+    d = np.stack((abs(x), y, z), axis=-1) - CROWN_POLE
+    d = d / np.linalg.norm(d, axis=-1, keepdims=True)
+    lean = np.radians(20)
+    ahead = d[..., 2] * np.sin(lean) - d[..., 1] * np.cos(lean)
+    up = d[..., 2] * np.cos(lean) + d[..., 1] * np.sin(lean)
+    angle = np.degrees(np.arccos(np.clip(up, -1, 1)))
+    span = np.maximum(np.hypot(d[..., 0], ahead), 1e-9)
+    return np.stack((angle * d[..., 0] / span, angle * ahead / span), axis=-1)
+
+
+def scalp_edge(x, y, z):
+    """Millimetres inside the hair's edge, and how wide the thin band is there."""
+    q = crown_map(x, y, z)
+    a, b = SCALP_EDGE[:-1], SCALP_EDGE[1:]
+    side = b - a
+    t = np.einsum("...ij,ij->...i", q[..., None, :] - a, side) / (side**2).sum(1)
+    t = t.clip(0, 1)
+    gap = np.linalg.norm(q[..., None, :] - a - t[..., None] * side, axis=-1)
+    i = gap.argmin(axis=-1)
+    near = np.take_along_axis(t, i[..., None], axis=-1)[..., 0]
+    wide = SCALP_THIN[i] * (1 - near) + SCALP_THIN[i + 1] * near
+    # Count the edges a ray to the side crosses. The map mirrors about zero.
+    v = q[..., 1, None]
+    over = (a[:, 1] > v) != (b[:, 1] > v)
+    rise = np.where(side[:, 1] == 0, 1e-9, side[:, 1])
+    at = a[:, 0] + (v - a[:, 1]) / rise * side[:, 0]
+    inside = (over & (q[..., 0, None] < at)).sum(axis=-1) % 2 == 1
+    # One degree of the map is about a millimetre and a half of skin.
+    return 1.5 * np.where(inside, gap.min(axis=-1), -gap.min(axis=-1)), wide
+
+
+def scalp_loft(x, y, z):
+    """Height of the coat above the skull in millimetres, read from the outlines.
+
+    It is low over the crown, fuller at the sides, fullest at the back
+    corners, and rounds in to almost nothing at the nape.
+    """
+    across, back = abs(x), y - CROWN_POLE[1]
+    around = np.degrees(np.arctan2(across, back))
+    level = np.degrees(np.arctan2(z - CROWN_POLE[2], np.hypot(across, back)))
+    ring = np.interp(
+        around, [0, 25, 52, 75, 100, 130, 180], [13, 20, 31, 22, 16.5, 13, 11]
     )
-    height += (
-        2.3 * np.sin(x * 0.17)
-        + 1.7 * np.sin(y * 0.41 + x * 0.12)
-        + 1.2 * np.cos(x * 0.61)
-    )
-    return height, theta
+    loft = ring + (10.5 - ring) * smooth(42, 82, level)
+    # The back of the crown lies flat, above the fullest part.
+    loft *= 1 - 0.46 * smooth(32, 8, around) * smooth(12, 34, level)
+    return 1.6 + (loft - 1.6) * smooth(-56, -10, z)
 
 
 def growth(surface, L, source):
-    """A receding arc, open through the crown, with whiskers tight to the cheek."""
+    """A receding M, thin along its whole edge, with whiskers tight to the cheek."""
     import coils
 
     p, _, _, attr = surface
     x, y, z = (p - L[36:48].mean(0)).T * 1000
-    height, theta = scalp_boundary(x, y)
-    chevron = smooth(88, 0, theta) * smooth(30, 77, z)
+    inside, thin = scalp_edge(x, y, z)
+    # The edge wanders by a few millimetres, as it does where hairs give up.
+    inside += 1.6 * np.sin(0.41 * x + 0.23 * z) + 1.3 * np.sin(0.52 * y - 0.37 * z)
     jaw = attr["beard"]
     # Sparse short sideburns down to the angle, full on the chin. Avoid
     # floating fibres beneath the lips and behind the ear.
@@ -452,17 +598,19 @@ def growth(surface, L, source):
     # mask as the jaw. Only the outer ICT surface can bear whiskers.
     jaw[source >= 11248] = 0
     crown, beard, length = coils.groom(
-        surface, L, True, edge=lambda *_: (z - height - 1) * 0.00032, beard_density=jaw
+        surface, L, True, edge=lambda *_: inside * 0.001 + 0.004, beard_density=jaw
     )
-    crown *= 1 - 0.59 * chevron * smooth(34, -4, z - height)
+    crown *= 0.10 + 0.90 * smooth(0.12, 1.0, inside / thin)
+    # The forelock is thin all through: the scalp shows between its curls.
+    ahead = crown_map(x, y, z)[:, 1]
+    crown *= 1 - 0.42 * smooth(24, 44, ahead) * smooth(32, 24, u) * smooth(40, 70, z)
+    # Behind the ear the hair comes right up to it.
+    behind = smooth(101, 107, y) * smooth(-1, 5, inside)
+    crown = np.maximum(crown, behind * (0.10 + 0.90 * smooth(0.12, 1.0, inside / thin)))
     # The flared ear rises above the usual temple mask. Keep the helix clear.
     crown *= 1 - smooth(72, 76, u) * smooth(23, 17, z)
-    # At three-quarter view the tightly curled mass stands about 20 mm
-    # above the crown. The outer shell stops at 76% of this growth length.
     ripple = np.sin(0.33 * x + 0.45 * y + 0.27 * z)
-    scalp = 0.005 + 0.021 * smooth(-42, 38, z) + 0.0015 * ripple
-    scalp *= 1 - 0.24 * smooth(54, 71, u) * smooth(83, 36, z)
-    scalp *= 1 - 0.59 * chevron * smooth(24, 4, z - height)
+    scalp = 0.001 * scalp_loft(x, y, z) * (1 + 0.07 * ripple)
     # Short enough for the upper cheek to show through. The chin tuft
     # turns down in the same direction as the longer hair on the jaw.
     longest = smooth(47, 7, u) * smooth(-67, -86, z) * smooth(39, 9, y)
@@ -491,7 +639,9 @@ def prepare(sc, o, H, L, joints, out, size):
     o.modifiers.clear()
     bpy.context.view_layer.update()
     field = growth(strands.surface(o), L, bake.source_indices(o.data))
-    o.data.attributes["scalp_tint"].data.foreach_set("value", field[0].astype("f"))
+    o.data.attributes["scalp_tint"].data.foreach_set(
+        "value", smooth(0.30, 1.0, field[0]).astype("f")
+    )
     o.data.attributes["beard"].data.foreach_set("value", field[1].astype("f"))
     o.data.materials[0] = skin.skin(L, sys.modules[__name__])
     work.colour(o.data.materials[0])
@@ -500,7 +650,8 @@ def prepare(sc, o, H, L, joints, out, size):
         o,
         L,
         True,
-        growth=field,
+        # Bare skin shows between the first curls. The roots start behind them.
+        growth=(smooth(0.30, 1.0, field[0]), *field[1:]),
         inner_brow=0.46,
         tufts=tufts,
         root_colours=((0.121, 0.087, 0.059), (0.38, 0.29, 0.211)),

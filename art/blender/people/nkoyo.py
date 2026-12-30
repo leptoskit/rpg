@@ -196,11 +196,13 @@ SURFACE_MARKS = [
 ]
 
 
-def scalp_boundary(x, y):
+def scalp_edge(x, y, z):
+    """Millimetres above the hairline, by the angle round the crown."""
     angle = np.degrees(np.arctan2(abs(x), 72 - y))
-    return np.interp(
+    height = np.interp(
         angle, [0, 23, 43, 60, 76, 95, 120, 180], [67, 62, 51, 27, 4, -8, -49, -68]
-    ), angle
+    )
+    return z - height, angle
 
 
 # The fold from the wing of the nose round the corner of the mouth, in

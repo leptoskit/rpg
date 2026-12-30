@@ -31,6 +31,7 @@ BODY, REPEAT, GUTTER, PERIOD = 576, 448, 64, 0.052
 CROWN_TUFTS = [(192 * (i % 5), 576 + 192 * (i // 5)) for i in range(10)]
 BEARD_TUFTS = [(576 + 192 * (i % 2), 192 * (i // 2)) for i in range(6)]
 SINGLES = [(960, 64 * i) for i in range(15)]
+LOOPS = [(64 * i, 960) for i in range(12)]
 TUFT, SINGLE = 192, 64
 # Cards float this far above the body, whose stray ends are cut away.
 LIFT = 0.25
@@ -38,6 +39,9 @@ BROW, LASH = (0.80, 0.965), (0.965, 0.965)
 WHITE = np.array([0.70, 0.578, 0.460])
 GREY = np.array([0.23, 0.172, 0.126])
 DARK = np.array([0.060, 0.042, 0.031])
+# The picture is stored this much too bright, so that a tint can lift the chin
+# above the rest. A tint of 1 gives the pigments as they are written above.
+HEADROOM = 0.8
 # How much of each channel a card that faces the sky gives up.
 WARMTH = np.array([0.0, 0.07, 0.20])
 
@@ -166,6 +170,24 @@ def single_strands(rng, index):
     return path, pigments(rng, count, 0.10, 0.22)
 
 
+def loop_strands(rng, index):
+    """One open curl that lies flat on the skin, seen from above."""
+    count = 1 + (index % 3 == 2)
+    turns = rng.uniform(0.45, 1.25, count)[:, None]
+    t = np.linspace(0, 1, 48)
+    angle = rng.uniform(0, 2 * np.pi, count)[:, None] + 2 * np.pi * turns * t
+    size = rng.uniform(0.20, 0.36, count)[:, None] * (1 - 0.45 * t)
+    drift = rng.normal(0, 0.30, (count, 2))
+    path = np.empty((count, 48, 3))
+    path[:, :, 0] = size * np.cos(angle) + drift[:, :1] * t
+    path[:, :, 1] = size * np.sin(angle) * rng.uniform(0.7, 1.0) + drift[:, 1:] * t
+    path[:, :, 2] = 0.1 * t
+    middle = (path[:, :, :2].max(1) + path[:, :, :2].min(1)) / 2
+    path[:, :, :2] += 0.5 - middle[:, None] + rng.uniform(-0.08, 0.08, (count, 1, 2))
+    path[:, :, :2] = path[:, :, :2].clip(0.07, 0.93)
+    return path, pigments(rng, count, 0.0, 0.20)
+
+
 def hair_paint():
     """Matte fibre whose colour is a property of the strand."""
     m = bpy.data.materials.new("Painted strand")
@@ -191,6 +213,7 @@ def photograph(folder, samples=64):
         body_strands,
         tuft_strands,
         single_strands,
+        loop_strands,
         render,
     )
     source = "".join(inspect.getsource(f) for f in recipe)
@@ -240,6 +263,10 @@ def render(sheet, samples):
         path, colour = single_strands(rng, i)
         size = SINGLE / SIZE
         lay("Loose", path * size + [*np.divide(corner, SIZE), LIFT], colour, 0.0018)
+    for i, corner in enumerate(LOOPS):
+        path, colour = loop_strands(rng, i)
+        size = SINGLE / SIZE
+        lay("Loop", path * size + [*np.divide(corner, SIZE), LIFT], colour, 0.0010)
     # Pale down between the roots closes the body, as it does on a scalp.
     span = BODY / SIZE
     bed = bpy.data.meshes.new("Down")
@@ -342,6 +369,7 @@ def atlas(folder):
         (CROWN_TUFTS, TUFT, 0.46),
         (BEARD_TUFTS, TUFT, 0.62),
         (SINGLES, SINGLE, 0.72),
+        (LOOPS, SINGLE, 0.92),
     ):
         rise = (np.arange(size) + 0.5) / size
         shade = floor + (1 - floor) * smooth(0.0, 0.62, rise)
@@ -353,6 +381,7 @@ def atlas(folder):
             alpha[y : y + size, x + size - 2 : x + size] = 0
     rgb[960:, 768:896], alpha[960:, 768:896] = WHITE * 0.96, 1
     rgb[960:, 960:], alpha[960:, 960:] = (0.085, 0.072, 0.064), 1
+    rgb = rgb / HEADROOM
     image = bpy.data.images.new("Fibre density", SIZE, SIZE, alpha=True)
     # Store an sRGB file from linear light.
     srgb = np.where(
@@ -371,7 +400,7 @@ def atlas(folder):
             f"card{i}": [float(x), float(SIZE - y - size), float(size), EDGE]
             for i, (x, y, size) in enumerate(
                 [(*c, TUFT) for c in CROWN_TUFTS + BEARD_TUFTS]
-                + [(*c, SINGLE) for c in SINGLES]
+                + [(*c, SINGLE) for c in SINGLES + LOOPS]
             )
         },
     }
@@ -396,7 +425,8 @@ class Groom:
         # The sky lights the top of the head, and pale hair takes on its blue.
         # An eye corrects for that. This renderer does not, so the hair does.
         warm = 1 - np.clip(normals[:, 2:], 0, 1) * WARMTH
-        tint = np.broadcast_to(np.asarray(tint, float).reshape(-1, 1), (n, 1)) * warm
+        tint = np.asarray(tint, float).reshape(-1, 1) * HEADROOM
+        tint = np.broadcast_to(tint, (n, 1)) * warm
         rgba = np.column_stack((tint, np.broadcast_to(cover, n)))
         roots = np.zeros_like(points) if bind is None else bind
         self.parts.append(
@@ -404,8 +434,13 @@ class Groom:
         )
         self.count += n
 
-    def cards(self, base, up, side, tiles, size, normal, tint, sky, bind=None):
-        """Stand one picture on each root, with a separate face for each side."""
+    def cards(
+        self, base, up, side, tiles, size, normal, tint, sky, bind=None, sides=(1, -1)
+    ):
+        """Stand one picture on each root, with a separate face for each side.
+
+        A card that lies on the scalp shows only the side with the plus sign.
+        """
         across = norm(np.cross(up, side))
         n = len(base)
         # Start below the skin, so that no root ends in the air.
@@ -418,7 +453,7 @@ class Groom:
             + inset
             + (size - 2 * inset) * np.array([[0, 0], [1, 0], [1, 1], [0, 1]])
         ) / SIZE
-        for sign in (1, -1):
+        for sign in sides:
             order = [0, 1, 2, 3] if sign > 0 else [1, 0, 3, 2]
             points = corner - sign * across[:, None] * 0.00012
             self.add(
@@ -520,98 +555,135 @@ def smooth_normals(n, f):
 
 
 def mane(groom, S, mask, length, eye, ranks, rng):
-    """A round cushion over the scalp, falling to single hairs at the temple."""
+    """A round cushion over the scalp that breaks up into single curls.
+
+    The mask is the density of the hair. It climbs slowly from the edge, so
+    the first centimetre or more is separate curls on bare skin.
+    """
     depth = rim(S[0], mask, eye[2] - 0.12)
+    full = smooth(0.16, 0.95, mask)
     # Hair rises within a centimetre of its edge, so the outline is a
     # cushion and not the shape of the skull under it.
-    loft = length * (0.16 + 0.84 * np.sqrt(smooth(0.0, 0.021, depth)))
+    loft = length * (0.14 + 0.86 * smooth(0.002, 0.036, depth))
     p, n, f, near = coils.patch(S, mask, 1040, 0.10)
     n = smooth_normals(n, f)
-    back = smooth(0.035, 0.150, p[:, 1] - eye[1])
+
+    def shade(q):
+        """Pale round the face, darker behind, almost brown at the nape."""
+        _, y, z = (q - eye).T
+        back = smooth(0.030, 0.125, y)
+        nape = back * smooth(0.012, -0.052, z)
+        return (1 - 0.26 * back) * (1 - 0.42 * nape)
+
     wave = np.sin(p @ [211, 97, -160]) * np.sin(p @ [-83, 231, 119])
     # The body lies on the skin where the hair is thin, and only climbs once
     # it is thick enough to hide the way in underneath.
     d = depth[near] + 0.0032 * wave
-    lump = rng.normal(0, 0.15, len(p)).clip(-0.3, 0.3)
-    rise = length[near] * smooth(0.007, 0.030, d) * (1 + 0.10 * wave + lump)
-    # The hairline thins in the middle of the brow. At the temples you look
-    # along the skin, and an open edge there would show the sky.
-    thin = smooth(0.030, 0.0, p[:, 1] - eye[1] - 0.004)
-    thin *= smooth(0.050, 0.024, abs(p[:, 0]))
-    thin = np.maximum(thin, smooth(-0.030, -0.055, p[:, 2] - eye[2]))
-    grown = smooth(0.004 * thin, 0.017 + 0.013 * thin, d)
-    grown *= smooth(0.08, 0.86, mask[near])
-    bed = p + n * (0.0004 + 0.48 * rise)[:, None]
-    tint = 0.80 * (1 - 0.36 * back) * (0.93 + 0.13 * wave)
-    share = np.minimum(1.6 * grown, 1)
+    grown = smooth(0.05, 0.96, mask[near] * (1 + 0.16 * wave))
+    lump = rng.normal(0, 0.12, len(p)).clip(-0.2, 0.2)
+    rise = (
+        length[near]
+        * smooth(0.56, 0.86, grown)
+        * smooth(0.004, 0.040, d)
+        * (1 + 0.10 * wave + lump)
+    )
+    # The bed stays low. It is the dark behind the curls, and they are the hair.
+    bed = p + n * (0.0004 + 0.42 * rise + 0.25 * (rise - 0.016).clip(0))[:, None]
+    tint = 0.86 * shade(p) * (0.93 + 0.13 * wave)
+    share = np.minimum(1.75 * grown**1.8, 1)
     layer(groom, bed, f, n, share, ranks, tint, 0.80, 0)
     # Past the brow of the head you look under the hem. Give it a lining
     # without holes, or the sky shows between the curls. Start it where the
     # coat is full, because it throws a solid shadow. Light comes through hair,
     # so the lining faces the sky and neither side of the head.
-    solid = smooth(0.60, 0.88, grown)
-    ahead = p[f][:, :, 1].min(axis=1) < eye[1] + 0.085
-    hem = f[ahead & (d[f].min(axis=1) < 0.056)][:, ::-1]
+    solid = smooth(0.62, 0.80, grown)
+    ahead = p[f][:, :, 1].min(axis=1) < eye[1] + 0.130
+    hem = f[ahead & (d[f].min(axis=1) < 0.050)][:, ::-1]
     open_sky = np.broadcast_to(norm([0, -0.60, 0.80]), n.shape)
-    layer(groom, bed, hem, open_sky, solid, ranks, tint, 0.90, 0)
+    layer(groom, bed, hem, open_sky, solid, ranks, 1.15 * tint, 0.95, 0)
     # Sprays stand at the outline, and lean over where the head faces you.
-    front = smooth(0.030, 0.0, S[0][:, 1] - eye[1] - 0.004)
-    full = mask * smooth(0.001, 0.016 + 0.012 * front, depth)
     root, normal, mix = spaced(
-        rng, S, full, 0.0028 + 0.0024 * smooth(0.0, 0.02, depth), 1400
+        rng,
+        S,
+        mask * smooth(0.10, 0.70, mask),
+        0.0026 + 0.0020 * smooth(0.0, 0.02, depth),
+        1500,
     )
+    lean = rng.random(len(root)) < 0.50
+    for flat in (True, False):
+        pick = lean == flat
+        q, m = root[pick], int(pick.sum())
+        rise, deep, facing = (mix(v)[pick] for v in (loft, depth, S[1]))
+        facing = norm(facing)
+        up = rng.normal(0, 1, (m, 3))
+        up = norm(up - np.einsum("ij,ij->i", up, facing)[:, None] * facing)
+        up = norm(
+            facing + up * rng.uniform(*((1.0, 2.2) if flat else (0.0, 0.7)), (m, 1))
+        )
+        # Each one ends at the outline, and is long enough to show its curls
+        # however short the hair. At the hairline it starts on the skin.
+        # Farther in, the bed hides its root.
+        reach = np.clip(0.80 * rise, 0.0065, 0.0135) * rng.uniform(0.85, 1.15, m)
+        climb = np.einsum("ij,ij->i", up, facing)
+        base = rise * rng.uniform(0.86, 1.08, m) - reach * climb
+        base = base.clip(0) * smooth(0.004, 0.030, deep)
+        wide = np.clip(reach * rng.uniform(0.86, 1.10, m), 0.0062, 0.0135)
+        # A leaning spray lies on the bed, and shows its face to the viewer.
+        side = np.cross(up, facing if flat else rng.normal(size=(m, 3)))
+        groom.cards(
+            q + facing * (base - 0.0003)[:, None],
+            up * reach[:, None],
+            norm(side) * (0.5 * wide)[:, None],
+            np.array(CROWN_TUFTS)[rng.integers(0, len(CROWN_TUFTS), m)],
+            TUFT,
+            norm(facing + 0.14 * up),
+            shade(q) * rng.uniform(0.88, 1.08, m),
+            0.90,
+            sides=(1,) if flat else (1, -1),
+        )
+    # Loose curls all along the edge thin out to nothing. Those that lie on
+    # the skin read from in front. The rest stand, and read where you look
+    # along the skin, which is where a flat curl has no size at all.
+    band = smooth(0.0, 0.10, mask) * smooth(1.0, 0.55, mask)
+    root, normal, mix = spaced(
+        rng, S, band, 0.0027 + 0.0022 * smooth(0.30, 0.03, mask), 1000
+    )
+    stand = rng.random(len(root)) < 0.36
+    for flat in (True, False):
+        pick = stand != flat
+        q, facing, m = root[pick], normal[pick], int(pick.sum())
+        up = rng.normal(0, 1, (m, 3))
+        up = norm(up - np.einsum("ij,ij->i", up, facing)[:, None] * facing)
+        tilt = rng.uniform(*((0.05, 0.55) if flat else (1.1, 3.0)), (m, 1))
+        up = norm(up + facing * tilt)
+        reach = rng.uniform(*((0.0070, 0.0175) if flat else (0.0055, 0.0105)), m)
+        side = np.cross(up, facing if flat else rng.normal(size=(m, 3)))
+        sink = 0.40 if flat else 0.12
+        groom.cards(
+            q + facing * 0.0004 - up * (sink * reach)[:, None],
+            up * reach[:, None],
+            norm(side) * (0.50 * reach)[:, None],
+            np.array(LOOPS)[rng.integers(0, len(LOOPS), m)],
+            SINGLE,
+            norm(facing + 0.2 * up),
+            shade(q) * rng.uniform(0.36, 0.78, m),
+            0.95,
+            sides=(1,) if flat else (1, -1),
+        )
+    # A few single hairs stand clear of the whole mass.
+    root, normal, mix = spaced(rng, S, full * mask, np.full(len(S[0]), 0.0060), 150)
     rise, m = mix(loft), len(root)
-    back = smooth(0.035, 0.150, root[:, 1] - eye[1])
-    lean = rng.random(m) < 0.55
-    up = rng.normal(0, 1, (m, 3))
-    up = norm(up - np.einsum("ij,ij->i", up, normal)[:, None] * normal)
-    up = norm(
-        normal
-        + up
-        * np.where(lean, rng.uniform(1.0, 2.2, m), rng.uniform(0.0, 0.7, m))[:, None]
-    )
-    # At the hairline they start on the skin. Farther in, the bed hides them.
-    base = np.where(lean, 0.60, 0.50) * rise * smooth(0.006, 0.026, mix(depth))
-    reach = 0.0034 + (rise - base) * rng.uniform(0.84, 1.14, m)
-    wide = np.clip(reach * rng.uniform(0.86, 1.10, m), 0.0062, 0.0135)
-    # A leaning spray lies on the bed, and shows its face to the viewer.
-    side = np.where(
-        lean[:, None], np.cross(up, normal), np.cross(up, rng.normal(size=(m, 3)))
-    )
-    side = norm(side) * (0.5 * wide)[:, None]
-    picture = np.array(CROWN_TUFTS)[rng.integers(0, len(CROWN_TUFTS), m)]
-    groom.cards(
-        root + normal * (base - 0.0003)[:, None],
-        up * reach[:, None],
-        side,
-        picture,
-        TUFT,
-        norm(normal + 0.14 * up),
-        (1 - 0.38 * back) * rng.uniform(0.80, 1.0, m),
-        0.90,
-    )
-    # Loose hairs over the whole mass, most of them where it runs out.
-    fringe = mask * (0.24 + smooth(0.017, 0.004, depth) * smooth(0.10, 0.45, mask))
-    root, normal, mix = spaced(rng, S, fringe, np.full(len(S[0]), 0.0034), 330)
-    rise, m = mix(loft), len(root)
-    short = smooth(0.004, 0.012, rise)
-    up = norm(
-        normal * (0.55 + 0.45 * short)[:, None]
-        + rng.normal(0, 0.34, (m, 3))
-        + [0, 0.34, 0.12] * (1 - short)[:, None]
-    )
-    reach = rng.uniform(0.0052, 0.0092, m) * (0.80 + 0.36 * short)
+    up = norm(normal + rng.normal(0, 0.34, (m, 3)))
+    reach = rng.uniform(0.0052, 0.0088, m)
     side = norm(np.cross(up, rng.normal(size=(m, 3)))) * (0.46 * reach)[:, None]
-    picture = np.array(SINGLES)[rng.integers(0, len(SINGLES), m)]
-    back = smooth(0.035, 0.150, root[:, 1] - eye[1])
     groom.cards(
-        root + normal * (0.74 * rise * short - 0.0005)[:, None],
+        root + normal * (0.72 * rise)[:, None],
         up * reach[:, None],
         side,
-        picture,
+        np.array(SINGLES)[rng.integers(0, len(SINGLES), m)],
         SINGLE,
         norm(normal + 0.3 * up),
-        (1 - 0.30 * back) * rng.uniform(0.62, 1.0, m),
+        shade(root) * rng.uniform(0.62, 1.0, m),
         0.95,
     )
 
@@ -653,7 +725,7 @@ def whiskers(groom, S, mask, length, landmarks, ranks, rng):
             norm(n + 0.3 * down),
             share,
             ranks,
-            (0.86 + 0.14 * at) * (0.80 + 0.20 * chin),
+            (0.86 + 0.14 * at) * (0.66 + 0.59 * chin),
             sky,
             3 + i,
             bind=p,
@@ -684,6 +756,10 @@ def whiskers(groom, S, mask, length, landmarks, ranks, rng):
     wide = np.clip(tall * rng.uniform(0.72, 0.95, m), 0.007, 0.0135)
     side = np.cross(up, normal + rng.normal(0, 0.45, (m, 3)))
     side = norm(side) * (0.5 * wide)[:, None]
+    # Nearly white on the chin. Up the sides, dark hairs are still mixed in.
+    chin = smooth(0.007, 0.016, reach)
+    mixed = np.where(rng.random(m) < 0.34, 0.34, rng.uniform(0.66, 0.98, m))
+    tint = mixed + chin * (rng.uniform(1.06, 1.24, m) - mixed)
     # Under the lip the beard is thin and brown. One white curl there is a mark.
     patch = smooth(0.020, 0.010, abs(root[:, 0]))
     patch *= smooth(-0.088, -0.078, root[:, 2] - eye[2]) * (1 - comb)
@@ -697,7 +773,7 @@ def whiskers(groom, S, mask, length, landmarks, ranks, rng):
         picture,
         TUFT,
         norm(normal + 0.24 * up),
-        rng.uniform(0.90, 1.0, m) * (1 - 0.36 * comb) * (1 - 0.55 * patch),
+        tint * (1 - 0.30 * comb) * (1 - 0.55 * patch),
         0.92,
         bind=root,
     )
@@ -730,7 +806,7 @@ def whiskers(groom, S, mask, length, landmarks, ranks, rng):
         picture,
         SINGLE,
         norm(normal + 0.35 * up),
-        rng.uniform(0.62, 1.0, m) * (0.86 + 0.14 * long),
+        rng.uniform(0.40, 1.0, m) * (1 - long) + rng.uniform(0.95, 1.2, m) * long,
         0.95,
         bind=root,
     )
@@ -770,40 +846,48 @@ def sampled(name, count, cuts, rng):
     return paths[choose][:, steps]
 
 
-def brows(groom, landmarks, rng, *, count=270, cuts=4):
-    """Unruly brows. Some hairs stand off the skin and curl past the temple."""
-    path = sampled("hair_brows", count, cuts, rng)
+def brows(groom, landmarks, rng, *, count=200, cuts=5):
+    """Curled tufts, thick at the inner end, that droop over the outer end."""
+    path = sampled("hair_brows", 4 * count, 4, rng)
     # A last few roots lie out on the temple, where they read as scratches.
-    path = path[abs(path[:, 0, 0]) < 0.050]
-    n = len(path)
+    path = path[abs(path[:, 0, 0]) < 0.049]
+    out = smooth(0.012, 0.047, abs(path[:, 0, 0]))
+    path = path[rng.random(len(path)) < 1 - 0.45 * out][:count]
+    # The skin under the brow, as a height above the plane of the face.
+    x, y, z = (path.reshape(-1, 3) - landmarks[27]).T
+    form = lambda a, c: np.stack((a * 0 + 1, abs(a), c, a**2, abs(a) * c, c**2), -1)
+    skin = np.linalg.lstsq(form(x, z), y, rcond=None)[0]
+    root = path[:, 0] - landmarks[27]
+    n = len(root)
+    side, out = np.sign(root[:, 0]), smooth(0.012, 0.047, abs(root[:, 0]))
+    # Hairs gather into tufts that share a direction and a curl.
+    heads = np.flatnonzero(rng.random(n) < 0.17)
+    gap = np.linalg.norm(
+        root[:, None, [0, 2]] - root[None, heads][:, :, [0, 2]], axis=2
+    )
+    tuft = gap.argmin(axis=1)
+    lean, curl, grow = (rng.normal(0, 1, len(heads))[tuft] for _ in range(3))
+    # Up at the inner end, along the bone in the middle, down at the outer end.
+    start = np.interp(out, [0, 0.35, 0.75, 1], [1.00, 0.50, 0.12, -0.20])
+    start += 0.28 * lean + rng.normal(0, 0.16, n)
+    turn = -np.interp(out, [0, 0.5, 1], [0.9, 1.3, 1.9]) - 0.60 * curl
+    turn += rng.normal(0, 0.35, n)
+    reach = np.interp(out, [0, 0.3, 0.7, 1], [0.0054, 0.0072, 0.0088, 0.0080])
+    reach *= (1 + 0.14 * grow).clip(0.7, 1.35) * rng.uniform(0.75, 1.15, n)
     t = np.linspace(0, 1, cuts + 1)
-    # One clean arc for each hair. So few points turn a wave into a kink.
-    arc = np.stack((t, t**2), axis=1)
-    step = np.einsum("ij,njk->nik", arc @ np.linalg.pinv(arc), path - path[:, :1])
-    turn = rng.normal(0, 0.34, n)
-    c, s = np.cos(turn)[:, None], np.sin(turn)[:, None]
-    x, z = step[:, :, 0].copy(), step[:, :, 2].copy()
-    step[:, :, 0], step[:, :, 2] = c * x - s * z, s * x + c * z
-    stray = rng.random(n) < 0.11
-    grow = rng.uniform(0.75, 1.20, n) + stray * rng.uniform(0.25, 0.60, n)
-    # The tail of the brow ends over the temple, well short of the ear.
-    grow *= 1 - 0.52 * smooth(0.036, 0.050, abs(path[:, 0, 0]))
-    step *= grow[:, None, None]
-    lift = rng.uniform(0.0004, 0.0018, n) + stray * rng.uniform(0.001, 0.0034, n)
-    step[:, :, 1] -= lift[:, None] * t**1.4
-    step[:, :, 2] += (rng.normal(-0.0004, 0.0026, n) - 0.0012 * stray)[:, None] * t**2
-    path = path[:, :1] + step - [0, 0.0004, 0]
-    path[:, :, 2] += rng.normal(-0.0012, 0.0012, n)[:, None]
-    # Each hair bends across its own length, one way or the other.
-    along = norm(path[:, -1] - path[:, 0])
-    bend = np.column_stack((-along[:, 2], np.zeros(n), along[:, 0]))
-    bow = rng.normal(0.0002, 0.0013, n)[:, None] * np.sin(np.pi * t)
-    path += bow[:, :, None] * bend[:, None]
-    width = rng.uniform(0.00040, 0.00062, (n, 1)) * np.linspace(1.0, 0.30, cuts + 1)
+    angle = start[:, None] + turn[:, None] * t**1.3
+    step = np.stack((side[:, None] * np.cos(angle), np.sin(angle)), axis=-1)
+    step = np.cumsum((step[:, 1:] + step[:, :-1]) / 2, axis=1) / cuts
+    flat = np.concatenate((np.zeros((n, 1, 2)), step), axis=1) * reach[:, None, None]
+    flat += (root[:, [0, 2]] + rng.normal(0, 0.0006, (n, 2)))[:, None]
+    high = rng.uniform(0.0008, 0.0030, n)[:, None] * np.sin(np.pi * 0.62 * t)
+    bend = flat[:, :, 0], form(flat[:, :, 0], flat[:, :, 1]) @ skin, flat[:, :, 1]
+    path = np.stack((bend[0], bend[1] - 0.0004 - high, bend[2]), -1) + landmarks[27]
+    width = rng.uniform(0.00024, 0.00040, (n, 1)) * np.linspace(1.0, 0.35, cuts + 1)
     # The same three pigments as the head, as fractions of the white strip.
-    kind = rng.random(n)
-    tint = np.where(kind < 0.40, 0.10, np.where(kind < 0.78, 0.24, 0.50))
-    tint = np.where(stray, np.maximum(tint, 0.42), tint)
+    kind = rng.random(n) + 0.10 * lean
+    dark = 0.46 - 0.20 * out
+    tint = np.where(kind < dark, 0.09, np.where(kind < dark + 0.30, 0.21, 0.47))
     ribbons(groom, path, width, tint, BROW, landmarks[27])
 
 

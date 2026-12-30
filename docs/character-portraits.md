@@ -747,9 +747,38 @@ only shades them. Hair that faces the sky gives up some blue, or the
 crown turns blue in open shade. From the far temple you look under the
 front of the bed, so a lining closes it there.
 
+His hairline and the outline of his hair are traced from the drawing.
+`SCALP_EDGE` in `etebom.py` is the hairline on a flat map of the crown,
+and `SCALP_THIN` is the width of the thin band inside it at each corner.
+`scalp_loft` is how far the hair stands off the skull, read from the
+outline in the front and profile views. The three-quarter view draws
+his head about 10 mm further back than the other two, so its outline
+cannot be met.
+
+Keep the bed under half the height of the hair. The sprays stand on it
+and reach the outline, and each is at least 6.5 mm long however short
+the hair. When the hair looks like felt, build it with each part in its
+own colour: if the bed is nearly all you see, the sprays are buried.
+Along the edge, loose curls lie on the skin. A third of them stand, so
+the edge still shows where you look along the scalp.
+
+His age is in the clay and the normal map, not in colour.
+[etebom_creases.toml](../art/blender/people/etebom_creases.toml) holds
+the creases traced on the front of the drawing, in millimetres from the
+eyes. `age_lines.relief` stamps them and `etebom.contour` presses the
+deep ones into the clay. The stamp reaches only the front of the head.
+The folds down the side of the neck are a pattern in `age_lines.skin`,
+and the long neck muscle is in `relax_collar`.
+
+He smiles with closed lips, and his teeth show only in speech.
+`etebom.POSES` holds his own smile and surprise. Play those on him
+before the shared table in `expression.py`. `TOOTH_WIDTH` closes the
+gaps between his teeth, which read as a jagged dark row at 800 pixels.
+
 The three mip rules in `alphaTiles`, `alphaRidge` and the sheet's own
 contrast keep the curls as lines at a distance. Without them they join
-into flat plates. Bind both halves of a beard tuft at the same point on
+into flat plates. Both must appear in the extras of the `Fibre density`
+image in the exported file. Bind both halves of a beard tuft at the same point on
 the neutral face, so a smile carries the entire curl. The lids rest
 19% closed (`BLINK`), and `blink_travel` gives that part back so a blink
 still shuts. Check the seam of the lips at 800 pixels: a gap of half a

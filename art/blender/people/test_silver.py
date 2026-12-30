@@ -74,7 +74,7 @@ class Cards(unittest.TestCase):
         n = np.array([[0, -1.0, 0], [0, 0, 1.0]])
         groom.add(n * 0, np.array([[0, 1, 0]]), n[:, :2], n, 0.8, 1.0, 1.0)
         colour = groom.parts[0][4]
-        np.testing.assert_allclose(colour[0, :3], 0.8)
+        np.testing.assert_allclose(colour[0, :3], 0.8 * silver.HEADROOM)
         self.assertGreater(colour[1, 0], colour[1, 1])
         self.assertGreater(colour[1, 1], colour[1, 2])
 
@@ -85,7 +85,7 @@ class Pictures(unittest.TestCase):
         used[: silver.BODY, : silver.BODY] += 1
         for corners, size in (
             (silver.CROWN_TUFTS + silver.BEARD_TUFTS, silver.TUFT),
-            (silver.SINGLES, silver.SINGLE),
+            (silver.SINGLES + silver.LOOPS, silver.SINGLE),
         ):
             for x, y in corners:
                 self.assertLessEqual(max(x, y) + size, silver.SIZE)

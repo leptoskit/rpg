@@ -1,9 +1,33 @@
 """Ageing features anchored to the neutral head and hand skeleton."""
 
 import itertools
+import tomllib
+from pathlib import Path
 
 import bpy
 import numpy as np
+
+
+def traced(name):
+    """Creases read off a drawing, in mm from the middle of the eyes."""
+    path = Path(__file__).with_name(name)
+    return tomllib.loads(path.read_text())["crease"]
+
+
+def along_path(x, z, path):
+    """Distance from every point to a line, and how far along it that is."""
+    path = np.array(path, float)
+    length = np.r_[0, np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))]
+    best = np.full(x.shape, np.inf)
+    along = np.zeros(x.shape)
+    for i, ((u, v), (dx, dz)) in enumerate(zip(path, np.diff(path, axis=0))):
+        t = np.clip(((x - u) * dx + (z - v) * dz) / (dx * dx + dz * dz), 0, 1)
+        distance = np.hypot(x - u - t * dx, z - v - t * dz)
+        along = np.where(
+            distance < best, length[i] + t * (length[i + 1] - length[i]), along
+        )
+        best = np.minimum(best, distance)
+    return best, along / length[-1], length[-1]
 
 
 def hands(mesh, joints):
@@ -94,8 +118,12 @@ def hands(mesh, joints):
     mesh.update()
 
 
-def relief(landmarks, strength):
-    """Stamp tapered furrows in eye-relative mm. R is height, G is the valley."""
+def relief(landmarks, strength, creases=()):
+    """Stamp tapered furrows in eye-relative mm. R is height, G is the valley.
+
+    Creases traced from a drawing take the place of the general ones on the
+    forehead, beside and under the eyes, and beside the nose.
+    """
     rng = np.random.default_rng(112)
     # Half a face at a time, with independent branches and crease depths.
     image = np.zeros((1536, 1024, 4), dtype="f")
@@ -112,21 +140,11 @@ def relief(landmarks, strength):
         z, x = np.mgrid[b:d, a:c] / 6.4
         x -= 80
         z -= 176
-        length = np.r_[0, np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))]
-        best = np.full(x.shape, np.inf)
-        along = np.zeros_like(x)
-        for i, ((u, v), (dx, dz)) in enumerate(zip(path, np.diff(path, axis=0))):
-            t = np.clip(((x - u) * dx + (z - v) * dz) / (dx * dx + dz * dz), 0, 1)
-            distance = np.hypot(x - u - t * dx, z - v - t * dz)
-            along = np.where(
-                distance < best, length[i] + t * (length[i + 1] - length[i]), along
-            )
-            best = np.minimum(best, distance)
-        pressure = np.sin(np.pi * np.clip(along / length[-1], 0, 1)) ** 0.55
+        best, along, length = along_path(x, z, path)
+        pressure = np.sin(np.pi * np.clip(along, 0, 1)) ** 0.55
+        cuts = max(3, int(length / 2))
         pressure *= np.interp(
-            along,
-            np.linspace(0, length[-1], max(3, int(length[-1] / 2))),
-            rng.uniform(0.54, 1.14, max(3, int(length[-1] / 2))),
+            along, np.linspace(0, 1, cuts), rng.uniform(0.54, 1.14, cuts)
         )
         r = best / width
         cut = pressure * np.exp(-r * r)
@@ -135,7 +153,14 @@ def relief(landmarks, strength):
         )
         image[b:d, a:c, 1] += cut * min(1, depth / 0.3)
 
-    for k, (height, span) in enumerate(((30, 32), (37, 44), (44, 39), (52, 26))):
+    for crease in creases:
+        path = np.array(crease["points"])
+        fold(path, crease["depth"], crease["width"])
+        # A finer line runs beside each one and leaves it part of the way.
+        away = np.array([0.4, -2.1]) + rng.normal(0, 0.5, 2)
+        fold(path[1:] + away, 0.34 * crease["depth"], 0.5)
+    general = ((30, 32), (37, 44), (44, 39), (52, 26))
+    for k, (height, span) in enumerate(() if creases else general):
         x = np.linspace(-span, span, 25) + [4, -2, 2, -6][k]
         z = (
             height
@@ -158,7 +183,8 @@ def relief(landmarks, strength):
             )
 
         u, h = abs(marks[rim, 0]), marks[rim, 2]
-        for i, slope in enumerate((-0.84, -0.51, -0.25, 0.05, 0.41)):
+        fan = () if creases else (-0.84, -0.51, -0.25, 0.05, 0.41)
+        for i, slope in enumerate(fan):
             start = u + rng.uniform(-2, 0.8)
             dx = np.linspace(0, rng.uniform(12, 20), 9)
             z = h - 2.9 + 1.20 * i + dx * slope + rng.normal(0, 0.21, len(dx))
@@ -219,7 +245,8 @@ def relief(landmarks, strength):
         # A curved nasolabial valley beside the larger cheek roll.
         t = np.linspace(0, 1, 18)
         x = w + 7 + (m - w - 1) * (1 - (1 - t) ** 2.4)
-        line(np.stack([x, -31 + (low + 23) * t], 1), 0.28, 1.67)
+        if not creases:
+            line(np.stack([x, -31 + (low + 23) * t], 1), 0.28, 1.67)
         line(
             [(m - 2, low), (m + 1, low - 2), (m + 2, low - 9), (m + 1, low - 14)],
             0.24,
@@ -240,7 +267,11 @@ def relief(landmarks, strength):
             z = rng.uniform(-165, -118)
             drift = rng.uniform(-4.8, 5.6)
             line([(x, z), (x + 0.43 * drift, z + 3.5), (x + drift, z + 10)], 0.11, 0.39)
-    for i, h in enumerate((-112, -121, -126, -139, -142, -147, -160)):
+    rings = zip(
+        (-112, -118, -121, -126, -132, -139, -142, -147, -153, -160, -167),
+        (0.55, 0.40, 0.32, 0.62, 0.42, 0.60, 0.34, 0.58, 0.44, 0.66, 0.50),
+    )
+    for i, (h, depth) in enumerate(rings):
         x = np.linspace(-38, 38, 26) + rng.uniform(-9, 9)
         z = (
             h
@@ -248,12 +279,12 @@ def relief(landmarks, strength):
             + 1.7 * np.sin(0.16 * x + i * 0.7)
             + rng.normal(0, 0.35, len(x))
         )
-        fold(np.stack([x, z], 1), [0.47, 0.19, 0.38, 0.34, 0.19, 0.33, 0.45][i], 0.94)
+        fold(np.stack([x, z], 1), depth, 0.94)
     image[:, :, :2] *= strength
     return image
 
 
-def carve(mesh, landmarks, *, strength=1.0):
+def carve(mesh, landmarks, *, strength=1.0, creases=()):
     """Cut the same fine folds into the subdivided clay in physical millimetres."""
     from sculpt import smooth
 
@@ -267,7 +298,7 @@ def carve(mesh, landmarks, *, strength=1.0):
     visible = (u >= 0) & (u < 1023) & (v >= 0) & (v < 1535) & (y < 120)
     a, b = u[visible], v[visible]
     i, j = a.astype(int), b.astype(int)
-    data = relief(landmarks, strength)[:, :, 0]
+    data = relief(landmarks, strength, creases)[:, :, 0]
     lower = data[j, i] * (1 - a + i) + data[j, i + 1] * (a - i)
     upper = data[j + 1, i] * (1 - a + i) + data[j + 1, i + 1] * (a - i)
     front = smooth(68, 25, y - 52 * smooth(-85, -135, z)) * smooth(69, 56, abs(x))
@@ -277,8 +308,8 @@ def carve(mesh, landmarks, *, strength=1.0):
     mesh.update()
 
 
-def fold_image(landmarks, strength):
-    image = relief(landmarks, strength)
+def fold_image(landmarks, strength, creases):
+    image = relief(landmarks, strength, creases)
     result = bpy.data.images.new(
         "Rest folds", 1024, 1536, float_buffer=True, is_data=True
     )
@@ -286,7 +317,7 @@ def fold_image(landmarks, strength):
     return result
 
 
-def skin(g, v, L, colour, height, roughness, *, strength):
+def skin(g, v, L, colour, height, roughness, *, strength, creases=()):
     """Fine relief goes into the normal bake. Keep sky and sunlight out of pigment."""
     from skin_detail import grain, pores
 
@@ -310,7 +341,7 @@ def skin(g, v, L, colour, height, roughness, *, strength):
     data = g.n(
         "TexImage",
         0,
-        {"image": fold_image(L, strength), "extension": "EXTEND"},
+        {"image": fold_image(L, strength, creases), "extension": "EXTEND"},
         Vector=uv,
     )
     # The throat recedes behind the plane of the eyes.
@@ -321,6 +352,15 @@ def skin(g, v, L, colour, height, roughness, *, strength):
     cut = g.mul(front, g.n("SeparateColor", 1, Color=data))
     height = g.add(height, g.mul(front, g.n("SeparateColor", 0, Color=data)))
     colour = g.mix(g.mul(cut, 0.55), colour, g.stretch(colour, 0.35, 0.26, 0.22))
+    # Down the side of the neck the loose skin hangs in long folds, which lean
+    # forward as they fall. The stamped picture reaches only the front.
+    lean = g.add(y, g.mul(z, 0.22), g.mul(g.noise(v, 0.045), 0.016))
+    wave = g.ma("SINE", g.mul(lean, 2 * np.pi / 0.0095))
+    hang = g.mul(g.step(0.55, 1.0, wave), g.step(0.38, 0.62, g.noise(v, 0.030)))
+    beside = g.mul(g.step(0.030, 0.046, g.ma("ABSOLUTE", x)), g.step(-0.058, -0.078, z))
+    hang = g.mul(g.mul(hang, beside), g.mul(g.step(-0.170, -0.145, z), strength))
+    height = g.add(height, g.mul(hang, -0.75))
+    colour = g.mix(g.mul(hang, 0.30), colour, g.stretch(colour, 0.35, 0.26, 0.22))
     # Small scattered lentigines and larger pale patches, also on the hands.
     worn = g.ma(
         "MAXIMUM", g.step(-0.19, -0.10, z), g.step(0.42, 0.57, g.ma("ABSOLUTE", x))
