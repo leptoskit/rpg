@@ -14,6 +14,7 @@ use rpg_look::Place;
 
 use crate::boy::{self, Boy};
 use crate::camera::{turn_between, yaw_of};
+use crate::gaze::Attention;
 use crate::ground::{FEET, Ground};
 use crate::handover::{self, CARRY, GIVE, TAKE};
 use crate::map::Map;
@@ -295,23 +296,42 @@ impl People {
     }
 
     /// Has somebody look at something, or wherever they like. Dad's hands stay with the paddle he carves.
-    pub(crate) fn look(&self, world: &mut World, who: &str, gaze: Option<Gaze>) {
-        let holds_on = who == DAD && self.is_seated;
+    pub(crate) fn look(&self, world: &mut World, who: &str, gaze: Option<Gaze>, attention: &mut Attention) {
+        let Some(entity) = self.drawn(who) else { return };
+        if who == DAD && self.is_seated {
+            let pause = world.get_component::<Character>(entity).is_some_and(carving::pauses);
+            let visitor = self.boy.as_ref().filter(|_| attention.greets(pause)).and_then(|boy| {
+                let eye = world.get_component::<Character>(boy.entity)?.bone("eye_l")?;
+                Some(boy.at + boy::turned(boy.yaw) * eye.translation)
+            });
+            if let Some(actor) = world.get_component_mut::<Character>(entity) {
+                carving::look(actor, self.seat, visitor);
+            }
+            return;
+        }
         // He watches what his hands do. The clip has that in it.
         let is_busy = match who {
             HERO => self.boy.as_ref().is_some_and(Boy::is_busy),
             _ => self.walkers.iter().any(|walker| walker.who == who && walker.is_taking),
         };
         let gaze = gaze.filter(|_| !is_busy);
-        let Some(entity) = self.drawn(who) else { return };
 
         if let Some(character) = world.get_component_mut::<Character>(entity) {
             match gaze {
-                Some(gaze) if holds_on => character.look_at(gaze.chest(0.0)),
                 Some(gaze) => character.look_at(gaze),
                 None => character.look_freely(),
             }
         }
+    }
+
+    /// Where the boy is watching the cut, in the middle of Dad's hands.
+    pub(crate) fn hands(&self, world: &World) -> Option<Vec3> {
+        let actor = world.get_component::<Character>(self.drawn(DAD)?)?;
+        if actor.motion() != Some("carve") {
+            return None;
+        }
+        let middle = (actor.bone("hand_l")?.translation + actor.bone("hand_r")?.translation) * 0.5;
+        Some(self.seat.translation + self.seat.rotation * middle)
     }
 
     /// What Dad does with his knife.

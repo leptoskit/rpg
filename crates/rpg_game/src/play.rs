@@ -122,6 +122,7 @@ impl Game {
             leads: true,
             partner: None,
             near: None,
+            work: None,
             low: None,
         });
         let eye = app.world_mut().spawn((Transform3d::from_translation(camera.eye), lens));
@@ -186,7 +187,7 @@ impl Game {
         self.attention.follow(&self.rules.view, TICK);
 
         for who in [HERO, DAD] {
-            self.people.look(world, who, self.gaze(who));
+            self.people.look(world, who, self.gaze(who), &mut self.attention);
         }
 
         self.slides = self.people.slides(world);
@@ -220,7 +221,11 @@ impl Game {
             };
             let (partner, near) = (self.partner(), self.near());
             let others: Vec<_> = self.people.others().collect();
-            let subject = Subject { at: self.feet, facing, leads, partner, near, low };
+            let work = self.people.hands(world).filter(|at| {
+                let to = (*at - self.feet).with_y(0.0);
+                to.length() < 3.5 && to.normalize_or_zero().dot(facing) > 0.5 && low.is_none()
+            });
+            let subject = Subject { at: self.feet, facing, leads: leads || work.is_some(), partner, near, work, low };
             self.camera.follow(subject, &self.ground, &others, TICK);
         }
 

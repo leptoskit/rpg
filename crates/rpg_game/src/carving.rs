@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use leptoskit_game::glam::{Quat, Vec3};
-use leptoskit_game::{Character, Cue, Entity, GameApp, Mesh3d, Stage, Transform3d, World};
+use leptoskit_game::{Character, Cue, Entity, GameApp, Gaze, Mesh3d, Stage, Transform3d, World};
 use rpg_look::{Place, read_model};
 use serde::Deserialize;
 
@@ -41,6 +41,44 @@ pub(crate) fn sit(character: &mut Character, wanted: bool) -> bool {
 
 fn time(character: &Character) -> f32 {
     character.phase() * LENGTH
+}
+
+/// The pause authored in carve.extras.glance. Give the head time to settle back before the next cut.
+pub(crate) fn pauses(actor: &Character) -> bool {
+    actor.motion() == Some("carve") && (4.4..5.6).contains(&time(actor))
+}
+
+/// Both hands stay on their authored tracks. Only the neck and eyes follow the visitor.
+pub(crate) fn look(actor: &mut Character, seat: Transform3d, visitor: Option<Vec3>) {
+    let working = actor.motion() == Some("carve");
+    let smile = if visitor.is_some() { 1.0 } else { 0.0 };
+    let down = if working && visitor.is_none() { 0.34 } else { 0.0 };
+    for (left, right, weight) in [
+        ("eyeLookDown_L", "eyeLookDown_R", down),
+        ("mouthSmile_L", "mouthSmile_R", 0.35 * smile),
+        ("cheekSquint_L", "cheekSquint_R", 0.24 * smile),
+        ("eyeSquint_L", "eyeSquint_R", 0.16 * smile),
+    ] {
+        for shape in [left, right] {
+            actor.set_face(shape, weight, BLEND);
+        }
+    }
+    actor.set_face("mouthClose", 0.12 * smile, BLEND);
+    if let Some(target) = visitor
+        && let Some(head) = actor.bone("Head")
+    {
+        let eyes = head.translation + head.rotation * Vec3::new(0.0, 0.08, 0.066);
+        let way = seat.rotation.inverse() * (target - seat.translation) - eyes;
+        let turn = way.x.atan2(way.z).clamp(-70_f32.to_radians(), 70_f32.to_radians());
+        let pitch = way.y.atan2(way.with_y(0.0).length());
+        // The keyed head is down towards the paddle. Limit the upward request relative to that angle.
+        let keyed = (Vec3::new(0.0, 0.72, 0.54) - eyes).normalize_or_zero().y.asin() + 17_f32.to_radians();
+        let lift = (pitch - keyed).clamp(0.0, 40_f32.to_radians());
+        let aim = Quat::from_rotation_y(turn) * Quat::from_rotation_x(-keyed - lift) * Vec3::Z;
+        actor.look_at(Gaze::at(seat.translation + seat.rotation * (eyes + aim * way.length())).chest(0.0));
+    } else {
+        actor.look_freely();
+    }
 }
 
 #[derive(Deserialize)]

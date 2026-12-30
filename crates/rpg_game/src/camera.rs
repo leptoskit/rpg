@@ -89,6 +89,8 @@ pub(crate) struct Subject {
     /// The top of the head of somebody near him, whether they talk or not. It keeps posts from hiding them, so that it
     /// is in its place before a talk begins.
     pub(crate) near: Option<Vec3>,
+    /// The work he is watching. Leave room for the hands as well as the face.
+    pub(crate) work: Option<Vec3>,
     /// What he bends down for. It looks down far enough to see it.
     pub(crate) low: Option<Vec3>,
 }
@@ -340,7 +342,9 @@ impl Camera {
                 false => 9.0,
             };
             let filled = if is_filled(ground, others, self.pivot, rotation, back) { 4.0 } else { 0.0 };
-            let unseen = if subject.partner.is_some_and(|head| !sees(head)) { talks } else { 0.0 };
+            let unseen = subject.partner.is_some_and(|head| !sees(head))
+                || subject.work.is_some_and(|hands| !sees(hands) || subject.near.is_some_and(|head| !sees(head)));
+            let unseen = if unseen { talks } else { 0.0 };
             let across = rotation * Vec3::X * FACE;
             let hidden = |pivot: Vec3, head: Vec3| {
                 let eye = pivot + rotation * back;
@@ -459,7 +463,7 @@ mod tests {
     const STEP: f32 = 1.0 / 60.0;
 
     fn at(at: Vec3, facing: Vec3) -> Subject {
-        Subject { at, facing, leads: true, partner: None, near: None, low: None }
+        Subject { at, facing, leads: true, partner: None, near: None, work: None, low: None }
     }
 
     #[test]
