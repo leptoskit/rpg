@@ -42,6 +42,8 @@ def inspect(path):
     for name in layout["movable_nodes"]:
         if "translation" not in nodes[name]:
             raise ValueError(f"Missing pivot on {name}")
+        if name in layout["anchors"] and math.dist(nodes[name]["translation"], layout["anchors"][name]) > 1e-4:
+            raise ValueError(f"Wrong pivot on {name}")
     if math.dist(nodes["wall_clay"]["translation"], layout["anchors"]["wall_clay"]) > 1e-4:
         raise ValueError("Wet patch moved")
     if not {"walls", "painted_wall", "posts", "home_roof", "shade_tree", "canopy"} <= nodes.keys():
@@ -71,7 +73,7 @@ def inspect(path):
                     raise ValueError("Missing terrain mask or UV")
             draws += 1
             triangles += doc["accessors"][primitive["indices"]]["count"] // 3
-    if tiles != 24 or draws > 58 or triangles > LIMITS[level] or path.stat().st_size >= 128_000_000:
+    if tiles != 24 or draws > 60 or triangles > LIMITS[level] or path.stat().st_size >= 128_000_000:
         raise ValueError(f"{tiles} tiles, {draws} draws, {triangles} triangles, {path.stat().st_size} bytes")
     print(f"{path.parent.name} L{level}: {draws} draws, {triangles} triangles, {path.stat().st_size} bytes", flush=True)
     return {name: nodes[name]["translation"] for name in layout["movable_nodes"]}

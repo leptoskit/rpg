@@ -60,7 +60,14 @@ def shell(wall, floor, frame, straw, level, main):
     bounds = MAIN if main else (63.6, 73, 104.1, 106.8)
     x0, x1, y0, y1 = bounds
     start = x0 - (1.05 if main else 0)
-    dais(floor, level, [(start + x1) / 2, (y0 + y1) / 2], [(x1 - start) / 2 + 0.24, (y1 - y0) / 2 + 0.22], 0.19, 0.15)
+    dais(
+        floor,
+        level if main else min(3, level + 1),
+        [(start + x1) / 2, (y0 + y1) / 2],
+        [(x1 - start) / 2 + 0.24, (y1 - y0) / 2 + 0.22],
+        0.19,
+        0.15,
+    )
     h = 2.84 if main else 2.98
     rng = np.random.default_rng(764 + main)
 
@@ -88,7 +95,7 @@ def shell(wall, floor, frame, straw, level, main):
         run((x1, 119), (82, 119))
         run((82, 119), (82, y1))
         run((82, y1), (x1, y1))
-        dais(floor, level, [78, 121], [4.14, 2.21], 0.19, 0.14)
+        dais(floor, min(3, level + 2), [78, 121], [4.14, 2.21], 0.19, 0.14)
         run((x0, 111.98), (x0, y0 + r))
         run((x0, 113), (x0, 111.98), 2.21)
         # The jamb turns into the doorway. Its foot, face and return share

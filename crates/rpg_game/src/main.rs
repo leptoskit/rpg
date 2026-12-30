@@ -9,6 +9,7 @@ mod carving;
 mod files;
 mod film;
 mod gaze;
+mod goat;
 mod ground;
 mod handover;
 mod hands;

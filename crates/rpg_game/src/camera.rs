@@ -93,6 +93,8 @@ pub(crate) struct Subject {
     pub(crate) work: Option<Vec3>,
     /// What he bends down for. It looks down far enough to see it.
     pub(crate) low: Option<Vec3>,
+    /// A target above him that he has chosen to look at.
+    pub(crate) high: Option<Vec3>,
 }
 
 #[derive(Debug)]
@@ -119,6 +121,8 @@ pub(crate) struct Camera {
     room_for: f32,
     /// Seconds since it had to come closer.
     in_for: f32,
+    /// How long a narrow obstacle has stayed across his face.
+    obscured: f32,
     /// How much wider than its own the lens is.
     pub(crate) wide: f32,
     /// Seconds since the player turned it.
@@ -143,6 +147,7 @@ impl Camera {
             aside: 1.0,
             room_for: 0.0,
             in_for: 0.0,
+            obscured: 0.0,
             wide: 1.0,
             since: PATIENCE,
             eye: Vec3::ZERO,
@@ -221,7 +226,14 @@ impl Camera {
         let beside = [-1.0, 1.0].into_iter().any(|side| room(self.aside + side) > free + 0.5);
         let is_post = passes(ground, from, rotation, self.aside, free);
         let is_narrow = beside || is_post;
-        let free_for = |room: f32, is_post: bool| if is_post { room.max(PAST) } else { room };
+        // Give a passing post a moment. A post beside the lens fills the picture
+        // sooner, so start coming in as soon as it lies on the predicted path.
+        let centre = from + rotation * line(self.aside) * back;
+        self.obscured =
+            if is_narrow && ground.blocked(pivot, centre).is_some() { self.obscured + seconds } else { 0.0 };
+        let may_pass = self.obscured < 0.18;
+        let free_for =
+            |room: f32, is_post: bool| if is_post && may_pass && room < back - 0.7 { room.max(PAST) } else { room };
         let near = free_for(free, is_post).min(free_for(soon, passes(ground, ahead, rotation, self.aside, soon)));
         let target = self.clear_view(ground, others, near.min(back));
         self.in_for = if target < self.distance - 0.02 { 0.0 } else { self.in_for + seconds };
@@ -237,7 +249,7 @@ impl Camera {
         let distance = ease(self.distance, target, rate);
         let eye = self.pivot + rotation * line(self.aside) * distance;
         let is_in_somebody = others.iter().any(|person| (*person - eye).with_y(0.0).length() < ELBOWS);
-        let is_past_it = is_narrow && !is_in_somebody && distance > free + CLEAR * 2.0;
+        let is_past_it = may_pass && is_narrow && !is_in_somebody && distance > free + 0.7;
         self.distance = if is_past_it { distance } else { distance.min(free) };
         self.eye = self.pivot + rotation * line(self.aside) * self.distance;
 
@@ -314,7 +326,14 @@ impl Camera {
             let to = low - self.eye;
             to.y.atan2(to.with_y(0.0).length()) + (LENS * self.wide * INSIDE.y).atan()
         });
-        self.pitch += (low.clamp(DOWN, PITCH) - self.pitch) * (1.0 - (-SWING * 1.5 * seconds).exp());
+        let pitch = subject.high.map_or_else(
+            || low.clamp(DOWN, PITCH),
+            |high| {
+                let to = high - self.eye;
+                (to.y.atan2(to.with_y(0.0).length()) - 0.12).clamp(PITCH, HIGHEST)
+            },
+        );
+        self.pitch += (pitch - self.pitch) * (1.0 - (-SWING * 1.5 * seconds).exp());
     }
 
     /// How much further to turn for the best place: with room behind him, nothing right in front of it, whoever he talks
@@ -463,7 +482,7 @@ mod tests {
     const STEP: f32 = 1.0 / 60.0;
 
     fn at(at: Vec3, facing: Vec3) -> Subject {
-        Subject { at, facing, leads: true, partner: None, near: None, work: None, low: None }
+        Subject { at, facing, leads: true, partner: None, near: None, work: None, low: None, high: None }
     }
 
     #[test]
@@ -553,6 +572,18 @@ mod tests {
             camera.follow(walks(2.0 - f32::from(tick) * STEP * 1.4), &ground, &[], STEP);
             assert!(camera.distance > PAST - 0.1, "{} after {tick} ticks", camera.distance);
         }
+    }
+
+    #[test]
+    fn it_moves_in_if_a_post_stays_in_the_way() {
+        let ground = yard_with(Some((Vec3::new(0.35, 1.0, 1.6), Vec3::new(0.16, 2.0, 0.16))));
+        let subject = Subject { leads: false, ..at(Vec3::ZERO, Vec3::NEG_Z) };
+        let mut camera = Camera::new(subject);
+        for _ in 0..60 {
+            camera.follow(subject, &ground, &[], STEP);
+        }
+        assert!(camera.distance < 1.6);
+        assert!(ground.blocked(Vec3::Y, camera.eye).is_none());
     }
 
     #[test]
