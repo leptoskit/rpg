@@ -361,7 +361,7 @@ def scalp_boundary(x, y):
     height = np.interp(
         theta,
         [0, 19, 34, 45, 53, 60, 68, 78, 95, 112, 140, 180],
-        [82, 93, 89, 69, 55, 31, 9, -8, -11, -21, -43, -49],
+        [90, 88, 81, 66, 49, 29, 9, -8, -11, -21, -43, -49],
     )
     height += (
         2.3 * np.sin(x * 0.17)
@@ -398,6 +398,7 @@ def growth(surface, L, source):
     above = z - np.interp(x, lip[:, 0] * 1000, lip[:, 2] * 1000)
     moustache = smooth(30, 21, u) * smooth(0, 2, above) * smooth(14, 8, above)
     jaw = np.maximum(jaw, moustache * smooth(-7, -16, y))
+    jaw *= 1 - 0.38 * smooth(33, 24, u) * smooth(-1, 3, above)
     # Broaden the white tuft below the chin without filling its dimple.
     tip = smooth(-61, -84, z) * smooth(50, 29, u) * smooth(41, 9, y)
     jaw = np.maximum(jaw, tip)
@@ -406,21 +407,23 @@ def growth(surface, L, source):
     # mask as the jaw. Only the outer ICT surface can bear whiskers.
     jaw[source >= 11248] = 0
     crown, beard, length = coils.groom(
-        surface, L, True, edge=lambda *_: (z - height) * 0.001, beard_density=jaw
+        surface, L, True, edge=lambda *_: (z - height - 1) * 0.00032, beard_density=jaw
     )
-    crown *= 1 - 0.13 * chevron
-    crown *= 0.18 + 0.82 * smooth(-6, 15, z - height)
+    crown *= 1 - 0.59 * chevron * smooth(34, -4, z - height)
     # The flared ear rises above the usual temple mask. Keep the helix clear.
     crown *= 1 - smooth(72, 76, u) * smooth(23, 17, z)
-    # The silhouette in the side drawing stands 13 mm above the crown.
-    # Leave room for the crossed hooks above the supporting surface.
+    # At three-quarter view the tightly curled mass stands about 20 mm
+    # above the crown. The outer shell stops at 76% of this growth length.
     ripple = np.sin(0.33 * x + 0.45 * y + 0.27 * z)
-    scalp = 0.003 + 0.012 * smooth(-9, 70, z) + 0.0015 * ripple
+    scalp = 0.004 + 0.023 * smooth(-16, 58, z) + 0.0015 * ripple
     scalp *= 1 - 0.24 * smooth(54, 71, u) * smooth(83, 36, z)
     scalp *= 1 - 0.59 * chevron * smooth(24, 4, z - height)
     # Short enough for the upper cheek to show through. The chin tuft
     # turns down in the same direction as the longer hair on the jaw.
-    whisker = np.minimum(length, 0.0035) + tip * (0.015 + 0.0015 * ripple)
+    longest = smooth(47, 7, u) * smooth(-67, -86, z) * smooth(39, 9, y)
+    whisker = (
+        np.minimum(length, 0.0035) + tip * (0.013 + 0.001 * ripple) + longest * 0.008
+    )
     length = np.where(crown > beard, scalp, whisker)
     return crown, beard, length
 
@@ -455,6 +458,6 @@ def prepare(sc, o, H, L, joints, out, size):
         growth=field,
         inner_brow=0.46,
         tufts=tufts,
-        root_colours=((0.046, 0.032, 0.021), (0.32, 0.262, 0.197)),
+        root_colours=((0.121, 0.087, 0.059), (0.38, 0.29, 0.211)),
     )
     return bake.maps(o, out, size, sys.modules[__name__]), field, nails

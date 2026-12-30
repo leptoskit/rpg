@@ -94,7 +94,7 @@ def main():
     shader.inputs["Specular IOR Level"].default_value = skin.specular(profile)
     o.data.materials[0] = mat
     eyes.lashes(sc, L, materials, o)
-    strands.brows(sc, o, L, 0.80, swept=True)
+    strands.brows(sc, o, L, 1.1, swept=True)
     groom = coils.build(
         o,
         L,
@@ -103,8 +103,8 @@ def main():
         beard=True,
         growth=growth,
         batch=True,
-        brow_width=0.79,
-        inner_brow=0.46,
+        brow_width=1.16,
+        inner_brow=0.68,
         pigment=(0.84, 0.74, 0.62),
         tufts=tufts,
         silver=True,

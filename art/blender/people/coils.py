@@ -263,7 +263,7 @@ def atlas(folder, rng, pigment=None, tufts=None, *, resolve=False, silver=False)
     alpha = np.zeros((1024, 1024))
     alpha[:768] = np.pad(density, ((128, 128), (256, 256)), mode="wrap")
     if tufts:
-        tufts.project(alpha, raster)
+        tufts.project(alpha, raster, single=silver)
     else:
         # Cut through a spring at an angle. Each patch carries a root and
         # two offset turns. Keep a gutter around the 64 px square at every mip.
@@ -320,7 +320,7 @@ def atlas(folder, rng, pigment=None, tufts=None, *, resolve=False, silver=False)
         alpha[960:, 768:896] = 1
         # Preserve detail in pale coils. The dark scalp recipe boosts
         # highlights beyond a white fibre's reflectance.
-        rgb[:960] = 0.94 * np.tanh(rgb[:960] / 0.94)
+        rgb[:960] = 0.72 * np.tanh(rgb[:960] / 0.94) + [0.237, 0.197, 0.162]
     elif tufts:
         # Give the brows their own warm strip alongside the darker lashes.
         rgb[960:, 768:896] = (0.218, 0.134, 0.076)
@@ -522,6 +522,8 @@ def build(
     ] + [tufts.HOOK_CUTOFF if tufts else 0.214, 0.124]
     if batch:
         materials = [material(images, "Curls and fibres", min(cutoffs))]
+        if silver:
+            materials[0].use_backface_culling = True
     else:
         names = [
             "Coil base",
@@ -596,9 +598,9 @@ def build(
         # the central tile so no triangle interpolates across a texture seam.
         axis = abs(n[f].mean(1)).argmax(1)
         axes = np.array([[1, 2], [0, 2], [0, 1]])[axis]
-        pitch = 0.089 if silver else 0.069 if tufts else 0.076
+        pitch = 0.058 if silver else 0.069 if tufts else 0.076
         if chin:
-            lip_pitch, cheek_pitch = (0.068, 0.089) if silver else (0.042, 0.065)
+            lip_pitch, cheek_pitch = (0.043, 0.056) if silver else (0.042, 0.065)
             pitch = np.where(lip_mask[near[f]].any(axis=1), lip_pitch, cheek_pitch)[
                 :, None, None
             ]
@@ -644,9 +646,20 @@ def build(
         # Carry sparse hooks right up to the cheek on the same atlas as
         # the crown. Only the longer hairs need two layers underneath.
         layers = (0.38, 0.76) if tufts and chin and level < 2 else depths
+        if silver:
+            if level == 0:
+                layers = (0.18, 0.42, 0.67, 0.89) if chin else (0.27, 0.52, 0.76)
+            crest, n = tufts.clump(p, n)
+            if chin:
+                height *= 1.09 + 0.17 * crest
+                density *= (0.77 + 0.23 * tuft) * (1 - 0.70 * lip_mask[near])
+            else:
+                height *= 0.94 + 0.41 * crest
+                direction = n
+                density *= 0.87 + 0.21 * crest
         for depth in layers:
             loft, coverage = height, density
-            core = tufts and not chin and len(depths) > 1 and depth == depths[0]
+            core = tufts and not chin and len(layers) > 1 and depth == layers[0]
             if core:
                 # The dense bed stops behind the hairline. Only hooks and
                 # scattered cards carry the last 25 mm down to the temples.
@@ -662,22 +675,20 @@ def build(
             q -= np.floor(q.mean(1))[:, None]
             coords = np.clip(q * 0.5 + [0.25, 0.125], [0.003, 0.003], [0.997, 0.747])
             shade = (0.28 + 0.56 * depth) * (0.93 + 0.07 * np.sin(x * 390))
-            if chin:
+            if chin and not silver:
                 shade *= 1.08
-                if silver:
-                    shade = np.minimum(1.0, shade + 0.065 + 0.20 * tuft)
-                    if depth > 0.7:
-                        coverage = coverage * (1.10 + 0.37 * tuft)
             band = np.clip(np.floor(2.52 * depth + 0.14 * chin), 0, 2).astype(int)
-            if tufts:
+            if silver:
                 band = 0
                 if chin:
-                    # Each layer starts at the original density. Mutating it
-                    # in place would also thin the next pass over the lip.
-                    coverage = coverage * (0.72 + 0.33 * smooth(0.004, 0.014, height))
-                    shade *= 0.90
+                    coverage = coverage * (0.57 + 0.65 * smooth(0.003, 0.014, height))
+                    shade = 0.35 + 0.24 * depth + 0.31 * tuft
                 else:
-                    shade *= (0.85 if silver else tufts.GROUND) * (0.62 if core else 1)
+                    shade = 0.37 + 0.28 * depth - 0.19 * smooth(0.04, 0.161, y)
+                shade = np.clip(shade * (0.92 + 0.48 * crest), 0.16, 1)
+            elif tufts:
+                band = 0
+                shade *= tufts.GROUND * (0.62 if core else 1)
             rgba = np.column_stack((shade, shade, shade, coverage))
             append(
                 layer,
@@ -685,14 +696,14 @@ def build(
                 coords,
                 band,
                 n,
-                0.12 + 0.85 * depth**1.5,
+                0.69 + 0.26 * depth if silver else 0.12 + 0.85 * depth**1.5,
                 rgba,
                 p if chin else None,
             )
         if tufts and level < 3:
             pairs = None
             if beard:
-                pairs = ((1550, 960), (745, 430), (65, 25))[level][chin]
+                pairs = ((1180, 850), (745, 430), (65, 25))[level][chin]
             tufts.cards(
                 append,
                 layer,
@@ -704,6 +715,7 @@ def build(
                 count=pairs,
                 skin=p if chin else None,
                 silver=silver,
+                eye_centre=landmarks[36:48].mean(0),
             )
         if not chin and level < 2 and curl_clearance is not None:
             coat = BVHTree.FromPolygons(layer.tolist(), f.tolist(), all_triangles=True)
@@ -812,15 +824,15 @@ def build(
         for name, amount, cuts, width in [
             (
                 "hair_brows",
-                905 if close else (380, 120)[level],
+                905 if close else (423 if silver else 380, 120)[level],
                 4 if close else 2,
                 (0.00032 if close else 0.00045) * brow_width,
             ),
             (
                 "hair_lashes",
-                180 if close else (116, 46)[level],
+                180 if close else (72 if silver else 116, 46)[level],
                 3 if close else 1,
-                0.00032 if tufts else 0.00016,
+                0.00032 if tufts and not silver else 0.00016,
             ),
         ]:
             if name not in bpy.data.objects:
@@ -834,6 +846,12 @@ def build(
                 :, np.rint(np.linspace(0, 8, cuts + 1)).astype(int)
             ].astype(float)
             path[:, :, 1] -= 0.00042
+            if silver and name == "hair_brows":
+                # The long unruly guard hairs lift away from the temple.
+                stray = rng.random(len(path)) < 0.14
+                path[stray, 1:] += 0.61 * (path[stray, 1:] - path[stray, :1])
+                path[stray, -1, 2] += rng.uniform(-0.002, 0.005, stray.sum())
+                path[stray, -1, 1] -= 0.0023
             side = norm(np.cross(np.gradient(path, axis=1), [0, -1, 0]))
             if tufts and name == "hair_lashes":
                 # The portrait fibres project edge-on in profile. Fan the
@@ -877,7 +895,7 @@ def build(
                 tex[:, 0] -= 0.16
             paint_brow = None
             if silver and name == "hair_brows":
-                pigment_scale = rng.uniform(0.21, 1.0, len(path)) ** 1.15
+                pigment_scale = rng.uniform(0.35, 1.0, len(path))
                 paint_brow = np.ones((len(ribbon), 4))
                 paint_brow[:, :3] = np.repeat(pigment_scale, 2 * (cuts + 1))[:, None]
             append(

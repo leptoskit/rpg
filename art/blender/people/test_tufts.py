@@ -64,3 +64,11 @@ class CurlBinding(unittest.TestCase):
             (points, None, None, attr), landmarks, np.array([11247, 11248])
         )
         np.testing.assert_array_equal(beard, [1, 0])
+
+    def test_silver_locks_bend_away_from_the_crest(self):
+        roots = np.column_stack((np.linspace(0, 0.10, 501), np.zeros((501, 2))))
+        crest, normals = tufts.clump(roots, np.tile([0, 0, 1], (len(roots), 1)))
+        slopes = np.gradient(crest, roots[:, 0])
+        np.testing.assert_allclose(np.linalg.norm(normals, axis=1), 1)
+        self.assertGreater(np.ptp(crest), 0.8)
+        self.assertLess(np.corrcoef(slopes, normals[:, 0])[0, 1], -0.99)
