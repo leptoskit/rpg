@@ -18,21 +18,23 @@ from place.palm import pole as sapling
 def pole(batch, start, end, radius, rng, level):
     """Keep the crooked sapling and its scars, with the rough outer bark stripped off."""
     first = len(batch.v)
-    sapling(batch, start, end, radius, rng, level, tint=(1.13, 0.86, 0.64))
+    sapling(batch, start, end, radius, rng, level, tint=(1.19, 0.83, 0.54), peeled=True)
     # Run the fibres along the pole. Take a different strip from within the
     # board for each member, clear of the split on either side of the scan.
     x, y, z = start
     phase = 5.7 * x + 3.9 * y + 2.3 * z
     uv = np.asarray(batch.uv[first:])
-    uv *= [0.49, 0.61]
-    uv += [0.28 + 0.12 * math.sin(phase), math.cos(phase)]
+    uv *= [0.234, 0.57]
+    uv += [0.49 + 0.025 * math.sin(phase), math.cos(phase)]
     batch.uv[first:] = uv
 
 
 def stripped(out):
+    if wood := bpy.data.materials.get("stripped poles"):
+        return wood
     wood = material("stripped poles", out, WOOD)
     normal = next(n for n in wood.node_tree.nodes if n.type == "NORMAL_MAP")
-    normal.inputs["Strength"].default_value = 0.31
+    normal.inputs["Strength"].default_value = 0.125
     return wood
 
 
@@ -89,7 +91,7 @@ def straw_visibility(courses):
 
 
 def roof(out, level, *, bake=False):
-    timber, ropes = Batch(), Batch()
+    timber, ropes = Batch(weld=True), Batch()
     rng = np.random.default_rng(75)
     # Keep the main frame. At a five-degree sun even a slight change
     # in the bend of a post moves its shadow across the path.

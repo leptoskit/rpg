@@ -44,6 +44,8 @@ def spray(batch, base, angle, size, lod, rng, *, count=None, veined=False, foreg
                 sections = (
                     [0, 0.086, 0.19, 0.38, 0.59, 0.75, 0.88, 0.96, 1] if not lod else [0, 0.12, 0.36, 0.65, 0.88, 1]
                 )
+                if not lod and base[2] < 2.56 and base[1] < 5.5:
+                    sections = [0, 0.075, 0.11, 0.17, 0.27, 0.40, 0.53, 0.66, 0.78, 0.87, 0.933, 0.972, 1]
             if math.sin(11 * a + i) > 0.83:
                 tint = 0.53 * tint + 0.47 * srgb("b4a741")
         for t in sections:
@@ -62,6 +64,8 @@ def spray(batch, base, angle, size, lod, rng, *, count=None, veined=False, foreg
                 side = across + UP * (0.64 * (t - 0.36) * math.sin(a))
                 p += UP * length * (0.11 * math.sin(2 * a) * t**2 - 0.028 * math.sin(math.pi * t * 2))
             rim = UP * width * (0.11 if veined else 0.27)
+            if foreground:
+                rim *= 1.47 + 0.29 * math.cos(5 * t + a)
             rows.append(
                 [p - side * width + rim, p, p + side * width + rim] if lod < 2 else [p - side * width, p + side * width]
             )

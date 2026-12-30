@@ -15,6 +15,30 @@ from shelter import pole, stripped
 UP = np.array([0.0, 0.0, 1.0])
 
 
+def bindings(batch, nodes, radius, colour, slack):
+    ny, nx = np.array(nodes.shape[:2]) - 1
+    # A doubled turn cinches the diagonal to its neighbour. Set the
+    # binding across the cord, following the local tilt of the net.
+    for j in range(1, ny - 1):
+        for i in range(1 + (j + 1) % 2, nx, 2):
+            if i < nx * 0.73 and j % 2 == 0:
+                continue
+            p = nodes[j, i]
+            side = nodes[j - 1, i + 1] - nodes[j + 1, i - 1]
+            side *= radius * 2.55 / np.linalg.norm(side)
+            tint = colour * slack.uniform(0.47, 0.87)
+            if i > nx * 0.73:
+                batch.tube(
+                    [p - side, p + [0, radius, 0], p + side],
+                    radius * np.array([1.4, 2.65, 1.5]),
+                    tint,
+                    3,
+                    caps=False,
+                )
+            else:
+                batch.tube([p - side, p + side], [radius * 1.92, radius * 1.51], tint, 3, caps=False)
+
+
 def mesh_net(batch, surface, nx, ny, level, rng, scale=1, *, close=False):
     """The two runs meet at every second intersection. Knot the visible crossings."""
     nx = max(6, nx // (1 + level))
@@ -41,7 +65,7 @@ def mesh_net(batch, surface, nx, ny, level, rng, scale=1, *, close=False):
                         # into each span there, alternating over and under.
                         curve = [run[0]]
                         for p, q in pairwise(run):
-                            if p[0] > -2.79:
+                            if p[0] > nodes[0, -1, 0] - 0.22:
                                 curve.append((p + q) / 2 + [0, direction * 0.0016, -slack.uniform(0.001, 0.0034)])
                             curve.append(q)
                         run = curve
@@ -51,26 +75,7 @@ def mesh_net(batch, surface, nx, ny, level, rng, scale=1, *, close=False):
     for edge in (nodes[0], nodes[-1], nodes[:, 0], nodes[:, -1]):
         batch.tube(edge, radius * 1.98, colour, 4, caps=False)
     if close and level == 0:
-        # A doubled turn cinches the diagonal to its neighbour. Set the
-        # binding across the cord, following the local tilt of the net.
-        for j in range(1, ny - 1):
-            for i in range(1 + (j + 1) % 2, nx, 2):
-                if i < nx * 0.73 and j % 2 == 0:
-                    continue
-                p = nodes[j, i]
-                side = nodes[j - 1, i + 1] - nodes[j + 1, i - 1]
-                side *= radius * 2.55 / np.linalg.norm(side)
-                tint = colour * slack.uniform(0.47, 0.87)
-                if i > nx * 0.73:
-                    batch.tube(
-                        [p - side, p + [0, radius, 0], p + side],
-                        radius * np.array([1.4, 2.65, 1.5]),
-                        tint,
-                        3,
-                        caps=False,
-                    )
-                else:
-                    batch.tube([p - side, p + side], [radius * 1.92, radius * 1.51], tint, 3, caps=False)
+        bindings(batch, nodes, radius, colour, slack)
     elif level == 0:
         for j in range(1, ny, 2):
             for p in nodes[j, 1:nx:2]:
@@ -83,11 +88,11 @@ def nets(out, level, rng):
     wood = stripped(out)
     fibre = material("tied meshes", rough=0.87)
     for name, x, y, width, h in [("rack_a", -3.18, 4.72, 1.22, 1.72), ("rack_b", -2.47, 10.11, 1.56, 1.37)]:
-        rack, net = Batch(), Batch()
+        rack, net = Batch(weld=True), Batch()
         for sign in (-1, 1):
             base = x + width * sign * 0.5
             pole(rack, (base + sign * 0.26, y - 0.2, -0.08), (base - sign * 0.045, y, h + 0.21), 0.036, rng, level)
-            wrap(net, (base, y, h), 0.046, level, 3, 0.007)
+            wrap(net, (base, y, h), 0.046, level if name == "rack_a" else max(1, level), 3, 0.007)
         pole(
             rack,
             (x - width * 0.5 - 0.18, y - 0.047, h),
@@ -328,7 +333,7 @@ def build(out, level):
         ("basket_net", -2.87, 9.27, 0.24, 0.66),
         ("basket_creek", -0.78, 9.7, 0.17, 0.54),
     ]:
-        woven, base = Batch(), floor(x, y)
+        woven, base = Batch(weld=True), floor(x, y)
         basket(woven, base, r, h, level, rng)
         woven.make(name, brown, base)
     p = floor(-2.13, 4.3)
