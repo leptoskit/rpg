@@ -150,7 +150,7 @@ def grip_table(art):
     return handoffs
 
 
-def models(art, out, maps, web):
+def models(art, landing, out, maps, web):
     village = tomllib.loads((HERE.parents[2] / "content/places/village.toml").read_text())
     sites = next(p["leaves"] for p in village["patch"] if p["id"] == "leaf_patch")
     if len(sites) != 6:
@@ -192,7 +192,7 @@ def models(art, out, maps, web):
         "hollow_root": {
             "node": "hollow_root",
             "east_north": buttress.AT.tolist(),
-            "landing_height": buttress.path(art / "landing-real/terms-09"),
+            "landing_height": buttress.path(landing),
             "yaw_from_east_rad": float(buttress.HEADING),
             "climb_height": 1.10,
             "facing": "Local +Z faces the path. Balance along X.",
@@ -263,7 +263,7 @@ def extra_views(art, landing, base, bench, width, samples):
             mid = buttress.arch(np.array(0.0), np.array(2.46))
             view = ((0.97, -2.91, 1.71), (-0.18, 0, 0.795), 33)
             if tag == "scrape":
-                view = (mid + 0.30 * grips.unit(np.array([0.19, -0.83, 0.51])), mid, 40)
+                view = (mid + 0.30 * grips.unit(np.array([0.19, -0.83, 0.51])), mid, 53)
         elif tag in ("boat", "goat"):
             leaf = boat.leaf(0, tag == "goat").make("fallen_leaf", pigment.material(base, "shy"))
             if tag == "goat":
@@ -310,7 +310,8 @@ def review(art, landing, base, bench):
         contact = grips.underside("shy" if plant_model else "parcel", batch)
         proof.render(out, art, landing, plant_model, who, 960, 9, contact, name == "open")
         plates.capture(out, bench, 960)
-    extra_views(art, landing, base, bench, 960, 9)
+    extra_views(art, landing, base, bench, 1120, 12)
+    plates.distance_sheet(base, art / "targets/target_quest_things.png", bench)
     plates.sheets(base, art / "targets/target_quest_things.png")
 
 
@@ -321,7 +322,7 @@ def main():
     p.add_argument("--bench", type=Path)
     args = p.parse_args(sys.argv[sys.argv.index("--") + 1 :])
     art = args.art.resolve()
-    landing = art / "landing-real/terms-09"
+    landing = art / "landing-real/terms-10"
     check_scans(landing)
     base = args.out.resolve()
     base.mkdir(parents=True)
@@ -330,7 +331,7 @@ def main():
     pigment.meal(base)
     pigment.fillet(base)
     for web in (False, True):
-        models(art, base / ("web" if web else "desktop"), base, web)
+        models(art, landing, base / ("web" if web else "desktop"), base, web)
     if args.bench:
         review(art, landing, base, args.bench.resolve())
 

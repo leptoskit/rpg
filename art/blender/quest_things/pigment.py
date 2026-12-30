@@ -190,6 +190,8 @@ def bark(out, landing):
     relief = 16 * height + lichens * 2 + grit * 0.27 + depth * (1.8 + 3.7 * cushion)
     roughness = 0.70 - 0.12 * lichens + 0.06 * grain(9) + 0.09 * depth
 
+    from buttress import arch, grain_uv
+
     # The toe pulls parallel fibres along the grain. The soft, dirty margin
     # narrows to the ends, while torn sapwood shows through the centre.
     u = (x - 0.257) / 1.04
@@ -197,16 +199,26 @@ def bark(out, landing):
     along = u - 0.041 * v + 0.0032 * np.sin(8 * v)
     fibre = grain(1.44, 26) + 0.46 * grain(2, 6)
     split = grain(6, 46) + 0.64 * grain(3, 22)
-    distance = np.hypot(along / 0.081, v / 0.46) + 0.14 * fibre + 0.17 * split + 0.049 * grit
+    marks = np.minimum(
+        np.hypot((along + 0.026) / 0.055, (v - 0.04) / 0.47), np.hypot((along - 0.045) / 0.037, (v + 0.08) / 0.33)
+    )
+    distance = marks + 0.14 * fibre + 0.15 * split + 0.067 * grit
     exposed = np.clip((0.84 - distance) * 5.4, 0, 1)
     sap = np.array([0.845, 0.66, 0.424]) * (0.94 + 0.093 * fibre[..., None])
     crushed = base * np.array([0.63, 0.57, 0.36]) + [0.076, 0.087, 0.009]
     scar = exposed[..., None] * sap + (1 - exposed[..., None]) * crushed
     patch = (y >= 0.70) & (x < 0.51)
-    rgb[patch] = scar[patch]
-    relief[patch] = (height * 9 + 1.06 * fibre + 0.26 * grit + 0.96 * split - exposed * 4.8)[patch]
+    # Repeat the exact intact bark around the scraped fibres. A fading
+    # edge keeps its grain continuous across the morph at every mip.
+    angle = 2.46 - v[patch]
+    uv = grain_uv(u[patch], angle, arch(u[patch], angle)[:, 2])
+    col, row = ((uv * 1024).astype(int) % 1024).T
+    pressure = np.clip((1.3 - distance[patch]) * 1.7, 0, 1)
+    rgb[patch] = rgb[row, col] * (1 - pressure[:, None]) + scar[patch] * pressure[:, None]
+    torn = 0.86 * fibre + 0.22 * grit + 0.79 * split - exposed * 3.7
+    relief[patch] = relief[row, col] * (1 - 0.68 * pressure) + (0.68 * height[row, col] * 16 + torn[patch]) * pressure
     alpha = np.ones_like(height)
-    alpha[patch] = np.clip((1.27 - distance[patch]) * 14, 0, 1)
+    alpha[patch] = (distance[patch] < 1.33).astype(float)
 
     # The remaining strip supplies individual moss tips along the silhouette.
     fuzz = (y >= 0.70) & ~patch
@@ -214,7 +226,7 @@ def bark(out, landing):
     alpha[fuzz] = np.clip((tips[fuzz] - y[fuzz]) * 195, 0, 1)
     rgb[fuzz] = moss[fuzz]
     relief[fuzz] = cushion[fuzz] * 3
-    maps(out, "bark", np.dstack((rgb, alpha)), relief, roughness)
+    maps(out, "bark", np.dstack((rgb * alpha[..., None], alpha)), relief, roughness)
 
 
 def fillet(out):

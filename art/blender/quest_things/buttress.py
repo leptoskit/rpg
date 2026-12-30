@@ -59,6 +59,13 @@ def arch(x, a):
     return np.stack((x, y, z), axis=-1)
 
 
+def grain_uv(x, a, z):
+    # Spend most of the strip on the path-facing surface of the arch.
+    u = x * 0.93 + z * 0.24 + 0.018 * np.sin(15 * z + 4 * x)
+    v = np.interp(a, [0, 1.57, 3.35, tau], [0.022, 0.187, 0.596, 0.68])
+    return np.stack((u, v + 0.012 * np.sin(x * 9 + 2.7 * a)), axis=-1)
+
+
 def tree(lod, scrape=False):
     batch = Batch()
     n, m = (101, 56, 32)[lod], (44, 24, 14)[lod]
@@ -69,7 +76,7 @@ def tree(lod, scrape=False):
     green = np.clip(2.8 * (np.sin(a) - 0.53) + ripple * 0.33 + 0.4 * np.cos(9 * x), 0, 1)
     occlusion = (0.18 + 0.82 * np.clip(0.78 + np.sin(a), 0, 1)) * np.clip(z * 2.9 + 0.38, 0.18, 1)
     tint = (1 - green[..., None]) * [0.63, 0.50, 0.345] + green[..., None] * [0.54, 0.66, 0.24]
-    batch.grid(p, tint * occlusion[..., None], np.stack((x * 0.9 + z * 0.35, 0.022 + a * 0.66 / tau), axis=2))
+    batch.grid(p, tint * occlusion[..., None], grain_uv(x, a, z))
     surface = BVHTree.FromPolygons(batch.v, batch.f, all_triangles=True)
     # A receding wall visible through the opening keeps the resonance chamber dark.
     xx, h = np.meshgrid(np.linspace(-1.36, 0.34, n // 2), np.linspace(0, 1, 10))
@@ -117,7 +124,7 @@ def tree(lod, scrape=False):
     u = 0.257 + x[part] * 1.04
     v = 0.858 - (a[part] - 2.46) * 0.144
     delta = np.stack((np.zeros_like(u), np.cos(a[part]), np.sin(a[part])), axis=-1)
-    batch.grid(p[part] + delta * (0.0016 if scrape else -0.015), [1, 1, 1], np.stack((u, v), axis=-1))
+    batch.grid(p[part] + delta * (0.0010 if scrape else -0.015), tint[part], np.stack((u, v), axis=-1))
 
     # Ragged cushions. Each cutout carries a strip of fine, uneven tips.
     for k in range((245, 92, 0)[lod]):
