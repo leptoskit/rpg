@@ -4,6 +4,7 @@ import argparse
 import json
 import math
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -311,7 +312,27 @@ def player_pose(model, library, path, sk, sample, frame, glance):
     clip_proof.write(path, doc, binary)
 
 
-def picture(terms, model, packed, folder, frame, width, samples, glance):
+def switch_scene(source, output):
+    """Keep the ground, log and marker. Clear foreground trees on the 20 m sightline."""
+    _, doc, binary = read(source)
+    scene = doc["scenes"][doc["scene"]]
+    # The game walks the node table directly, including detached trees.
+    doc["nodes"] = [
+        doc["nodes"][i]
+        for i in scene["nodes"]
+        if doc["nodes"][i].get("name", "").startswith("landing_ground_")
+        or doc["nodes"][i].get("name") in ("seat_dad", "log")
+    ]
+    scene["nodes"] = list(range(len(doc["nodes"])))
+    # Terrain also looks up surface maps by name beside the GLB.
+    for texture in source.parent.glob("*.ktx2"):
+        path = output.parent / texture.name
+        if not path.exists():
+            shutil.copyfile(texture, path)
+    clip_proof.write(output, doc, binary[8:])
+
+
+def picture(terms, model, packed, folder, frame, width, samples, glance, switch):
     """Two cameras, one Carve sample, with the same tool placement in both renderers."""
     anchor, _ = scene_log(terms)
 
@@ -334,6 +355,18 @@ def picture(terms, model, packed, folder, frame, width, samples, glance):
     )[frame]
     # Stage only the requested pose for the engine bench. Keep the game files separate.
     suffix = "_glance" if glance else ""
+    if switch:
+        suffix += "_" + model.stem
+        lens = json.loads((terms / "look.json").read_text())["cameras"]["wide"]
+        focal = 540 / math.tan(math.radians(lens["fov_degrees"]) / 2)
+        at = Vector((0, 0.65, 0.14))
+        views = {}
+        for distance in switch:
+            # Preserve the centre pixels of a 1080p frame at every distance.
+            size = min(1080, math.ceil(2160 / distance))
+            fov = math.degrees(2 * math.atan(size / (2 * focal)))
+            eye = at + distance * Vector((0.25, 0.22, 1)).normalized()
+            views[f"switch_{distance}m"] = view(eye, at, fov)
     scratch = folder / ("landing" + suffix)
     scratch.mkdir(exist_ok=True)
     stage = scratch / "packed.glb"
@@ -363,6 +396,9 @@ def picture(terms, model, packed, folder, frame, width, samples, glance):
     look = json.loads((shared / "look.json").read_text())
     for k in ["terrain", "model"]:
         look[k] = os.path.relpath(shared / look[k], scratch)
+    if switch:
+        switch_scene(scratch / look["model"], scratch / "clearing.glb")
+        look["model"] = "clearing.glb"
     look["sky"]["file"] = os.path.relpath(shared / look["sky"]["file"], scratch)
     look.update(figures=figures, cameras=views)
     (scratch / "look.json").write_text(json.dumps(look, indent=2) + "\n")
@@ -370,7 +406,12 @@ def picture(terms, model, packed, folder, frame, width, samples, glance):
     sc.render.fps = 30
     sc.cycles.transparent_max_bounces = 40
     proof.landing(sc, terms)
-    bpy.ops.import_scene.gltf(filepath=str(terms / "landing_lod0.glb"))
+    scenery = terms / "landing_lod0.glb"
+    if switch:
+        isolated = scratch / "cycles_clearing.glb"
+        switch_scene(scenery, isolated)
+        scenery = isolated
+    bpy.ops.import_scene.gltf(filepath=str(scenery))
     placement = bpy.data.objects["seat_dad"].matrix_world.copy()
     placement.translation += carve.UP @ offset
     before = set(sc.objects)
@@ -392,6 +433,11 @@ def picture(terms, model, packed, folder, frame, width, samples, glance):
     sc.render.resolution_percentage = 100
     sc.render.use_persistent_data = True
     for name, settings in views.items():
+        if switch:
+            edge = round(
+                2 * focal * math.tan(math.radians(settings["fov_degrees"]) / 2)
+            )
+            sc.render.resolution_x = sc.render.resolution_y = edge
         camera.location = carve.UP @ Vector(settings["eye"])
         studio.aim(camera, carve.UP @ Vector(settings["target"]))
         camera.data.angle = math.radians(settings["fov_degrees"])
@@ -408,6 +454,7 @@ if __name__ == "__main__":
     parser.add_argument("--frame", type=int, default=64)
     parser.add_argument("--glance", action="store_true")
     parser.add_argument("--sweep", action="store_true")
+    parser.add_argument("--switch", nargs="+", type=int, choices=(2, 6, 20))
     parser.add_argument("--width", type=int, default=448)
     parser.add_argument("--samples", type=int, default=8)
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
@@ -421,6 +468,7 @@ if __name__ == "__main__":
             args.width,
             args.samples,
             args.glance,
+            args.switch,
         )
     else:
         check(args.terms, args.actor, args.folder, args.sweep)

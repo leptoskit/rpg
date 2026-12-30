@@ -300,13 +300,20 @@ def carving(skel, frames):
         # Swing the knee around the line from hip to ankle, preserving
         # both position and orientation of the planted foot.
         for side, sign in (("l", -1), ("r", 1)):
-            thigh,foot="thigh_"+side,"foot_"+side
-            hip=skel.world(pose,thigh)
-            ankle=skel.world(pose,foot)
-            axis=(ankle.translation-hip.translation).normalized()
-            rotation=Quaternion(axis,math.radians(2.2)*sign*weight)
-            pose[thigh]=skel.world(pose,"pelvis").to_quaternion().inverted() @ rotation @ hip.to_quaternion()
-            pose[foot]=skel.world(pose,"calf_"+side).to_quaternion().inverted() @ ankle.to_quaternion()
+            thigh, foot = "thigh_" + side, "foot_" + side
+            hip = skel.world(pose, thigh)
+            ankle = skel.world(pose, foot)
+            axis = (ankle.translation - hip.translation).normalized()
+            rotation = Quaternion(axis, math.radians(2.2) * sign * weight)
+            pose[thigh] = (
+                skel.world(pose, "pelvis").to_quaternion().inverted()
+                @ rotation
+                @ hip.to_quaternion()
+            )
+            pose[foot] = (
+                skel.world(pose, "calf_" + side).to_quaternion().inverted()
+                @ ankle.to_quaternion()
+            )
         look = curve(t, [(0, 0), (1.01, 1), (7.88, 1), (9, 0)])
         for name, angle in [
             ("spine_01", 0.282),
