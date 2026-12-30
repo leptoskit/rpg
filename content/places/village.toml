@@ -417,6 +417,49 @@ id = "pit_good"
 name = "the one good pit"
 at = [93, 124.15, 0.4]
 
+# Inside the west door. These are the supports and grips in Home’s placement.json.
+[[thing]]
+id = "room_water_pot"
+name = "the water pot"
+at = [72.9, 111.57, 0.15]
+range = 3
+
+[[thing]]
+id = "room_small_pot"
+name = "the small pot"
+at = [72.39, 111.88, 0.15]
+range = 3
+
+[[thing]]
+id = "room_basket"
+name = "the basket by the mat"
+at = [73.28, 114.78, 0.17]
+range = 3
+
+[[thing]]
+id = "sleeping_mat"
+name = "the sleeping mat"
+at = [73.52, 112.74, 0.15]
+range = 3
+
+[[thing]]
+id = "room_stool"
+name = "the stool inside"
+at = [70.5, 113.98, 0.15]
+range = 3
+
+[[thing]]
+id = "room_pegs"
+name = "the pegs on the wall"
+at = [73.98, 112.67, 1.71]
+range = 3
+
+[[thing]]
+id = "room_wrapper"
+name = "the wrapper on the pegs"
+at = [73.81, 112.67, 1.71]
+range = 3
+
 [[thing]]
 id = "painted_wall"
 name = "the painted wall"
@@ -917,10 +960,47 @@ circle = [50.6, 107.5, 1.8]
 name = "the Meeting Shed"
 box = [94, 120, 106, 128]
 
+# Home's west door runs from 111.98 to 113. Keep the veranda open.
 [[obstacle]]
-# Its walls. The roof reaches a little over a metre further, and he can stand under that.
-name = "Home"
-box = [67, 111, 83, 123]
+name = "the south wall of Home"
+box = [67, 111, 74, 111.14]
+
+[[obstacle]]
+name = "the short wall by the door"
+box = [67, 111, 67.14, 111.98]
+
+[[obstacle]]
+name = "the painted wall of Home"
+box = [67, 113, 67.14, 123]
+
+[[obstacle]]
+name = "the north wall of Home"
+box = [67, 122.86, 74, 123]
+
+[[obstacle]]
+name = "the east wall of Home and the return"
+outline = [[73.86, 111], [74, 111], [74, 119], [82, 119], [82, 123], [73.86, 123]]
+
+# The three runs of woven fence leave the garden path open between them.
+[[obstacle]]
+name = "the fence by the shade tree"
+outline = [[61.78, 114.02], [61.90, 114.08], [60.65, 116.59], [60.53, 116.53]]
+
+[[obstacle]]
+name = "the fence west of the garden path"
+outline = [[59.66, 118.03], [59.78, 118.07], [58.48, 121.22], [58.36, 121.18]]
+
+[[obstacle]]
+name = "the fence east of the garden path"
+outline = [[62.48, 119.98], [62.60, 120.02], [61.08, 124.82], [60.96, 124.78]]
+
+# The back path ends at the thicket between the fence and the shade tree.
+[[obstacle]]
+name = "the planting behind Home"
+outline = [
+  [61.16, 117.51], [62.70, 118.24],
+  [62.60, 118.44], [61.06, 117.71],
+]
 
 [[obstacle]]
 name = "Etebom's house"
