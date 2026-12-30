@@ -17,8 +17,7 @@ use crate::map::Map;
 use crate::people::{MUM, People};
 use crate::rules::Rules;
 
-const HOME: &str = "home-real/home-01/shared";
-const PAINT: &str = "home-real/home-01b";
+const HOME: &str = "home-real/home-02/shared";
 const WALL: &str = "wall_clay";
 pub(crate) const BOWL: &str = "paint_bowl";
 pub(crate) const PREVIEW: [&str; 7] = [
@@ -58,10 +57,8 @@ pub(crate) struct Home {
 impl Home {
     pub(crate) fn new(world: &mut World, art: &Path, map: &Map, ground: &mut Ground) -> Result<Self, String> {
         let folder = art.join(HOME);
-        let paint = art.join(PAINT);
         let read = |file: &str| {
-            let replacement = paint.join(file);
-            let path = if replacement.is_file() { replacement } else { folder.join(file) };
+            let path = folder.join(file);
             fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
         };
         let placement: Placement = serde_json::from_slice(&read("placement.json")?).map_err(|e| e.to_string())?;
@@ -82,6 +79,10 @@ impl Home {
         }
         let entity = world.spawn((place, Mesh3d::new(Arc::new(model)), parts));
         Ok(Self { entity, place, bowl, base, brush, walls })
+    }
+
+    pub(crate) fn elevation(&self) -> f32 {
+        self.place.translation.y
     }
 
     pub(crate) fn shift(&self, world: &mut World, rules: &Rules, people: &People) {
@@ -171,7 +172,7 @@ pub(crate) fn stroke(rules: &Rules, map: &Map, at: Vec3) -> Option<Vec3> {
 }
 
 pub(crate) fn holds_bowl(state: &rpg_core::State) -> bool {
-    state.cast[HERO].carrying.iter().any(|item| item.item == BOWL)
+    state.cast.get(HERO).is_some_and(|boy| boy.carrying.iter().any(|item| item.item == BOWL))
 }
 
 fn append(list: &mut Value, item: Value) -> Result<usize, String> {
@@ -242,6 +243,13 @@ mod tests {
     use crate::files::tests::library;
     use crate::rules::Who;
     use rpg_look::read_model;
+
+    #[test]
+    fn no_boy_means_nobody_is_carrying_the_bowl() {
+        let mut state = library().scenario("quest2-wall").expect("wall").state;
+        state.cast.remove(HERO);
+        assert!(!holds_bowl(&state));
+    }
 
     #[test]
     #[ignore = "needs the sealed Landing and Home"]

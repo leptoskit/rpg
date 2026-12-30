@@ -55,15 +55,15 @@ impl Move {
 
 /// The boy's movements: clips without a model, for all his levels of detail. `docs/motion.md` says how they join. `set_off`
 /// and `stop` are left out: the rules set off and stop in one tick, and a body that takes a second over it would slide.
-const CHILD: &str = "boy-real/cotton01/shipping/boy/boy_clips.glb";
+const CHILD: &str = "people-skin/boy/boy_clips.glb";
 
 /// The same for Dad. His cloth catches in the clips that are not in it.
-pub(crate) const ADULT: &str = "dad-carve/shipping/dad/dad_clips.glb";
+pub(crate) const ADULT: &str = "people-skin/dad/dad_clips.glb";
 
 pub(crate) const WALKERS: [Walks; 3] = [
     Walks {
         who: HERO,
-        file: "boy-real/cotton01/shipping/boy/boy_L0.glb",
+        file: "people-skin/boy/boy_L0.glb",
         clips: CHILD,
         moves: &[
             Move::loops("walk"),
@@ -86,7 +86,7 @@ pub(crate) const WALKERS: [Walks; 3] = [
     },
     Walks {
         who: DAD,
-        file: "dad-carve/shipping/dad/dad_L0.glb",
+        file: "people-skin/dad/dad_L0.glb",
         clips: ADULT,
         moves: &[
             Move { clip: "walk_wrapped", ..Move::loops("walk") },
@@ -100,8 +100,8 @@ pub(crate) const WALKERS: [Walks; 3] = [
     },
     Walks {
         who: MUM,
-        file: "mum-real/worn02/game/mum_L0.glb",
-        clips: "mum-real/worn02/game/mum_clips.glb",
+        file: "people-skin/mum/mum_L0.glb",
+        clips: "people-skin/mum/mum_clips.glb",
         moves: &[
             Move { clip: "walk_wrapped", ..Move::loops("walk") },
             Move::loops("idle"),

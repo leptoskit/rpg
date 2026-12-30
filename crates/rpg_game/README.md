@@ -19,13 +19,13 @@ Supply the following folders under `out/art`, or use `--art` to point to another
 | What | Folder |
 | --- | --- |
 | Landing | `landing-real/terms-09/shared` |
-| Boy | `boy-real/cotton01/shipping/boy` |
-| Dad, knife and paddle | `dad-carve/shipping/dad` |
-| Mum | `mum-real/worn02/game` |
-| Home | `home-real/home-01/shared` |
-| Wet slip and prints | `home-real/home-01b` |
+| Boy | `people-skin/boy` |
+| Dad, knife and paddle | `people-skin/dad` |
+| Mum | `people-skin/mum` |
+| Home | `home-real/home-02/shared` |
+| Goat | `goat-real/shipping-3` |
 
-`LANDING` in `src/main.rs` selects the place. `HOME` and `PAINT` in `src/home.rs` select the house and the replacement maps. The loader looks in `PAINT` first, then in `HOME`. The three maps for each wall state come from `placement.json`. Only the patch changes when the boy touches the wall. The seven distant previews are hidden and have no colliders. The yard, verge and step share the Landing's footing and camera queries.
+`LANDING` in `src/main.rs` selects the place. `HOME` in `src/home.rs` selects the house and all five finishes on its wall. The three maps for each wall state come from `placement.json`. Only the patch changes when the boy touches the wall. The seven distant previews are hidden and have no colliders. The yard, verge and step share the Landing's footing and camera queries.
 
 `film` needs `ffmpeg`. `--from 14 --seconds 5` films only a part, and `--beside 1.8,0.4,0` has the camera beside him instead of behind: so far to his right, up from his feet and ahead of him.
 
@@ -53,11 +53,11 @@ All of it is one table in `src/hands.rs`. Another way to play is more rows there
 - **`rpg_core` is the truth.** It ticks sixty times a second, in the engine's fixed steps, and the engine draws everyone between the last two ticks. The camera and the models read the state and never write to it. A test plays a whole scenario through the game, at a frame rate that is not the rules', and wants the same hash as without a picture. `film` checks the same after every film.
 - **The place comes from `rpg_look`**, which is the one reader of `look.json`. So the light, the sky and the exposure are the bench's.
 - **Only the height of the ground comes from the model.** Where the model ends, he goes on at the height he had. `[model.landing]` in `content/places/village.toml` says how the map and the model line up.
-- **The camera** is over his right shoulder, at the height of his ear. It comes a little behind him as he sets off, and goes back round behind him as he walks. When a parent talks with him it turns part of the way, steps back and widens to get both heads in the picture. At the log it favours the shoulder that keeps Dad's face and hands visible. It goes to his other shoulder when there is something at this one, turns or comes closer when a post, the roof, the ground or somebody is in its way, and doesn't look at him through a net or past somebody's back. Something as narrow as a post can still go by between them for a moment, and doesn't bring it closer. When he bends for something it looks down, and goes round to where that can be seen. Leaves don't stop it.
+- **The camera** is over his right shoulder, at the height of his ear. It comes a little behind him as he sets off, and goes back round behind him as he walks. When a parent talks with him it turns part of the way, steps back and widens to get both heads in the picture. At the log it favours the shoulder that keeps Dad's face and hands visible. It goes to his other shoulder when there is something at this one, turns or comes closer when a post, the roof, the ground or somebody is in its way, and doesn't look at him through a net or past somebody's back. The camera comes in if a post stays between it and him or comes too close to the lens. When he bends for something it looks down, and goes round to where that can be seen. Leaves don't stop it.
 - **People look at things, and the rules say at what.** `src/gaze.rs` reads it from the view, so a recording looks the same way again. Whoever talks and whoever is talked to look at each other. Dad sits down on the log and carves on the same rig he walks with. When the boy comes within three metres Dad waits for the knife to pause, then looks up and smiles once that visit. The hands keep their keyed motion. Mum walks with `walk_wrapped`. When her order puts her at the wall she steps within reach and follows the brush with her hand and eyes. There is no painting clip or order to sit. The boy looks at what he can reach, and otherwise at somebody's work close by.
 - **The words by a thing keep to it.** The mark is on the thing or there is none: when it is behind him or out of the picture, the words are at his side.
 - **His body gets there after the rules do.** They have him on the stool, or with a mango in his hand, in one tick. `src/boy.rs` has him step up to it, turn round and sit down, or bend and close his hand. When the player wants him elsewhere he goes at once, and catches up as he walks. What he carries is in front of him while he walks, because that arm has a clip of its own over the others. There is no clip for setting off or stopping: both take longer than the rules do, and his feet would slide.
-- **What he gives goes from hand to hand.** The rules pass it on in one tick. `src/handover.rs` has him step up to where the two clips fit together, start both in the same step, and draws the thing in the other hand from the moment they share. Uyai and the goat aren't drawn, so for them he holds it out and it is gone.
+- **What he gives goes from hand to hand.** The rules pass it on in one tick. `src/handover.rs` has him step up to where the two clips fit together, start both in the same step, and draws the thing in the other hand from the moment they share. For Uyai and the goat he holds the gift out and it disappears.
 - **Small things have a model of their own**, `prop` in `content/places/village.toml`, and `src/things.rs` draws the way from his hand to where the rules say they end up. `high`, `grip` and `above` there say how it lies in his hand.
 - **Parts of the place move** for the things in `MOVES`, also in `src/things.rs`. So far that is the net over the spear. The rest of the list is a name each, once somebody has looked at it.
 - **Each person's file and clips are one entry** in `src/people.rs`, so a new export is a line. The clips are in a file of their own, for all levels of detail.
@@ -66,8 +66,10 @@ All of it is one table in `src/hands.rs`. Another way to play is more rows there
 - **Shade isn't lifted yet.** The scene asks for local exposure, and `LIFT` in `src/play.rs` turns it off: the engine lets the whole sky in under a roof, so the shade there is too bright already.
 - **Only what moved is written to.** The engine draws again whatever is written to, even with the same.
 
+The doe follows village orders on the ground and on the ridge. The roof uses the [fitted stance](../../docs/animals.md#playback) at `roof_edge`. The two heard bleats cue the jaw motion. She braces when Dad gets under the roof. The four BC7 meshes share clip names and switch at 2, 6 and 20 m with the same clip phase. The engine plays these clips directly, without the human foot solver.
+
 ## What is missing
 
-At engine revision `72bce37` the people stay at L0. The intended changes at 2, 6 and 20 m need a way to bind another skinned mesh to a moving character. In `leptoskit_game/src/character/drawn.rs`, `pose_characters` checks `Arc::ptr_eq(&mesh.asset, character.body().model())`. Changing just the mesh stops posing it. The body is read-only. Rebuilding the character at the same clip time loses the previous pose, blend, foot locks, hand targets and gaze. The engine needs to keep that state and map the live skeleton and face and cloth weights onto each level for both frames of interpolation.
+At engine revision `e558f06` the people stay at L0. The intended changes at 2, 6 and 20 m need a way to bind another skinned mesh to a moving character. In `leptoskit_game/src/character/drawn.rs`, `pose_characters` checks `Arc::ptr_eq(&mesh.asset, character.body().model())`. Changing just the mesh stops posing it. The body is read-only. Rebuilding the character at the same clip time loses the previous pose, blend, foot locks, hand targets and gaze. The engine needs to keep that state and map the live skeleton and face and cloth weights onto each level for both frames of interpolation.
 
-Uyai and the goat still appear only in the rules and text. Ground marks and wetness outside the patch on the wall are missing. The boy can go through some of the bushes. Backlit hair can sparkle. The window uses a single text size. The film has the intended sizes.
+Uyai still appears only in the rules and text. The doe’s climb behind Home is a stand-in. Her clip covers a 30 cm ledge and the route rises 5.8 m. She waits on the ground until both ends of the move are outside the same edge of the picture. The bleat has no audio here. Ground marks and wetness outside the patch on the wall are missing. The boy can go through some of the bushes. Backlit hair can sparkle. The window uses a single text size. The film has the intended sizes.
