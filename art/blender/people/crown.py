@@ -44,11 +44,11 @@ def map_cards(doc, data, part, dad):
     return len(vertices)
 
 
-def shade(doc, data):
+def shade(doc, data, actor):
     """Fit the sky visibility and low-sun highlight on the boy's and Dad's hair."""
     names = {n.get("name") for n in doc["nodes"]}
     if not names.intersection({"Boy", "Dad"}):
-        raise ValueError("This pass needs the boy's or Dad's loose curl atlas")
+        raise ValueError(f"{actor.name} needs the boy's or Dad's loose curl atlas")
     (crown,) = (m for m in doc["meshes"] if m["name"] == "Coils")
     (part,) = crown["primitives"]
     index = part["material"]

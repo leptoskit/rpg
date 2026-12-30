@@ -49,7 +49,7 @@ def finish(edit):
         if any(im["mimeType"] != "image/png" for im in doc["images"]):
             raise ValueError("Use the Blender export before GPU texture packing")
         data = bytearray(chunk[8:])
-        edit(doc, data)
+        edit(doc, data, actor)
         clip_proof.write(output, doc, data)
         parts = [p for m in doc["meshes"] for p in m["primitives"]]
         triangles = sum(doc["accessors"][p["indices"]]["count"] // 3 for p in parts)

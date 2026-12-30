@@ -139,12 +139,18 @@ def levels(rgba, role, cutoff=None, *, tiles=None):
         yield np.rint(out.clip(0, 1) * 255).astype(np.uint8)
 
 
-def encode(source, dest, role, target="bc7", quality=1, cutoff=None, *, tiles=None):
+def encode(source, dest, role, target="bc7", quality=1, cutoff=None, *, tiles=None, max_side=None):
+    if max_side is not None and (type(max_side) is not int or max_side < 1):
+        raise ValueError("Expected a positive pixel limit")
     with tempfile.TemporaryDirectory(dir=dest.parent) as folder:
         basis = Path(folder) / "basis.ktx2"
         files = []
         for level, data in enumerate(levels(pixels(source), role, cutoff, tiles=tiles)):
-            if not level:
+            # Drop full levels only after the role-specific filtering, so
+            # adjacent models see the same linear colours and unit normals.
+            if max_side is not None and max(data.shape[:2]) > max_side:
+                continue
+            if not files:
                 height, width = data.shape[:2]
             path = Path(folder) / f"{level}.raw"
             path.write_bytes(data.tobytes())
@@ -239,6 +245,12 @@ def check():
             if not image.write(str(folder / "check.png"), oiio.UINT8):
                 raise ValueError(image.geterror())
             encode(folder / "check.png", folder / "check.ktx2", kind, target)
+        # A cap between two levels must select the smaller complete mip.
+        capped = folder / "capped.ktx2"
+        encode(folder / "check.png", capped, "data", max_side=20)
+        header = capped.read_bytes()[:48]
+        if struct.unpack_from("<II", header, 20) != (16, 16) or struct.unpack_from("<I", header, 40)[0] != 5:
+            raise ValueError("Expected the five levels from 16 px down to one")
     print(
         f"Linear checker {grey}, KTX2 sRGB BC7 and linear BC5/BC7 verified, cover {min(cover):.2%}..{max(cover):.2%}, max normal error {worst:.5f}"
     )

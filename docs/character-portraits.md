@@ -597,9 +597,44 @@ outer bend reaches full sky. The middle row keeps the shell's original
 visibility, including Dad's weaker occlusion. A lighter specular weight
 on the crown keeps a narrow sunlit rim. Where the face shares the hair
 material, keep the original on the moving brows, lashes and beard.
-The pass leaves the pigment, alpha, triangles and animation alone.
+On Dad, narrow the opaque outline of the loose curls by multiplying
+their vertex alpha by 0.52. Keep the dense layers and the boy's mask
+unchanged.
+
+Finish the dressed PNG exports in fresh directories. Mum skips the crown
+pass and goes straight from her fitted export to `cotton.py`.
+
+```sh
+timeout 120 blender -b -t 4 --factory-startup --python-exit-code 1 \
+  -P art/blender/people/cotton.py -- out/art/cotton \
+  out/art/crowns/boy_L?.glb out/art/crowns/dad_L?.glb
+timeout 360 blender -b -t 4 --factory-startup --python-exit-code 1 \
+  -P art/blender/people/cloth_normals.py -- --scaled \
+  out/art/boy-real/fitted/boy_clips.glb out/art/final out/art/cotton/boy_L?.glb
+```
+
+Check the shoulder knot from behind. The outer turn catches the light,
+while the crease below stays dark. The cotton pass checks closed pieces
+for reversed winding, repairs the knot on earlier exports and bakes its
+sky visibility again. It adds a dyed sheen and keeps Dad's existing maps.
+Check the weave in low sun and open shade, close up and at three metres.
+
+When cloth controls overlap, run the second command with the complete
+library for that body. Omit `--scaled` for adults. The fit samples each
+keyed combination after skinning and solves for the normal deltas in
+the rest frame. Each clip has a baseline weight plus the distance its
+controls travel, so a long seated hold leaves room for the folds on
+the way down. At zero weight the base normals remain exact. A linear
+fit can still miss tight folds. Compare side and rear views of the hem
+against Cycles through `pick_up`, `put_down`, `sit_down`, `sit` and
+`get_up`. Repeat the fit when the library changes.
 
 Pack the game copy with [`gpu_textures.py`](../art/gpu_textures.py).
+On the boy, `extras.maxSide` selects the first whole mip that fits
+the budget. The skin atlas is 1024 pixels at level one and 512 at
+levels two and three. Drop the weave normal at those last two levels.
+Check both sides of the switches at 2, 6 and 20 metres.
+
 The short hooks and the long ones use different rows of the fibre atlas.
 Their vertex opacity halves on the short row, so its texture needs twice
 the alpha to pass the same cutoff. The image's `extras.alphaTiles` records

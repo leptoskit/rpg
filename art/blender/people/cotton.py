@@ -85,7 +85,24 @@ def shoulder(doc, data, part, points, faces, normals):
     ramp[knot, 0] = (0.5 + 31 * visibility) / 32
 
 
-def finish(doc, data):
+def limit_maps(doc, cloth, level):
+    """Take whole mips of the boy's atlases at distance. Keep the hair mask."""
+    skin = next(m for m in doc["materials"] if m["name"] == "Skin • atlas")
+    pbr = skin["pbrMetallicRoughness"]
+    for slot in (
+        pbr["baseColorTexture"],
+        pbr["metallicRoughnessTexture"],
+        skin["normalTexture"],
+        skin["occlusionTexture"],
+        cloth["pbrMetallicRoughness"]["baseColorTexture"],
+        cloth.get("normalTexture"),
+    ):
+        if slot is not None:
+            image = doc["images"][doc["textures"][slot["index"]]["source"]]
+            image.setdefault("extras", {})["maxSide"] = 1024 if level == 1 else 512
+
+
+def finish(doc, data, actor):
     """Check the outside of the fitted cloth and finish its weave and sheen."""
     (part,) = (
         part
@@ -98,11 +115,13 @@ def finish(doc, data):
     points = accessor(doc, data, attrs["POSITION"])
     normals = accessor(doc, data, attrs["NORMAL"])
     faces = accessor(doc, data, part["indices"]).reshape(-1, 3)
+    level = 0
     if mat["name"] == "Strip weave":
+        level = int(actor.stem.split("_L")[-1])
         shoulder(doc, data, part, points, faces, normals)
     check_pieces(points, faces, normals)
     name = mat["name"]
-    if name != "Handwoven cotton":
+    if name != "Handwoven cotton" and level < 2:
         if "normalTexture" in mat:
             raise ValueError(f"{name} already has a normal map")
         # Match the yarn frequencies in spin() and the 3.2 texel pitch
@@ -114,6 +133,8 @@ def finish(doc, data):
             doc, data, "Cotton weave", weave.normal(*size)[::-1], sampler
         )
         mat["normalTexture"] = {"index": texture, "scale": 0.86}
+    if level:
+        limit_maps(doc, mat, level)
     key = "KHR_materials_sheen"
     mat.setdefault("extensions", {})[key] = {
         "sheenColorFactor": SHEEN[name],
