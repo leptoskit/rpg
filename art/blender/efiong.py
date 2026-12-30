@@ -1,84 +1,17 @@
-"""Export the apprentice's head and both hands for the first in-engine review."""
+"""Build Efiong, dressed, on the shared skeleton, for one distance from the camera."""
 
 import argparse
 import os
 import sys
 from pathlib import Path
 
-import bmesh
 import bpy
 import numpy as np
+from mathutils.bvhtree import BVHTree
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / "people"))
 sys.dont_write_bytecode = True
-
-
-def study_cut(o, centre, joints):
-    """Stop below the collar and above each wrist. No lower body in the study."""
-    import model
-    from strands import norm
-
-    bm = bmesh.new()
-    bm.from_mesh(o.data)
-    p = np.array([v.co for v in bm.verts])
-    keep = (p[:, 2] > centre[2] - 0.209) & (abs(p[:, 0]) < 0.139)
-    for s in "lr":
-        wrist, knuckle = model.swap(
-            np.array([joints[s + "_wrist"], joints[s + "_middle1"]])
-        )
-        keep |= ((p - wrist) @ norm(knuckle - wrist) > -0.047) & (
-            np.linalg.norm(p - wrist, axis=1) < 0.24
-        )
-    bmesh.ops.delete(
-        bm, geom=[v for v in bm.verts if not keep[v.index]], context="VERTS"
-    )
-    bm.to_mesh(o.data)
-    bm.free()
-    o.data.update()
-
-
-def neckline(arm, eye):
-    """Short colour study of the two woven edges around the base of the neck."""
-    import model
-    import rig
-    import studio
-
-    n = 96
-    a = np.arange(n) * 2 * np.pi / n
-    s, c = np.sin(a), np.cos(a)
-    rows = [-0.15, -0.04, 0, 0.022, 0.05, 0.068, 0.084, 0.11, 0.17, 0.30, 0.5, 0.72, 1]
-    points, faces, slots = [], [], []
-    for j, t in enumerate(rows):
-        fold = np.sin(14 * a + 4 * t) * 0.0027 + 0.002 * np.sin(25 * a - 2 * t)
-        x = s * (0.067 + 0.128 * np.sin(1.71 * t) + fold)
-        y = -0.024 * (1 - t) - c * (0.067 + 0.056 * np.sin(1.64 * t) + fold)
-        h = eye[2] - 0.123 - 0.059 * np.maximum(c, 0) ** 3 - 0.003 * s
-        z = (1 - t * t) * h + t * t * (eye[2] - 0.245) + fold
-        if t < 0:
-            # Turn the cloth back inside at the neck.
-            y *= 1 + 3.2 * t
-            z += 0.12 * t
-        points.extend(np.column_stack((x, y, z)))
-        if j:
-            for i in range(n):
-                k = (j - 1) * n
-                q = (i + 1) % n
-                faces.append((k + i, k + n + i, k + n + q, k + q))
-                slots.append(2 if j in (4, 7) and s[i] < 0 else int(s[i] > 0))
-    faces.append(tuple(range(len(points) - 1, len(points) - n - 1, -1)))
-    slots.append(0)
-    o = model.mesh("Study neckline", points, faces, level=0)
-    for name, col in [
-        ("Indigo", (0.012, 0.016, 0.042)),
-        ("Undercloth", (0.051, 0.089, 0.136)),
-        ("Undyed", (0.39, 0.27, 0.14)),
-    ]:
-        o.data.materials.append(studio.simple(name, col, 0.89))
-    o.data.polygons.foreach_set("material_index", np.array(slots, "i"))
-    if arm is not None:
-        rig.attach(o, arm, "spine_03")
-    return o
 
 
 def check_hands(path):
@@ -115,8 +48,9 @@ def main():
     parser.add_argument("--size", type=int, default=2048, choices=(512, 1024, 2048))
     parser.add_argument("--clay", action="store_true")
     parser.add_argument("--samples", type=int, default=12)
+    parser.add_argument("--level", type=int, default=0, choices=(0, 1, 2, 3))
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
-    args.level, args.stage = 0, "study"
+    args.stage = "stand"
     art = args.art.resolve()
     out = art / "efiong-real"
     out.mkdir(exist_ok=True, parents=True)
@@ -124,9 +58,11 @@ def main():
     import bake
     import coils
     import efiong
+    import efiong_body
     import efiong_brows
     import efiong_hands
     import efiong_twists
+    import efiong_wrap
     import eyes
     import game
     import hands
@@ -145,16 +81,17 @@ def main():
     clay = studio.simple("Clay", (0.34,) * 3, 0.72)
     o, H, L, f, R, joints, indices, weights, cameras, rest = model.build(efiong, clay)
     eye = L[36:48].mean(0)
-    study_cut(o, eye, joints)
+    efiong_hands.shape(o, len(H), joints, indices, weights)
+    # He is never built without his cloth, whatever the picture is for.
+    points, triangles = efiong_body.surface(o)
+    form = efiong_wrap.Form(points, triangles, efiong_body.pivots(joints))
+    bare = BVHTree.FromPolygons(points.tolist(), triangles.tolist())
     if args.clay:
         import efiong_clay
 
-        collar = neckline(None, eye)
-        for i in range(len(collar.data.materials)):
-            collar.data.materials[i] = clay
+        efiong_wrap.cut(out, form, bare, clay, 0)
         efiong_clay.render(sc, args.output, H, R, cameras)
         return
-    efiong_hands.shape(o, len(H), joints, indices, weights)
     nails = hands.build(sc, o, joints, omit_nails=efiong_hands.OMIT)
     if len(nails) != 8:
         raise ValueError("Expected eight nail plates")
@@ -183,8 +120,9 @@ def main():
     arm, walk = rig.create(sc, out, joints, efiong, retarget=False)
     bpy.context.view_layer.update()
     eyes.lashes(sc, L, materials, o)
-    groom = efiong_twists.build(o, L, out, 0, growth, edge, cameras[0], R)
-    collar = neckline(arm, eye)
+    groom = efiong_twists.build(o, L, out, args.level, growth, edge, cameras[0], R)
+    wrapper = efiong_wrap.dress(out, arm, args.level, form, bare)
+    walk = efiong_body.stand(sc, arm)
     print(
         "Eye centre",
         eye,
@@ -216,11 +154,12 @@ def main():
         nails,
         groom,
         profile=efiong,
-        outfit=[collar],
+        outfit=[wrapper],
         hem_motion=None,
         offset=len(H),
     )
-    check_hands(args.output / "efiong_L0.glb")
+    if args.level < 2:
+        check_hands(args.output / f"efiong_L{args.level}.glb")
 
 
 if __name__ == "__main__":

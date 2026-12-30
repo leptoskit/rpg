@@ -23,8 +23,9 @@ ENAMEL_SPECULAR = 0.15
 NAIL_EDGE = (0.269, 0.159, 0.093)
 NECK = (1.388, 0.097, 1.467, 0.080)
 JOIN_BAND = (1.26, 1.58)
-COVERED = {}
-CLIPS = {"walk": ()}
+# Skin that the wrapper hides in every pose so far: half width, low and high.
+COVERED = {"walk": (0.30, 0.60, 1.20)}
+CLIPS = {"walk": ("Stand",)}
 BAKE_SOURCES = ("../efiong", "efiong", "efiong_hands")
 # Both eyes meet the lens of the drawing, straight ahead.
 GAZE = (0.0, -1.45, 0.022)
@@ -247,6 +248,17 @@ WIDE_SMILE = {
     "mouthDimple_R": 0.77,
 }
 LAUGH_WEIGHTS = WIDE_SMILE
+
+
+def preserve_face(points, landmarks):
+    """Take the reduction from the scalp under his hair, the neck and the limbs.
+
+    The face, both ears and both hands are accepted as they are.
+    """
+    _, y, z = (points - landmarks[36:48].mean(0)).T
+    chin = landmarks[8, 2] - landmarks[36:48, 2].mean()
+    face = (y < 0.150) & (chin - 0.030 < z) & (z < 0.085)
+    return face | (abs(points[:, 0]) > 0.50)
 
 
 def correct_shapes(H, delta):
