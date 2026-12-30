@@ -160,6 +160,7 @@ def main():
     work.fit_rig(joints, joints.copy(), efiong.BODY)
     skin.masks(o.data, L, L[8, 2] - 0.060, efiong)
     p = np.array([v.co for v in o.data.vertices])
+    efiong.bump_places(p, L)
     guides = efiong.brow_guides(L)
     brow = np.zeros(len(p))
     for arc in (guides[17:22], guides[22:27]):
@@ -170,6 +171,10 @@ def main():
             width + 0.0022, width - 0.0019, dz
         )
         brow += band * qty * (p[:, 0] * arc[2, 0] > 0) * (p[:, 1] < eye[1] + 0.026)
+    # The lashes meet in a dark line along the edge of each upper lid.
+    for edge in efiong.lash_lines(H, f):
+        away = np.linalg.norm(p[:, None] - H[edge], axis=2).min(1)
+        brow = np.maximum(brow, 1.25 * smooth(0.0021, 0.0006, away))
     o.data.attributes.new("brow", "FLOAT", "POINT").data.foreach_set(
         "value", brow.astype("f")
     )
@@ -177,7 +182,11 @@ def main():
     bake.unwrap(o, len(H))
     o.modifiers.clear()
     bpy.context.view_layer.update()
-    growth = coils.groom(strands.surface(o), L)
+    skull = strands.surface(o)
+    edge = efiong_twists.hairline(skull[1], R, cameras)
+    growth = coils.groom(
+        skull, L, edge=edge, length=efiong_twists.lengths(skull[0], L, edge)
+    )
     coils.undercoat(o, efiong.brow_guides(L), growth=growth, tufts=efiong_twists)
     mat = bake.maps(o, out, args.size, efiong)
     arm, walk = rig.create(sc, out, joints, efiong, retarget=False)
@@ -193,7 +202,7 @@ def main():
         batch=True,
         tufts=efiong_twists,
         pigment=efiong_twists.PIGMENT,
-        brow_width=1.16,
+        brow_width=0.70,
     )
     nodes = groom.data.materials[0].node_tree.nodes
     fibres = nodes["Principled BSDF"]

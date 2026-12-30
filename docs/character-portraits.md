@@ -264,6 +264,40 @@ Outlines say nothing about the cheekbone, the brow bone or the border of the
 lips. Sculpt those in `contour`, then look at the clay under one hard light
 from the side. Check the outlines again afterwards.
 
+Fit each lid margin as a closed loop, traced along the lash line. Name the
+loop by two neighbouring vertices. A few landmarks around an eye leave the
+opening free to go round, and a round eye looks startled. A fitted lid no
+longer closes by its old blink, so tighten the blink again and check that it
+covers the whole globe.
+
+### Hold a smile to the portrait
+
+The scanned smile shapes know which muscles move, not how one person smiles.
+Letting the fit choose every muscle freely gave a sneer. Choose a few natural
+weights by hand first, then let [smiles.py](../art/blender/people/smiles.py)
+take the lips to the drawing:
+
+1. **Find the portrait's camera without the mouth.** Use the jaw, nose, ears
+   and lids. A smile hardly moves them.
+2. **Match what you see.** The edge of the lip colour is painted, so follow the
+   same polygon as the skin. The edge against the teeth is a rolled contour, so
+   find it again at every step.
+3. **Say how deep the lips go.** One picture has no depth, and the first fit
+   pushed the upper lip out like a beak. Stretched lips lie back on the teeth.
+   State that retreat in millimetres and check the profile.
+4. **Open the jaw before you bend.** Closed lips touch, so a smooth field moves
+   both. Build the field on the face with the jaw dropped.
+
+Then look at the same smile from the side and three-quarter views. The portrait
+says nothing about them.
+
+### Carry the hairline over from the drawing
+
+Trace where the hair ends in the front and side views, as `[hairline]` in the
+fit. `efiong_twists.hairline` projects the skull through the fitted cameras and
+returns the `edge` function for `coils.groom`. The generic mask left Efiong's
+temples bare, which made him look older.
+
 ### Dense checks across views
 
 Use [face_match.py](../art/blender/people/face_match.py) outside Blender
@@ -731,6 +765,21 @@ curl atlas. The second reads a linear 32 × 4 visibility ramp, with a
 low value near each root. It feeds glTF occlusion, leaving direct light
 independent. Check that every hair primitive has `TEXCOORD_1` and its
 material sets `occlusionTexture.texCoord` to one.
+
+### Short twists
+
+[efiong_twists.py](../art/blender/people/efiong_twists.py) grows 190 ropes from
+a bed of coils, inside the same 15,000 triangles. Four lessons:
+
+- **Two skins to a rope.** An opaque core carries painted coils and the lumps of
+  the twist. A sparse sleeve of loose hairs frays its outline. One sleeve with
+  holes reads as lace, and one solid tube reads as a pipe.
+- **No holes in the bed.** At one layer, a third of it was open and showed a net.
+- **Start the ropes on top of the bed, and lay them over.** Rooted at the skull,
+  only their tips show and the head looks covered in barnacles.
+- **Compare tones as numbers.** Take the 10th to 90th percentile of the hair in
+  the drawing and in the engine, and the contrast at the width of a hair and of
+  a rope. Too much of the first and too little of the second looks like wire.
 
 ## Pack skin for the engine
 

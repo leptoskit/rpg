@@ -268,7 +268,7 @@ def split_groom(groom, H, delta):
 SCLERA_WHITE = (0.165, 0.115, 0.075)
 
 
-def iris_texture(white=SCLERA_WHITE):
+def iris_texture(white=SCLERA_WHITE, stroma=(0.155, 0.094, 0.047)):
     """Radial stroma, dark limbus and pupil on a single shared disc."""
     y, x = (np.mgrid[:512, :512] + 0.5) / 256 - 1
     r = np.hypot(x, y)
@@ -286,7 +286,7 @@ def iris_texture(white=SCLERA_WHITE):
         fibres += np.interp(k, np.arange(frequency), noise, period=frequency)
     band = 0.12 * np.sin(27 * r + 0.32 * fibres)
     brightness = np.clip(0.80 + 0.15 * fibres + band, 0.42, 1.48)
-    colour = brightness[:, :, None] * [0.155, 0.094, 0.047]
+    colour = brightness[:, :, None] * stroma
     colour *= 1 - 0.59 * smooth(0.75, 0.88, r[:, :, None])
     pupil = smooth(0.323, 0.34, r[:, :, None])
     colour = colour * pupil + (1 - pupil) * [0.012, 0.008, 0.005]
@@ -319,7 +319,10 @@ def cornea_depth(radius, theta, rim_angle, rise, recess=0.0):
 def eyes(H, level, profile):
     from eyes import sphere
 
-    image = iris_texture(getattr(profile, "SCLERA_WHITE", SCLERA_WHITE))
+    image = iris_texture(
+        getattr(profile, "SCLERA_WHITE", SCLERA_WHITE),
+        getattr(profile, "IRIS_STROMA", (0.155, 0.094, 0.047)),
+    )
     disc = studio.simple("Iris beneath cornea", (1, 1, 1), TEAR_ROUGHNESS)
     tree = disc.node_tree
     tex = tree.nodes.new("ShaderNodeTexImage")
@@ -420,6 +423,9 @@ def eyes(H, level, profile):
         # The lid hides the sky at the top of the iris. Let its reflection
         # recover sooner over the convex cornea than at the recessed corners.
         cover = 0.58 * shadow**2 * (1 - sclera) + 0.89 * lid * shadow * sclera
+        # Brow, nose, cheek and lashes hide more of the sky from a deep-set
+        # eye. Without them a dark iris turns grey under a bright sky.
+        cover = np.maximum(cover, getattr(profile, "IRIS_SHADE", 0) * (1 - sclera))
         occlusion.visibility(
             o.data,
             1 - cover,
@@ -471,7 +477,13 @@ def mouth_surface(obj, laugh):
 
 
 def mouth_shadows(
-    head, parts, *, pack=False, laugh=expression.POSES["laugh"], enamel_visibility=1.0
+    head,
+    parts,
+    *,
+    pack=False,
+    laugh=expression.POSES["laugh"],
+    enamel_visibility=1.0,
+    enamel_floor=1.0,
 ):
     """Bake indirect visibility when the teeth first show through the lips."""
     from mathutils import Vector
@@ -522,6 +534,7 @@ def mouth_shadows(
                 # shade between teeth and fade the allowance at the molars.
                 near = smooth(0.012, 0.004, point.y - front)
                 floor = near * (0.35 + 0.20 * smooth(0.0, 0.55, -n.y))
+                floor *= enamel_floor
                 values[i] = enamel_visibility * min(
                     0.06 + 0.49 * near, max(values[i], floor)
                 )
@@ -1023,6 +1036,7 @@ def build(
         parts,
         pack=level > 0,
         enamel_visibility=getattr(profile, "ENAMEL_VISIBILITY", 1.0),
+        enamel_floor=getattr(profile, "ENAMEL_FLOOR", 1.0),
         laugh=getattr(profile, "LAUGH_WEIGHTS", expression.POSES["laugh"]),
     )
     if level:

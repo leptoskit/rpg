@@ -102,6 +102,12 @@ class Refit(unittest.TestCase):
         # Sideways only: one front view says nothing about depth.
         self.assertLess(np.abs(shift[:, 2]).max(), 1.5)
 
+    def test_within_follows_a_hollow_outline(self):
+        notch = [[0, 0], [10, 0], [10, 10], [5, 4], [0, 10]]
+        points = [[5, 2], [5, 6], [1, 7], [9, 7], [-1, 5], [11, 5]]
+        found = outline.within(points, notch).tolist()
+        self.assertEqual(found, [True, False, True, True, False, False])
+
     def test_globe_moves_as_one_and_the_lid_follows(self):
         rng = np.random.default_rng(4)
         way = rng.normal(size=(770, 3))

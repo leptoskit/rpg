@@ -67,6 +67,17 @@ def resample(trace, spacing):
     return q, n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
 
 
+def within(points, polygon):
+    """Which points a closed outline contains, by counting crossings."""
+    a = np.asarray(polygon, float)
+    b = np.roll(a, -1, axis=0)
+    x, y = np.asarray(points, float).T[:, :, None]
+    spans = (a[:, 1] > y) != (b[:, 1] > y)
+    rise = np.where(b[:, 1] == a[:, 1], 1, b[:, 1] - a[:, 1])
+    left = x < a[:, 0] + (y - a[:, 1]) / rise * (b[:, 0] - a[:, 0])
+    return (spans & left).sum(1) % 2 == 1
+
+
 def match(surface, points, camera, face, trace, *, inside, spacing=4.0, reach=30.0):
     """For each sample of the trace, the outline segment it should lie on.
 

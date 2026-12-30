@@ -1,6 +1,8 @@
 """Efiong, neutral 1942 × 809 turnaround, with a separate portrait pose."""
 
 import itertools
+import tomllib
+from pathlib import Path
 
 import dad
 import numpy as np
@@ -13,9 +15,10 @@ HEAD_SCALE = 1.0
 BLINK = 0
 BEARD = False
 TOOTH_WIDTH = 1.045
-ENAMEL = (0.342, 0.224, 0.127)
-# The upper lip leaves less of the sky visible than a fully open laugh.
-ENAMEL_VISIBILITY = 0.67
+ENAMEL = (0.84, 0.585, 0.385)
+ENAMEL_VISIBILITY = 1.35
+# Let the lip shade the tops of the teeth and the back of the arch.
+ENAMEL_FLOOR = 0.45
 ENAMEL_SPECULAR = 0.15
 NAIL_EDGE = (0.269, 0.159, 0.093)
 NECK = (1.388, 0.097, 1.467, 0.080)
@@ -23,13 +26,17 @@ JOIN_BAND = (1.26, 1.58)
 COVERED = {}
 CLIPS = {"walk": ()}
 BAKE_SOURCES = ("../efiong", "efiong", "efiong_hands")
-GAZE = (0.178, -1.60, 0.005)
+# Both eyes meet the lens of the drawing, straight ahead.
+GAZE = (0.0, -1.45, 0.022)
 SCLERA = 0.85
-SCLERA_WHITE = (0.202, 0.155, 0.115)
-IRIS_RADIUS = 0.00615
+SCLERA_WHITE = (0.176, 0.114, 0.074)
+IRIS_RADIUS = 0.00585
+# How much of the sky the brow, nose and lashes keep off the iris.
+IRIS_SHADE = 0.88
+IRIS_STROMA = (0.36, 0.235, 0.155)
 # The fold is traced in contour below.
 LID_RELIEF = {"crease_depth": 0, "lid_depth": 0}
-SKIN_TINT = (1.12, 0.80, 0.62)
+SKIN_TINT = (1.10, 0.80, 0.73)
 PORE_SPACING = 0.00084
 SPECULAR = 0.40
 OCCLUSION_STRENGTH = {"Curls and fibres": 0.49, "Teeth": 0.93}
@@ -210,86 +217,75 @@ PROFILE = {
     79: (1619, 356),
 }
 HALF_SMILE = {
-    "mouthSmile_R": 0.707,
-    "mouthSmile_L": 0.68,
-    "cheekSquint_R": 0.343,
-    "cheekSquint_L": 0.325,
-    "mouthUpperUp_R": 0.276,
-    "mouthUpperUp_L": 0.264,
-    "mouthLowerDown_R": 0.047,
-    "mouthLowerDown_L": 0.047,
-    "jawOpen": 0.052,
-    "mouthDimple_R": 0.585,
+    "mouthSmile_R": 0.62,
+    "mouthSmile_L": 0.55,
+    "cheekSquint_R": 0.35,
+    "cheekSquint_L": 0.30,
+    "mouthUpperUp_R": 0.15,
+    "mouthUpperUp_L": 0.15,
+    "mouthLowerDown_R": 0.10,
+    "mouthLowerDown_L": 0.10,
+    "jawOpen": 0.07,
+    "mouthDimple_R": 0.60,
     "browOuterUp_R": 0.235,
     "browInnerUp_R": 0.12,
 }
 WIDE_SMILE = {
-    "mouthSmile_R": 0.91,
-    "mouthSmile_L": 0.877,
-    "mouthDimple_R": 0.77,
-    "mouthUpperUp_R": 0.23,
-    "mouthUpperUp_L": 0.22,
-    "mouthLowerDown_R": 0.132,
-    "mouthLowerDown_L": 0.126,
-    "jawOpen": 0.113,
+    "mouthSmile_R": 0.86,
+    "mouthSmile_L": 0.80,
     "cheekSquint_R": 0.52,
     "cheekSquint_L": 0.49,
-    "eyeWide_R": 0.061,
-    "eyeWide_L": 0.058,
+    "mouthUpperUp_R": 0.20,
+    "mouthUpperUp_L": 0.20,
+    "mouthLowerDown_R": 0.16,
+    "mouthLowerDown_L": 0.16,
+    "jawOpen": 0.11,
+    "mouthDimple_R": 0.77,
 }
 LAUGH_WEIGHTS = WIDE_SMILE
 
 
 def correct_shapes(H, delta):
-    """Shape the parted smile on the existing controls, including the lining."""
+    """Bring the half smile on to the portrait. Tighten the blink on this eye."""
+    import bases
     import face
+    import smiles
 
-    x, y, z = (H[:14062] - H[face.L[62]]).T
-    corner = smooth(0.006, 0.019, abs(x)) * smooth(0.035, 0.023, abs(x))
-    gate = smooth(0.026, 0.008, y) * np.exp(-((z / 0.008) ** 2))
-    for side, sign in (("R", -1), ("L", 1)):
+    for side in "LR":
         # The inner lid closes 1.3 mm later than the outer canthus. Keep
         # the lashes just ahead of the cornea through the closing arc.
         blink = delta["eyeBlink_" + side][:11248]
         radius = abs(H[:11248, 0])
         blink[:, 2] *= 1.17 + 0.26 * np.exp(-(((radius - 0.025) / 0.009) ** 2))
         blink[:, 1] -= 0.00074 * smooth(0.0009, 0.004, -blink[:, 2])
-        strength = corner * gate * smooth(-0.006, 0.006, sign * x)
-        smile = delta["mouthSmile_" + side][:14062]
-        smile[:, 2] -= 0.0027 * strength * np.tanh((z + 0.00025) / 0.00055)
-        smile[:, 1] -= 0.0015 * strength
-        smile[:, 2] += 0.0031 * strength
-        # Roll the inside margin of the upper lip upwards and back over
-        # the incisors. Follow the upper lip motion past the closed seam.
-        lift = delta["mouthUpperUp_" + side][:14062, 2]
-        roll = smooth(0.0001, 0.001, lift) * smooth(0.020, 0.006, abs(x))
-        roll *= np.exp(-((z / 0.0055) ** 2)) * smooth(0.016, 0.008, y)
-        smile[:, 2] += 0.00175 * roll
-        smile[:, 1] += 0.00150 * roll
-        cheek = np.exp(-(((x - 0.023 * sign) / 0.016) ** 2) - (z / 0.020) ** 2)
-        smile[:, 0] += 0.0020 * sign * cheek * smooth(0.033, 0.015, y)
-        mound = np.exp(
-            -(((x - 0.034 * sign) / 0.021) ** 2) - ((z - 0.036) / 0.020) ** 2
+    config = tomllib.loads(Path(__file__).with_name(PROFILE_FIT).read_text())[
+        "portrait"
+    ]
+    # Blender's metres to the fit's millimetres, y up, and back.
+    turn = lambda v: np.stack((v[..., 0], v[..., 2], -v[..., 1]), -1) * 1000
+    back = lambda v: np.stack((v[..., 0], -v[..., 2], v[..., 1]), -1) / 1000
+    rest = turn(H - H[face.L[36:48]].mean(0))
+    muscles = {k: w for k, w in HALF_SMILE.items() if k in delta and "Dimple" not in k}
+    posed = rest + sum(w * turn(delta[k]) for k, w in muscles.items())
+    dropped = rest + turn(delta["jawOpen"])
+    finish, camera = smiles.follow(rest, posed, dropped, config, bases.topology(), face)
+    for side, sign in (("R", -1), ("L", 1)):
+        share = smooth(-9, 9, sign * rest[:14062, 0])[:, None]
+        delta["mouthSmile_" + side][:14062] += back(
+            finish * share / HALF_SMILE["mouthSmile_" + side]
         )
-        mound *= smooth(0.043, 0.012, y)
-        smile[:, 2] += 0.0038 * mound
-        smile[:, 1] -= 0.0017 * mound
-        # The lip lifts against the teeth and the nostril opens with the cheek.
-        smile[:, 2] += (
-            0.0015
-            * np.exp(-((x / 0.026) ** 2) - (z / 0.013) ** 2)
-            * smooth(0.008, 0.0, y)
-        )
-        wing = np.exp(-(((x - 0.019 * sign) / 0.012) ** 2) - ((z - 0.026) / 0.010) ** 2)
-        smile[:, 0] += 0.0038 * sign * wing * smooth(0.020, 0.003, y)
     if "mouthDimple_R" in delta:
-        # The apprentice has a single deep dimple just above the right corner.
-        x, y, z = (H[:11248] - H[face.L[48]]).T
-        along = (z - 0.009) / 0.008
-        across = (x + 0.014 + 0.16 * z) / 0.0053
-        dent = np.exp(-(along**2) - across**2) * smooth(0.031, 0.01, y)
-        delta["mouthDimple_R"][:11248] *= 0.37
-        delta["mouthDimple_R"][:11248] += dent[:, None] * [0.0025, 0.0056, 0.0004]
+        # One deep dimple, on the skin that the portrait shows it on.
+        skin = posed[:11248] + finish[:11248]
+        image = face.project(skin, camera) - config["dimple"]
+        near = np.linalg.norm(image, axis=1) + 100 * (
+            skin[:, 2] < skin[:, 2].max() - 80
+        )
+        x, y, z = (rest[:11248] - rest[near.argmin()]).T
+        dent = np.exp(-((y / 6.5) ** 2) - ((x + 0.2 * y) / 3.6) ** 2)
+        dent *= smooth(16, 8, abs(z))
+        delta["mouthDimple_R"][:11248] *= 0.3
+        delta["mouthDimple_R"][:11248] += dent[:, None] * [0.0022, 0.0056, 0]
 
 
 def face_normals(doc, data):
@@ -471,10 +467,11 @@ def contour(mm):
     under = smooth(0.0, 10, below) * smooth(38, 14, below)
     edge = np.exp(-(((below + 0.5) / 3.2) ** 2))
     p += vertex_normals(p, faces) * (reach * (0.8 * edge - 3.4 * under))[:, None]
-    # The upper incisors just clear the lower lip. Raise the upper gum
-    # with the crowns and keep the contacts around the curved arch.
-    mm[14062:14630, 1] += 2.86
-    mm[17039:19247, 1] += 2.86
+    # Both arches ride higher than the scan's: the portrait shows 5 mm of the
+    # upper incisors and only the tips of the lower ones, behind the lip.
+    mm[14062:21451, 1] += 2.86
+    for start, end in ((14630, 17039), (19245, 21451)):
+        mm[start:end, 1] -= 1.9
     from mixed_teeth import BOUNDS
 
     front = BOUNDS[0][2:-2]
@@ -487,12 +484,42 @@ def contour(mm):
         tooth[:, 2] += (0.0, 0.32, 0.48, 0.78)[rank] * crown
 
 
+# Raised marks at his right temple: across and up from the tail of the brow,
+# then the radius, in metres. The build looks up how deep the skin lies there.
+BUMPS = ((0.002, 0.012, 0.0020), (-0.002, 0.008, 0.00165), (-0.005, -0.002, 0.0018))
+bump_depths = [0.0] * len(BUMPS)
+
+
+def lash_lines(head, faces):
+    """Vertices along the margin of each upper lid, corner to corner."""
+    from refine import loop
+
+    config = tomllib.loads(Path(__file__).with_name(PROFILE_FIT).read_text())
+    for (first, second), _ in config["outlines"]["lids"]["front"].values():
+        ring = loop(faces, first, second)
+        x, z = head[ring, 0], head[ring, 2]
+        ends = np.argsort(x)[[0, -1]]
+        yield ring[z > np.interp(x, x[ends], z[ends])]
+
+
 def brow_guides(L):
     guides = L.copy()
     taper = np.array([1.8, -0.3, -1.7, -2.5, -2.9]) / 1000
     guides[17:22, 2] += taper
     guides[22:27, 2] += taper[::-1]
     return guides
+
+
+def bump_places(points, L):
+    """Depth of the skin under each mark. A mark in x and z alone would smear."""
+    out = []
+    for dx, dz, _ in BUMPS:
+        near = abs(points[:, [0, 2]] - L[17, [0, 2]] - [dx, dz]).max(1) < 0.004
+        spot = points[near]
+        close = spot[spot[:, 1] < spot[:, 1].min() + 0.02]
+        order = np.linalg.norm(close[:, [0, 2]] - L[17, [0, 2]] - [dx, dz], axis=1)
+        out.append(close[order.argmin(), 1])
+    bump_depths[:] = out
 
 
 def complexion(g, v, L, colour, height, roughness):
@@ -506,22 +533,22 @@ def complexion(g, v, L, colour, height, roughness):
     colour = g.mix(g.mul(lower, 0.88), colour, (0.276, 0.091, 0.066))
     upper = g.mul(g.at("lip"), g.step(L[62, 2] - 0.002, L[62, 2] + 0.004, z))
     colour = g.mix(g.mul(upper, 0.49), colour, (0.049, 0.014, 0.008))
+    # A pale ridge runs along the border of the upper lip.
+    lip = g.at("lip")
+    ridge = g.mul(g.mul(lip, g.ma("SUBTRACT", 1.0, lip)), 4.0)
+    ridge = g.mul(ridge, g.step(L[62, 2] + 0.003, L[62, 2] + 0.007, z))
+    colour = g.mix(g.mul(ridge, 0.34), colour, (0.235, 0.105, 0.062))
     roughness = g.add(roughness, g.mul(lower, -0.056))
-    brow = g.mul(g.at("brow"), g.add(0.275, g.mul(g.noise(v, 0.0019), 0.49)))
-    colour = g.mix(brow, colour, (0.006, 0.003, 0.002))
+    brow = g.mul(g.at("brow"), g.add(0.62, g.mul(g.noise(v, 0.0013), 0.46)))
+    colour = g.mix(brow, colour, (0.011, 0.006, 0.004))
     # Three raised marks sit at the right temple, out of the growing hair.
-    for dx, dz, radius in (
-        (0.002, 0.012, 0.0020),
-        (-0.002, 0.008, 0.00165),
-        (-0.005, -0.002, 0.0018),
-    ):
-        dx = g.ma("SUBTRACT", x, L[17, 0] + dx)
-        dz = g.ma("SUBTRACT", z, L[17, 2] + dz)
-        dist = g.add(g.mul(dx, dx), g.mul(dz, dz))
-        front = g.step(
-            L[17, 1] + 0.035, L[17, 1] + 0.012, g.n("SeparateXYZ", 1, Vector=v)
-        )
-        mark = g.mul(front, g.step(radius**2, 0, dist))
+    y = g.n("SeparateXYZ", 1, Vector=v)
+    for (dx, dz, radius), depth in zip(BUMPS, bump_depths, strict=True):
+        away = [
+            g.ma("SUBTRACT", axis, float(at))
+            for axis, at in ((x, L[17, 0] + dx), (y, depth), (z, L[17, 2] + dz))
+        ]
+        mark = g.step(radius**2, 0, g.add(*(g.mul(d, d) for d in away)))
         height = g.add(height, g.mul(mark, 1.18))
         colour = g.mix(g.mul(mark, 0.72), colour, (0.078, 0.025, 0.015))
         roughness = g.add(roughness, g.mul(mark, -0.14))

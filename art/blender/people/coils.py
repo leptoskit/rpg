@@ -244,7 +244,7 @@ def atlas(folder, rng, pigment=None, tufts=None, *, resolve=False):
     """The coiled tile has a wraparound gutter. The top strip holds edge tufts."""
     resolve = resolve and not tufts and pigment is None
     if tufts:
-        density, group, visibility = overhead()
+        density, group, visibility = getattr(tufts, "overhead", overhead)()
     else:
         group = clumps()
         if resolve:

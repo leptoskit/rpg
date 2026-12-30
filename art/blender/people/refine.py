@@ -28,6 +28,20 @@ def spread(points, count, seeds):
     return np.array(chosen)
 
 
+def plate(controls):
+    """Inverse of the thin-plate system. Its first rows are the bending energy."""
+    n = len(controls)
+    tail = np.c_[np.ones(n), controls]
+    kernel = -np.linalg.norm(controls[:, None] - controls, axis=2)
+    return np.linalg.inv(np.block([[kernel, tail], [tail.T, np.zeros((4, 4))]]))[:, :n]
+
+
+def spline(controls, inverse, points):
+    """Rows that turn values at the controls into values at any point."""
+    r = -np.linalg.norm(points[:, None] - controls, axis=2)
+    return np.c_[r, np.ones(len(points)), points] @ inverse
+
+
 class Field:
     """Displacements at half the controls, extended smoothly to any point."""
 
@@ -39,18 +53,13 @@ class Field:
         self.half = half
         self.pair = np.flatnonzero(~self.middle)
         self.full = np.vstack((half, mirrored(half[self.pair])))
-        n = len(self.full)
-        tail = np.c_[np.ones(n), self.full]
-        kernel = -np.linalg.norm(self.full[:, None] - self.full, axis=2)
-        block = np.block([[kernel, tail], [tail.T, np.zeros((4, 4))]])
-        self.inverse = np.linalg.inv(block)[:, :n]
+        self.inverse = plate(self.full)
         # Energy of the bend for unit displacements of the controls.
-        self.energy = self.inverse[:n] * 1.0
+        self.energy = self.inverse[: len(self.full)]
 
     def weights(self, points):
         """Rows that turn control displacements into displacements here."""
-        r = -np.linalg.norm(points[:, None] - self.full, axis=2)
-        w = np.c_[r, np.ones(len(points)), points] @ self.inverse
+        w = spline(self.full, self.inverse, points)
         n = len(self.half)
         same, other = w[:, :n], np.zeros((len(points), n))
         other[:, self.pair] = w[:, n:]
@@ -133,7 +142,7 @@ def solve(base, basis, prior, surface, views, cameras, face, options):
     ``basis`` is (vertices, 3, unknowns). ``prior`` is a pair (rows, values)
     that the unknowns should satisfy. ``views`` holds, for each camera, a dict
     with ``inside``, ``arcs`` as rows of (trace, weight) and ``marks`` as rows
-    of (vertex, x, y, weight). Optional ``loops`` are rows of (vertices, trace,
+    of (vertex, x, y, weight). An arc may add its own surface and inside point. Optional ``loops`` are rows of (vertices, trace,
     weight): each vertex may slide along its trace but not leave it. Weights
     are per millimetre at the eye plane.
     """
@@ -150,9 +159,10 @@ def solve(base, basis, prior, surface, views, cameras, face, options):
         reach = np.interp(step, (0, options["steps"] / 2), (50, 14))
         for i, view in enumerate(views):
             cam, column = cameras[i], count + 6 * i
-            for trace, weight in view["arcs"]:
+            for trace, weight, *own in view["arcs"]:
+                sheet, inside = own or (surface, view["inside"])
                 m = outline.match(
-                    surface, moved, cam, face, trace, inside=view["inside"], reach=reach
+                    sheet, moved, cam, face, trace, inside=inside, reach=reach
                 )
                 if not len(m["goal"]):
                     continue
