@@ -120,11 +120,12 @@ def blade(b, rng, level, xy, land, *, close=False, scale=1, masked=False):
 
 def crumb(b, rng, x, y, z):
     r = rng.uniform(0.003, 0.022)
-    p = np.array([x, y, z - 0.003])
+    p = np.array([x, y, z - 0.004])
     a = rng.random() * 6.28
     base = [p + r * unit(a + j * 2.094) for j in range(3)]
+    tint = np.array([0.072, 0.050, 0.032]) * rng.uniform(0.85, 1.25)
     i = len(b.v)
-    b.v.extend([*base, p + r * 0.67 * UP])
-    b.c.extend([srgb("b0754a") * rng.uniform(0.37, 1.68)] * 4)
+    b.v.extend([*base, p + r * 0.36 * UP])
+    b.c.extend([tint * 0.72, tint * 0.72, tint * 0.72, tint])
     b.uv.extend([(0, 0), (1, 0), (1, 1), (0, 1)])
     b.f.extend([(i + j, i + (j + 1) % 3, i + 3) for j in range(3)])

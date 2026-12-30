@@ -76,10 +76,19 @@ def mask(out, bank):
         xy = np.column_stack((x.ravel(), y.ravel()))
         z, _, wet, mud, depth = bank.surface(xy)
         wear = np.maximum(layout.trodden(*xy.T), smoothstep(0.002, 0.014, depth))
-        pool = np.maximum(layout.WATER - z, np.where(xy[:, 1] > 23, 0, depth - 0.007))
+        puddle = np.where(xy[:, 1] > 23, 0, np.maximum(depth - 0.007, 0) * smoothstep(0.006, 0.019, depth))
+        pool = np.maximum(layout.WATER - z, puddle)
         channels[start : start + 64] = np.column_stack([wet, mud, wear, pool / 0.05]).reshape(64, size, 4)
     shoal_pools(channels, q)
     drain_creek(channels[..., 3])
+    alpha = channels[..., 3]
+    interior = alpha > 0
+    blurred = alpha.copy()
+    for _ in range(3):
+        blurred = 0.5 * blurred + 0.25 * (np.roll(blurred, 1, 0) + np.roll(blurred, -1, 0))
+        blurred = 0.5 * blurred + 0.25 * (np.roll(blurred, 1, 1) + np.roll(blurred, -1, 1))
+    # Feather puddle edges into the surrounding mud so no texel stairstep shows at 1 m.
+    channels[..., 3] = np.clip(np.where(interior, 0.35 * alpha + 0.65 * blurred, blurred * 0.85), 0, 1)
     png(out / "landing_mask.png", channels)
     print("Mask ranges", channels.min((0, 1)), channels.max((0, 1)), flush=True)
 
