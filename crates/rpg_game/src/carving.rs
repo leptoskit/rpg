@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use leptoskit_game::glam::{Quat, Vec3};
-use leptoskit_game::{Character, Cue, Entity, GameApp, Gaze, Mesh3d, Stage, Transform3d, World};
+use leptoskit_game::{Character, Cue, Entity, GameApp, Gaze, Hand, Mesh3d, Stage, Touch, Transform3d, World};
 use rpg_look::{Place, read_model};
 use serde::Deserialize;
 
@@ -95,9 +95,23 @@ struct Rest {
     rotation: [f32; 4],
 }
 
+// In the quiet ends of the clip the hands are empty. Give each tool a place on
+// the log to return to, with the long end of the paddle down on the sand.
+const PADDLE: Vec3 = Vec3::new(0.35, 0.43, 0.10);
+const KNIFE: Vec3 = Vec3::new(-0.37, 0.43, 0.07);
+
+fn lift(seconds: f32) -> f32 {
+    let t = ((seconds.min(LENGTH - seconds) - 0.4) / (START - 0.4)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn raised(log: Vec3, lap: Vec3, t: f32) -> Vec3 {
+    log.lerp(lap, t) + Vec3::Y * (0.40 * t * (1.0 - t))
+}
+
 impl Grip {
     fn at(&self, character: &Character) -> Option<Transform3d> {
-        let seconds = time(character);
+        let seconds = if character.motion() == Some("carve") { time(character) } else { 0.0 };
         if (START - EPSILON..END - EPSILON).contains(&seconds) {
             let wrist = character.bone(&self.hand)?;
             return Some(Transform3d {
@@ -107,16 +121,22 @@ impl Grip {
             });
         }
         let rest = if seconds < START { &self.take } else { &self.release };
+        let (log, turn) = if self.hand == "hand_l" {
+            (PADDLE, Quat::from_rotation_x(0.29) * Quat::from_rotation_y(1.67))
+        } else {
+            (KNIFE, Quat::from_rotation_z(0.28))
+        };
+        let t = lift(seconds);
         Some(Transform3d {
-            translation: rest.translation.into(),
-            rotation: Quat::from_array(rest.rotation),
+            translation: raised(log, rest.translation.into(), t),
+            rotation: turn.slerp(Quat::IDENTITY, t) * Quat::from_array(rest.rotation),
             ..Transform3d::IDENTITY
         })
     }
 }
 
 /// Sample the *current* wrists after the character system. The renderer interpolates the tools and hands together.
-pub(crate) fn tools(app: &mut GameApp, folder: &Path, dad: Entity) -> Result<(), String> {
+pub(crate) fn tools(app: &mut GameApp, folder: &Path, dad: Entity, seat: Transform3d) -> Result<(), String> {
     #[derive(Deserialize)]
     struct Grips {
         paddle: Grip,
@@ -130,27 +150,27 @@ pub(crate) fn tools(app: &mut GameApp, folder: &Path, dad: Entity) -> Result<(),
         if app.world().get_component::<Character>(dad).and_then(|c| c.bone(&grip.hand)).is_none() {
             return Err(format!("{name}: no bone {}", grip.hand));
         }
-        let mut mesh = Mesh3d::new(read_model(&folder.join(format!("{name}.glb")))?);
-        mesh.visible = false;
+        let mesh = Mesh3d::new(read_model(&folder.join(format!("{name}.glb")))?);
         tools.push((app.world_mut().spawn((Transform3d::IDENTITY, mesh)), grip));
     }
     app.add_fn(Stage::FixedPostUpdate, "carving tools", move |world: &mut World| {
-        let Some(&place) = world.get_component::<Transform3d>(dad) else { return };
         for (entity, grip) in &tools {
-            let at =
-                world.get_component::<Character>(dad).filter(|c| c.motion() == Some("carve")).and_then(|c| grip.at(c));
-            crate::people::show(world, *entity, at.is_some());
-            if let Some(at) = at {
-                put(
-                    world,
-                    *entity,
-                    Transform3d {
-                        translation: place.translation + place.rotation * at.translation,
-                        rotation: place.rotation * at.rotation,
-                        ..Transform3d::IDENTITY
-                    },
-                );
+            let Some(actor) = world.get_component_mut::<Character>(dad) else { return };
+            let Some(at) = grip.at(actor) else { continue };
+            let translation = seat.translation + seat.rotation * at.translation;
+            // The grip on the log is a point in space. Reach for it until the
+            // keyed wrist takes over, and let the same arm ease back on release.
+            if actor.motion() == Some("carve") {
+                let hand = if grip.hand == "hand_l" { Hand::Left } else { Hand::Right };
+                let seconds = time(actor);
+                if seconds.min(LENGTH - seconds) < 1.05 && seconds < LENGTH - 0.35 {
+                    actor.reach_for(hand, Touch::at(translation).grip(0.015).over(0.33));
+                } else {
+                    actor.let_go(hand);
+                }
             }
+            let rotation = seat.rotation * at.rotation;
+            put(world, *entity, Transform3d { translation, rotation, ..Transform3d::IDENTITY });
         }
     });
     Ok(())
@@ -174,6 +194,9 @@ mod tests {
             Mesh3d::new(model),
             Character::new(&body, &motions).playing("idle"),
         ));
+        let folder = art.join(crate::people::ADULT);
+        tools(&mut app, folder.parent().expect("folder"), dad, Transform3d::IDENTITY).expect("tools");
+        let mut positions = std::collections::HashMap::<Entity, Transform3d>::new();
         let mut last = 0.0;
         let mut loops = 0;
         let mut motions = Vec::new();
@@ -196,7 +219,19 @@ mod tests {
                 last = now;
             }
             app.step_fixed();
+            app.world().for_each_read::<(Entity, &Transform3d, &Mesh3d)>(|(id, at, mesh)| {
+                if id == dad {
+                    return;
+                }
+                assert!(mesh.visible);
+                if let Some(old) = positions.insert(id, *at) {
+                    let distance = at.translation.distance(old.translation);
+                    let angle = at.rotation.angle_between(old.rotation);
+                    assert!(distance < 0.04 && angle < 0.12, "tool jumped {distance} m, {angle} rad at {last}");
+                }
+            });
         }
+        assert_eq!(positions.len(), 2);
         assert_eq!(loops, 1);
         assert!(last > LENGTH - 0.02);
         assert_eq!(motions, ["sit_down", "carve", "get_up"]);

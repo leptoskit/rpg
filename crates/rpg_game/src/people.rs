@@ -58,7 +58,7 @@ impl Move {
 const CHILD: &str = "boy-real/cotton01/shipping/boy/boy_clips.glb";
 
 /// The same for Dad. His cloth catches in the clips that are not in it.
-const ADULT: &str = "dad-carve/shipping/dad/dad_clips.glb";
+pub(crate) const ADULT: &str = "dad-carve/shipping/dad/dad_clips.glb";
 
 pub(crate) const WALKERS: [Walks; 3] = [
     Walks {
@@ -113,7 +113,7 @@ pub(crate) const WALKERS: [Walks; 3] = [
 
 const KNIFE_HAND: &str = "hand_r";
 
-/// The spot where Dad sits, the node his seated model hangs from, and how close to the spot he is when he is on it.
+/// The spot where Dad sits and how close to it he must be.
 const SEAT: &str = "dad_seat";
 const ON_SEAT: f64 = 0.3;
 
@@ -166,6 +166,7 @@ impl People {
     ) -> Result<Self, String> {
         let mut walkers = Vec::new();
         let mut boy = None;
+        let seat = carving::seat(place)?;
         let log = place.node(LOG_NODE)?.transform_vector3(Vec3::Z);
 
         for walks in &WALKERS {
@@ -181,7 +182,7 @@ impl People {
 
             if walks.who == DAD {
                 let folder = art.join(ADULT);
-                carving::tools(app, folder.parent().ok_or("missing Dad's folder")?, entity)?;
+                carving::tools(app, folder.parent().ok_or("missing Dad's folder")?, entity, seat)?;
             }
             if walks.who == HERO {
                 boy = Some(Boy::new(entity, yaw_of(log)));
@@ -191,7 +192,7 @@ impl People {
         }
 
         let world = app.world_mut();
-        let mut people = Self { boy, walkers, seat: carving::seat(place)?, is_seated: false };
+        let mut people = Self { boy, walkers, seat, is_seated: false };
         people.follow(world, (rules, things), map, ground, 1.0);
         Ok(people)
     }
@@ -224,12 +225,20 @@ impl People {
                 let yaw = yaw_of(self.seat.rotation * Vec3::Z);
                 let aligned = !walker.yaw.is_finite() || turn_between(walker.yaw, yaw).abs() < 0.01;
                 let ready = wants_seat && walker.at.distance(aim) < 0.001 && aligned;
+                let was_seated = self.is_seated;
                 self.is_seated = carving::sit(character, ready);
+                if self.is_seated != was_seated {
+                    // The seated drape is fitted to the keyed knees. Fitting
+                    // the soles to uneven soil would move the knees through it.
+                    *character = character.clone().hold_feet(!self.is_seated);
+                }
                 if self.is_seated {
                     walker.is_taking = false;
                     walker.at = self.seat.translation;
                     walker.yaw = yaw;
-                    handover::take(character, things, None, None);
+                    if character.motion() != Some("carve") {
+                        handover::take(character, things, None, None);
+                    }
                     put(world, walker.entity, self.seat);
                     continue;
                 }
