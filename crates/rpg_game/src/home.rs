@@ -17,7 +17,7 @@ use crate::map::Map;
 use crate::people::{MUM, People};
 use crate::rules::Rules;
 
-const HOME: &str = "home-real/home-02/shared";
+const HOME: &str = "home-real/home-03/shared";
 const WALL: &str = "wall_clay";
 pub(crate) const BOWL: &str = "paint_bowl";
 pub(crate) const PREVIEW: [&str; 7] = [
