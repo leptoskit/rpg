@@ -38,9 +38,10 @@ def scan(cache):
 FOOT = (0, 0.22, 0.39, 0.48, 0.61, 1)
 REACH = (0.91, 1.01, 0.98, 0.907, 0.74, 0)
 OUT = (0.2470, 0.2380, 0.1820, 0.1440, 0.1040, 0)
+# Colour and normal are 2K, because a stone fills the picture when he crosses.
+SIZE = 2048
 # The free square between the four stones holds two rows of moss tips.
-TIPS = (438, 438, 148, 148)
-CUTOFF = 0.42
+TIPS = (876, 876, 296, 296)
 
 
 def surface(i, v, a, pits):
@@ -70,8 +71,8 @@ def shade(i, v, a, z, broken):
 
 @functools.cache
 def brokenness():
-    noise = pigment.variation((1024, 1024), 31)
-    return 0.75 * noise(38) + 0.50 * noise(16) + 0.30 * noise(6) + 0.12 * noise(3)
+    noise = pigment.variation((SIZE, SIZE), 31)
+    return 0.75 * noise(76) + 0.50 * noise(32) + 0.30 * noise(12) + 0.12 * noise(6)
 
 
 # From the dead brown base of a cushion to the lit tips of its shoots.
@@ -89,50 +90,46 @@ def cushion(i, grow):
     rng = np.random.default_rng(400 + i)
     noise = pigment.variation((n, n), 40 + i)
     y, x = np.indices((n, n), dtype=np.float32)
-    clump = 0.6 * noise(17) + 0.5 * noise(8) + 0.25 * noise(4)
+    clump = 0.6 * noise(34) + 0.5 * noise(16) + 0.25 * noise(8)
     # They hang outward, which on the side of a stone is down.
-    field = np.arctan2(y - n / 2, x - n / 2) + 0.55 * noise(19) + 0.35 * noise(7)
+    field = np.arctan2(y - n / 2, x - n / 2) + 0.55 * noise(38) + 0.35 * noise(14)
     sheet = strands_atlas.Sheet(n, n)
-    points = 26
+    points = 36
     t = np.linspace(0, 1, points)[None, :]
     for layer in range(7):
-        spot = rng.integers(0, n * n, 26000)
+        spot = rng.integers(0, n * n, 62000)
         spot = spot[grow.ravel()[spot] > rng.uniform(0.10 + 0.07 * layer, 0.42 + 0.09 * layer, len(spot))]
         start = np.stack((x.ravel()[spot], y.ravel()[spot]), axis=1) + rng.normal(0, 0.5, (len(spot), 2))
         path = strands_atlas.flow(
-            rng, field, start, rng.normal(0, 0.8, len(spot)), rng.uniform(3.5, 9.5, len(spot)), points
+            rng, field, start, rng.normal(0, 0.8, len(spot)), rng.uniform(5, 15, len(spot)), points
         )
         lit = 0.30 + 0.045 * layer + 0.17 * clump.ravel()[spot] + rng.normal(0, 0.10, len(spot))
         tone = lit[:, None] * (0.62 + 0.62 * t)
-        sheet.lay(path, 0.72 * (1 - 0.72 * t), tone, 0.8 * layer + 0.7 * t, shade=0.42, spread=1)
+        sheet.lay(path, 0.95 * (1 - 0.72 * t), tone, 1.6 * layer + 1.4 * t, shade=0.42, spread=2)
     alpha, tone, light, high = sheet.reduce()
     return alpha, greens(tone * (0.35 + 0.65 * light)), high * alpha
 
 
-def stone_maps(out, colour, displacement):
-    n = 1024
-
-    def reduce(a):
-        return a.reshape(n, 2, n, 2, *a.shape[2:]).mean(axis=(1, 3))
-
-    base = reduce(colour)
-    disp = reduce(displacement)
+def stone_maps(out, base, disp):
+    n = SIZE
     noise = pigment.variation((n, n), 893)
-    pores = noise(1.7)
-    chips = noise(8) + 0.47 * pores
+    pores = noise(3.4)
+    chips = noise(16) + 0.47 * pores
     grain = base.mean(axis=2)
-    stain = noise(70) + 0.6 * noise(27) + 0.3 * noise(11)
-    pits = np.clip(noise(3.4) + 0.5 * noise(1.8) - 1.75, 0, 1)
-    earth = (grain * 0.86 + 0.030 + 0.040 * pores + 0.026 * chips + 0.034 * stain)[:, :, None]
+    stain = noise(140) + 0.6 * noise(54) + 0.3 * noise(22)
+    pits = np.clip(noise(6.8) + 0.5 * noise(3.6) - 1.95, 0, 1)
+    # The scan's height is smooth. Its grain is in the photograph: what is dark lies low.
+    detail = grain - strands_atlas.blur(grain, 9)
+    earth = (grain * 0.86 + 0.030 + 0.012 * pores + 0.026 * chips + 0.034 * stain)[:, :, None]
     base = 0.30 * base * [1.0, 0.93, 0.84] + 0.70 * earth * [1.05, 0.925, 0.785]
     base *= 1 - 0.45 * pits[..., None]
-    relief = 17 * disp + 0.22 * pores + 0.43 * chips - 2.2 * pits
+    relief = 34 * disp + 9 * detail + 0.30 * noise(16) + 0.05 * pores - 3.6 * pits
     rough = 0.80 + 0.04 * chips
     broken = brokenness()
     y, x = np.indices((n, n)) + 0.5
     for i in range(len(STEPS)):
-        cx, cy = 256 + 512 * (i % 2), 256 + 512 * (i // 2)
-        box = np.s_[cy - 256 : cy + 256, cx - 256 : cx + 256]
+        cx, cy = 512 + 1024 * (i % 2), 512 + 1024 * (i // 2)
+        box = np.s_[cy - 512 : cy + 512, cx - 512 : cx + 512]
         dx, dy = (x[box] - cx) / n, (y[box] - cy) / n
         v = np.interp(np.hypot(dx, dy), OUT[::-1], FOOT[::-1])
         a = np.arctan2(dy, dx)
@@ -144,7 +141,7 @@ def stone_maps(out, colour, displacement):
         grow = shade(i, v, a, z, broken[box])
         cover, green, high = cushion(i, grow)
         # A thin olive film goes ahead of the shoots.
-        film = (0.75 * strands_atlas.blur(cover, 5) + 0.35 * grow * (0.6 + 0.4 * pores[box])).clip(0, 1)
+        film = (0.75 * strands_atlas.blur(cover, 10) + 0.35 * grow * (0.6 + 0.4 * pores[box])).clip(0, 1)
         rock = base[box] * (1 - 0.32 * damp[..., None]) * (1 - 0.46 * wet[..., None])
         rock *= 1 - film[..., None] * [0.44, 0.36, 0.62]
         green *= 1 - 0.30 * wet[..., None]
@@ -168,18 +165,18 @@ def tips(w, h):
     for _ in range(2):
         tall = h // 2
         sheet = strands_atlas.Sheet(w, tall)
-        points = 150
+        points = 300
         t = np.linspace(0, 1, points)[None, :]
         for layer in range(6):
-            count = 46
-            x = rng.uniform(3, w - 3, count)
-            hill = 0.62 + 0.38 * np.sin(x / 9 + 2 * np.sin(x / 23))
-            rise = rng.uniform(0.35, 1.0, count) * hill * (tall - 14)
+            count = 62
+            x = rng.uniform(6, w - 6, count)
+            hill = 0.62 + 0.38 * np.sin(x / 18 + 2 * np.sin(x / 46))
+            rise = rng.uniform(0.35, 1.0, count) * hill * (tall - 28)
             lean = rng.normal(0, 0.30, count) * rise
-            px = x[:, None] + lean[:, None] * t**1.7 + 0.9 * np.sin(9 * t + x[:, None])
-            path = np.stack((px, 1.5 + rise[:, None] * t), axis=2)
+            px = x[:, None] + lean[:, None] * t**1.7 + 1.8 * np.sin(9 * t + x[:, None])
+            path = np.stack((px, 3 + rise[:, None] * t), axis=2)
             tone = (0.46 + 0.02 * layer + rng.normal(0, 0.10, count))[:, None] * (0.45 + 0.50 * t)
-            sheet.lay(path, 2.3 * (1 - t) ** 0.6 + 0.25, tone, layer + t, shade=0.4, spread=2)
+            sheet.lay(path, 3.6 * (1 - t) ** 0.6 + 0.4, tone, 2 * (layer + t), shade=0.4, spread=4)
         rows.append(sheet.reduce())
     alpha, tone, light, high = (np.vstack(q) for q in zip(*rows, strict=True))
     # Nearly flat: a steep edge would catch a sun that the stone itself does not see.
@@ -246,7 +243,7 @@ def fuzz(b, i, displacement, count):
     n = np.cross(da, dv)
     n /= np.linalg.norm(n, axis=1, keepdims=True).clip(1e-9)
     # The same field that the map was painted from, read at this texel.
-    grow = shade(i, v, a, p[:, 2], brokenness()[py // 2, px // 2])
+    grow = shade(i, v, a, p[:, 2], brokenness()[py, px])
     keep = np.flatnonzero(grow > rng.uniform(0.25, 0.70, len(a)))[:count]
     x0, y0, w, h = TIPS
     for k in keep:
@@ -256,10 +253,11 @@ def fuzz(b, i, displacement, count):
         root = p[k] - n[k] * 0.002 + [x, y, 0]
         side = da[k] * wide / 2 + n[k] * rng.normal(0, 0.12) * wide
         card = np.array([[root - side, root + side], [root - side + up * tall, root + side + up * tall]])
-        u = x0 + rng.uniform(2, w - 52)
+        u = x0 + rng.uniform(4, w - 104)
         row = y0 + rng.integers(2) * (h // 2)
         # Clear texels above each row keep the roots of the next one out of its tips.
-        uv = np.array([[[u, row + 2], [u + 50, row + 2]], [[u, row + h // 2 - 9], [u + 50, row + h // 2 - 9]]]) / 1024
+        low, high = row + 4, row + h // 2 - 18
+        uv = np.array([[[u, low], [u + 100, low]], [[u, high], [u + 100, high]]]) / SIZE
         b.grid(card, np.array([1.0, 0.97, 0.90]) * rng.uniform(0.45, 1.0), uv)
         light = n[k] + [0, 0, 0.35]
         b.under.extend([light / np.linalg.norm(light)] * 4)

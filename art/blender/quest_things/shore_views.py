@@ -92,6 +92,20 @@ def creek(landing):
     plane.make("proof_support", mat)
 
 
+def stand_ins(args):
+    """Put a shipped file where each thing lies, so the engine draws what the game will load."""
+    figures = []
+    for obj in [o for o in bpy.data.objects if o.parent is None and o.name != "proof_support"]:
+        name = obj.name
+        stand = bpy.data.objects.new(f"{name}_at", None)
+        stand.matrix_basis = obj.matrix_basis.copy()
+        bpy.context.scene.collection.objects.link(stand)
+        for part in (*obj.children, obj):
+            bpy.data.objects.remove(part, do_unlink=True)
+        figures.append({"model": f"{args.packed}/{name}_lod{args.lod}.glb", "at": f"{name}_at"})
+    return figures
+
+
 def shoot(base, landing, name, create, args, thin):
     out = base / name
     out.mkdir(exist_ok=True)
@@ -111,6 +125,7 @@ def shoot(base, landing, name, create, args, thin):
     if name == "stick":
         obj.location.z = -min(v.co.z for v in obj.data.vertices)
     surface(landing, name)
+    figures = stand_ins(args) if args.packed else []
     proof.export(out / "proof.glb", thin)
     for key, share in thin.items():
         if mat := bpy.data.materials.get(key):
@@ -120,6 +135,7 @@ def shoot(base, landing, name, create, args, thin):
     )
     path = out / "look.json"
     cfg = json.loads(path.read_text())
+    cfg["figures"] = figures
     shot = cfg["cameras"]["detail"]
     target = shot["target"]
     dist = math.dist(shot["eye"], target)

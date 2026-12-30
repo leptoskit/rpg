@@ -5,6 +5,8 @@ so the depth in a tuft comes from the fibres themselves. The silk is blended,
 never cut out: its edge is single hairs, each thinner than a pixel.
 """
 
+import functools
+
 import numpy as np
 import pigment
 
@@ -33,12 +35,12 @@ def blur(a, radius):
 
 
 class Sheet:
-    def __init__(self, w, h, base=0.0):
+    def __init__(self, w, h):
         self.w, self.h = w * OVER, h * OVER
         shape = (self.h, self.w)
-        self.alpha = np.full(shape, float(base > 0), np.float32)
-        self.tone = np.full(shape, base, np.float32)
-        self.open = np.full(shape, 0.42 if base else 1.0, np.float32)
+        self.alpha = np.zeros(shape, np.float32)
+        self.tone = np.zeros(shape, np.float32)
+        self.open = np.ones(shape, np.float32)
         self.height = np.zeros(shape, np.float32)
 
     def lay(self, path, width, tone, height, shade=0.5, spread=5, ink=1.0):
@@ -93,19 +95,16 @@ def flow(rng, field, start, turn, length, points, off=0.0):
     return p
 
 
-def tangle(rng, w, h, count, *, spread, length, stray=0.5, curl=1.3, ink=(0.35, 0.85), base=0.0, layers=9):
+def tangle(rng, w, h, count, *, spread, length, stray=0.5, curl=1.3, ink=(0.35, 0.85), layers=9):
     """Fibres that mostly run together, cross at will, and thin out to nothing at the edge."""
     noise = pigment.variation((h, w), int(rng.integers(1 << 30)))
-    sheet = Sheet(w, h, base=base)
+    sheet = Sheet(w, h)
     lay = rng.uniform(0, np.pi) + 0.9 * noise(95) + 0.55 * noise(38) + 0.25 * noise(17)
     lump = 0.6 * noise(46) + 0.5 * noise(20)
     for layer in range(layers):
         n = count // layers
         middle = np.array([w, h]) / 2
-        if base:
-            start = rng.uniform([-20, -6], [w + 20, h + 6], (n, 2))
-        else:
-            start = middle + rng.normal(0, 1, (n, 2)) * spread * np.array([w, h])
+        start = middle + rng.normal(0, 1, (n, 2)) * spread * np.array([w, h])
         long = rng.uniform(*length, n)
         points = int(2.4 * length[1])
         off = rng.normal(0, stray, n)
@@ -117,8 +116,7 @@ def tangle(rng, w, h, count, *, spread, length, stray=0.5, curl=1.3, ink=(0.35, 
         t = np.linspace(0, 1, points)[None, :]
         inside = np.minimum(np.minimum(path[..., 0], w - path[..., 0]), np.minimum(path[..., 1], h - path[..., 1]))
         solid = rng.uniform(*ink, (n, 1)) * np.clip(6 * np.minimum(t, 1 - t), 0.15, 1)
-        if not base:
-            solid = solid * np.clip((inside - 2) / 10, 0, 1)
+        solid = solid * np.clip((inside - 2) / 10, 0, 1)
         tone = 0.86 + 0.07 * lump[q[:, 1], q[:, 0]][:, None] + rng.normal(0, 0.045, (n, 1)) + 0.05 * layer / layers
         sheet.lay(path, rng.uniform(0.18, 0.42, (n, 1)), tone, 0.8 * layer, shade=0.34, spread=3, ink=solid)
     return sheet
@@ -177,15 +175,9 @@ def silk(tone, clear):
     return tone[..., None] * (np.array([1.0, 0.912, 0.750]) * gap + np.array([0.84, 0.66, 0.44]) * (1 - gap))
 
 
-def felt(w, h):
-    """What lies under the tufts: the same wool, packed until nothing shows through."""
-    rng = np.random.default_rng(77)
-    sheet = tangle(rng, w, h, 5200, spread=1, length=(30, 120), stray=0.42, ink=(0.5, 1.0), base=0.62, layers=10)
-    _, tone, clear, height = sheet.reduce()
-    return silk(0.30 + 0.66 * tone, 0.15 + 0.85 * clear), 0.35 * height, 0.80 - 0.02 * height
-
-
-def paint(out):
+@functools.cache
+def fields():
+    """Cover, tone, how open to the sky, and height, for the whole atlas."""
     rng = np.random.default_rng(1709)
     alpha, tone, height = (np.zeros((SIZE, SIZE), np.float32) for _ in range(3))
     clear = np.ones((SIZE, SIZE), np.float32)
@@ -212,6 +204,11 @@ def paint(out):
         put(cell, trail(rng, *cell[2:], 330))
     for cell in SPRAYS:
         put(cell, spray(rng, *cell[2:], int(rng.integers(6, 11))))
+    return alpha, tone, clear, height
+
+
+def paint(out):
+    alpha, tone, clear, height = fields()
     # Where there is no fibre the colour is still silk, so distance never greys an edge.
     bare = np.clip(alpha * 12, 0, 1)
     tone = tone * bare + 0.90 * (1 - bare)
