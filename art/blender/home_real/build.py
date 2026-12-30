@@ -52,7 +52,7 @@ def dressed(out, args):
     wood.node_tree.nodes["Principled BSDF"].inputs["Specular IOR Level"].default_value = REFLECTION["hewn wood"] / 2
 
     clay = horizon.soil(out)
-    straw = blades.material(out, "dried palm", 0.84, straw_only=True)
+    straw = blades.dried_palm(out, straw_only=True)
     yard.build(out, args.level, clay, False)
     houses.build(args.level, clay, wood, straw, mural.material(out, "mural"), mural.material(out, args.state))
     household.build(args.level, wood, straw)
