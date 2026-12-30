@@ -598,7 +598,7 @@ visibility, including Dad's weaker occlusion. A lighter specular weight
 on the crown keeps a narrow sunlit rim. Where the face shares the hair
 material, keep the original on the moving brows, lashes and beard.
 On Dad, narrow the opaque outline of the loose curls by multiplying
-their vertex alpha by 0.52. Keep the dense layers and the boy's mask
+their vertex alpha by 0.33. Keep the dense layers and the boy's mask
 unchanged.
 
 Finish the dressed PNG exports in fresh directories. Mum skips the crown

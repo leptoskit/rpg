@@ -8,6 +8,7 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
+import crown
 from lap_shape import accessor
 from sculpt import smooth
 from surface_map import finish
@@ -24,10 +25,10 @@ def roots(points):
         [0, 16, 28, 38, 55, 66, 74, 82],
         [1522, 1521, 1535, 1546, 1556, 1566, 1595, 1600],
     )
-    # A nine millimetre fade on the cheek and under the jaw. Fade the
+    # A thirteen millimetre fade on the cheek and under the jaw. Fade the
     # sideburns towards the ears instead of wrapping onto their lobes.
     front = np.interp(x, [0, 28, 55, 68, 75], [99, 95, 67, 51, 46])
-    mask = smooth(0, 9, jaw - y) * smooth(0, 9, z - front)
+    mask = smooth(-4, 9, jaw - y) * smooth(-4, 9, z - front)
     mask *= 1 - 0.30 * smooth(28, 53, x)
     mask *= 1 - 0.25 * smooth(1520, 1543, y)
     lip = np.interp(x, [0, 9, 20, 29, 34], [1559, 1559, 1556, 1550, 1541])
@@ -43,7 +44,33 @@ def roots(points):
         * smooth(1536, 1529, y)
         * smooth(131, 139, z)
     )
-    return np.maximum.reduce((mask, 0.81 * moustache, 0.58 * chin))
+    corner = (
+        smooth(9, 3, abs(x - 35))
+        * smooth(1519, 1531, y)
+        * smooth(1561, 1550, y)
+        * smooth(116, 130, z)
+    )
+    return np.maximum.reduce((mask, 0.91 * moustache, 0.58 * chin, 0.76 * corner))
+
+
+def follicles(grid):
+    """Leave bare skin between short, slightly hooked hairs at the edges."""
+    rng = np.random.default_rng(7031)
+    rows, cols = np.nonzero(grid)
+    field = grid[rows, cols]
+    angle = rng.normal(0, 0.63, len(rows)) + 0.5 * np.sign(grid.shape[1] / 4 - cols)
+    reach = rng.uniform(0.6, 4.8, len(rows)) * grid.shape[1] / 2048
+    seed = rng.random(len(rows)) < field**2.35 * 0.52
+    mask = grid**4
+    for step in range(6):
+        t = step / 5
+        theta = angle + 0.52 * t
+        x = np.rint(cols + reach * t * np.sin(theta)).astype(int)
+        y = np.rint(rows + reach * t * np.cos(theta)).astype(int)
+        np.maximum.at(
+            mask, (y[seed], x[seed]), (0.56 + 0.44 * field[seed]) * (1 - 0.38 * t)
+        )
+    return mask
 
 
 def paint(doc, data, path):
@@ -84,7 +111,7 @@ def paint(doc, data, path):
         pixels = np.empty((h, w, 4), "f")
         image.pixels.foreach_get(pixels.ravel())
         rgb = pixels[:, :, :3]
-        rgb += grid[::-1, :, None] * (np.array([16, 10, 7]) / 255 - rgb)
+        rgb += follicles(grid)[::-1, :, None] * (np.array([10, 6, 5]) / 255 - rgb)
         image.pixels.foreach_set(pixels.ravel())
         image.save()
     finally:
@@ -119,7 +146,29 @@ def thicken_brows(doc, data, part):
     points[b] += add
 
 
-def facial_atlas(doc, data, part):
+def fine_curls(path, source):
+    """Use four turns at the scale of one crown curl, leaving the strips intact."""
+    path.write_bytes(source)
+    image = bpy.data.images.load(str(path), check_existing=False)
+    try:
+        image.colorspace_settings.name = "Non-Color"
+        image.alpha_mode = "CHANNEL_PACKED"
+        pixels = np.empty((1024, 1024, 4), "f")
+        image.pixels.foreach_get(pixels.ravel())
+        coat = pixels[:768]
+        small = coat.reshape(192, 4, 256, 4, 4).mean(axis=(1, 3))
+        # Preserve contrast in the narrow spaces between adjacent fibres.
+        small[:, :, 3] = np.clip(2.2 * (small[:, :, 3] - 0.22) + 0.22, 0, 1)
+        small[:, :, :3] *= [0.64, 0.57, 0.59]
+        coat[:] = np.tile(small, (4, 4, 1))
+        image.pixels.foreach_set(pixels.ravel())
+        image.save()
+        return path.read_bytes()
+    finally:
+        bpy.data.images.remove(image)
+
+
+def facial_atlas(doc, data, part, path):
     """Keep crown and facial coverage independent even on a shared source map."""
     mat = doc["materials"][part["material"]]
     slot = mat["pbrMetallicRoughness"]["baseColorTexture"]
@@ -133,6 +182,17 @@ def facial_atlas(doc, data, part):
     row = accessor(doc, data, attrs["TEXCOORD_0"])[:, 1]
     hooks = (row > 0.09) & (row < 0.25)
     colour[hooks, 3] = np.rint(0.64 * colour[hooks, 3])
+    uv = accessor(doc, data, attrs["TEXCOORD_1"])
+    uv[hooks, 0] = (7.5 + 16 * (uv[hooks, 0] > 0.5)) / 32
+    uv[hooks, 1] = 0.125
+    # The darkening belongs in the dense coat. The sparse tips still
+    # catch a glint along the open cheek.
+    coat = row >= 0.25
+    uv[coat, 0] *= 0.40
+    colour[coat, :3] = np.rint(colour[coat, :3] * 0.65)
+    cap = next(m for m in doc["materials"] if m["name"] == "Crown coils")
+    mat["occlusionTexture"] = dict(cap["occlusionTexture"])
+    mat["normalTexture"]["scale"] = 0.08
     # The isolated beard cards now carry vertex alpha .371. The shells
     # span a range of densities around .35 through the thicker areas.
     tiles = {"brows": [960, 0, 64, CUTOFF]}
@@ -150,11 +210,12 @@ def facial_atlas(doc, data, part):
             "name": "Facial fibres",
             "mimeType": "image/png",
             "bufferView": len(doc["bufferViews"]),
-            "extras": {"alphaTiles": tiles, "maxSide": 512},
+            "extras": {"alphaTiles": tiles},
         }
     )
-    doc["bufferViews"].append({**view, "byteOffset": len(data)})
-    data.extend(data[start : start + view["byteLength"]])
+    png = fine_curls(path, data[start : start + view["byteLength"]])
+    doc["bufferViews"].append({**view, "byteOffset": len(data), "byteLength": len(png)})
+    data.extend(png)
     data.extend(bytes(-len(data) % 4))
 
 
@@ -162,10 +223,18 @@ def fit(doc, data, actor):
     """Bake the roots and give the animated beard its own alpha test."""
     with TemporaryDirectory() as temp:
         paint(doc, data, Path(temp) / "chin.png")
-    for mesh in doc["meshes"]:
-        if mesh["name"] == "Whiskers":
-            thicken_brows(doc, data, mesh["primitives"][0])
-            facial_atlas(doc, data, mesh["primitives"][0])
+        for mesh in doc["meshes"]:
+            part = mesh["primitives"][0]
+            if mesh["name"] == "Whiskers":
+                thicken_brows(doc, data, part)
+                facial_atlas(doc, data, part, Path(temp) / "fibres.png")
+            if mesh["name"] == "Coils":
+                # The approved cotton export predates the finer hooks. Set
+                # their absolute alpha so rebuilding from either gives the same result.
+                attrs = part["attributes"]
+                cards = accessor(doc, data, attrs["TEXCOORD_0"])[:, 1] < 0.25
+                colour = accessor(doc, data, attrs["COLOR_0"], raw=True)
+                colour[cards, 3] = round(round(65535 * 0.124 / 0.214) * crown.DAD_HOOKS)
 
 
 if __name__ == "__main__":
