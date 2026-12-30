@@ -51,8 +51,9 @@ def check_nodes(document, nodes, meshes):
                 raise ValueError("Missing local straw visibility")
         if mat["name"] in leaves:
             leaves.remove(mat["name"])
-            if mat.get("alphaMode", "OPAQUE") != "OPAQUE" or not mat.get("doubleSided"):
-                raise ValueError(f"Expected opaque, two-sided blades on {mat['name']}")
+            mode = "MASK" if mat["name"] == "spent leaves PBR" else "OPAQUE"
+            if mat.get("alphaMode", "OPAQUE") != mode or not mat.get("doubleSided"):
+                raise ValueError(f"Expected {mode}, two-sided blades on {mat['name']}")
             group = litter if mat["name"] == "spent leaves PBR" else grain
             group.add(mat["pbrMetallicRoughness"]["baseColorTexture"]["index"])
         ground = mat.get("extras", {}).get("ground")

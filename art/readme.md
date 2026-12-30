@@ -67,6 +67,8 @@ For a walk around the place, build with `--shared` or `--web`, install NumPy in 
 timeout 2000 python3 art/blender/landing_real/walk.py out/art/landing-real out/art/landing-views path/to/rpg-look
 ```
 
+Add `--details` to make `engine_changes.png` with just the two log views, three views up the bank and the camera looking up at the roof in play. The bench renders these at 1280 × 720.
+
 Read `engine_walk.png` across each row in 60° steps. The eight rows start at the log and end by the spring. The first frame uses the opening camera. The other 47 use the same vertical field of view and a 2.7 m shoulder orbit with 22 cm clearance above the exported ground triangles. Only the game shortens the orbit against solid props. Check for a camera caught behind the shelter separately in play.
 
 `engine_turn_details.png` pairs the bank, work area, undergrowth and track with their reference drawings. `engine_film_sheet.png` checks the shelter from five frames of the second game film. The [camera samples](blender/landing_real/film-cameras.json) are in glTF metres, with a vertical field of view in degrees.

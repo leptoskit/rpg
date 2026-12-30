@@ -9,7 +9,7 @@ import scene
 import silt
 from handover import BANK_RELIEF, CLAY_TINT
 from kit import noise, smoothstep
-from place import blades, litter, materials
+from place import litter, materials, plants
 from place.earth import press, tiles_mesh
 from place.geometry import Batch, unit
 
@@ -639,7 +639,7 @@ def wrack(bank, out, level):
             srgb(rng.choice(["bb8729", "956227", "d5a037", "715c23", "b09334"]))
             * rng.uniform(0.94, 1.69)
             * worn.uniform(0.45, 1.23, (8, 3, 1)),
-            blades.veins(rows, index, [-1, 0, 1]),
+            plants.uv(plants.BLADE, 3, len(rows)),
         )
         twigs.tube([row[1] + [0, 0, 0.002] for row in rows], 0.0009, [0.44, 0.34, 0.11], 3, caps=False)
         if rng.random() < (0.45 if y > 22 else 0.19):
@@ -682,12 +682,12 @@ def wrack(bank, out, level):
             p = np.array(centre) + drift.normal(0, spread, 2)
             if p[0] > -1.12 or not 9.75 < p[1] < 34.68 or p[0] > plan.shore(p[1]) - 0.27:
                 continue
-            litter.blade(leaves, drift, 3, p, bank.land, scale=1.04, close=True)
+            litter.blade(leaves, drift, level, p, bank.land, scale=1.04, masked=True)
             if i % 6 == 0:
                 a = unit(drift.uniform(0, math.tau))[:2]
                 length = drift.uniform(0.046, 0.237)
                 q = np.stack([p, p + length * (0.39 * a + 0.086 * a[::-1]), p + length * a])
                 line = [[x, y, bank.land(x, y) + 0.004] for x, y in q]
                 twigs.tube(line, [0.004, 0.003, 0.001], srgb("7c5338"), 3, caps=False)
-    leaves.make("wrack", blades.material(out, "spent leaves", 0.46))
+    leaves.make("wrack", plants.foliage(out, "spent leaves", 0.46))
     twigs.make("twigs", materials.material("petioles"))

@@ -8,6 +8,16 @@ from . import walk
 
 
 class LandingWalk(unittest.TestCase):
+    def test_detail_sheet_keeps_the_captured_roof_angle(self):
+        orbit = walk.orbit(lambda x, y: 0.0)
+        views = walk.details(orbit)
+        self.assertEqual(len(views), 6)
+        self.assertEqual(len(orbit), 48)
+        self.assertEqual(views["03_log_120"], orbit["03_log_120"])
+        shot = views["49_roof_256"]
+        self.assertAlmostEqual(shot["eye"][1], 1.4140842)
+        self.assertGreater(shot["target"][1], shot["eye"][1])
+
     def test_opening_and_coverage(self):
         views = walk.orbit(lambda x, y: 0.0)
         self.assertEqual(len(views), 48)

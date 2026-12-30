@@ -29,7 +29,7 @@ class NormalScales(unittest.TestCase):
 
 
 class LeafTransmission(unittest.TestCase):
-    def test_solid_blades_pass_light_without_cutouts(self):
+    def test_only_spent_blades_use_the_cutout_in_the_grain_set(self):
         from .surface import CUTOUTS, DIFFUSE_TRANSMISSION, leaf_transmission
 
         for name, amount in (
@@ -39,7 +39,7 @@ class LeafTransmission(unittest.TestCase):
             ("spent leaves", 0.12),
         ):
             with self.subTest(name=name):
-                self.assertNotIn(name, CUTOUTS)
+                self.assertEqual(name in CUTOUTS, name == "spent leaves")
                 leaf = {"name": name + " PBR", "pbrMetallicRoughness": {"baseColorTexture": {"index": 2}}}
                 leaf_transmission({"materials": [leaf], "extensionsUsed": []})
                 response = leaf["extensions"][DIFFUSE_TRANSMISSION]
