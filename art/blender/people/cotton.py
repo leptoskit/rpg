@@ -1,0 +1,101 @@
+"""Finish the cotton on dressed, fitted Blender exports before GPU packing."""
+
+import sys
+from pathlib import Path
+
+import numpy as np
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import occlusion
+import surface_map
+from lap_shape import accessor
+
+
+def volume(points, faces):
+    """Signed volume about the piece's own centre, positive facing out."""
+    tri = points[faces]
+    a, b, c = (tri - tri.mean(axis=(0, 1))).transpose(1, 0, 2)
+    return np.sum(a * np.cross(b, c)) / 6
+
+
+def check_normals(points, faces, normals):
+    a, b, c = points[faces].transpose(1, 0, 2)
+    if np.sum(np.cross(b - a, c - a) * normals[faces].mean(axis=1)) <= 0:
+        raise ValueError("Cloth normals oppose the winding")
+
+
+def check_pieces(points, faces, normals):
+    """Weld UV seams for the check only. Open sheets have no signed interior."""
+    _, weld = np.unique(points, axis=0, return_inverse=True)
+    tri = weld.ravel()[faces]
+    labels = np.arange(tri.max() + 1)
+    while True:
+        roots = labels[tri].min(axis=1, keepdims=True)
+        if np.all(labels[tri] == roots):
+            break
+        np.minimum.at(labels, tri, roots)
+        labels = labels[labels]
+    ids = labels[tri[:, 0]]
+    pieces, counts = np.unique(ids, return_counts=True)
+    for piece in pieces[counts >= 4]:
+        mask = ids == piece
+        edges = np.stack((tri[mask], np.roll(tri[mask], 1, axis=1)), axis=2)
+        _, uses = np.unique(
+            np.sort(edges.reshape(-1, 2), axis=1), axis=0, return_counts=True
+        )
+        check_normals(points, faces[mask], normals)
+        if np.all(uses == 2) and volume(points, faces[mask]) <= 0:
+            raise ValueError("Inside-out closed cloth piece")
+
+
+def shoulder(doc, data, part, points, faces, normals):
+    """Repair the original inward sweep without changing the fitted shape."""
+    attrs = part["attributes"]
+    uv = accessor(doc, data, attrs["TEXCOORD_0"])
+    # The knot is an open-ended tube. Its own strip spans u=0..0.15
+    # and v=0.68..0.89 on the left shoulder at all four levels.
+    knot = (points[:, 1] > 1) & (uv[:, 0] < 0.2) & (uv[:, 1] > 0.65)
+    select = knot[faces].all(axis=1)
+    if not select.any() or np.any(knot[faces].any(axis=1) != select):
+        raise ValueError("Expected an independent left shoulder knot")
+    if volume(points, faces[select]) < 0:
+        faces[select] = faces[select, ::-1]
+        normals[knot] *= -1
+        if "TANGENT" in attrs:
+            # The tangent still follows +U. Flip the handedness with N.
+            accessor(doc, data, attrs["TANGENT"])[knot, 3] *= -1
+        for target in part.get("targets", []):
+            if "NORMAL" in target:
+                accessor(doc, data, target["NORMAL"])[knot] *= -1
+    if volume(points, faces[select]) <= 0:
+        raise ValueError("Inside-out shoulder knot")
+    tree = BVHTree.FromPolygons(points.tolist(), faces.tolist(), all_triangles=True)
+    samples = ((Vector(p), Vector(n)) for p, n in zip(points[knot], normals[knot]))
+    visibility = occlusion.cloth_samples(tree, samples)
+    ramp = accessor(doc, data, attrs["TEXCOORD_1"])
+    ramp[knot, 0] = (0.5 + 31 * visibility) / 32
+
+
+def finish(doc, data):
+    """Check the outside of the fitted cloth and relight the shoulder knot."""
+    names = {"Strip weave", "Handwoven cotton", "Red cotton"}
+    (part,) = (
+        part
+        for mesh in doc["meshes"]
+        for part in mesh["primitives"]
+        if doc["materials"][part["material"]]["name"] in names
+    )
+    mat = doc["materials"][part["material"]]
+    attrs = part["attributes"]
+    points = accessor(doc, data, attrs["POSITION"])
+    normals = accessor(doc, data, attrs["NORMAL"])
+    faces = accessor(doc, data, part["indices"]).reshape(-1, 3)
+    if mat["name"] == "Strip weave":
+        shoulder(doc, data, part, points, faces, normals)
+    check_pieces(points, faces, normals)
+
+
+if __name__ == "__main__":
+    surface_map.finish(finish)
