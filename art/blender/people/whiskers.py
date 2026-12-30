@@ -29,6 +29,8 @@ def roots(points):
     # sideburns towards the ears instead of wrapping onto their lobes.
     front = np.interp(x, [0, 28, 55, 68, 75], [99, 95, 67, 51, 46])
     mask = smooth(-4, 9, jaw - y) * smooth(-4, 9, z - front)
+    # The face primitive extends down past the clavicles.
+    mask *= smooth(1480, 1491, y) * smooth(84, 78, x)
     mask *= 1 - 0.30 * smooth(28, 53, x)
     mask *= 1 - 0.25 * smooth(1520, 1543, y)
     lip = np.interp(x, [0, 9, 20, 29, 34], [1559, 1559, 1556, 1550, 1541])
@@ -73,11 +75,29 @@ def follicles(grid):
     return mask
 
 
-def paint(doc, data, path):
+def ear_fold(points):
+    """Sky blocked by the upper helix where it joins the temple."""
+    x, y, z = (1000 * points).T
+    return (
+        smooth(68, 75, abs(x))
+        * smooth(89, 81, abs(x))
+        * smooth(1596, 1616, y)
+        * smooth(1640, 1624, y)
+        * smooth(-5, 11, z)
+        * smooth(52, 31, z)
+    )
+
+
+def paint(doc, data, path, *, visibility=False):
     """Rasterize the fade on the actual face islands, leaving other skin alone."""
     face = next(m for m in doc["meshes"] if m["name"] == "Face")["primitives"][0]
-    surface = doc["materials"][face["material"]]["pbrMetallicRoughness"]
-    texture = doc["textures"][surface["baseColorTexture"]["index"]]
+    mat = doc["materials"][face["material"]]
+    slot = (
+        mat["occlusionTexture"]
+        if visibility
+        else mat["pbrMetallicRoughness"]["baseColorTexture"]
+    )
+    texture = doc["textures"][slot["index"]]
     view = doc["bufferViews"][doc["images"][texture["source"]]["bufferView"]]
     start = view["byteOffset"]
     path.write_bytes(data[start : start + view["byteLength"]])
@@ -91,7 +111,14 @@ def paint(doc, data, path):
         grid = np.zeros((h, w), "f")
         for ids in triangles:
             xyz = vertices[ids]
-            if xyz[:, 1].min() > 1.61 or xyz[:, 2].max() < 0.044:
+            if visibility:
+                if (
+                    abs(xyz[:, 0]).max() < 0.068
+                    or xyz[:, 1].max() < 1.596
+                    or xyz[:, 1].min() > 1.64
+                ):
+                    continue
+            elif xyz[:, 1].min() > 1.61 or xyz[:, 2].max() < 0.044:
                 continue
             tri = uv[ids]
             axes = tri[1:] - tri[0]
@@ -103,15 +130,19 @@ def paint(doc, data, path):
             ab = (np.stack((cols, rows), 2) - tri[0]) @ np.linalg.inv(axes)
             inside = (ab.min(2) >= 0) & (ab.sum(2) <= 1)
             layer = grid[y:v, x:u]
+            points = xyz[0] + ab[inside] @ (xyz[1:] - xyz[0])
             layer[inside] = np.maximum(
-                layer[inside], roots(xyz[0] + ab[inside] @ (xyz[1:] - xyz[0]))
+                layer[inside], ear_fold(points) if visibility else roots(points)
             )
-        if grid.max() < 0.9:
-            raise ValueError("Expected dense chin roots")
+        if grid.max() < 0.8:
+            raise ValueError("Missing facial hair or ear fold")
         pixels = np.empty((h, w, 4), "f")
         image.pixels.foreach_get(pixels.ravel())
         rgb = pixels[:, :, :3]
-        rgb += follicles(grid)[::-1, :, None] * (np.array([10, 6, 5]) / 255 - rgb)
+        if visibility:
+            rgb *= 1 - 0.82 * grid[::-1, :, None]
+        else:
+            rgb += follicles(grid)[::-1, :, None] * (np.array([10, 6, 5]) / 255 - rgb)
         image.pixels.foreach_set(pixels.ravel())
         image.save()
     finally:
@@ -159,7 +190,7 @@ def fine_curls(path, source):
         small = coat.reshape(192, 4, 256, 4, 4).mean(axis=(1, 3))
         # Preserve contrast in the narrow spaces between adjacent fibres.
         small[:, :, 3] = np.clip(2.2 * (small[:, :, 3] - 0.22) + 0.22, 0, 1)
-        small[:, :, :3] *= [0.64, 0.57, 0.59]
+        small[:, :, :3] *= [0.84, 0.78, 0.81]
         coat[:] = np.tile(small, (4, 4, 1))
         image.pixels.foreach_set(pixels.ravel())
         image.save()
@@ -188,8 +219,8 @@ def facial_atlas(doc, data, part, path):
     # The darkening belongs in the dense coat. The sparse tips still
     # catch a glint along the open cheek.
     coat = row >= 0.25
-    uv[coat, 0] *= 0.40
-    colour[coat, :3] = np.rint(colour[coat, :3] * 0.65)
+    uv[coat, 0] *= 0.70
+    colour[coat, :3] = np.rint(colour[coat, :3] * 0.83)
     cap = next(m for m in doc["materials"] if m["name"] == "Crown coils")
     mat["occlusionTexture"] = dict(cap["occlusionTexture"])
     mat["normalTexture"]["scale"] = 0.08
@@ -223,6 +254,7 @@ def fit(doc, data, actor):
     """Bake the roots and give the animated beard its own alpha test."""
     with TemporaryDirectory() as temp:
         paint(doc, data, Path(temp) / "chin.png")
+        paint(doc, data, Path(temp) / "ear.png", visibility=True)
         for mesh in doc["meshes"]:
             part = mesh["primitives"][0]
             if mesh["name"] == "Whiskers":
