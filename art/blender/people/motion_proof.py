@@ -45,6 +45,51 @@ def section(obj, lower, upper):
     return ids, tri.reshape(-1, 3)
 
 
+def folds(sc, arm, names):
+    """Report lap quads facing away from the sum of their edge neighbours."""
+    panel = next(
+        o for o in sc.objects if o.type == "MESH" and o.data.name == "Lap wrap"
+    )
+    grid, _ = proof.lap_grid(panel.data)
+    graph = bpy.context.evaluated_depsgraph_get()
+    counts = np.zeros(tuple(np.array(grid.shape) - 1), dtype=int)
+    total = 0
+    for name in names:
+        end = proof.select_clip(sc, arm, name)
+        peak = 0
+        for t in np.linspace(0, end, round(end) + 1):
+            sc.frame_set(int(t), subframe=t % 1)
+            q = coords(panel.evaluated_get(graph))[grid]
+            # Use the area vector of the whole quad, independent of the
+            # triangle diagonal, then give each neighbour equal weight.
+            normal = np.cross(q[1:, 1:] - q[:-1, :-1], q[1:, :-1] - q[:-1, 1:])
+            length = np.linalg.norm(normal, axis=2, keepdims=True)
+            if (length < 1e-10).any():
+                raise ValueError(f"Collapsed lap cell in {name} at {t}")
+            normal /= length
+            around = np.zeros_like(normal)
+            around[1:] += normal[:-1]
+            around[:-1] += normal[1:]
+            around[:, 1:] += normal[:, :-1]
+            around[:, :-1] += normal[:, 1:]
+            turned = (normal * around).sum(2) < 0
+            counts += turned
+            total += 1
+            peak = max(peak, int(turned.sum()))
+        print(name, "peak opposing quads", peak)
+    print(
+        "Lap",
+        counts.size,
+        "quads,",
+        total,
+        "samples,",
+        np.count_nonzero(counts),
+        "distinct opposing quads,",
+        int(counts.sum()),
+        "occurrences",
+    )
+
+
 def pose(arm, keys):
     return (
         [bone.matrix_basis.copy() for bone in arm.pose.bones],
@@ -328,19 +373,25 @@ if __name__ == "__main__":
         "clips", type=Path, nargs="?", help="Omit when the motion is embedded"
     )
     parser.add_argument("--only", nargs="+")
+    parser.add_argument(
+        "--folds", action="store_true", help="Measure lap orientation across all clips"
+    )
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
     sc = studio.new(1)
     sc.render.fps = 30
     names = args.only or [
         a["name"]
         for a in read(args.clips or args.actor)[1]["animations"]
-        if not a.get("extras", {}).get("layer")
+        if args.folds or not a.get("extras", {}).get("layer")
     ]
     if args.clips:
         arm = clip_proof.load(sc, args.actor, args.clips, names)
     else:
         bpy.ops.import_scene.gltf(filepath=str(args.actor))
         arm = next(o for o in sc.objects if o.type == "ARMATURE")
+    if args.folds:
+        folds(sc, arm, names)
+        sys.exit(0)
     report = audit(sc, arm, names)
     args.actor.with_suffix(".motion.json").write_text(json.dumps(report, indent=2))
     failed = [
