@@ -215,7 +215,7 @@ mod tests {
     #[ignore = "it needs the models in out/art"]
     fn a_net_is_there_though_a_ray_goes_through_it() {
         let art = std::env::var_os("RPG_ART").map_or_else(rpg_look::nearest_art, |folder| Ok(folder.into()));
-        let place = art.expect("there is an art folder").join("landing-real/terms-07/shared/landing_lod0.glb");
+        let place = art.expect("there is an art folder").join("landing-real/terms-09/shared/landing_lod0.glb");
         let model = rpg_look::read_model(&place).expect("it is a model");
         let ground = Ground::new(&model).expect("it has ground");
         // Across the nets on the second rack, and beside them.
