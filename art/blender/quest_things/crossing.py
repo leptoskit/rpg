@@ -49,17 +49,17 @@ def stone_maps(out, colour, displacement):
     # are permanently dark and slick, even when the centre dries.
     y, x = np.indices((n, n)) % (n // 2)
     radius = np.hypot(x - 256, y - 256) / 256
-    wet = np.clip((radius - 0.63 + chips * 0.009) * 18, 0, 1)
-    base *= 1 - 0.54 * wet[:, :, None]
-    pigment.maps(out, "schist", base, relief, (roughness - 0.51 * wet).clip(0.15, 0.95))
+    wet = np.clip((radius - 0.56 + chips * 0.014) * 14, 0, 1)
+    base *= 1 - 0.62 * wet[:, :, None]
+    pigment.maps(out, "schist", base, relief, (roughness - 0.58 * wet).clip(0.12, 0.95))
 
 
 def rocks(level, displacement):
     b = Batch(weld=True)
-    sides = (56, 32, 16)[level]
+    sides = (42, 24, 14)[level]
     for i, (x, y, w, d, h, yaw) in enumerate(STEPS):
         a = np.linspace(0, 2 * np.pi, sides + 1)[None, :]
-        v = np.linspace(0, 1, (15, 9, 6)[level])[:, None]
+        v = np.linspace(0, 1, (12, 8, 5)[level])[:, None]
         # From the foot of the rock inward to the centre.
         r = np.interp(v, [0, 0.22, 0.39, 0.48, 0.61, 1], [0.91, 1.01, 0.98, 0.907, 0.74, 0])
         z = np.interp(v, [0, 0.24, 0.39, 0.5, 0.59, 1], [-0.14, 0, h * 0.69, h * 0.92, h * 0.974, h])
@@ -80,22 +80,32 @@ def rocks(level, displacement):
         dy = np.sin(yaw) * u + np.cos(yaw) * t
         z = z + pits * (0.014 + 0.081 * r**5) + 0.004 * np.sin(35 * dx + 21 * dy)
         p = np.stack((x + dx, y + dy, z), axis=2)
-        moss = np.clip((-0.83 * dx - dy) * 8, 0, 1) * np.clip((0.54 - v) * 9, 0, 1) * np.clip((z + 0.026) * 25, 0, 1)
-        moss *= np.clip(1.03 + 0.37 * np.sin(11 * a) + 2 * pits, 0, 1)
-        tint = 1 - moss[:, :, None] * [0.78, 0.41, 0.93]
-        b.grid(p, tint * [1, 0.98, 0.97], uv)
+        # Waterline wet band darkens the soaked lower sides; keep moss as a
+        # broken dark olive band just above the wet line on shaded sides only.
+        waterline = np.clip((0.058 - z + pits * 0.018) * 18, 0, 1)
+        moss_edge = np.clip((0.47 - v + pits * 0.07) * 9, 0, 1)
+        moss_break = np.clip(0.86 + 0.58 * np.sin(9 * a + i * 2.1) + 0.28 * np.cos(15 * a) + 2.4 * pits, 0, 1)
+        moss = (
+            np.clip((-0.80 * dx - dy) * 7.5, 0, 1)
+            * moss_edge
+            * np.clip((z + 0.008) * 28, 0, 1)
+            * moss_break
+        )
+        wet_tint = 1 - 0.44 * waterline[:, :, None]
+        moss_tint = 1 - moss[:, :, None] * [0.71, 0.40, 0.85]
+        b.grid(p, wet_tint * moss_tint * [1, 0.98, 0.96], uv)
         # Individual cushions interrupt the shaded rim, below the foothold.
         rng = np.random.default_rng(70 + i)
-        for j in range((186, 72, 18)[level]):
-            row = rng.integers(1, len(v) // 2)
+        for j in range((130, 46, 12)[level]):
+            row = rng.integers(1, max(2, int(len(v) * 0.45)))
             col = rng.integers(0, sides)
             if moss[row, col] < 0.34:
                 continue
             centre = p[row, col] * 0.62 + p[row, col + 1] * 0.38
             angle = np.linspace(0, 2 * np.pi, 6)[None, :]
-            size = rng.uniform(0.006, 0.025)
+            size = rng.uniform(0.006, 0.021)
             widths = np.array([0.77, 1, 0.57, 0])[:, None] * size
             height = np.array([-0.86, 0, 0.56, 0.72])[:, None] * size
             tuft = np.stack(np.broadcast_arrays(widths * np.cos(angle), widths * np.sin(angle), height), axis=2)
-            b.grid(centre + tuft, [0.29, 0.52, 0.041], uv[row, col] + tuft[:, :, :2])
+            b.grid(centre + tuft, [0.24, 0.36, 0.065], uv[row, col] + tuft[:, :, :2])
     return b

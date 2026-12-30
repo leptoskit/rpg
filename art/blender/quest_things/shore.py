@@ -24,12 +24,22 @@ def floss_material(out):
     shader = tree.nodes["Principled BSDF"]
     tex = tree.nodes.new("ShaderNodeTexImage")
     tex.image = image
-    tree.links.new(tex.outputs["Color"], shader.inputs["Base Color"])
+    tint = tree.nodes.new("ShaderNodeVertexColor")
+    tint.layer_name = "tint"
+    mix = tree.nodes.new("ShaderNodeMix")
+    mix.data_type = "RGBA"
+    mix.blend_type = "MULTIPLY"
+    mix.inputs["Factor"].default_value = 1.0
+    tree.links.new(tex.outputs["Color"], mix.inputs["A"])
+    tree.links.new(tint.outputs["Color"], mix.inputs["B"])
+    tree.links.new(mix.outputs["Result"], shader.inputs["Base Color"])
     cut = tree.nodes.new("ShaderNodeMath")
-    cut.operation = "ROUND"
+    cut.operation = "GREATER_THAN"
+    cut.inputs[1].default_value = 0.44
     tree.links.new(tex.outputs["Alpha"], cut.inputs[0])
     tree.links.new(cut.outputs[0], shader.inputs["Alpha"])
-    shader.inputs["Roughness"].default_value = 0.83
+    shader.inputs["Roughness"].default_value = 0.94
+    shader.inputs["Specular IOR Level"].default_value = 0.12
     return mat
 
 
@@ -37,7 +47,10 @@ def make(out, asset, lod, disp):
     if asset == "stepping_stones":
         return crossing.rocks(lod, disp).make(asset, pigment.material(out, "schist"))
     if asset == "white_fluff":
-        return kapok.fluff(lod, True).make(asset, floss_material(out))
+        mound_mat = bpy.data.materials.get("kapok_mound") or pigment.material(out, "kapok_mound")
+        obj = kapok.fluff_mound(lod, True).make(asset, mound_mat)
+        kapok.fluff(lod, True).make("white_fluff_fringe", floss_material(out)).parent = obj
+        return obj
     mat = bpy.data.materials.get("fibre") or pigment.material(out, "fibre")
     if asset == "burnt_stick":
         obj = shore_wood.stick(lod).make(asset, mat)
@@ -47,6 +60,8 @@ def make(out, asset, lod, disp):
         return kapok.shell(lod).make(asset, mat)
     if asset == "split_pod":
         shell = kapok.shell(lod, True).make(asset, mat)
+        mound_mat = bpy.data.materials.get("kapok_mound") or pigment.material(out, "kapok_mound")
+        kapok.fluff_mound(lod).make("silk_mound", mound_mat).parent = shell
         kapok.fluff(lod).make("silk", floss_material(out)).parent = shell
         return shell
     if asset == "tide_twig":
