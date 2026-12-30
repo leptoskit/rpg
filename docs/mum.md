@@ -14,6 +14,11 @@ against both hands. Three poses on the way down carry the cloth around
 the knees before the seat takes her weight. Three more follow the deeper
 bend when she reaches for the ground.
 
+The top folds back to a continuous ring on the ribs. The inner edge
+shares the skin's positions and joint weights. Only the outer edge moves
+with the folds. On levels two and three, the packed skin and cotton maps
+stop at 512 px and the cotton loses its weave normal.
+
 ## Build from the dressed exports
 
 Use Blender 5.1 and KTX-Software 4.4. Keep the [sources and notices](character-portraits.md)
@@ -38,9 +43,9 @@ run_people() {
     -P "$people/$script.py" -- "$@"
 }
 run_people mum_game "$base/head20" out/motion/ready/mum_1.glb "$src"
-run_people mum_contact "$src/mum_clips.glb" "$dest/contacts.csv" "$src"/mum_L?.glb
 run_people cotton "$dest/cotton" "$src"/mum_L?.glb
 run_people cloth_normals "$src/mum_clips.glb" "$dest/final" "$dest"/cotton/mum_L?.glb
+run_people mum_contact "$src/mum_clips.glb" "$dest/contacts.csv" "$dest"/final/mum_L?.glb
 mkdir "$dest/game"
 for level in 0 1 2 3; do
   file=mum_L$level.glb
@@ -61,9 +66,17 @@ the next seven. The two walks also mix at 73 points over a full cycle.
 Each pose includes the local bone transforms and all 16 cloth controls.
 
 For each crossing cloth triangle the check measures depth at the corners,
-edge midpoints and centre. A sample fails above 5 mm or if a camera can
-see an open calf edge. The cameras are 40 cm above ground every 30° on a
-2.6 m circle. These samples cannot prove continuous clearance between
-frames. Inspect the close and reduced meshes in motion, especially the
+edge midpoints and centre. Where cloth and skin share a vertex, the two
+faces must straddle each other's planes to count as a crossing. A sample
+fails above 5 mm or if a camera sees an open calf edge. The calf cameras
+are 40 cm above ground every 30° on a 2.6 m circle.
+
+For the neckline, carry the skin vertices and triangle centres below the
+standing edge through every pose. Cast to them from 40 cm in front, low
+in front and on both sides. Where her head would meet the lens, test both
+sides of it at the same radius. The check fails on any visible point or
+if the inner fold lifts 0.01 mm from its matching rib vertices. The CSV
+gives the ray counts and largest separation. These samples cannot prove
+continuous clearance between frames. Inspect all levels in motion, especially the
 hand against the knee and the rear edge on the way up. Compare Cycles
 with the engine after [fitting the normals](character-portraits.md).

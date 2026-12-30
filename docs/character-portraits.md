@@ -184,6 +184,18 @@ the pictures in the teeth and the creases.
   width above its centre and the lower lid about half a width below.
   Both the stand and the walk use the same open rest shape. Check the
   full blink and the laugh whenever its opening changes.
+- **Check the light under the lids.** At rest Mum's upper lid covers
+  15–20% of the iris, the lower lid touches its base and the inner brows
+  relax apart. Move the lashes with the lids. Subtract the resting blink
+  from the remaining travel so a full blink still seals. In the eye's
+  occlusion texture, red carries a smooth fall in sky visibility toward
+  the upper lid (1 to 0.22 on Mum). The same ramp's alpha shades the
+  reflection. Check the extremes of vertical gaze, since the ramp turns
+  with the eye.
+  Match camera and pose in Cycles and the compressed game file in low
+  sun and open shade. At a 400 px head, divide mean display luma in a
+  6 × 4 px patch of each half of the white by an 18 × 18 px cheek patch
+  below. Exclude the iris and glint. Compare at 130 and 65 px too.
 - **Check the skin after baking.** In the game's complexion pass, call
   [`skin_detail.grain`](../art/blender/people/skin_detail.py) with rest
   positions in metres, linear colour, height in millimetres and roughness.

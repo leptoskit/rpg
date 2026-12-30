@@ -14,6 +14,7 @@ import cloth
 import cloth_normals
 import mum
 import mum_lap
+import mum_neckline
 import mum_walk
 import studio
 import wrap_clips
@@ -164,6 +165,53 @@ def reduce_panel(doc, data, part, reference, level):
         indices["max"] = [int(tri.max())]
 
 
+def ease_eyes(doc, data, meshes):
+    """Set the relaxed aperture without changing where a full blink closes."""
+    for name in ("Face", "Whiskers"):
+        if name not in meshes:
+            continue
+        mesh = meshes[name]
+        part = mesh["primitives"][0]
+        pos = accessor(doc, data, part["attributes"]["POSITION"])
+        x, h, z = pos.T
+        brow = (
+            smooth(0.080, 0.111, z) * smooth(1.511, 1.527, h) * smooth(1.56, 1.539, h)
+        )
+        h += brow * (
+            0.0047 * smooth(0.042, 0.013, abs(x)) - 0.003 * smooth(0.031, 0.047, abs(x))
+        )
+        x += np.sign(x) * 0.0026 * brow * smooth(0.042, 0.015, abs(x))
+        for key, target in zip(
+            mesh.get("extras", {}).get("targetNames", []),
+            part.get("targets", []),
+            strict=True,
+        ):
+            if not key.startswith("eyeBlink"):
+                continue
+            index = target["POSITION"]
+            pos += 0.16 * cloth_normals.field(doc, data, index)
+            field = doc["accessors"][index]
+            sparse = field["sparse"]
+            ref = sparse["values"]
+            view = doc["bufferViews"][ref["bufferView"]]
+            offset = ref.get("byteOffset", 0) + view.get("byteOffset", 0)
+            delta = np.frombuffer(
+                data, "<f4", count=sparse["count"] * 3, offset=offset
+            ).reshape(-1, 3)
+            delta *= 0.84
+            field["min"] = delta.min(0).tolist()
+            field["max"] = delta.max(0).tolist()
+
+    for name in ("Eye l", "Eye r", "Eyes"):
+        if name not in meshes:
+            continue
+        part = meshes[name]["primitives"][0]
+        attrs = part["attributes"]
+        height = accessor(doc, data, attrs["POSITION"])[:, 1]
+        visibility = 1 - 0.78 * smooth(1.501, 1.509, height)
+        accessor(doc, data, attrs["TEXCOORD_1"])[:, 0] = (0.5 + 31 * visibility) / 32
+
+
 def roll_ends(doc, data, part, body):
     """Turn the raw underside back into the torso inside the wrapper."""
     faces = accessor(doc, data, part["indices"]).reshape(-1, 3)
@@ -197,6 +245,7 @@ def shape(actor, output, hip, pose, grid, anchors, reference, level):
     _, doc, payload = read(actor)
     data = bytearray(payload[8:])
     meshes = {m["name"]: m for m in doc["meshes"]}
+    ease_eyes(doc, data, meshes)
     skin = meshes["Body"]["primitives"][0]["attributes"]
     body = accessor(doc, data, skin["POSITION"])
     mum_walk.tuck_calf(body[:, 1])
@@ -238,11 +287,14 @@ def shape(actor, output, hip, pose, grid, anchors, reference, level):
     cuts[mum_lap.SPREAD] = mum_lap.spread(rest, u)
     cuts[mum_lap.PRESS] = rest + mum_lap.compress(rest)
     del faces
+    data, seam = mum_neckline.turn(doc, data, meshes, level)
     panel["extras"]["targetNames"] = list(cuts)
     panel["weights"] = [0.0] * len(cuts)
     part["targets"] = []
     for points in cuts.values():
         delta = (points - rest)[:, [0, 2, 1]] * [1, 1, -1]
+        # The inner side of the fold follows the rib cage through skinning.
+        delta = np.pad(delta, ((0, seam), (0, 0)))
         if not np.isfinite(delta).all():
             raise ValueError("Non-finite cloth cut")
         part["targets"].append({"POSITION": append(doc, data, delta)})
