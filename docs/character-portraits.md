@@ -702,6 +702,38 @@ low value near each root. It feeds glTF occlusion, leaving direct light
 independent. Check that every hair primitive has `TEXCOORD_1` and its
 material sets `occlusionTexture.texCoord` to one.
 
+## Pack skin for the engine
+
+Keep the dressed L0 with its PNG textures. After GPU packing, take the
+sealed folder for one person and that original L0. Use a fresh output
+directory and put `ktx` on the path. The same command works for each
+character exported with the shared Face, Eye l and Skin • atlas layout.
+
+```sh
+blender -b -t 4 --factory-startup --python-exit-code 1 \
+  -P art/blender/people/skin_pack.py -- shipping/dad png/dad_L0.glb skin/dad --ear-x 0.080
+blender -b -t 4 --factory-startup --python-exit-code 1 -P art/blender/people/test_skin_pack.py
+```
+
+Measure `--ear-x` in metres from the centre to where the ear leaves the
+head. Start at 0.080 for Dad, 0.074 for the boy and 0.076 for Mum.
+Compare the inner ear and the rim with Cycles in the same backlight.
+Moving the root out keeps the rim thin while reducing light through the
+inner ear. Check that the cheek, nostrils, lids and skull stay opaque.
+
+[The packer](../art/blender/people/skin_pack.py) traces the ears once
+on the dressed L0. Every level shares its UV layout. The linear BC7 map
+stores effective thickness in green, up to 30 mm. The draft
+`KHR_materials_scatter` uses the existing skin colour. The engine reads
+thickness through the emissive slot, so keep it free. BC5 normals start
+from the original PNG and use the same unit-vector mips at each level.
+BC5 and BC7 occupy the same number of blocks. Include the extra R8
+roughness texture from half resolution down when budgeting the engine.
+
+The step verifies source checksums and compares the saved buffer views.
+It copies the motion library, props and notices verbatim and writes
+`SHA256SUMS` over the release. Keep packing logs outside the release.
+
 ## Projecting skin from an invented turnaround
 
 Use the same three neutral crops and fitted cameras as the portrait.
