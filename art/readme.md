@@ -59,6 +59,14 @@ Open `engine_turn_comparison.png` for six pairs with Cycles above the engine, or
 
 The level-zero JSON report includes a `frustums` entry for each direction. A draw here means one primitive placement whose transformed bounding box intersects the camera planes. It counts hidden objects, before any batching or occlusion. The extra bank and inland path have a separate triangle allowance across all directions. Their placements carry `extras.extension`.
 
+For a walk around the place, build with `--shared` or `--web`, install NumPy in the host Python and give the bench a fresh output folder.
+
+```sh
+timeout 2000 python3 art/blender/landing_real/walk.py out/art/landing-real out/art/landing-views path/to/rpg-look
+```
+
+Read `engine_walk.png` across each row in 60° steps. The eight rows start at the log and end by the spring. The first frame uses the opening camera. The other 47 use the same vertical field of view and a 2.7 m shoulder orbit with 22 cm clearance above the exported ground triangles. Only the game shortens the orbit against solid props. Check for a camera caught behind the shelter separately in play.
+
 `engine_turn_details.png` pairs the bank, work area, undergrowth and track with their reference drawings. `engine_film_sheet.png` checks the shelter from five frames of the second game film. The [camera samples](blender/landing_real/film-cameras.json) are in glTF metres, with a vertical field of view in degrees.
 
 Home joins the Landing at village X 62, from Y 104 to 130. Use the 53 positions and normals in `home_join.json` for the west edge of the yard at every detail level. Both arrays use village axes, with Z up. The vertex positions are in metres. Keep the half-metre overlap in the planting. Hide the seven nodes tagged `extras.home_preview` when Home loads. They carry the temporary ground, vegetation and two distant houses. Rebuild the indirect light for the resulting set of static meshes.

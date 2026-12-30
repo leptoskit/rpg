@@ -38,18 +38,6 @@ def stripped(out):
     return wood
 
 
-def weathered(batch):
-    """Salt and sun bleach the exposed fibres, leaving darker ribs."""
-    # Desaturate towards the fibre's own brightness. Keep the variation
-    # along a strip, including after the texture has lost its finest grain.
-    colour = np.asarray(batch.c)
-    fade = colour @ [0.32, 0.57, 0.11]
-    length = np.asarray(batch.uv)[:, 1]
-    tint = 0.42 * colour + fade[:, None] * [2.01, 2.96, 3.48]
-    batch.c = np.clip(tint * (0.77 + 0.43 * length[:, None]), 0, 1)
-    return batch
-
-
 def straw_visibility(courses):
     """One six-bundle sample for each master, excluding the frame and the rest of the roof."""
     bpy.context.view_layer.update()
@@ -110,8 +98,8 @@ def roof(out, level, *, bake=False):
     for x, z in [(-1.23, 3.33), (-2.67, 1.925), (-0.36, 2.19)]:
         pole(timber, (x, 5.77, z), (x - 0.026, 9.96, z - 0.04), 0.047, rng, 0)
     fiber = material("twisted raffia", rough=0.79)
-    straw = blades.material(out, "dried palm", rough=0.77)
-    sources = [weathered(mat_of_leaves(rng, level, i)).make(f"leaflets_{i}", straw) for i in range(24)]
+    straw = blades.dried_palm(out)
+    sources = [blades.weathered(mat_of_leaves(rng, level, i)).make(f"leaflets_{i}", straw) for i in range(24)]
     # The number of vertices per pole or leaflet must never move a bundle.
     placement = np.random.default_rng(1575)
     lining = Batch()
@@ -204,7 +192,6 @@ def roof(out, level, *, bake=False):
             x = -1.23 + side * reach * t - 0.49 * (y - 6.16)
             z = 3.53 - 1.57 * t + rng.uniform(-0.043, 0.036)
             folded_end(verge, rng, level, t, side, (x, y, z))
-    weathered(verge).make("palm verge", straw)
     # A last course hangs loose of the final batten. The cut ends turn
     # down, exposing their pale backs to the low sun.
     for side, reach in [(-1, 2.65), (1, 1.37)]:
@@ -221,8 +208,23 @@ def roof(out, level, *, bake=False):
     for i, x in enumerate(np.linspace(-2.36, 0.02, 8)):
         cover = link("palm skirt", sources[i].data)
         cover.location = (x - 0.49 * (10.27 - 6.16), 10.27, 3.42 - abs(x + 1.23) * (1.08 if x > -1.23 else 0.59))
-        cover.rotation_euler = (-1.31, 0.03 * math.cos(i), 0)
-        cover.scale = (1.18, 1.17, 1)
+        cover.rotation_euler = (-1.04 + 0.14 * math.sin(i * 7.2), 0.09 * math.cos(i), 0.16 * math.sin(i * 3.74))
+        cover.scale = (1.18, 0.97 + 0.28 * math.sin(i * 1.91), 1)
+    # Fold handfuls over the rear rake as well. They turn together under their own weight.
+    for side, reach in [(-1, 2.65), (1, 1.37)]:
+        for t in np.linspace(0.0, 1.02, 145 // (1 + level)):
+            y = 10.39 + rng.uniform(-0.041, 0.088)
+            x = -1.23 + side * reach * t - 0.49 * (y - 6.16)
+            z = 3.51 - 1.57 * t + 0.024 * math.cos(t * 23)
+            start = len(verge.v)
+            folded_end(verge, rng, level, t, side, (x, y, z))
+            points = np.array(verge.v[start:])
+            drop = np.maximum(0, z - points[:, 2])
+            points[:, 0] += drop * (0.31 * math.sin(34 * t) + 0.081)
+            points[:, 1] = 2 * y - points[:, 1] + drop * 0.21
+            points[:, 2] += drop * (0.21 * math.cos(26 * t) + 0.094)
+            verge.v[start:] = points
+    blades.weathered(verge).make("palm verge", straw)
     for o in sources:
         bpy.data.objects.remove(o, do_unlink=True)
     # The back gable sits to the left of the near one, opening the right soffit.
@@ -233,7 +235,7 @@ def roof(out, level, *, bake=False):
     x, y, z = timber.v.T
     wet = np.clip((0.115 + 0.019 * np.sin(41 * x + 76 * y) - z) / 0.091, 0, 1)
     timber.c = np.asarray(timber.c) * (1 - wet[:, None] * [0.53, 0.59, 0.57])
-    weathered(lining).make("palm undersides", straw)
+    blades.weathered(lining).make("palm undersides", straw)
     if bake:
         straw_visibility(slopes)
         occlusion.bake(("palm verge", "palm undersides"), radius=0.2495)
@@ -251,6 +253,8 @@ def sweepings(bank, level):
         rng.normal((-1.79, 5.32), (0.09, 0.11), (16, 2)),
         rng.normal((-1.16, 4.86), (0.17, 0.09), (7, 2)),
         rng.uniform([-2.32, 4.43], [-0.49, 5.55], (10, 2)),
+        rng.normal((-5.34, 17.42), (0.23, 0.13), (29, 2)),
+        rng.normal((-4.95, 17.56), (0.28, 0.14), (13, 2)),
     ]
     for i, (x, y) in enumerate(np.concatenate(piles)):
         a = rng.uniform(0, 6.28)

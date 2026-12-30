@@ -20,6 +20,7 @@ def inspect(
     *,
     limits=None,
     extension_limit=0,
+    near_limit_l0=1_200_000,
     original_ground=None,
     view_counts=None,
 ):
@@ -115,7 +116,8 @@ def inspect(
         scale = 1 if level == 0 else 2
         if extension_limit:
             views[name].update(extension_near=added_near, extension_far=added_far)
-        if (near - added_near) * scale > 1200000 or (far - added_far) * scale > 600000 or bank * scale > 250000:
+        max_near = near_limit_l0 if level == 0 else 1_200_000
+        if (near - added_near) * scale > max_near or (far - added_far) * scale > 600000 or bank * scale > 250000:
             raise ValueError(f"Over budget at {name}: {near} near, {far} far, {bank} ground")
     report = {
         "file": path.name,
