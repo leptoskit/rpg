@@ -1,5 +1,6 @@
 """The tree straddling the approach, with a distant fringe beyond the roofs."""
 
+import garden
 import numpy as np
 from place import plants
 from place.geometry import Batch, unit
@@ -8,7 +9,7 @@ from woodland import cards
 from woodland.views import BUSH, FAR, SAPLING
 
 
-def build(out, level):
+def build(out, level, ground):
     b, g = Batch(), Batch()
     rng = np.random.default_rng(731)
     base = np.array([63.25, 121.82, 0.02])
@@ -87,13 +88,21 @@ def build(out, level):
         )
         if i % 3 == 0:
             plants.rosette(g, root, bank.uniform(0.55, 1.16), 747 + i, level)
-    screen.make("forest", cards.material(out))
+
     for i in range(92):
         if i < 36:
             x, y = rng.uniform(62.4, 65), rng.uniform(121.11, 124.5)
         else:
             x, y = rng.uniform(87, 90), rng.uniform(104, 129)
-        plants.rosette(g, np.array([x, y, max(0, (63.5 - x) * 0.24) - 0.018]), rng.uniform(0.41, 1.46), i + 510, level)
+        size = rng.uniform(0.41, 1.46)
+        if i < 36:
+            if np.hypot(x - garden.EYE[0], y - garden.EYE[1]) < 0.69 + 1.35 * size:
+                continue
+            plants.rosette(g, ground(x, y) - [0, 0, 0.018], size, i + 510, level)
+        else:
+            plants.rosette(g, np.array([x, y, -0.018]), size, i + 510, min(3, level + 2))
+    garden.build(b, g, screen, ground, level)
+    screen.make("forest", cards.material(out))
     bark = material("home bark", out, BARK, smooth_bark=True)
     b.make("shade_tree", bark)
     leaves = g.make("canopy", plants.foliage(out))

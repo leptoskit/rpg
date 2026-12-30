@@ -5,7 +5,17 @@ from kit import noise
 from place.geometry import Batch, unit
 from place.materials import material
 
+ROOM = {
+    "sleeping_mat": (73.52, 112.74, 0.15),
+    "room_water_pot": (72.9, 111.57, 0.15),
+    "room_small_pot": (72.39, 111.88, 0.15),
+    "room_basket": (73.28, 114.78, 0.17),
+    "room_stool": (70.5, 113.98, 0.15),
+    "room_pegs": (73.98, 112.67, 1.71),
+    "room_wrapper": (73.81, 112.67, 1.71),
+}
 MOVABLE = {
+    *ROOM,
     "stool",
     "white_bowl",
     "charcoal_bowl",
@@ -118,6 +128,7 @@ def build(level, wood, straw):
 
     clay = material("fired clay", rough=0.94)
     clay.node_tree.nodes["Principled BSDF"].inputs["Specular IOR Level"].default_value = REFLECTION["fired clay"] / 2
+    room(level, wood, straw, clay)
     dark = material("charcoal and stone", rough=0.89)
     liquid = material("wet paint", rough=0.265)
     white = [0.84, 0.74, 0.585]
@@ -185,3 +196,51 @@ def build(level, wood, straw):
     for y in [0.025, 0.835]:
         b.tube([[0, y, 0.02], [1.52, y, 0.02]], 0.013, [0.236, 0.123, 0.06], 7)
     b.make("mat", straw).location = (63.61, 109.15, 0.003)
+
+
+def room(level, wood, straw, clay):
+    from belongings import stool
+    from place.palm import basket
+
+    simple = min(3, level + 2)
+    stool(wood, "room_stool", ROOM["room_stool"], 0.34, simple, 28)
+    pot(clay, simple, "room_water_pot", ROOM["room_water_pot"], 0.287, 0.66, [0.53, 0.29, 0.17])
+    pot(clay, simple, "room_small_pot", ROOM["room_small_pot"], 0.191, 0.47, [0.213, 0.126, 0.088])
+    b = Batch(weld=True)
+    basket(b, np.zeros(3), 0.23, 0.31, simple, np.random.default_rng(374))
+    b.c = np.array(b.c) * [0.41, 0.39, 0.32]
+    b.make("room_basket", straw).location = ROOM["room_basket"]
+
+    # A rolled mat against the wall. Show the spiral at each end.
+    b = Batch()
+    a = np.linspace(0, 4.9 * np.pi, 56 - level * 9)
+    radius = np.linspace(0.052, 0.154, len(a))
+    face = np.column_stack((radius * np.cos(a), a * 0, 0.155 + radius * np.sin(a)))
+    mat = np.stack((face - [0, 0.476, 0], face + [0, 0.476, 0]))
+    b.grid(mat, [0.54, 0.39, 0.22], np.stack(np.meshgrid(a * 0.106, [0, 1]), -1))
+    for side in (-0.31, 0.31):
+        a = np.linspace(0, 2 * np.pi, 24 - 3 * level)
+        b.tube(
+            np.column_stack((0.154 * np.cos(a), side + 0 * a, 0.155 + 0.154 * np.sin(a))),
+            0.012,
+            [0.145, 0.073, 0.03],
+            4,
+        )
+    b.make("sleeping_mat", straw).location = ROOM["sleeping_mat"]
+
+    b = Batch()
+    for y in (-0.68, -0.28, 0.28, 0.68):
+        b.tube([[0.065, y, -0.028], [-0.22, y, 0.01]], [0.035, 0.026], [0.55, 0.41, 0.26], 6)
+    b.make("room_pegs", wood).location = ROOM["room_pegs"]
+    # The hem hangs below the two middle pegs. Keep the hanging point as pivot.
+    u, t = np.meshgrid(np.linspace(-1, 1, 32 - 5 * level), [0, 0.07, 0.17, 0.38, 0.7, 0.84, 0.868, 0.9, 0.937, 0.96, 1])
+    y = (0.36 + 0.075 * t) * u
+    z = 0.014 - 0.97 * t - 0.13 * np.cos(2.15 * u) * (1 - t) + 0.022 * np.sin(8 * u) * t
+    x = 0.048 * np.sin(14 * u + 0.9 * t) - 0.044 * t - 0.015
+    rows = np.stack([x, y, z], axis=-1)
+    tint = np.broadcast_to([0.044, 0.079, 0.19], rows.shape).copy()
+    tint[[1, 5, 6, 8]] = [0.67, 0.49, 0.27]
+    tint[7] = [0.22, 0.068, 0.03]
+    b = Batch()
+    b.grid(rows, tint, np.stack([0.25 + 0.24 * u, t], axis=-1))
+    b.make("room_wrapper", straw).location = ROOM["room_wrapper"]

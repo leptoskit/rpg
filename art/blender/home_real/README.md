@@ -55,6 +55,20 @@ nodes are `charcoal_bowl`, `stool`, `water_jar`, `small_jar`, `mat`,
 The fire mesh is fuel and ash. Smoke, people, hens, grips and changes
 of state are up to the game.
 
+## The room and back path
+
+Home 03 adds seven movable nodes. Each has an anchor of the same name
+in `placement.json`. The two water pots are `room_water_pot` and
+`room_small_pot`. They sit on the floor with `room_basket`, `sleeping_mat`
+and `room_stool`. The wrapper hangs from the middle pair of `room_pegs`.
+Lift `room_wrapper` by its top edge. The pegs stay on the wall.
+
+The footpath in `verge` follows the ground across the join. Keep the
+Landing bank in place. Home reads its heights, grain and clay colour
+when built. The fence shares `shade_tree` and the planting shares
+`canopy` and `forest`. The camera check measures the closest leaf
+triangle at the tree stop, including the corners of the distant plants.
+
 ## Build outside Git
 
 Use Blender 5.1, Python 3.14 for the final audit, ImageMagick, gltfpack
@@ -68,7 +82,7 @@ the Home sunset folder. Use fresh directories for each build.
 set -e
 A=out/art
 R=art/blender/home_real
-T=$A/landing-real/terms-09
+T=$A/landing-real/terms-10
 Q=$A/square-real/clay-root
 H=$A/home-real
 D=$H/review
@@ -184,3 +198,8 @@ The first six rows of `engine_around.png` turn from east by 60 degrees
 at a time. The last row looks up from the yard three times, then along
 the ridge. Read the notes against the frame numbers. Compare
 `engine_roof_comparison.png` with the bottom half of the hen target.
+
+For Home 03, use the same 40 cameras with the track from `terms-10`.
+Run `walk` with a fresh work folder. Inspect the frames, then run
+`around` with the same paths. Add one `--fault` per note, up to five.
+This writes `engine_around.png` without the goat comparison.

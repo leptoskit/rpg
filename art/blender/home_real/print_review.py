@@ -110,7 +110,7 @@ def cycles(args):
     from survey import ORIGIN, local
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    build.dressed(args.home, SimpleNamespace(level=0, state="dry"))
+    build.dressed(args.home, SimpleNamespace(level=0, state="dry"), args.review / "approach/track.glb")
     to_landing = sunset.TO_HOME.inverted()
     for obj in list(bpy.context.scene.objects):
         obj.location -= Vector(ORIGIN)

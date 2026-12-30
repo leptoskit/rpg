@@ -96,7 +96,11 @@ def sweep_litter(batch, level):
             z = (0.011 * patch + 0.004 * speckle).reshape(3, 2) + np.array(
                 [[0.003, 0.005], [0.009, 0.004], [0.005, 0.002]]
             )
-            batch.grid(np.dstack((points, z)), np.array([0.61, 0.38, 0.135]) * rng.uniform(0.35, 1.5), points * 0.5)
+            leaf = np.dstack((points, z))
+            pigment = np.array([0.61, 0.38, 0.135]) * rng.uniform(0.35, 1.5)
+            if np.linalg.norm(np.ptp(leaf, axis=(0, 1))) > 0.15 or np.any(np.diff(pigment) > 0):
+                raise ValueError("Check the size and colour of the swept leaves")
+            batch.grid(leaf, pigment, points * 0.5)
 
 
 def response(x, y):
@@ -134,7 +138,7 @@ def bake(out):
     (out / "ground.json").write_text(json.dumps({**GROUND, "width_m": 4, "tiles": tiles}, indent=2) + "\n")
 
 
-def build(out, level, mat, review):
+def build(out, level, mat, review, landing=None):
     seam, ns = join(out / "home_join.json")
     # Half-metre boundary, denser columns underfoot, fixed ramp with no extra step.
     n = [32, 24, 16, 8][level]
@@ -207,6 +211,12 @@ def build(out, level, mat, review):
     # The two rows coincide at the corners. Keep one triangle at each.
     del b.f[start + 1]
     del b.f[-2]
+    ground = None
+    if landing:
+        import garden
+
+        ground = garden.terrain(landing, p, faces, uv, tint, b)
+        garden.footpath(b, ground, level)
     sweep_litter(b, level)
     obj = b.make("verge", mat)
     normals = [ns[round((v.co.y - 104) * 2)] if v.co.x == 62 else v.normal[:] for v in obj.data.vertices]
@@ -221,3 +231,4 @@ def build(out, level, mat, review):
         b = Batch()
         b.grid(np.stack([x, y, z], axis=-1), [0.74, 0.43, 0.32], np.stack([x, y], axis=-1) / 2)
         b.make("review_track", mat)
+    return ground
