@@ -541,7 +541,7 @@ def solid(name, rings, mat, shade, colour):
     return part
 
 
-def knife():
+def knife(*, fitted=False):
     # A palm swell, a narrow neck under the index finger and a rounded butt.
     # One draw for both parts. Separate roughness and metalness values
     # on a two-texel strip leave the colour free for wear and grain.
@@ -571,6 +571,34 @@ def knife():
         + (0.84 * r * np.cos(angle))[:, :, None] * side
         + (r * np.sin(angle) + 1.5 * np.sin(6 * x))[:, :, None] * up
     )
+    if fitted:
+        # Cross sections through the closed fist on the fitted rig. Keep
+        # the bolster and the edge in the original cutting plane.
+        centre = np.array(
+            [
+                [-157, -472, 686, 6],
+                [-156, -472, 686, 9],
+                [-154, -472, 686, 11],
+                [-150, -472, 685, 12],
+                [-142, -473, 683, 10],
+                [-134, -471, 682, 9],
+                [-126, -468, 681, 9],
+                [-110, -470, 682, 11.6],
+                [-94, -467, 682, 12],
+                [-78, -468, 681, 10],
+                [-65, -466, 678, 10],
+                [-49, -476, 670, 11],
+                [-38, -484, 665, 12],
+                [-34, -485, 663, 10],
+            ]
+        )
+        r = centre[:, 3, None] * (1 + 0.035 * np.sin(3 * angle + 2 * x))
+        grip_mm = centre[:, None, :3] - [-150, -482, 706]
+        grip_mm = (
+            grip_mm
+            + (0.84 * r * np.cos(angle))[:, :, None] * side
+            + (r * np.sin(angle))[:, :, None] * up
+        )
     grain = 0.77 + 0.099 * np.sin(8 * angle - x) + 0.09 * np.sin(3 * angle + x)
     grain[[0, -1]] *= 0.53
     yield solid(
