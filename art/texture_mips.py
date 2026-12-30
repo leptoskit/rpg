@@ -82,7 +82,21 @@ def to_srgb(rgb):
     return np.where(rgb <= 0.0031308, rgb * 12.92, 1.055 * rgb ** (1 / 2.4) - 0.055)
 
 
-def levels(rgba, role, cutoff=None, *, tiles=None):
+def bleed(rgb, covered):
+    """Extend masked texels into the bilinear footprint without changing coverage."""
+    for axis in (0, 1):
+        rows = np.moveaxis(rgb, axis, 0)
+        valid = np.moveaxis(covered, axis, 0)
+        for direction in (1, -1):
+            pixels, mask = rows[::direction], valid[::direction]
+            np.copyto(pixels[1:], pixels[:-1], where=(mask[:-1] & ~mask[1:])[..., None])
+        covered = covered.copy()
+        grown = np.moveaxis(covered, axis, 0)
+        grown[1:] |= valid[:-1]
+        grown[:-1] |= valid[1:]
+
+
+def levels(rgba, role, cutoff=None, *, tiles=None, pad_mask=False):
     image = rgba.copy()
     rgb = image[..., :3]
     if role == "colour":
@@ -136,16 +150,18 @@ def levels(rgba, role, cutoff=None, *, tiles=None):
                         tile[~keep] = np.minimum(tile[~keep], threshold - margin)
             elif level and mask:
                 out[..., 3] = preserve_coverage(out[..., 3], cutoff, coverage)
+            if pad_mask and mask:
+                bleed(rgb, out[..., 3] >= cutoff)
         yield np.rint(out.clip(0, 1) * 255).astype(np.uint8)
 
 
-def encode(source, dest, role, target="bc7", quality=1, cutoff=None, *, tiles=None, max_side=None):
+def encode(source, dest, role, target="bc7", quality=1, cutoff=None, *, tiles=None, max_side=None, pad_mask=False):
     if max_side is not None and (type(max_side) is not int or max_side < 1):
         raise ValueError("Expected a positive pixel limit")
     with tempfile.TemporaryDirectory(dir=dest.parent) as folder:
         basis = Path(folder) / "basis.ktx2"
         files = []
-        for level, data in enumerate(levels(pixels(source), role, cutoff, tiles=tiles)):
+        for level, data in enumerate(levels(pixels(source), role, cutoff, tiles=tiles, pad_mask=pad_mask)):
             # Drop full levels only after the role-specific filtering, so
             # adjacent models see the same linear colours and unit normals.
             if max_side is not None and max(data.shape[:2]) > max_side:
@@ -204,6 +220,15 @@ def check():
     cutout = list(levels(red_green, "colour", 0.5))[-1][0, 0]
     if tuple(ordinary) != (188, 188, 0, 128) or tuple(cutout[:3]) != (0, 255, 0):
         raise ValueError("Height and transparency require different colour filters")
+    stripe = np.repeat(np.repeat(red_green, 8, axis=1), 8, axis=0)
+    for original, padded in zip(
+        levels(stripe, "colour", 0.5), levels(stripe, "colour", 0.5, pad_mask=True), strict=True
+    ):
+        if not np.array_equal(original[..., 3], padded[..., 3]):
+            raise ValueError("Mask padding changed the silhouette")
+        middle = padded.shape[1] // 2
+        if middle and not np.all(padded[:, middle - 1, :3] == [0, 255, 0]):
+            raise ValueError("Missing leaf colour outside the mask")
     normals = checker.copy()
     normals[..., 1] = 0.5
     normals[..., 2] = 0.93
