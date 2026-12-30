@@ -523,7 +523,7 @@ fn run(app: &mut GameApp, game: Game) {
             if let Some(quest) = &game.quest {
                 quest.settle(world, &game.people, game.goat.as_ref());
             }
-        })
+        });
     });
     app.add_fn(Stage::Update, "shift", |world| with(world, Game::shift));
 }

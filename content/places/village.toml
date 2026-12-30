@@ -1211,9 +1211,69 @@ name = "a palm by the path"
 circle = [47.81, 103.63, 0.3]
 
 [[obstacle]]
+name = "a palm by the path"
+circle = [53.42, 109.82, 0.3]
+
+[[obstacle]]
+name = "a palm by the path"
+circle = [59.92, 101.13, 0.3]
+
+[[obstacle]]
+name = "a palm by the path"
+circle = [62.68, 106.2, 0.3]
+
+[[obstacle]]
+name = "a palm by the path"
+circle = [54.31, 112.19, 0.3]
+
+[[obstacle]]
+name = "a palm by the path"
+circle = [50.94, 113.87, 0.3]
+
+[[obstacle]]
+name = "a palm by the path"
+circle = [57.65, 93.35, 0.3]
+
+[[obstacle]]
+name = "a palm by the path"
+circle = [51.54, 86.09, 0.3]
+
+[[obstacle]]
+name = "a palm by the path"
+circle = [51.07, 117.47, 0.3]
+
+[[obstacle]]
+name = "a palm by the path"
+circle = [42.6, 70.06, 0.3]
+
+[[obstacle]]
 # The one that drops them. It leans.
 name = "the bush mango tree"
 circle = [53.48, 94.68, 0.45]
+
+[[obstacle]]
+name = "a mangrove at the Landing"
+circle = [44.06, 89.04, 0.55]
+
+[[obstacle]]
+name = "a mangrove at the Landing"
+circle = [30.22, 76.14, 0.45]
+
+[[obstacle]]
+name = "a mangrove at the Landing"
+circle = [27.49, 74.67, 0.55]
+
+[[obstacle]]
+name = "a mangrove at the Landing"
+circle = [24.93, 72.94, 0.55]
+
+[[obstacle]]
+name = "a mangrove at the Landing"
+circle = [41.51, 115.48, 0.4]
+
+[[obstacle]]
+name = "a mangrove at the Landing"
+circle = [41.38, 112.82, 0.45]
 
 [[obstacle]]
 name = "a mangrove at the Landing"

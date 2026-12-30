@@ -43,6 +43,14 @@ struct Node {
     active: u8,
 }
 
+struct RawLod {
+    bytes: Vec<u8>,
+    doc: Value,
+    bin_start: usize,
+    bin_end: usize,
+    tris: BTreeMap<String, usize>,
+}
+
 /// One static place model's four LOD entities and switchable nodes.
 pub(crate) struct LevelSet {
     entities: [Option<Entity>; LEVELS],
@@ -78,13 +86,13 @@ impl LevelSet {
 
         // Read GLB JSON for each available coarser level first so we know which nodes
         // strictly simplify before decoding any mesh buffers.
-        let mut raw_lods: [Option<(Vec<u8>, Value, usize, usize, BTreeMap<String, usize>)>; 3] = [None, None, None];
+        let mut raw_lods: [Option<RawLod>; 3] = [None, None, None];
         for (idx, path) in lod_paths.iter().enumerate() {
             let Some(path) = path else { continue };
             let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
             let (doc, bin_start, bin_end) = parse_glb(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
             let tris = glb_triangle_counts(&doc);
-            raw_lods[idx] = Some((bytes, doc, bin_start, bin_end, tris));
+            raw_lods[idx] = Some(RawLod { bytes, doc, bin_start, bin_end, tris });
         }
 
         let mut keep_per_level: [BTreeSet<String>; 3] = Default::default();
@@ -113,8 +121,8 @@ impl LevelSet {
 
             for lvl in 1..=3_usize {
                 if lvl <= usize::from(max_level)
-                    && let Some((_, _, _, _, tris)) = &raw_lods[lvl - 1]
-                    && let Some(&count) = tris.get(&name)
+                    && let Some(raw) = &raw_lods[lvl - 1]
+                    && let Some(&count) = raw.tris.get(&name)
                     && count > 0
                     && count < best_tris
                 {
@@ -145,7 +153,7 @@ impl LevelSet {
             if keep.is_empty() {
                 continue;
             }
-            let Some((bytes, mut doc, bin_start, bin_end, _)) = raw else {
+            let Some(RawLod { bytes, mut doc, bin_start, bin_end, .. }) = raw else {
                 continue;
             };
             let asset = load_pruned(&bytes, &mut doc, bin_start, bin_end, keep, folder)?;
