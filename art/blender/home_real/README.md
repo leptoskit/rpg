@@ -45,7 +45,7 @@ ORM maps on `wall_clay`. Use the three filenames for that state in
 | `wet` | Four sweeps of fresh slip |
 | `pressed` | A shallow dent while the hand is down |
 | `printed` | The boy's 14 cm print |
-| `two_prints` | The first print and a 9 cm print 20 cm north and 10 cm down |
+| `two_prints` | The first print and a 9 cm print 10 cm south and 10 cm down |
 
 The prop origins stay fixed across all four levels. Attach `white_bowl`
 to the hand for `paint_bowl`. Hide its resting copy while held. Its origin
@@ -117,10 +117,15 @@ the model hash before posing the fingers. Keep the MHR credits and
 notices that ship with the boy. For a full build, put the model at the
 path below or pass `--boy` to the bake.
 
-For the sealed `home-01` set, load the twelve names in `home-01a`
-first for both desktop and web. Everything else, including dry clay,
+For the sealed `home-01` set, load the twelve maps and `placement.json`
+from `home-01b` first for both desktop and web. Everything else, including dry clay,
 comes from the base set. Check both locks. Never copy over the base.
-The normals are 1024 square. Colour and ORM stay at 512.
+The central half metre has 1024 normal samples across it. The full
+normal map is 2048 square. The dry surround repeats a sample across a
+4 by 4 block. Colour and ORM stay at 512. Load one state at a time.
+Uyai runs round the two of them to `wall_beside_him`, then steps back
+to `see_the_prints`. The bake reads the mark sizes and offset from the
+village file and checks for a gap between the hands.
 
 To repeat the comparison use a fresh patch and work folder. Put the
 four-panel `target_prints.png` in the work folder. Use Python with
@@ -146,4 +151,4 @@ timeout 60 python3 "$R/print_review.py" seal "$F" "$D" "$N" "$W"
 
 Read `engine_prints.png` across each row from target to Cycles to
 engine. Both cameras face east from 60 cm away. The smaller hand is
-in shade. The relief is in the normals. It casts no silhouette.
+on the sunny side. People can still shade it as they move. The relief is in the normals. It casts no silhouette.
