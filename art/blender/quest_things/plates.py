@@ -6,6 +6,7 @@ import subprocess
 from place.sheets import label, magick
 
 CROPS = {
+    "clod": "735x455+2+45",
     "shy": "735x455+2+45",
     "meal": "791x455+743+45",
     "open": "499x515+1+504",
@@ -38,7 +39,7 @@ def capture(folder, bench, width):
     )
 
 
-def sheets(root, target, width=960, initial=False):
+def sheets(root, target, width=960):
     rows = []
     for name, holder in [
         ("shy", "free"),
@@ -53,11 +54,10 @@ def sheets(root, target, width=960, initial=False):
         ("scrape", "free"),
         ("boat", "free"),
         ("goat", "free"),
+        ("clod", "free"),
     ]:
         folder = root / f"{name}_{holder}"
-        lighting = "Q1   /   AFTERNOON" if name in ("shy", "boat", "goat") else "Q2   /   GOLDEN HOUR"
-        if initial and not folder.is_dir():
-            continue
+        lighting = "Q1   /   AFTERNOON" if name in ("shy", "boat", "goat", "clod") else "Q2   /   GOLDEN HOUR"
         ref = folder / "target_crop.png"
         magick(
             target,
@@ -76,6 +76,7 @@ def sheets(root, target, width=960, initial=False):
         )
         caption = "30 cm" if holder == "free" else f"{holder.upper()}   /   30 cm"
         caption = {
+            "clod": "SOIL AND ROOTS   /   30 cm",
             "root": "PATH SIDE",
             "scrape": "TOE SCRAPE",
             "goat": "JAW SOCKET",
@@ -95,7 +96,12 @@ def sheets(root, target, width=960, initial=False):
         row = root / f"engine_{name}_{holder}.png"
         magick(*columns, "+append", row)
         rows.append(row)
-    for key, group in [("pair", rows[:4]), ("hands", rows[4:8]), ("path", rows[8:])]:
+    for key, group in [
+        ("pair", rows[:4]),
+        ("hands", rows[4:8]),
+        ("path", rows[8:12]),
+        ("detail", [rows[7], rows[12], rows[9]]),
+    ]:
         if not group:
             continue
         path = root / f"engine_{key}.png"

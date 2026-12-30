@@ -22,9 +22,19 @@ import pigment
 import plates
 import proof
 import sprig
-from place import package
+from place import package, sources
 
 FISH_AT = (-0.044, 0, -0.0055)
+
+
+def check_scans(landing):
+    """Read only the two pinned scan sets from the completed Landing."""
+    manifest = json.loads(sources.MANIFEST.read_text())
+    for record in (manifest["bank"]["mud_forest"], manifest["scans"]["tree_bark_03"]):
+        for entry in sources.reviewed(record):
+            name = Path(entry["url"])
+            if "_diff_" in name.name or "_disp_" in name.name:
+                sources.check(landing / "scans" / name.stem / name.name, entry)
 
 
 def keys(obj, states):
@@ -87,6 +97,14 @@ def package_model(source, dest, encode, asset):
         if asset != "fallen_leaf":
             forest.fold_clip(dest)
     loose.unlink()
+    names = {n["name"] for n in doc["nodes"] if "mesh" in n}
+    expected = {"parcel", "fish"} if asset == "parcel" else {asset}
+    if asset == "leaf_patch":
+        expected = {f"leaf_{i:02d}" for i in range(1, 7)}
+    if names != expected:
+        raise ValueError(f"Unexpected nodes in {dest.name}: {names}")
+    if asset == "hollow_root" and doc["materials"][0].get("alphaMode") != "MASK":
+        raise ValueError("Lost the cutouts for moss and torn bark")
     for n in doc["nodes"]:
         if "mesh" in n:
             name = "fish" if n["name"] == "fish" else asset
@@ -126,7 +144,8 @@ def grip_table(art):
         spec = {"model": grips.HANDS[who], "sha256": hand[5]}
         for asset in assets:
             pair = who != "dad" and asset != "fish"
-            spec[asset] = [grips.fit(hand, asset, side, contacts[asset], pair=pair) for side in ("lr" if pair else "r")]
+            key = "shy_leaf" if asset == "shy" else asset
+            spec[key] = [grips.fit(hand, asset, side, contacts[asset], pair=pair) for side in ("lr" if pair else "r")]
         handoffs[who] = spec
     return handoffs
 
@@ -230,6 +249,45 @@ def models(art, out, maps, web):
     print(out.name, size, "bytes", flush=True)
 
 
+def extra_views(art, landing, base, bench, width, samples):
+    from place import camera
+
+    for tag in ["root", "scrape", "boat", "goat", "clod", "last"]:
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        out = base / (tag + "_free")
+        out.mkdir()
+        afternoon = tag in ("boat", "goat", "clod")
+        if tag in ("root", "scrape"):
+            buttress.tree(0, tag == "scrape").make("hollow_root", pigment.material(base, "bark"))
+            buttress.path(landing, proof.support(landing, True, None))
+            mid = buttress.arch(np.array(0.0), np.array(2.46))
+            view = ((0.97, -2.91, 1.71), (-0.18, 0, 0.795), 33)
+            if tag == "scrape":
+                view = (mid + 0.30 * grips.unit(np.array([0.19, -0.83, 0.51])), mid, 40)
+        elif tag in ("boat", "goat"):
+            leaf = boat.leaf(0, tag == "goat").make("fallen_leaf", pigment.material(base, "shy"))
+            if tag == "goat":
+                view = ((0.681, -0.25, 0.483), boat.at_lips(art, leaf), 38)
+            else:
+                proof.support(landing, True, -0.001)
+                view = ((-0.116, -0.203, 0.184), (0, 0, 0.008), 25)
+        elif tag == "clod":
+            sprig.rosette(0, 0, True).make("shy_leaf", pigment.material(base, "shy"))
+            proof.support(landing, True, -0.049)
+            view = ((-0.165, -0.222, 0.084), (0, 0, -0.022), 19)
+        else:
+            meal.wrapper(0, 1).make("parcel", pigment.material(base, "meal"))
+            meal.fish(0, last=True).make("fish", pigment.material(base, "fish")).location = (0, 0, FISH_AT[2])
+            proof.support(landing, False, -0.021)
+            view = ((-0.1732, -0.1732, 0.1682), (0, 0, -0.005), 15.2)
+        proof.export(out / "proof.glb")
+        if afternoon:
+            proof.tint_leaves(bpy.data.materials["shy"])
+        s, eye, aim, fov = proof.setup(out, landing, afternoon, False, False, view)
+        camera.shoot(s, out / "cycles_detail.png", width, samples, eye, aim, fov)
+        plates.capture(out, bench, width)
+
+
 def review(art, landing, base, bench):
     for name, who in [
         ("shy", None),
@@ -252,7 +310,8 @@ def review(art, landing, base, bench):
         contact = grips.underside("shy" if plant_model else "parcel", batch)
         proof.render(out, art, landing, plant_model, who, 960, 9, contact, name == "open")
         plates.capture(out, bench, 960)
-    plates.sheets(base, art / "targets/target_quest_things.png", initial=True)
+    extra_views(art, landing, base, bench, 960, 9)
+    plates.sheets(base, art / "targets/target_quest_things.png")
 
 
 def main():
@@ -263,6 +322,7 @@ def main():
     args = p.parse_args(sys.argv[sys.argv.index("--") + 1 :])
     art = args.art.resolve()
     landing = art / "landing-real/terms-09"
+    check_scans(landing)
     base = args.out.resolve()
     base.mkdir(parents=True)
     pigment.bark(base, landing)

@@ -155,7 +155,7 @@ def setup(folder, landing, plant, held, wide, view=None):
 
 def render(out, art, landing, plant, who, width, samples, contact, wide=False):
     if who:
-        hand = grips.read(art, who)
+        hand = grips.read(art, who, textures=True)
         mat = grips.skin(out, who, hand[4])
         for side in ("l", "r"):
             grips.fit(hand, "shy" if plant else "parcel", side, contact, mat, pair=who != "dad")

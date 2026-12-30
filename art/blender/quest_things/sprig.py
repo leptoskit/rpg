@@ -78,14 +78,14 @@ def soil(batch, lod):
         side = ray(j * tau / n + pi / 2)
         outward = ray(j * tau / n)
         anchors = [
-            rows[k][j] + outward * (0.00078 + 0.0011 * sin(1.88 * k + i)) + side * 0.004 * sin(1.3 * k + i)
+            rows[k][j] + outward * (0.00116 + 0.0017 * sin(1.88 * k + i)) + side * 0.004 * sin(1.3 * k + i)
             for k in range(8, 1, -1)
         ]
         path = [anchors[0] - outward * 0.006]
         for a, b in itertools.pairwise(anchors):
             path.extend([a.lerp(b, 0.20), a.lerp(b, 0.8) + outward * 0.00032])
         path.append(anchors[-1] - outward * 0.004 - Z * 0.003)
-        stem(batch, path, np.linspace(0.00126 + 0.00048 * cos(i * 1.94), 0.000025, len(path)), cream, 3)
+        stem(batch, path, np.linspace(0.00091 + 0.00041 * cos(i * 1.94), 0.000025, len(path)), cream, 3)
         for k in (3, 6, 8) if not lod else (5,):
             p = path[k]
             fork = side * (1 if k % 2 else -1)
@@ -97,7 +97,7 @@ def soil(batch, lod):
                     p + fork * 0.006 - Z * 0.007 + outward * 0.002,
                     p + fork * 0.011 - Z * 0.016 - outward * 0.0001,
                 ],
-                [0.00039, 0.00031, 0.00019, 0.000018],
+                [0.00044, 0.00033, 0.00021, 0.000018],
                 cream,
                 3,
             )

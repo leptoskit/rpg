@@ -8,7 +8,7 @@ import numpy as np
 from mathutils import Matrix, Quaternion
 from place.geometry import Batch
 
-GOAT = "goat-real/pelt08/village_doe_lod0.glb"
+GOAT = "goat-real/pelt09/village_doe_lod0.glb"
 
 
 def socket(art):
@@ -43,10 +43,14 @@ def leaf(lod, bitten=False):
     # One chewed-out hole. Keep the opening on both levels.
     i, j = int((n - 1) * 0.34), int((m - 1) * 0.76)
     r = 2 if not lod else 1
-    radius = np.hypot((np.arange(n)[None, :] - i) / r, (np.arange(m)[:, None] - j) / r)
-    rim = np.maximum(0, 1 - abs(radius - 1))
-    u += rim * 0.006 * np.sin(v * 28)
-    v += rim * 0.04 * np.cos(211 * u)
+    # Fit the boundary to a slightly scalloped ellipse and darken torn tissue.
+    du, dv = np.meshgrid(np.arange(n) - i, np.arange(m) - j)
+    radius = np.maximum(abs(du), abs(dv))
+    rim = radius == r
+    theta = np.arctan2(dv[rim], du[rim])
+    teeth = 1 + 0.056 * np.sin(5 * theta + 0.4) + 0.035 * np.cos(3 * theta)
+    u[rim] = i / (n - 1) + 0.061 * teeth * np.cos(theta)
+    v[rim] = j * 2 / (m - 1) - 1 + 0.251 * teeth * np.sin(theta)
     w = np.maximum(0, np.sin(pi * u**1.18)) ** 0.73
     x = -0.074 + 0.145 * u
     y = (0.034 * w + 0.0007) * v + 0.003 * np.sin(u * 5)
@@ -61,8 +65,10 @@ def leaf(lod, bitten=False):
     mid = (m - 1) // 2
     z[mid] += 0.00086
     uv = np.stack((0.81 + v * 0.156, 0.51 + u * 0.46), axis=2)
-    batch.grid(np.stack((x, y, z), axis=2), [0.94, 0.77, 0.66], uv)
-    batch.f = [f for f in batch.f if np.mean(radius.ravel()[list(f)]) > 1]
+    tint = np.tile([0.94, 0.77, 0.66], (m, n, 1))
+    tint[rim] = [0.62, 0.31, 0.13]
+    batch.grid(np.stack((x, y, z), axis=2), tint, uv)
+    batch.f = [f for f in batch.f if max(radius.ravel()[list(f)]) > r]
     # Carry the rib past the blade as a short woody petiole.
     a = np.linspace(0, 1, 7 if not lod else 5)
     rib = np.column_stack([x[mid], y[mid], z[mid]])

@@ -10,6 +10,11 @@ from place.geometry import mesh
 
 HANDS = {
     "boy": "boy-real/cotton01/shipping/boy/boy_L0.glb",
+    "dad": "dad-carve/shipping/dad/dad_L0.glb",
+    "mum": "mum-real/worn02/game/mum_L0.glb",
+}
+SKIN_SOURCES = {
+    "boy": "boy-real/fitted01/boy_L0.glb",
     "dad": "dad-ready/dad_L0.glb",
     "mum": "mum-real/release/final/mum_L0.glb",
 }
@@ -20,7 +25,7 @@ def unit(v):
     return v / np.linalg.norm(v)
 
 
-def read(art, who):
+def read(art, who, *, textures=False):
     path = art / HANDS[who]
     doc, b = gpu_textures.read(path)
 
@@ -45,23 +50,20 @@ def read(art, who):
     mat = doc["materials"][body["material"]]
     pbr = mat["pbrMetallicRoughness"]
     maps = {}
-    if who == "boy":
+    if textures:
         # Keep shipping vertices and joint frames. Blender needs the source PNGs.
-        source, data = gpu_textures.read(art / "boy-real/fitted01/boy_L0.glb")
+        source, data = gpu_textures.read(art / SKIN_SOURCES[who])
         originals = {image["name"]: image for image in source["images"]}
-    for name, slot in [
-        ("color", pbr["baseColorTexture"]),
-        ("normal", mat["normalTexture"]),
-        ("orm", pbr["metallicRoughnessTexture"]),
-    ]:
-        texture = doc["textures"][slot["index"]]
-        if who == "boy":
+        for name, slot in [
+            ("color", pbr["baseColorTexture"]),
+            ("normal", mat["normalTexture"]),
+            ("orm", pbr["metallicRoughnessTexture"]),
+        ]:
+            texture = doc["textures"][slot["index"]]
             key = doc["images"][texture["extensions"]["KHR_texture_basisu"]["source"]]["name"]
             buf = source["bufferViews"][originals[key]["bufferView"]]
             start = buf.get("byteOffset", 0)
             maps[name] = data[start : start + buf["byteLength"]]
-        else:
-            maps[name] = view(doc["images"][texture["source"]]["bufferView"])
     return joints, pos, uv, faces, maps, hashlib.sha256(path.read_bytes()).hexdigest()
 
 

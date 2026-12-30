@@ -2,6 +2,20 @@
 
 Models are written as code, in Blender's Python. These scripts write to `out/`, and no model or texture is committed.
 
+## Things carried and touched
+
+[Build the five quest objects](blender/quest_things/build.py) in a fresh directory. Use Blender 5.1, KTX-Software 4.4 and gltfpack 1.3. The script checks the [pinned scans](../assets/landing-scans.json) from `landing-real/terms-09` and reads the actual wrists and jaw from the models listed in [grips.py](blender/quest_things/grips.py) and [boat.py](blender/quest_things/boat.py).
+
+```sh
+timeout 2400 blender -b --factory-startup -t 4 --python-exit-code 1 \
+  -P art/blender/quest_things/build.py -- out/art out/art/quest-things/release \
+  --bench path/to/rpg-look
+```
+
+The `desktop` and `web` folders each contain `quest_things.json`, the GLBs and shared KTX2 files. Keep each set together. The six plants share geometry and have separate timing channels in the Shy animation. Parcel and fish are two nodes of one model. The toe scrape changes the surface of the living root and leaves the climb height alone. The bitten leaf attaches to the goat's jaw at the leaf socket.
+
+The optional `--bench` needs ImageMagick, the local `targets/target_quest_things.png` drawing and the skin source models in `SKIN_SOURCES`. It renders the same fixtures in Cycles and the engine, including the hands at rest. The poses check contact and scale. The game still has to solve the wrists during motion.
+
 ## The Landing
 
 [The current build](blender/landing_real/run.py) needs Blender 5.1 with NumPy and OpenImageIO, Python 3.11+, curl, ImageMagick 7 with DejaVu Sans and KTX-Software 4.4. Put `ktx` on PATH. Pass `--blender` if Blender is elsewhere. The optional `--gpu` selects Metal.

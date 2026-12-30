@@ -159,7 +159,7 @@ def material(out, name):
         if role != "colour":
             image.colorspace_settings.name = "Non-Color"
         images[key] = image
-    m = kit.pbr_material(name, images)
+    m = kit.pbr_material(name, images, cutout=name == "bark")
     m.use_backface_culling = False
     for node in m.node_tree.nodes:
         if node.type == "VERTEX_COLOR":
@@ -178,7 +178,43 @@ def bark(out, landing):
     grain = variation(height.shape)
     lichens = np.clip((grain(21) + 0.43 * grain(6) + 0.21 * grain(2) - 1.47) * 2, 0, 1)
     base = base * 1.17 + lichens[..., None] * [0.14, 0.19, 0.092]
-    maps(out, "bark", base, 16 * height + lichens * 2 + grain(2) * 0.31, 0.70 - 0.12 * lichens + 0.06 * grain(9))
+    y, x = (np.indices(height.shape, dtype=np.float32) + 0.5) / 1024
+    grit = grain(2.4) + 0.55 * grain(1)
+    # The moss thickens across the upper face of the root. Keep a clean
+    # band of the original scan for the trunk and the roots in the shade.
+    edge = 0.066 + 0.019 * grain(38) + 0.013 * grain(11) + 0.006 * grit
+    depth = np.clip((edge - abs(y - 0.187)) * 96, 0, 1)
+    cushion = np.clip(0.47 + 0.14 * grain(16) + 0.16 * grit, 0, 1)
+    moss = np.array([0.36, 0.45, 0.143]) * (0.72 + 0.45 * cushion[..., None])
+    rgb = base * (1 - depth[..., None]) + moss * depth[..., None]
+    relief = 16 * height + lichens * 2 + grit * 0.27 + depth * (1.8 + 3.7 * cushion)
+    roughness = 0.70 - 0.12 * lichens + 0.06 * grain(9) + 0.09 * depth
+
+    # The toe pulls parallel fibres along the grain. The soft, dirty margin
+    # narrows to the ends, while torn sapwood shows through the centre.
+    u = (x - 0.257) / 1.04
+    v = (y - 0.858) / 0.144
+    along = u - 0.041 * v + 0.0032 * np.sin(8 * v)
+    fibre = grain(1.44, 26) + 0.46 * grain(2, 6)
+    split = grain(6, 46) + 0.64 * grain(3, 22)
+    distance = np.hypot(along / 0.081, v / 0.46) + 0.14 * fibre + 0.17 * split + 0.049 * grit
+    exposed = np.clip((0.84 - distance) * 5.4, 0, 1)
+    sap = np.array([0.845, 0.66, 0.424]) * (0.94 + 0.093 * fibre[..., None])
+    crushed = base * np.array([0.63, 0.57, 0.36]) + [0.076, 0.087, 0.009]
+    scar = exposed[..., None] * sap + (1 - exposed[..., None]) * crushed
+    patch = (y >= 0.70) & (x < 0.51)
+    rgb[patch] = scar[patch]
+    relief[patch] = (height * 9 + 1.06 * fibre + 0.26 * grit + 0.96 * split - exposed * 4.8)[patch]
+    alpha = np.ones_like(height)
+    alpha[patch] = np.clip((1.27 - distance[patch]) * 14, 0, 1)
+
+    # The remaining strip supplies individual moss tips along the silhouette.
+    fuzz = (y >= 0.70) & ~patch
+    tips = 0.855 + 0.034 * grain(9, 78) + 0.029 * grain(1.2, 39) + 0.009 * grit
+    alpha[fuzz] = np.clip((tips[fuzz] - y[fuzz]) * 195, 0, 1)
+    rgb[fuzz] = moss[fuzz]
+    relief[fuzz] = cushion[fuzz] * 3
+    maps(out, "bark", np.dstack((rgb, alpha)), relief, roughness)
 
 
 def fillet(out):
@@ -197,9 +233,12 @@ def fillet(out):
     edge = np.exp(-(((swell - 0.078) / 0.10) ** 2))
     blister = 1.62 * swell + 0.31 * edge - 1.18 * pits + 0.91 * noise(14) + 0.146 * grain
     silver = np.clip(1.98 * (x * 0.53 + 0.46 * noise(79) + 0.13 * crisp - 0.24), 0, 1)
+    # One torn patch of skin wraps down the near flank of the last bite.
+    patch = np.hypot((x - 0.227) / 0.093, (y - 0.344) / 0.118)
+    silver = np.maximum(silver, np.clip(2.8 * (1.08 - patch) + crisp * 0.22, 0, 1))
     char = np.clip(0.42 - macro * 0.36 + 0.14 * crisp, 0, 1)
-    amber = np.array([0.699, 0.334, 0.091]) - char[..., None] * [0.58, 0.28, 0.077]
-    shine = np.array([0.625, 0.584, 0.508]) + (0.081 * grain + 0.079 * macro)[..., None]
+    amber = np.array([0.562, 0.333, 0.121]) - char[..., None] * [0.46, 0.28, 0.099]
+    shine = np.array([0.702, 0.694, 0.645]) + (0.081 * grain + 0.079 * macro)[..., None]
     skin = amber + (shine - amber) * silver[..., None]
     skin += (0.071 * crisp - 0.097 * pits - 0.032 * edge)[..., None]
     skin *= 1 - 0.87 * np.clip(1.56 * char - 0.53 + 0.08 * crisp, 0, 1)[..., None]

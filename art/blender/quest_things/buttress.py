@@ -68,8 +68,8 @@ def tree(lod, scrape=False):
     ripple = np.sin(54 * x + 37 * z + np.sin(89 * z)) + np.sin(123 * x + 68 * z)
     green = np.clip(2.8 * (np.sin(a) - 0.53) + ripple * 0.33 + 0.4 * np.cos(9 * x), 0, 1)
     occlusion = (0.18 + 0.82 * np.clip(0.78 + np.sin(a), 0, 1)) * np.clip(z * 2.9 + 0.38, 0.18, 1)
-    tint = (1 - green[..., None]) * [0.63, 0.50, 0.345] + green[..., None] * [0.28, 0.43, 0.047]
-    batch.grid(p, tint * occlusion[..., None], np.stack((x * 0.9 + z * 0.35, a * 0.38 + 0.19 * x), axis=2))
+    tint = (1 - green[..., None]) * [0.63, 0.50, 0.345] + green[..., None] * [0.54, 0.66, 0.24]
+    batch.grid(p, tint * occlusion[..., None], np.stack((x * 0.9 + z * 0.35, 0.022 + a * 0.66 / tau), axis=2))
     surface = BVHTree.FromPolygons(batch.v, batch.f, all_triangles=True)
     # A receding wall visible through the opening keeps the resonance chamber dark.
     xx, h = np.meshgrid(np.linspace(-1.36, 0.34, n // 2), np.linspace(0, 1, 10))
@@ -101,28 +101,40 @@ def tree(lod, scrape=False):
             caps=False,
             rough=0.102,
         )
-    # Register the scraped fibres against the triangulated face at this LOD.
-    # The morph moves only the exposed bark. It cannot change the climb surface.
+    # One continuous strip follows the arch. Keep the remaining trunk, cavity
+    # and buttresses on the plain bark portion of the same atlas.
     rng = np.random.default_rng(91)
-    for i in range((42, 24, 12)[lod]):
-        t = np.linspace(-1, 1, 8)
-        u = rng.uniform(-0.084, 0.084) + t * rng.uniform(0.004, 0.016)
-        v = rng.uniform(2.25, 2.55) - t * rng.uniform(0.07, 0.18) + rng.normal(0, 0.008, len(t))
-        width = 0.00026 + (1 - t * t) * rng.uniform(0.0015, 0.007)
-        xx, aa = np.stack((u - width, u, u + width)), np.stack((v, v, v))
-        patch = arch(xx, aa)
-        for j, k in np.ndindex(xx.shape):
-            pos, normal, *_ = surface.find_nearest(patch[j, k])
-            patch[j, k] = pos + normal * ((0.002 if j == 1 else 0.00056) if scrape else -0.015)
-        uv = np.stack((0.48 + xx * 0.72, 0.53 + aa * 0.12), axis=2)
-        batch.grid(patch, [1, 0.71, 0.37], uv)
-    # Ragged moss tuft silhouettes along the ridge.
-    for i in range((207, 76, 0)[lod]):
-        x = rng.uniform(-1.13, 1.10)
-        a = rng.uniform(1.21, 2.36)
-        foot, normal, *_ = surface.find_nearest(arch(x, a))
-        height = rng.uniform(0.004, 0.024)
-        batch.tube(
-            [foot - normal * 0.004, foot + normal * height], [height * 0.72, 0.001], [0.42, 0.55, 0.094], 3, caps=False
+    for i in range(p.size // 3, len(batch.uv)):
+        u, v = batch.uv[i]
+        batch.uv[i] = (u, 0.40 + 0.276 * abs((v * 3.62) % 2 - 1))
+
+    # Map the scuffed patch onto exactly the same face diagonals as the living bark.
+    # Just inside the surface in Rest, just outside in Scraped. Its boundary,
+    # split fibres and bruising come from the bake. The climb surface stays put.
+    rows = np.flatnonzero((a[:, 0] >= 1.55) & (a[:, 0] <= 3.44))
+    cols = np.flatnonzero(abs(x[0]) < 0.215)
+    part = np.ix_(rows, cols)
+    u = 0.257 + x[part] * 1.04
+    v = 0.858 - (a[part] - 2.46) * 0.144
+    delta = np.stack((np.zeros_like(u), np.cos(a[part]), np.sin(a[part])), axis=-1)
+    batch.grid(p[part] + delta * (0.0016 if scrape else -0.015), [1, 1, 1], np.stack((u, v), axis=-1))
+
+    # Ragged cushions. Each cutout carries a strip of fine, uneven tips.
+    for k in range((245, 92, 0)[lod]):
+        centre = rng.uniform(-1.15, 1.06)
+        angle = rng.uniform(1.02, 2.1)
+        if abs(centre) < 0.12 and angle > 1.84:
+            continue
+        foot, normal, *_ = surface.find_nearest(arch(centre, angle))
+        up = np.array(normal)
+        across = np.cross(up, [0.0, 1.0, rng.uniform(-0.9, 0.9)])
+        side = across / max(0.01, np.linalg.norm(across)) * rng.uniform(0.012, 0.038)
+        start = np.array(foot) - up * 0.003
+        end = start + up * rng.uniform(0.009, 0.019)
+        u = rng.uniform(0.54, 0.82)
+        batch.grid(
+            [[start - side, start + side], [end - side, end + side]],
+            rng.uniform(0.64, 1.18) * np.array([0.91, 0.97, 0.66]),
+            np.array([[[u, 0.748], [u + 0.14, 0.748]], [[u, 0.976], [u + 0.14, 0.976]]]),
         )
     return batch
