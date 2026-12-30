@@ -95,11 +95,14 @@ struct Scene {
     art: Option<PathBuf>,
     /// Turn local exposure on or off, whatever look.json says.
     #[arg(long, value_enum, value_name = "ON|OFF")]
-    local_exposure: Option<Local>,
+    local_exposure: Option<Toggle>,
+    /// Shade surfaces near one another. Requires HDR and smoothing over time.
+    #[arg(long, value_enum, default_value = "on", value_name = "ON|OFF")]
+    contact_shadows: Toggle,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
-enum Local {
+enum Toggle {
     On,
     Off,
 }
@@ -110,8 +113,9 @@ impl Scene {
         let mut look = read(&self.scene, self.art.as_deref())?;
 
         if let Some(local) = self.local_exposure {
-            look.file.local_exposure = Some(local == Local::On);
+            look.file.local_exposure = Some(local == Toggle::On);
         }
+        look.contact_shadows = self.contact_shadows == Toggle::On;
 
         Ok(look)
     }
