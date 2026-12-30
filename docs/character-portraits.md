@@ -771,6 +771,25 @@ direct sun and backlight. At 130 and 65 pixels, step the camera from
 −30° to −38° in two-degree increments. Inspect the beard and crown for
 flashes between adjacent frames at the original resolution.
 
+## Nkoyo's clay
+
+Nkoyo is an old woman. Her drawing gives three views, but her first fit came out as a man of 60. Two mistakes caused most of it:
+
+- **The marks were wrong.** In the three-quarter view, the nose tip was marked on the far nostril and the mouth corners were 20 pixels off, up to 9 mm on her face.
+- **The angles were assumed.** The fit took the views as 37° and 90°. She is drawn at about 28° and 78°: her far lashes still show in the "profile".
+
+A fit cannot say that a mark is wrong. It makes up the difference with a heavier brow, leaner cheeks and a pressed mouth. Draw the marks over the picture and look at them before you change any weight.
+
+`nkoyo_fit.toml` now holds her outlines as well as her marks, traced within 0.4 mm of the drawing's edge: jaw, chin, brow, nose, nostrils, lips and the visible opening of each lid. The build runs in this order:
+
+1. `face.fit_profile` finds a younger face and the three cameras.
+2. `refine.identity` moves that face towards the outlines, inside the range of real faces.
+3. `refine.follow` bends what is left on to them.
+4. `nkoyo.contour` ages her by hand: hooded lids, bags, the smile fold, fallen cheeks and full lips.
+5. `refine.follow(again=True)` puts the aged face back on the outlines.
+
+`bend` in the file sets how stiff step 3 is. At 3 the jaw goes lumpy, and at 8 the nose and the near jaw leave their outlines. She uses 5.
+
 ## Pack skin for the engine
 
 Keep the dressed L0 with its PNG textures. After GPU packing, take the

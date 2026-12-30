@@ -1,6 +1,7 @@
 """Fit a shared identity and neutral expression across independent cameras."""
 
 import json
+import sys
 import tomllib
 from functools import lru_cache
 from pathlib import Path
@@ -329,6 +330,20 @@ def fit_profile(target, config):
         cameras += 0.76 * change[len(basis) :].reshape(3, 6)
         if np.linalg.norm(change) < 1e-4:
             break
+    if "outlines" in config:
+        import refine
+
+        views = refine.drawing(target, config["outlines"], anchors, B.topology())
+        coefficients, cameras = refine.identity(
+            base,
+            basis,
+            coefficients,
+            views,
+            cameras,
+            B.topology(),
+            sys.modules[__name__],
+            config["outlines"]["identity"],
+        )
     # The rig locates each camera at the final eye midpoint. Preserve the lens
     # registration when the sculpt shifts both sockets along their depth axis.
     shift = getattr(target, "SOCKET_ADVANCE", 0)
@@ -358,7 +373,27 @@ def warp(head, target, cameras):
         # Retain the three-view statistical fit. No independent depth
         # controls at individual lip, canthus or nose vertices.
         mirror_skin(mm)
-        target.contour(mm)
+        config = tomllib.loads(Path(__file__).with_name(target.PROFILE_FIT).read_text())
+        if "outlines" in config:
+            import refine
+
+            own, faces, traced = sys.modules[__name__], B.topology(), config["outlines"]
+            views = refine.drawing(target, traced, L + target.EXTRA, faces)
+            for again in (False, True):
+                mm, solved = refine.follow(
+                    mm, traced, views, cameras, faces, own, again=again
+                )
+                # The caller renders and projects with these same cameras.
+                cameras[:] = solved
+                mirror_skin(mm)
+                if not again:
+                    target.contour(mm)
+        else:
+            target.contour(mm)
+        # The eyes moved, and every later step measures from between them.
+        middle = mm[L[36:48]].mean(0)
+        for camera in cameras:
+            camera[4:] = project(middle[None], camera)[0]
         return origin + mm / 1000
     p = mm[L + target.EXTRA]
     views = (target.FRONT, target.THREE, target.PROFILE)
