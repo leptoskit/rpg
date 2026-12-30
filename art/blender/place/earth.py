@@ -148,3 +148,4 @@ def tiles_mesh(points, faces, uv, tint, wetness, mat, tile_name, origin, shape):
             tile.data.foreach_set("uv", local_uv[local.ravel()].astype(np.float32).ravel())
             obj.data.uv_layers.active_index = 0
             obj.data.normals_split_custom_set_from_vertices(normals[ids].tolist())
+    return normals

@@ -186,6 +186,7 @@ def basket(b, at, radius, height, level, rng):
         b.tube([point(a, t, 0) for t in (0, 0.32, 0.69, 1)], 0.007, [1.23, 0.91, 0.59], 4)
     rows = max(5, int(height / (0.014 + level * 0.008)))
     for j, t in enumerate(np.linspace(0, 1, rows)):
+        first = len(b.uv)
         p = [point(i * 2 * math.pi / count, t, (-1) ** (i + j) * 0.006) for i in range(count + 1)]
         b.tube(
             p,
@@ -193,4 +194,7 @@ def basket(b, at, radius, height, level, rng):
             np.array([1.62, 1.08, 0.63]) * rng.uniform(0.68, 1.47),
             5 if level == 0 else 3,
         )
+        if b.weld:
+            # Each course comes from a different length of cane.
+            b.uv[first:] = np.asarray(b.uv[first:]) + [(0.317 * j) % 1, (0.577 * j) % 1]
     b.tube([at, at + UP * 0.016], radius * 0.90, [0.57, 0.44, 0.33], count)

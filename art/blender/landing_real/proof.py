@@ -17,7 +17,7 @@ FILM = json.loads((HERE / "film-cameras.json").read_text())["cameras"]
 
 
 def stool_views(out, bench, width):
-    for key in [*(f"turn_{a:03}" for a in range(0, 360, 60)), "block", "post", "foliage", "behind", *FILM]:
+    for key in [*(f"turn_{a:03}" for a in range(0, 360, 60)), "block", "post", "basket", "foliage", "behind", *FILM]:
         source = out / f"engine_{key}_plain.png"
         subprocess.run(
             [
@@ -42,7 +42,7 @@ def stool_views(out, bench, width):
 
 def detail_sheets(out, width):
     """Use the original drawings for context where no detail drawing exists."""
-    for key in ("block", "post", "foliage", "behind"):
+    for key in ("block", "post", "basket", "foliage", "behind"):
         label(out / f"engine_{key}_plain.png", out / f"engine_{key}.png", f"ENGINE   /   {key.upper()}", width)
     film = []
     for key in FILM:

@@ -47,10 +47,11 @@ def apron(bank, soil):
     # Stitch to each actual tile edge, down to the corners of the last triangle.
     # The four wings fan out together, so no overlap shows through at low tide.
     for dim, bound, sign in [(0, -18, -1), (1, -5, -1), (0, 14, 1), (1, 35, 1)]:
-        edge = points[points[:, dim] == bound]
-        edge = edge[np.argsort(edge[:, 1 - dim])]
+        ids = np.flatnonzero(points[:, dim] == bound)
+        ids = ids[np.argsort(points[ids, 1 - dim])]
         if sign == (1 if dim == 0 else -1):
-            edge = edge[::-1]
+            ids = ids[::-1]
+        edge = points[ids]
         rows = [edge]
         for gap in [0.45, 1, 1.75, 2.5, 3.5, 5, 7, 9, 12, 15, 19, 23, 29, 36, 46]:
             p = edge.copy()
@@ -69,9 +70,19 @@ def apron(bank, soil):
         if dim == 1 and sign < 0:
             xy = xyz[:, :, :2].reshape(-1, 2)
             z[1:] += (relief - layout.ground(*xy.T)).reshape(z.shape)[1:]
-            colour[0] = [0.8684, 0.7645, 0.5344]
+            # The open clay gives way to darker forest soil at different
+            # depths along the verge. Carry the last bank samples across
+            # the join instead of changing at the first strip of the hill.
+            span = 5.1 + 1.23 * np.sin(1.47 * x) + 0.52 * np.cos(3.7 * x)
+            fade = smoothstep(0, span, bound - y)[..., None]
+            colour = bank.tint[ids] * (1 - fade) + colour * fade
         batch.grid(xyz, colour, uv.reshape((*z.shape, 2)))
-        batch.make("clay beyond the landing", soil)
+        obj = batch.make("clay beyond the landing", soil)
+        if dim == 1 and sign < 0:
+            # Blender uses the geometric normal where the vector is zero.
+            normals = np.zeros_like(xyz)
+            normals[0] = bank.normals[ids]
+            obj.data.normals_split_custom_set_from_vertices(normals.reshape(-1, 3).tolist())
 
 
 def creek_crowns(out, profiles):

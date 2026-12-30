@@ -340,7 +340,8 @@ class Bank:
         bedding(xy, z, tint)
         points = np.column_stack([xy, z])
         wetness = np.column_stack([wet, mud, worn])
-        tiles_mesh(points, faces, uv, tint, wetness, mat, tile_name, (-18, -5), (8, 10))
+        self.normals = tiles_mesh(points, faces, uv, tint, wetness, mat, tile_name, (-18, -5), (8, 10))
+        self.tint = tint
         self.points = points
         self.land = litter.ground_height(points, faces)
         print("bank", len(faces), "triangles", flush=True)

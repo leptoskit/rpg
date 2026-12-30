@@ -194,7 +194,10 @@ def main():
 
         # Retain the silhouette mip on distant crowns. Their roughness and
         # normal fields are lower frequency and can start two levels later.
-        delivery.build(out, "landing", 101, quarter_size=("woodland_arm.ktx2", "woodland_normal.ktx2"))
+        # Keep the adze grain in colour and normals. Its smooth roughness
+        # field can lose one mip to pay for the close-up meshes.
+        widths = {"woodland_arm.ktx2": 256, "woodland_normal.ktx2": 256, "adze_arm.ktx2": 512}
+        delivery.build(out, "landing", 101, widths=widths)
         sizes = json.loads((out / "web" / "sizes.json").read_text())
         # The level-one web payload and the complete set each get 12 MB
         # beyond the sealed Landing that preceded the path extension.
