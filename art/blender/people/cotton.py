@@ -10,7 +10,14 @@ from mathutils.bvhtree import BVHTree
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import occlusion
 import surface_map
+import weave
 from lap_shape import accessor
+
+SHEEN = {
+    "Strip weave": [0.016, 0.013, 0.009],
+    "Handwoven cotton": [0.006, 0.007, 0.010],
+    "Red cotton": [0.012, 0.004, 0.003],
+}
 
 
 def volume(points, faces):
@@ -79,13 +86,12 @@ def shoulder(doc, data, part, points, faces, normals):
 
 
 def finish(doc, data):
-    """Check the outside of the fitted cloth and relight the shoulder knot."""
-    names = {"Strip weave", "Handwoven cotton", "Red cotton"}
+    """Check the outside of the fitted cloth and finish its weave and sheen."""
     (part,) = (
         part
         for mesh in doc["meshes"]
         for part in mesh["primitives"]
-        if doc["materials"][part["material"]]["name"] in names
+        if doc["materials"][part["material"]]["name"] in SHEEN
     )
     mat = doc["materials"][part["material"]]
     attrs = part["attributes"]
@@ -95,6 +101,26 @@ def finish(doc, data):
     if mat["name"] == "Strip weave":
         shoulder(doc, data, part, points, faces, normals)
     check_pieces(points, faces, normals)
+    name = mat["name"]
+    if name != "Handwoven cotton":
+        if "normalTexture" in mat:
+            raise ValueError(f"{name} already has a normal map")
+        # Match the yarn frequencies in spin() and the 3.2 texel pitch
+        # of the red cotton. Dad already carries weave or baked folds.
+        size = (1536, 266, 320) if name == "Strip weave" else (1024, 160, 160)
+        base = mat["pbrMetallicRoughness"]["baseColorTexture"]
+        sampler = doc["textures"][base["index"]]["sampler"]
+        texture = surface_map.embed(
+            doc, data, "Cotton weave", weave.normal(*size)[::-1], sampler
+        )
+        mat["normalTexture"] = {"index": texture, "scale": 0.86}
+    key = "KHR_materials_sheen"
+    mat.setdefault("extensions", {})[key] = {
+        "sheenColorFactor": SHEEN[name],
+        "sheenRoughnessFactor": 0.72,
+    }
+    if key not in doc.setdefault("extensionsUsed", []):
+        doc["extensionsUsed"].append(key)
 
 
 if __name__ == "__main__":
