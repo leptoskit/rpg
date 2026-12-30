@@ -469,7 +469,6 @@ class Bank:
             points = litter.drift([812, i], 165, 0.21, path)
             for x, y in points[: len(points) // (level + 1)]:
                 litter.crumb(batch, rng, x, y, self.land(x, y))
-        footing_crumbs(batch, level, self.land)
         batch.make("crumbs", materials.material("clods", rough=0.71))
 
 
@@ -491,17 +490,48 @@ def bedding(xy, z, tint):
         tint[near] *= 1 - fade[:, None] * [0.52, 0.54, 0.48]
 
 
-def footing_crumbs(batch, level, land):
-    rng = np.random.default_rng(1228)
-    for x, y, rx, ry, angle, _ in FOOTINGS:
-        for a in rng.uniform(0, math.tau, (28, 16, 9, 4)[level]):
-            spread = rng.uniform(0.005, 0.119)
+def footing_crumbs(bank, level, clay):
+    """Loose crumbs sit halfway in the bank, with the same scanned surface as the dry clay."""
+    batch = Batch()
+    sides = (8, 6, 5, 4)[level]
+    phase = np.arange(sides) * math.tau / sides
+    for index, (x, y, rx, ry, angle, _) in enumerate(FOOTINGS):
+        rng = np.random.default_rng([1228, index])
+        for _ in range((14, 9, 5, 3)[level]):
+            a = rng.uniform(0, math.tau)
+            spread = rng.uniform(0.009, 0.098)
             u, v = math.cos(a) * (rx + spread), math.sin(a) * (ry + spread)
             if angle is None:
                 px, py = x + u - plan.SKEW * v, y + v
             else:
                 px, py = x + u * math.cos(angle) - v * math.sin(angle), y + u * math.sin(angle) + v * math.cos(angle)
-            litter.crumb(batch, rng, px, py, land(px, py))
+            centre = np.array([px, py, bank.land(px, py)])
+            r = 0.003 + 0.009 * rng.random() ** 2
+            offset = rng.uniform(0, math.tau)
+            h = r * rng.uniform(0.32, 0.66)
+            rim = np.outer(np.cos(phase), unit(offset)) + np.outer(
+                np.sin(phase), unit(offset + math.pi / 2)
+            ) * rng.uniform(0.59, 0.97)
+            rim *= r * rng.uniform(0.85, 1.13, (sides, 1))
+            first = len(batch.v)
+            batch.v.extend(centre + rim - [0, 0, h * 0.52])
+            lip = centre + 0.72 * rim
+            lip[:, 2] += h * rng.uniform(0.52, 0.85, sides)
+            batch.v.extend(lip)
+            batch.v.append(centre + 0.13 * rim[0] + [0, 0, h])
+            tone = np.array([0.88, 0.78, 0.56]) * rng.uniform(0.73, 1.03)
+            batch.c.extend(np.repeat([0.36, 0.80, 1.0], [sides, sides, 1])[:, None] * tone)
+            for j in range(sides):
+                p, q = first + j, first + (j + 1) % sides
+                batch.f.extend(
+                    [(p, q, p + sides), (q, q + sides, p + sides), (p + sides, q + sides, first + 2 * sides)]
+                )
+    # Project the grain from the soil underneath, including the damp collar.
+    points = np.asarray(batch.v)
+    _, batch.uv, *_ = bank.surface(points[:, :2])
+    batch.c = np.asarray(batch.c)
+    bedding(points[:, :2], points[:, 2].copy(), batch.c)
+    batch.make("footing clay", clay)
 
 
 def broken_clay(batch, level, land, runs=None):

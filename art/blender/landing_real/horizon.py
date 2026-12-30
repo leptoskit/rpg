@@ -13,7 +13,7 @@ import layout
 import numpy as np
 import texture_mips
 import trees
-from bank import broken_clay
+from bank import broken_clay, footing_crumbs
 from kit import smoothstep, srgb
 from place import litter, materials, plants
 from place.geometry import Batch, colour, link, unit
@@ -580,7 +580,9 @@ def soil(out):
 def build(out, level, bank, plant, bark, green):
     profiles = cards.material(out)
     grove = plants.Grove(out, level, bark=bark)
-    apron(bank, soil(out))
+    clay = soil(out)
+    apron(bank, clay)
+    footing_crumbs(bank, level, clay)
     bend(creek_crowns(out, profiles), profiles, plant)
     orchard(grove, profiles, level)
     mango(grove, level, green)

@@ -50,7 +50,12 @@ def blade(b, rng, level, xy, land, *, close=False, scale=1):
     end = rng.uniform(0.51, 0.85) if broken else 1
     brown = srgb(rng.choice(["70482a", "927053", "bf8f56", "997044", "7a5534", "c9a467", "443529", "ad8245"]))
     # Two folded halves share a spine. The first and last rows taper to points.
-    steps = [9, 5, 3, 2][level] if close else [5, 3 + int(length > 0.14), 3, 2][level]
+    steps = [12, 6, 4, 2][level] if close else [5, 3 + int(length > 0.14), 3, 2][level]
+    if close:
+        # Use one blade on the right of the atlas. Crossing the whole sheet
+        # puts a strip of pale thatch across every fallen leaf.
+        lane = int(4 * a / math.tau)
+        brown *= [0.74, 0.67, 0.56]
     points, colors = [], []
     start = len(b.v)
     for i in range(steps + 1):
@@ -65,9 +70,16 @@ def blade(b, rng, level, xy, land, *, close=False, scale=1):
                 lift += abs(edge) * 0.42 * t + 0.007 * math.sin(a) * t**3
                 if k == 0:
                     lift += 0.0013 * math.sin(math.pi * t)
+                else:
+                    # The two crisp margins curl independently as the blade dries.
+                    lift += abs(edge) * (0.23 + 0.18 * math.sin(10 * t + 2 * a + k))
+                    edge *= 0.87 + 0.10 * math.cos(9 * t + 2 * a + k)
             points.append(axis + side * edge + UP * lift)
             colors.append(brown * (1.28 if k == 0 else 0.88 + k * 0.125) * (1.01 - 0.29 * t))
-            b.uv.append(((1 + k) / 2, t))
+            if close:
+                b.uv.append((0.5 + (lane + 0.5 + 0.4375 * k) / 8, 0.01 + 0.98 * t))
+            else:
+                b.uv.append(((1 + k) / 2, t))
         if 0 < i < steps:
             mid = start + 3 * i - 1
             if i == 1:
