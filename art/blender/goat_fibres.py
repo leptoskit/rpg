@@ -82,17 +82,20 @@ def groom(doe, obj, rig, guard):
     # Keep the low, combed hair in the bake. Only the raised fringe
     # needs cards. Keep the lids clear and root the ear hairs near the rim.
     around = np.array([u for _, _, u in doe.parts])[tri[:, 0]]
-    crest = (parts == "body") & ((z > 0.407) & (abs(y) < 0.067))
-    mane = (parts == "body") & (x > 0.19) & (abs(y) < 0.048)
-    belly = (parts == "body") & (z < 0.204)
-    thighs = (parts == "hind") & (x < -0.2) & (z > 0.15)
+    # Cover the shoulders of each contour as well as its apex. From
+    # below, the sweep across the back is seen well off the centreline.
+    body = parts == "body"
+    crest = body & (z > 0.39) & (x < 0.19)
+    mane = body & (x >= 0.19) & (abs(y) < 0.066)
+    belly = body & (z < 0.226)
+    thighs = (parts == "hind") & (x < -0.17) & (z > 0.155)
     crown = (parts == "face") & (z > 0.607) & (x < 0.395)
     cheeks = (parts == "face") & (abs(y) > 0.069) & (z < 0.545) & (x < 0.406)
     rim = (parts == "ear") & (abs(np.sin(around * 2 * np.pi)) < 0.61)
     beard = (parts == "jaw") & (z < 0.467) & (x > 0.466) & (x < 0.496) & (abs(y) < 0.015)
     density = np.select(
         [crest, mane, belly, thighs, crown, cheeks, rim, beard, parts == "tail"],
-        [1.4, 1.0, 0.65, 0.74, 4.8, 2.7, 3.9, 6.5, 4],
+        [1.9, 1.45, 1.05, 1.35, 6.3, 3.4, 5.5, 10, 8],
         0.0,
     )
     vibrissae = (parts == "face") & (x > 0.485) & (abs(y) > 0.031) & (z > 0.487) & (z < 0.516)
@@ -130,12 +133,16 @@ def groom(doe, obj, rig, guard):
     tail, ear, face = part == "tail", part == "ear", part == "face"
     chin = beard[pick]
     neck = (part == "body") & (x > 0.21)
-    long = (part == "body") & ((z < 0.21) | (z > 0.418) | neck)
+    fringe_body = (part == "body") | (part == "hind")
     # Hair lies caudally over the ribs, falling to the keel at the chest.
     flow = np.tile([-1.0, 0.0, -0.6], (n, 1))
     flow[neck] = [-0.6, 0, -1.1]
-    flow[np.isin(part, ["hind", "fore"])] = [0.04, 0, -1]
-    flow[tail] = [-0.56, 0, 1]
+    flow[belly[pick]] = [-0.58, 0, -1]
+    flow[part == "hind"] = [-0.48, 0, -1]
+    # The brush fans up from the shaft. Keep it full when the tail
+    # bone tips back as she gathers her feet.
+    flow[tail] = [0.32, 0, 1]
+    flow[tail, 1] = 15 * y[tail]
     flow[chin] = [0.23, 0.09, -1]
     flow[chin, 1] = 0.12 - y[chin] * 18
     flow[ear] = np.stack([np.zeros(ear.sum()), np.sign(y[ear]), 0.22 * np.ones(ear.sum())], axis=1)
@@ -144,21 +151,29 @@ def groom(doe, obj, rig, guard):
     tangent = unit(flow - normal * np.sum(flow * normal, axis=1, keepdims=True))
     loose = rng.random(n) < 0.29
     length = np.select(
-        [chin, tail, ear, face, part == "jaw", long, part == "body"],
-        [0.064, 0.043, 0.01, 0.01, 0.008, 0.026, 0.014],
+        [chin, tail, crest[pick], mane[pick], belly[pick], thighs[pick]],
+        [0.064, 0.059, 0.03, 0.029, 0.027, 0.028],
         0.011,
     )
     length *= rng.uniform(0.75, 1.37, n) * np.where(loose, 1.12, 0.76)
     axis = unit(tangent + normal * np.where(loose[:, None], 0.45, 0.235))
+    # Raise neighbouring locks together and leave the undercoat flat.
+    clump = 0.5 + 0.5 * np.sin(199 * x + 74 * y + 108 * z + np.sin(143 * y))
+    rise = 0.34 + 0.46 * clump + 0.27 * loose
+    axis[fringe_body] = unit(tangent[fringe_body] + normal[fringe_body] * rise[fringe_body, None])
     fringe = ear | face
     length[fringe] = rng.uniform(0.005, 0.010, fringe.sum())
     axis[fringe] = unit(tangent[fringe] * 1.25 + normal[fringe] + rng.normal(0, 0.34, (fringe.sum(), 3)))
-    axis[chin | tail] = unit(flow[chin | tail] + 0.09 * normal[chin | tail])
+    axis[chin] = unit(flow[chin] + 0.09 * normal[chin])
+    axis[tail] = unit(flow[tail] + 0.47 * normal[tail])
+    length[tail] *= 1.13 - 0.26 * loose[tail]
     axis[whisker] = unit(normal[whisker] + rng.normal([0.05, 0, -0.18], 0.34, (whisker.sum(), 3)))
     axis[whisker, 0] = np.clip(axis[whisker, 0], -0.35, 0.29)
     axis[whisker, 2] = np.maximum(axis[whisker, 2], -0.42)
     length[whisker] = rng.uniform(0.021, 0.037, whisker.sum())
     width = np.clip(length * 0.19, 0.0019, 0.0042) * [1, 1.3, 1.6][doe.level]
+    width[fringe_body] *= 1.40
+    width[tail] *= 2.4
     # Rotate around the shaft, so a grazing view still catches soft tips.
     cross = unit(np.cross(axis, normal))
     spin = rng.uniform(-0.84, 0.84, (n, 1))
@@ -168,6 +183,10 @@ def groom(doe, obj, rig, guard):
     vertices = np.stack([start - side, start + side, end + side, end - side], axis=1)
     ids = rng.integers(0, 8, n) + loose * rng.integers(6, 9, n)
     ids = np.minimum(ids, 13)
+    # Centred, tapered blades survive filtering better at a distance
+    # than the very fine locks used for the beard.
+    outline = (fringe_body & (clump > 0.25)) | tail
+    ids[outline] = 12 + (ids[outline] % 2)
     ids[chin] = rng.integers(7, 14, chin.sum())
     if doe.level:
         ids[chin] = 12
@@ -175,8 +194,13 @@ def groom(doe, obj, rig, guard):
     ids[whisker] = rng.integers(14, 16, whisker.sum())
     tile = np.stack([ids % 4, ids // 4], axis=1)[:, None, :]
     patch = (tile + np.array([[0.01, 0.01], [0.99, 0.01], [0.99, 0.99], [0.01, 0.99]])) / 4
-    pigment[chin] = [0.107, 0.063, 0.036]
-    pigment[fringe] = np.clip(pigment[fringe] * 1.64, 0.027, 0.5)
+    pigment[chin] = [0.054, 0.035, 0.026]
+    pigment[tail] = [0.010, 0.006, 0.005]
+    # Warm, sun-bleached ends on the outer hairs of the dark coat.
+    dark = fringe_body & (pigment[:, 0] < 0.045)
+    pigment[dark] = np.clip(pigment[dark] * [1.3, 1.03, 0.87], 0.006, 0.033)
+    pigment[loose & dark] += [0.003, 0.002, 0.001]
+    pigment[fringe] = np.clip(pigment[fringe] * 1.64, 0.006, 0.5)
     pigment[whisker] = [0.23, 0.168, 0.098]
     tint = pigment[:, None, :] * rng.lognormal(0.17, 0.2, (n, 1, 1)) * np.array([0.86, 0.86, 1.36, 1.36])[None, :, None]
     rgba = np.ones((n, 4, 4), dtype="f")
@@ -185,7 +209,13 @@ def groom(doe, obj, rig, guard):
     hair.from_pydata(vertices.reshape(-1, 3).tolist(), [], np.arange(4 * n).reshape(-1, 4).tolist())
     hair.update()
     hair.polygons.foreach_set("use_smooth", np.ones(n, dtype=bool))
-    hair.normals_split_custom_set_from_vertices(np.repeat(normal, 4, axis=0).tolist())
+    # Roots follow the skin. At the exposed ends the lit side of each
+    # round lock faces across the shaft, catching skylight as it falls.
+    shading = np.repeat(normal[:, None], 4, axis=1)
+    strand = unit(normal - axis * np.sum(normal * axis, axis=1, keepdims=True))
+    shading[fringe_body, 2:] = strand[fringe_body, None]
+    shading[dark & loose, :2] = strand[dark & loose, None]
+    hair.normals_split_custom_set_from_vertices(shading.reshape(-1, 3).tolist())
     for name in ("Coat", "Marks"):
         hair.uv_layers.new(name=name).data.foreach_set("uv", patch.astype("f").ravel())
     hair.color_attributes.new("Color", "FLOAT_COLOR", "POINT").data.foreach_set("color", rgba.ravel())
