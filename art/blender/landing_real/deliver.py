@@ -63,5 +63,12 @@ def paddle_copy(source, dest):
 
 
 def export(out, level):
-    export_place(out, level, "landing", GROUND)
+    # Keep the very bright spear off the shared wood, and preserve unscaled
+    # leaf grain on the roof and dry clay in the terrain shader.
+    variants = {
+        "spear wood PBR": "spear_colour",
+        "spent leaves PBR": "litter_colour",
+        "inland clay PBR": "inland_colour",
+    }
+    export_place(out, level, "landing", GROUND, variants=variants)
     occlusion.bind(out / f"landing_lod{level}.glb", material="dried palm PBR")
