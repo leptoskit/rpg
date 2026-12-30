@@ -10,15 +10,15 @@ use std::rc::Rc;
 
 use gilrs::Gilrs;
 use leptoskit_game::glam::Vec3;
-use leptoskit_game::leptoskit_3d::AntiAliasing;
+use leptoskit_game::leptoskit_3d::{AntiAliasing, ContactShadows, LocalExposure, ShadowConfig};
 use leptoskit_game::{
     Camera3d, CharacterPlugin, CloseWindow, Entity, GameApp, GameWindow, Gaze, Interpolation, Pointer,
     Render3dSettings, RenderStats, Stage, Time, Transform3d, World,
 };
 use rpg_core::{HERO, TICKS_PER_SECOND};
-use rpg_look::{Place, Size};
+use rpg_look::{Place, SHADOWS, Size};
 
-use crate::boy::Boy;
+use crate::boy::{Boy, HIPS, turned};
 use crate::camera::{Camera, Subject, turn_between, yaw_of};
 use crate::gaze::{Attention, Sees};
 use crate::ground::{Ground, top};
@@ -43,6 +43,13 @@ const TOO_CLOSE: f32 = 0.6;
 
 /// How far apart two people can be and still be in one picture as they talk, in metres.
 const FAR_TO_TALK: f32 = 4.5;
+
+/// Lifts what is in shade. Off for now: it was fitted to pictures whose shade is dark, and the engine lets the whole sky in
+/// under a roof. Shade there is too bright already, and with this it goes flat. `LocalExposure::natural()` once it doesn't.
+const LIFT: Option<LocalExposure> = None;
+
+/// How far behind him the finest shadows end while something changes hands, in metres: past whoever takes it.
+const BEYOND: f32 = 1.2;
 
 /// How much quicker or slower the mouse turns the camera with each press.
 const QUICKER: f32 = 1.2;
@@ -72,6 +79,31 @@ pub(crate) struct Game {
     pub(crate) has_panel: bool,
     pub(crate) not_drawn: Vec<String>,
     pub(crate) timing: Rc<RefCell<Timing>>,
+    pub(crate) cover: Cover,
+    /// Where a film has the camera instead: how far to his right, up from his feet, and ahead of him, in metres.
+    pub(crate) beside: Option<Vec3>,
+    /// Whether the shadows are set for something close.
+    is_close: bool,
+}
+
+/// How the picture is finished, where that can be chosen.
+pub(crate) struct Finish {
+    pub(crate) edges: AntiAliasing,
+    /// How far one sees through the haze, in metres, if that is not for the scene to say.
+    pub(crate) visibility: Option<f32>,
+    /// Whether it is darker where things are close together. The engine needs `AntiAliasing::OverTime` for it.
+    pub(crate) has_contact_shadows: bool,
+}
+
+/// What hides the picture while parts of it are still missing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Cover {
+    #[default]
+    Off,
+    /// Everybody still has to be put where they belong.
+    Placing,
+    /// They are there, and wait with the rules until all of it can be drawn.
+    Waiting,
 }
 
 impl Game {
@@ -111,11 +143,20 @@ impl Game {
             has_panel: false,
             not_drawn: Vec::new(),
             timing: Rc::default(),
+            cover: Cover::Off,
+            beside: None,
+            is_close: false,
         }
     }
 
     /// One tick of the rules, and of everything that follows them.
     fn tick(&mut self, world: &mut World) {
+        match self.cover {
+            Cover::Off => {}
+            Cover::Placing => self.cover = Cover::Waiting,
+            Cover::Waiting => return,
+        }
+
         if let Some(pointer) = world.get_mut::<Pointer>() {
             self.hands.follow_pointer(pointer);
         }
@@ -140,7 +181,7 @@ impl Game {
         let _ = self.rules.step(&mut self.hands, &self.camera, &self.map);
         timed(Part::People);
         self.people.follow(world, (&self.rules, &self.things), &self.map, &self.ground, TICK);
-        self.things.follow(world, &self.rules, (&self.map, &self.ground), TICK);
+        self.things.follow(world, (&self.rules, &self.people), (&self.map, &self.ground), TICK);
 
         self.attention.follow(&self.rules.view, TICK);
 
@@ -157,7 +198,11 @@ impl Game {
         self.feet = drawn.unwrap_or_else(|| stand(&self.map, &self.ground, hero.at, before.y, TICK));
         timed(Part::Camera);
 
-        if self.camera.is_free {
+        if let Some((beside, boy)) = self.beside.zip(self.people.boy.as_ref()) {
+            // The models look along z, so their right hand is at the other end of x.
+            let way = turned(boy.yaw) * (beside * Vec3::new(-1.0, 1.0, 1.0));
+            self.camera.look_from(boy.at + way, boy.at + Vec3::Y * HIPS);
+        } else if self.camera.is_free {
             let hands = &self.hands;
             let axis = |does| f32::from(u8::from(hands.holds(does)));
             let up = axis(Does::Rise) - axis(Does::Sink);
@@ -179,7 +224,7 @@ impl Game {
             self.camera.follow(subject, &self.ground, &others, TICK);
         }
 
-        let is_seen = self.camera.is_free || self.camera.distance() > TOO_CLOSE;
+        let is_seen = self.beside.is_some() || self.camera.is_free || self.camera.distance() > TOO_CLOSE;
         self.people.show_boy(world, is_seen);
 
         let mut place = Transform3d::from_translation(self.camera.eye);
@@ -187,10 +232,27 @@ impl Game {
         put(world, self.eye, place);
 
         if let Some(lens) = world.get_component::<Camera3d>(self.eye) {
-            put(world, self.eye, Camera3d { fov_y: self.fov(), ..*lens });
+            let lens = Camera3d { fov_y: self.fov(), ..*lens };
+            put(world, self.eye, lens);
+            self.sharpen(world, lens.near);
         }
 
         timed(Part::Rest);
+    }
+
+    /// Has finer shadows near the camera while something changes hands. Only once, or their edges would crawl.
+    fn sharpen(&mut self, world: &mut World, near: f32) {
+        let is_close = self.people.boy.as_ref().is_some_and(|boy| boy.gives().is_some());
+
+        if is_close == std::mem::replace(&mut self.is_close, is_close) {
+            return;
+        }
+
+        if let Some(settings) = world.get_mut::<Render3dSettings>() {
+            let usual = ShadowConfig { enabled: settings.shadows.enabled, ..SHADOWS };
+            let past_them = self.camera.distance() + BEYOND;
+            settings.shadows = if is_close { usual.with_first_map_to(past_them, near) } else { usual };
+        }
     }
 
     /// Once a frame.
@@ -288,7 +350,7 @@ pub(crate) fn app(
     place: &Place,
     art: &Path,
     has_panel: bool,
-    (edges, visibility): (AntiAliasing, Option<f32>),
+    Finish { edges, visibility, has_contact_shadows }: Finish,
 ) -> Result<GameApp, String> {
     let map = Map::new(rules.content.place(&rules.scenario.state), MODEL)?;
     let ground = Ground::new(place.model())?;
@@ -303,6 +365,9 @@ pub(crate) fn app(
 
     if let Some(settings) = app.world_mut().get_mut::<Render3dSettings>() {
         settings.post_process.anti_aliasing = edges;
+        settings.post_process.local_exposure = LIFT;
+        // From the first frame, so that they are ready before the cover comes off.
+        settings.post_process.contact_shadows = has_contact_shadows.then(ContactShadows::natural);
 
         if let Some(sky) = &mut settings.sky {
             sky.visibility = visibility.unwrap_or(sky.visibility);
@@ -319,7 +384,11 @@ pub(crate) fn app(
         "Of what he touches, only stones, mangoes and the parts of these move: {}. No marks are left on anything.",
         MOVES.join(", ")
     ));
-    game.not_drawn.push("The place and the people have one level of detail each, at every distance. The way home is not where the rules have it.".to_owned());
+    game.not_drawn.push("The place and the people have one level of detail each, at every distance.".to_owned());
+    game.not_drawn.push(
+        "Home: Mum's wall is missing, its two houses are a third of their size, and bushes stand on the way there."
+            .to_owned(),
+    );
 
     if let Some(metres) = visibility {
         game.not_drawn.push(format!("The haze is not the scene's own: one sees {metres} m through it."));
@@ -354,6 +423,7 @@ pub(crate) fn open(mut app: GameApp, size: Size, seconds: Option<f32>, turns: f3
     if let Some(game) = app.world_mut().get_mut::<Game>() {
         game.timing = Rc::clone(&timing);
         game.hands.turns = turns;
+        game.cover = Cover::Placing;
         // Without one there is still the keyboard.
         game.pads = Gilrs::new().map_err(|error| eprintln!("no controllers: {error}")).ok();
     }
@@ -368,7 +438,13 @@ pub(crate) fn open(mut app: GameApp, size: Size, seconds: Option<f32>, turns: f3
     app.add_fn(Stage::Update, "time", move |world| {
         let elapsed = world.get::<Time>().map_or(0.0, |time| time.elapsed);
         let stats = world.get::<RenderStats>().copied().unwrap_or_default();
-        with(world, |game, _| game.timing.borrow_mut().add(&stats));
+        with(world, |game, _| {
+            game.timing.borrow_mut().add(&stats, game.cover != Cover::Off);
+
+            if game.cover == Cover::Waiting && stats.frames > 0 && stats.waiting == 0 {
+                game.cover = Cover::Off;
+            }
+        });
 
         if seconds.is_some_and(|seconds| elapsed > f64::from(seconds)) {
             world.insert(CloseWindow);
@@ -548,6 +624,21 @@ pub(crate) mod tests {
         assert!(game.rules.view.held_seconds.is_none());
         let let_go = |happened: &rpg_core::Happened| matches!(happened.event, Event::LetGo { .. });
         assert!(game.rules.scenario.history.events.iter().any(let_go));
+    }
+
+    #[test]
+    fn nothing_goes_on_behind_the_cover() {
+        let mut app = game("quest2-parcel", Who::Player(curious()));
+        at(&mut app).cover = Cover::Placing;
+        let before = at(&mut app).rules.scenario.state.tick;
+        steps(&mut app, 30);
+        let game = at(&mut app);
+        assert_eq!((game.cover, game.rules.scenario.state.tick), (Cover::Waiting, before + 1));
+        assert!(matches!(words::words(game, 1.5)[..], [words::Words::Cover]));
+
+        game.cover = Cover::Off;
+        steps(&mut app, 30);
+        assert_eq!(at(&mut app).rules.scenario.state.tick, before + 31);
     }
 
     #[test]

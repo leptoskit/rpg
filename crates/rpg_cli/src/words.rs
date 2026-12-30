@@ -152,7 +152,9 @@ pub(crate) fn moment(content: &Content, state: &State) -> String {
 
     lines.extend(view.prompts.iter().map(|prompt| {
         let button = if prompt.hold_ticks > 0 { "hold" } else { "use" };
-        let verb = if several { format!(" {}", prompt.verb) } else { String::new() };
+        let is_shared = view.prompts.iter().filter(|other| other.verb == prompt.verb).count() > 1;
+        let verb = if is_shared { &prompt.id } else { &prompt.verb };
+        let verb = if several { format!(" {verb}") } else { String::new() };
 
         format!("[{button}{verb}] {}  ({})", prompt.text, prompt.target)
     }));

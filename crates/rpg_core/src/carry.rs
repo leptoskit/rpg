@@ -42,6 +42,23 @@ impl State {
         Ok(())
     }
 
+    /// It leaves the hands it is in, for somebody else's or for good. What is gone for good shows its state where they
+    /// stood.
+    pub(crate) fn take_away(&mut self, id: &str, to: Option<&str>, events: &mut Vec<Event>) {
+        self.hero_mut().carrying.retain(|carried| carried.item != id);
+        let holder = self.things.get(id).and_then(|thing| thing.held_by.clone());
+        let at = holder.as_ref().and_then(|who| self.cast.get(who)).map(|person| person.at);
+
+        if let (Some(at), Some(thing)) = (at, self.things.get_mut(id)) {
+            thing.held_by = to.map(str::to_owned);
+            thing.at = Some(Vec3::new(at.x, at.y, 0.0));
+        }
+
+        if holder.is_none_or(|who| who == HERO) {
+            events.push(Event::Lost { item: id.to_owned() });
+        }
+    }
+
     /// Something else needs his hands.
     pub(crate) fn empty_his_hands(&mut self, content: &Content, events: &mut Vec<Event>) {
         // He may not have picked anything up, and that is fine.
@@ -103,8 +120,8 @@ impl State {
             return Err(format!("{} is not `loose`, so it cannot have moved", thing.name));
         }
 
-        if self.in_hand(HERO) == Some(id) {
-            return Err(format!("{} is in his hands", thing.name));
+        if self.things.get(id).is_some_and(|thing| thing.held_by.is_some()) {
+            return Err(format!("{} is in somebody's hands", thing.name));
         }
 
         if at.x < 0.0 || at.y < 0.0 || at.x > place.size[0] || at.y > place.size[1] {

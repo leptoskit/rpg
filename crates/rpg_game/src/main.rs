@@ -9,6 +9,7 @@ mod files;
 mod film;
 mod gaze;
 mod ground;
+mod handover;
 mod hands;
 mod map;
 mod people;
@@ -22,11 +23,13 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
+use leptoskit_game::glam::Vec3;
 use leptoskit_game::leptoskit_3d::AntiAliasing;
 use rpg_core::autoplay::{Player, Style};
 use rpg_look::{Place, Size};
 
 use files::Library;
+use play::{Finish, Game};
 use rules::{Rules, Who};
 
 /// Walk about in the village, and touch things.
@@ -80,6 +83,10 @@ enum Command {
         /// How far in it starts, in seconds. What comes before is played and not drawn.
         #[arg(long, default_value_t = 0.0)]
         from: f32,
+        /// Film him from beside him instead, whatever is in the way: how far to his right, up from his feet and ahead of
+        /// him, in metres. `1.8,0.4,0` is his right side, from the height of his knees.
+        #[arg(long, value_name = "RIGHT,UP,AHEAD", value_parser = beside, allow_hyphen_values = true)]
+        beside: Option<Vec3>,
         /// Film the panel too.
         #[arg(long)]
         panel: bool,
@@ -106,6 +113,9 @@ struct Start {
     /// How edges are smoothed.
     #[arg(long, value_enum, default_value = "over-time")]
     edges: Edges,
+    /// Leave out the shade where things are close together, to see what it does. `--edges samples` has none either.
+    #[arg(long)]
+    no_contact_shadows: bool,
     /// How far one sees through the haze, in metres. By default, as far as the scene says.
     #[arg(long, value_name = "METRES")]
     visibility: Option<f32>,
@@ -142,6 +152,16 @@ impl Kind {
     }
 }
 
+/// Three numbers with commas between them.
+fn beside(text: &str) -> Result<Vec3, String> {
+    let numbers: Result<Vec<f32>, _> = text.split(',').map(|part| part.trim().parse()).collect();
+
+    match numbers.map_err(|error| error.to_string())?[..] {
+        [right, up, ahead] => Ok(Vec3::new(right, up, ahead)),
+        _ => Err("it takes three numbers".to_owned()),
+    }
+}
+
 fn main() -> ExitCode {
     match run(Cli::parse().command) {
         Ok(()) => ExitCode::SUCCESS,
@@ -159,13 +179,19 @@ fn run(command: Command) -> Result<(), String> {
             let who = replay.map_or(Ok(who), |file| files::recording(&file).map(Who::Recording))?;
             play::open(start.app(who, panel)?, size, seconds, turns)
         }
-        Command::Film { start, player, replay, size, seconds, from, panel, out } => {
+        Command::Film { start, player, replay, size, seconds, from, beside, panel, out } => {
             rpg_look::must_be_named(&out, "engine_")?;
             let library = Library::open(start.content.clone())?;
             let scenario = library.scenario(&start.scenario)?;
             let player = Who::Player(player.player());
             let who = replay.map_or(Ok(player), |file| files::recording(&file).map(Who::Recording))?;
-            film::film(start.app(who, panel)?, (&library.content, scenario), size, (from, seconds), &out)
+            let mut app = start.app(who, panel)?;
+
+            if let (Some(beside), Some(game)) = (beside, app.world_mut().get_mut::<Game>()) {
+                game.beside = Some(beside);
+            }
+
+            film::film(app, (&library.content, scenario), size, (from, seconds), &out)
         }
     }
 }
@@ -180,6 +206,8 @@ impl Start {
             Edges::OverTime => AntiAliasing::OverTime,
             Edges::Samples => AntiAliasing::Samples,
         };
-        play::app(Rules::new(library.content, scenario, who), &place, &art, panel, (edges, self.visibility))
+        let has_contact_shadows = !self.no_contact_shadows;
+        let finish = Finish { edges, visibility: self.visibility, has_contact_shadows };
+        play::app(Rules::new(library.content, scenario, who), &place, &art, panel, finish)
     }
 }

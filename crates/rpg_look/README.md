@@ -100,6 +100,7 @@ The Landing's seat nodes stand on the ground and face along +Z, as people are ex
 - These are the fields of the engine's `Sky`, by the same names. Colours are linear, and only how they compare matters.
 - How bright it is comes from the rest of the file, in lux. One of Blender's units is 2,170 lux. `power_cycles` gives the sun, and `sun_to_sky_ratio` the sky.
 - `exposure_ev` is Blender's exposure for this place, and becomes `ev100`. Nothing is exposed again after that.
+- `haze_start` can be left out, and is then 0, as in real air. A haze that begins further away leaves what is close by clear.
 - Without a `draw`, the engine's built-in studio lights the scene, and grey stands behind it.
 
 ## Water

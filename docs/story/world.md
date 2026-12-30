@@ -59,8 +59,8 @@ Coordinates are metres: x runs east, y runs north, and (0, 0) is the south-west 
   160   ~~~~~~~                  .           [8]
         ~~~~~~~                  .       .....
   140   ~~~~~~~                  .   .....
-        ~~~~~~~          [4]..   .....
-  120   ~~~~~~~        ...   ...[3]....[5]   ........[10]
+        ~~~~~~~                  .   .....
+  120   ~~~~~~~        ...[4]...[3]....[5]   ........[10]
         ~~~~~~~     ...          .   .........
   100   ~~~~~~~  ....           [2]...
         ~~~~~~~[1]               .....
@@ -83,7 +83,7 @@ Coordinates are metres: x runs east, y runs north, and (0, 0) is the south-west 
 | 1 | **The Landing** | 32, 92 | Mud beach, five dugouts, net racks, Dad's work shelter, a woven fish trap that the tide fills | Sunset. The wood-chips under Dad's knees |
 | 2 | **The Square and the great tree** | 100, 100 | Swept clay, 30 m across. A silk-cotton tree 40 m tall with roots like walls | Seen from everywhere. Every path meets here |
 | 3 | **The Meeting Shed** | 100, 124 | Open hall on carved posts, clay benches, one great drum | The board game on its west step |
-| 4 | **Home** | 70, 126 | Rooms around a court, 18 by 14 m, one street door | The wall Mum is painting. It faces west |
+| 4 | **Home** | 75, 117 | Rooms around a court, 18 by 14 m, one street door | The wall Mum is painting. It faces west |
 | 5 | **The elder's house** | 130, 122 | Small, neat, too many stools | The shy-leaf patch he plants by the step |
 | 6 | **The Market** | 95, 62 | A shady clearing. Empty for seven days, loud on the eighth | It changes completely |
 | 7 | **The Smoke Houses** | 58, 58 | Four low mat-roofed sheds | Light in shafts. You can follow the smell |
@@ -94,7 +94,7 @@ Coordinates are metres: x runs east, y runs north, and (0, 0) is the south-west 
 
 **The Quiet Grove** has no loot, no quest and no secret. The boy lowers his voice, and turns round.
 
-**Scale.** The longest walk, Square to Old Canoe, is 83 m: about a minute, or 25 seconds at a run. Home to the Landing is 51 m. The Shed to the Spring is 62 m. If the village feels empty, bring the buildings closer before adding props.
+**Scale.** The longest walk, Square to Old Canoe, is 83 m: about a minute, or 25 seconds at a run. Home to the Landing is 50 m. The Shed to the Spring is 62 m. If the village feels empty, bring the buildings closer before adding props.
 
 **Who lives where.** Home (4): the boy, Uyai, Mum and Dad. The elder has house 5. Mma Nkoyo lives north of the Shed (112, 146), Aunt Adiaha and Afiong east of the Market (122, 70), Uko and his five sisters south of Home (62, 100), and Efiong beside the Landing (44, 82).
 

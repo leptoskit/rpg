@@ -345,6 +345,11 @@ He gives one to Uyai.
 - `Q2-465` · **Uyai** · It's got hair. · (with her mouth full)
 - `Q2-466` · **Boy** · So have you.
 
+He gives one to Dad.
+- `Q2-467` · **Dad** · What did you do?
+- `Q2-468` · **Boy** · Nothing.
+- `Q2-469` · **Dad** · Then I'll keep it until I find out.
+
 *[Give him the parcel.]*
 
 **If he ran with it,** Dad opens it first.

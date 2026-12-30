@@ -362,6 +362,14 @@ impl Camera {
         costs.into_iter().min_by(|one, other| one.1.total_cmp(&other.1)).map_or(0.0, |(turn, _)| turn)
     }
 
+    /// Stands at `eye` and looks at `at`, whatever is between them.
+    pub(crate) fn look_from(&mut self, eye: Vec3, at: Vec3) {
+        let way = at - eye;
+        self.eye = eye;
+        self.yaw = yaw_of(way);
+        self.pitch = way.y.atan2(way.with_y(0.0).length());
+    }
+
     /// Flies where it looks.
     pub(crate) fn fly(&mut self, way: Vec2, up: f32, fast: bool, seconds: f32) {
         let speed = if fast { FLY * 4.0 } else { FLY };

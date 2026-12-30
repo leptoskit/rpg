@@ -298,9 +298,9 @@ impl Player {
     /// Walks up to something, looks at it, and presses the button.
     fn use_verb(&self, state: &State, content: &Content, verb: &Verb) -> Option<Action> {
         if state.prompts(content).iter().any(|prompt| prompt.id == verb.id) {
-            let word = Some(verb.verb.clone());
+            let id = Some(verb.id.clone());
 
-            return Some(if verb.ticks == 0 { Action::Use(word) } else { Action::Hold(word) });
+            return Some(if verb.ticks == 0 { Action::Use(id) } else { Action::Hold(id) });
         }
 
         if state.distance(content, HERO, &verb.on)? > verb.reach {
