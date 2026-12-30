@@ -1,6 +1,6 @@
 # Movement
 
-How we turn a recording of a real person into a clip that everyone shares. The choice of sources and the reasons are in [research/motion.md](research/motion.md). The code is in [art/motion](../art/motion). It needs Python with numpy, scipy and ezc3d, and Blender only to draw the films.
+How we turn a recording of a real person into a clip that everyone shares. The choice of sources and the reasons are in [research/motion.md](research/motion.md). The code is in [art/motion](../art/motion). It needs Python with numpy, scipy and ezc3d, `unar` to open one archive, and Blender only to draw the films.
 
 ## Build
 
@@ -284,6 +284,100 @@ So stand him with the middle of the plant 0.45 m ahead. At 0.35 m his knees woul
 - The face and eyes do not move.
 - `idle_look` and `sit_look` look left, right, up and down in turn, because the person was asked to. Play them seldom.
 - From `walk` into `stop` his head turns 12°.
+
+## A man who fights
+
+`python art/motion/build.py fighter` makes these on Dad's fitted skeleton. They are for grown men only. Build them for no child. He fights with the left foot and the left hand in front.
+
+| Clip | What he does | Take | Length | Goes | Worst / median slide | Size |
+| --- | --- | --- | --- | --- | --- | --- |
+| `guard_up` | from standing into the guard | D1_StandToReady | 2.00 s | 0.25 m back, 0.13 m left | 1.2 / 0.5 mm | 18.4 kB |
+| `guard`, loop | waits in the guard, light on his feet | E8_Bounce | 4.00 s | on the spot | 0.3 / 0.3 mm | 27.4 kB |
+| `guard_down` | back to standing | D4_ReadyToRelax | 2.60 s | 0.27 m back, 0.12 m left | 0.8 / 0.1 mm | 21.7 kB |
+| `step_forward` | a step in the guard | E3_Advance | 1.05 s | 0.57 m forward | 1.2 / 0.3 mm | 13.2 kB |
+| `step_back` | the same | E5_Retreat | 1.05 s | 0.47 m back | 0.8 / 0.3 mm | 13.2 kB |
+| `step_left` | the same | E10_SideStepRight | 1.10 s | 0.12 m back, 0.74 m left | 1.4 / 0.9 mm | 13.5 kB |
+| `step_right` | the same | E9_SideStepLeft | 1.10 s | 0.15 m forward, 0.69 m right | 1.1 / 0.5 mm | 13.5 kB |
+| `punch_straight` | right fist, from the back foot | E3_CrossLeft | 1.30 s | on the spot | 1.0 / 0.1 mm | 14.7 kB |
+| `punch_hook` | left fist, round to the head | E6_HookRight | 1.35 s | on the spot | 0.3 / 0.1 mm | 14.9 kB |
+| `punch_body` | right fist, low, to the ribs | E9_BodyHookLeft | 1.20 s | on the spot | 1.6 / 0.9 mm | 14.2 kB |
+| `dodge_left` | the upper body leans away, the feet stay | E20_DodgeRight | 1.40 s | on the spot | 0.7 / 0.1 mm | 15.0 kB |
+| `dodge_right` | the same | E19_DodgeLeft | 1.35 s | on the spot | 0.6 / 0.2 mm | 14.5 kB |
+| `dodge_back` | a quick step back | E5_Retreat | 0.65 s | 0.47 m back | 0.6 / 0.2 mm | 11.0 kB |
+| `duck_left` | under a blow and out to the side | E22_DuckRight | 1.15 s | 0.30 m forward, 0.54 m left | 1.1 / 0.3 mm | 13.8 kB |
+| `duck_right` | the same | E21_DuckLeft | 1.25 s | 0.17 m forward, 0.56 m right | 1.2 / 0.2 mm | 14.5 kB |
+| `block` | forearm, in front of chest and face | E17_BlockMiddleHigh | 1.80 s | 0.15 m back | 1.8 / 0.5 mm | 17.7 kB |
+| `block_high` | left forearm over the head | E13_BlockRightHigh | 1.60 s | on the spot | 0.7 / 0.2 mm | 16.6 kB |
+| `hit_light` | the head snaps aside | E8_Bounce | 0.90 s | on the spot | 0.0 / 0.0 mm | 12.6 kB |
+| `hit_heavy` | folds over the blow and gives a step | E5_Retreat | 1.45 s | 0.48 m back | 0.6 / 0.3 mm | 16.0 kB |
+| `throw_spear` | right hand, over the shoulder | S6_DP_13_O | 2.10 s | on the spot | 1.0 / 0.4 mm | 28.8 kB |
+| `get_up_ground` | from lying on his front to a crouch | A10_LieToCrouch | 2.60 s | his hips 0.91 m back and 0.43 m left, over his feet | 0.9 / 0.6 mm | 40.5 kB |
+| `crouch_to_guard` | from that crouch into the guard | D13_CrouchToReady | 2.25 s | 0.17 m forward | 1.1 / 0.2 mm | 28.3 kB |
+
+Takes named `A`, `D` and `E` are from Male 2 of Ohio State, one man. He leads with his right side, so all of them are mirrored: his `DodgeRight` is our `dodge_left`. The throw is from subject 6 of Ozkaya and others, who throws a ball.
+
+**The marks.** Times in seconds. `hits` is when the fist can land. `clear` is when the head is out of the way of a straight blow. `guards` is when the arm is where a blow would come. `passes` is when the spear leaves the hand. `open` is when the game may break the clip off, and `next` is when he is back enough to begin another.
+
+| Clip | What counts | Can be broken off | The next may start |
+| --- | --- | --- | --- |
+| `guard_up` | – | 0.00–2.00 | 1.50 |
+| `guard_down` | – | 0.00–2.60 | – |
+| `step_forward` | – | 0.00–1.05 | 1.05 |
+| `step_back` | – | 0.00–1.05 | 0.75 |
+| `step_left` | – | 0.00–1.10 | 0.75 |
+| `step_right` | – | 0.00–1.10 | 0.75 |
+| `punch_straight` | `hits` 0.27–0.43 | 0.00–0.13, 0.85–1.30 | 0.85 |
+| `punch_hook` | `hits` 0.47–0.60 | 0.00–0.27, 1.10–1.35 | 1.10 |
+| `punch_body` | `hits` 0.40–0.53 | 0.00–0.20, 0.95–1.20 | 0.95 |
+| `dodge_left` | `clear` 0.23–1.00 | 0.60–1.40 | 0.60 |
+| `dodge_right` | `clear` 0.33–1.00 | 0.60–1.35 | 0.60 |
+| `dodge_back` | `clear` 0.30–0.65 | 0.50–0.65 | 0.50 |
+| `duck_left` | `clear` 0.20–0.60 | 0.85–1.15 | 0.85 |
+| `duck_right` | `clear` 0.30–0.65 | 1.05–1.25 | 1.05 |
+| `block` | `guards` 0.27–0.93 | 1.60–1.80 | 1.60 |
+| `block_high` | `guards` 0.37–1.05 | 1.50–1.60 | 1.50 |
+| `hit_light` | – | 0.55–0.90 | 0.55 |
+| `hit_heavy` | – | 0.90–1.45 | 0.90 |
+| `throw_spear` | `passes` 0.78 | 0.00–0.50, 1.70–2.10 | 1.70 |
+| `get_up_ground` | – | 2.40–2.60 | 2.40 |
+| `crouch_to_guard` | – | 0.00–2.25 | 1.50 |
+
+**How they join.** Everything but `get_up_ground` starts or ends in one pose, the first of `guard`, so any clip can follow any other. For a chain, start the next one at `next` with a blend of about 0.15 s: his feet are then within 6 cm of the guard. Blending earlier makes them slide. `guard_up` starts in the pose of `stop`, and `guard_down` ends in it. `get_up_ground` runs into `crouch_to_guard`.
+
+**What the fist does.** The straight punch reaches 0.94 m in front of the hips and 5.6 m/s. The hook goes 8.6 m/s and the body punch 9.4 m/s. The dodges take the head 26 and 28 cm aside, and the ducks bring it 26 and 33 cm down.
+
+**The spear.** `extras.path` has its place until he lets go, in the clip's own space. From `passes` on it is the game's: throw it from there, the way it points. It was 1.55 m long and 28 mm thick here.
+
+**What is recorded and what is ours**
+
+| | Recorded | Ours |
+| --- | --- | --- |
+| guard, steps, punches, dodges, ducks, blocks | the whole body, the feet, the timing | the shared pose at both ends, 0.25 to 0.5 s of going into it, the fists, a little more room between arms and body |
+| `dodge_back` | a step back | played at 0.65 of its time |
+| `hit_light`, `hit_heavy` | the steps under them | **the blow itself**: how head, trunk and arms are thrown and swing back |
+| `throw_spear` | the throw of a ball: legs, trunk and arm | the spear, how it points, the grip, the guard at both ends |
+| `get_up_ground`, `crouch_to_guard` | the whole body | where the hands press on the ground |
+
+**What is missing, because no free recording has it:**
+
+- a roll, forward or to the side;
+- a fall;
+- drawing a bow;
+- a man who is really hit. Our two are made by hand on recorded steps.
+
+We looked through Ohio State, Zenodo and figshare. The one large set with falls is for non-commercial use only. One set with people who are startled comes as a single file of 25 GB. The catalogue has a CC0 set with a roll, deaths and a bow, `mesh2motion-human-combat`, but an animator drew it, and it would show beside these.
+
+**What still looks wrong**, worst first:
+
+- `hit_light` and `hit_heavy` are a calculated jolt. The feet do not answer the blow.
+- He throws a ball, not a spear: the elbow whips more than it should with a long shaft, and at 0.13 s the shaft runs 7 mm into the left forearm.
+- In `get_up_ground` the right knee is up to 33 mm in the ground while he lies and as he rises, under the wrapper. His left hand is up to 34 mm above it at moments when it should press.
+- The straight punch is a light one. The man boxed the air.
+- In the long stance of `punch_straight` and `punch_body` his bent knee pokes through the front of the wrapper. The films bind the cloth to the bones; the game's own cloth has not been tried.
+- In `dodge_right` and `duck_right` the front hand drops to the belly and leaves the face open, as recorded.
+- After a punch he stays turned for about 0.3 s before he comes back, as recorded.
+- He fights in a long wrapper. The cloth follows the legs and does not swing.
+- The face and eyes do not move.
 
 ## Mum's clips
 

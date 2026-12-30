@@ -212,6 +212,114 @@ offset = 3860899
 packed = 42075
 sha256 = "b8c69aaed7f02b058ce88bdddba14cdd88a742ef48742eb5551d9f91d6a83de4"
 
+[[source.file]]
+path = "accad/Male2/Male2_A10_LieToCrouch.bvh"
+offset = 2147285
+packed = 33801
+sha256 = "1d1b6000f3afe112024ba61f079bcb327af5bbf4d061c6a755b3b35bdcd6c7a7"
+
+[[source.file]]
+path = "accad/Male2/Male2_D13_CrouchToReady.bvh"
+offset = 5198422
+packed = 28167
+sha256 = "77842e2b613ab7aefade8cb270c4204f7c8f946d2eaf4b1a368bd8f13cf90163"
+
+[[source.file]]
+path = "accad/Male2/Male2_D1_StandToReady.bvh"
+offset = 4645018
+packed = 22505
+sha256 = "1aeebbc888da69fb55128aabff7138e351d0677b3d1ebefb20aa5383aab61e93"
+
+[[source.file]]
+path = "accad/Male2/Male2_D4_ReadyToRelax.bvh"
+offset = 4719209
+packed = 30463
+sha256 = "9a2324c7ce58a6d83c457e96d381bac432171c4ff195a467112e6038baec7dd6"
+
+[[source.file]]
+path = "accad/Male2/Male2_E10_SideStepRight.bvh"
+offset = 6005779
+packed = 15550
+sha256 = "3c3c48c4d1e46abc710e1def8b79de305679f5355624adfa37fb1aab8eea2560"
+
+[[source.file]]
+path = "accad/Male2/Male2_E13_BlockRightHigh.bvh"
+offset = 6099929
+packed = 23874
+sha256 = "96f498f3a35ac48f5ff39a5a0e8d710a53f30d33b08c96408768f3fa2cea6c4f"
+
+[[source.file]]
+path = "accad/Male2/Male2_E17_BlockMiddleHigh.bvh"
+offset = 6257768
+packed = 21396
+sha256 = "c76ee127d998606d1491bfdd83aca5223291c56e78003b80ece30d741f88f2a3"
+
+[[source.file]]
+path = "accad/Male2/Male2_E19_DodgeLeft.bvh"
+offset = 6304090
+packed = 20029
+sha256 = "6939bd3ce70ee223ccc416cf34e0036e54337d64b9485e6b53bb91b07b30a7c2"
+
+[[source.file]]
+path = "accad/Male2/Male2_E20_DodgeRight.bvh"
+offset = 6324172
+packed = 21546
+sha256 = "bf2a21299cce1d4594f74eef6c4b80400bc42cc266a632e554e698b400cb57c9"
+
+[[source.file]]
+path = "accad/Male2/Male2_E21_DuckLeft.bvh"
+offset = 6345772
+packed = 21123
+sha256 = "6ed6da46bbedea16d69cb84fc3f1c9b08bc397a7dc7260eae3b2425a1bafa9d0"
+
+[[source.file]]
+path = "accad/Male2/Male2_E22_DuckRight.bvh"
+offset = 6366947
+packed = 19660
+sha256 = "210ad1724a06c21161e659d75a0521fea9a52b7aca4291a528746ae896a420e7"
+
+[[source.file]]
+path = "accad/Male2/Male2_E3_Advance.bvh"
+offset = 5561654
+packed = 45633
+sha256 = "a75c868714caf4dabe72004340e9b70c83f9d303a2eab15956b47a1493faaee5"
+
+[[source.file]]
+path = "accad/Male2/Male2_E3_CrossLeft.bvh"
+offset = 5607337
+packed = 24809
+sha256 = "d1c2644a40e10b70d09a9de65db65fa8bc77c49d54f32be708e71f83adc9e94d"
+
+[[source.file]]
+path = "accad/Male2/Male2_E5_Retreat.bvh"
+offset = 5702681
+packed = 56265
+sha256 = "2dcf9d589c547fd6f574c3c93340fab655a4608346e5b9034030cb3e21e9b04f"
+
+[[source.file]]
+path = "accad/Male2/Male2_E6_HookRight.bvh"
+offset = 5758996
+packed = 21812
+sha256 = "f76659d78ceca948ca294b3772f40bdbdbe35006cb81b64b44197177a5d38681"
+
+[[source.file]]
+path = "accad/Male2/Male2_E8_Bounce.bvh"
+offset = 5873400
+packed = 55167
+sha256 = "aed685fc753f8d260002fe4b75f615e4f4638029fc48ccf5ae1c2bfcdeaa6438"
+
+[[source.file]]
+path = "accad/Male2/Male2_E9_BodyHookLeft.bvh"
+offset = 5948007
+packed = 21250
+sha256 = "dd217d1ed51395445be644efe81ddf8f462d83d3e72c246e5878f424e67e17df"
+
+[[source.file]]
+path = "accad/Male2/Male2_E9_SideStepLeft.bvh"
+offset = 5969312
+packed = 17797
+sha256 = "8af9c36343fdbe30aae7bf4de5052503009b8fc1f700fcbbf4124c12d525e3a4"
+
 [[source]]
 name = "Whole-body optical marker and ground reaction force data of healthy humans performing non-cyclic activities, AB01"
 page = "https://doi.org/10.7274/28689221.v1"
@@ -357,3 +465,20 @@ path = "handover/P15_P16/OptiTrack_Global_Frame/P16_P15_single_router.csv"
 offset = 2999187505
 packed = 301041
 sha256 = "1569a5e2f305f81702607c6c6c21881f0969f32d34afd6197092185d5f0f9aa0"
+
+[[source]]
+name = "Three-dimensional motion capture data during repetitive overarm throwing practice"
+page = "https://doi.org/10.1038/sdata.2018.272"
+url = "https://ndownloader.figshare.com/files/10632979"
+rar = "throw/S6.rar" # 357 MB: RAR gives no way to fetch one file of it
+sha256 = "89a000737a6aed00fb34684a03b0869d1a3bcac2fd4f836d6edcc6dfb59f03ef"
+licence = "CC0-1.0"
+author = "Ozkaya, Jung, Jeong, Choi, Shin, Lin, Heo, Kim, Kim and Lee"
+
+[[source.file]]
+path = "throw/S6/5w3d/S6_static_01_D.c3d"
+sha256 = "3e10fab12517a7ebf5d6f06cea864781b600d46e19c2a5a9bc9e68e7224cc091"
+
+[[source.file]]
+path = "throw/S6/5w3d/S6_DP_13_O.c3d"
+sha256 = "ffab0b1ac37c79b18aae6ba30e3fb1558f33b8465adb01b5923fafc6efd4e2d2"
