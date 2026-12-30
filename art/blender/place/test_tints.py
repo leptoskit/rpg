@@ -40,6 +40,16 @@ class TintExport(unittest.TestCase):
         np.testing.assert_array_equal(a.rgba[0], [2, 1, 0.5, 0.75])
         np.testing.assert_array_equal(b.rgba[0], [0.5, 0, 0, 1])
 
+    def test_multiple_materials_on_one_mesh(self):
+        bowl = Mesh([[0.75, 0.5, 0.125, 1]])
+        bowl.materials.append(SimpleNamespace(name="paint"))
+        with tints.normalise([bowl]) as peaks:
+            self.assertEqual(peaks, {"wood": 1, "paint": 1})
+        brighter = Mesh([[2, 1, 0.5, 1]])
+        with self.assertRaisesRegex(ValueError, "different tint gains"), tints.normalise([brighter, bowl]):
+            self.fail("Incompatible gain across the same vertex buffer")
+        np.testing.assert_array_equal(brighter.rgba[0], [2, 1, 0.5, 1])
+
     def test_forbid_out_of_range_colours_at_writer(self):
         for value in (1.0001, -0.001, np.inf, np.nan):
             with self.assertRaisesRegex(ValueError, "pole"):

@@ -169,6 +169,7 @@ impl Boy {
     ) {
         let state = &rules.scenario.state;
         let Some(hero) = state.cast.get(HERO) else { return };
+        let held = state.in_hand(HERO).or_else(|| crate::home::holds_bowl(state).then_some(crate::home::BOWL));
         let ruled = stand(map, ground, hero.at, self.at.y, seconds);
         let facing = yaw_of(map.direction(hero.facing));
         let before = self.at;
@@ -187,7 +188,7 @@ impl Boy {
         if !(ruled - before).with_y(0.0).is_finite() || (ruled - before).with_y(0.0).length() > BEHIND {
             (self.at, self.yaw, self.act) = (ruled, facing, seat.map_or(Act::Free, Act::Sits));
             self.turn = None;
-            self.has = state.in_hand(HERO).map(str::to_owned);
+            self.has = held.map(str::to_owned);
             self.holds.clone_from(&self.has);
         }
 
@@ -196,7 +197,7 @@ impl Boy {
             let to = holder(what).filter(|who| *who != HERO)?;
             Some(Gift { what: what.clone(), to: to.clone(), at: map.point(state.cast.get(to)?.at) })
         });
-        self.take_hold(state.in_hand(HERO), given, things, ground, is_going);
+        self.take_hold(held, given, things, ground, is_going);
         self.change(world, seat, is_going, seconds);
         self.go((world, ground), ruled, facing, is_going, seconds);
         self.rise(world, ground, ruled, seconds);

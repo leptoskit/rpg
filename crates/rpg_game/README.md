@@ -1,6 +1,6 @@
 # `rpg-game`
 
-The game, as far as it goes: you walk about at the Landing at golden hour, as the boy.
+Walk with the boy from the Landing to Home at golden hour.
 
 ```sh
 cd crates/rpg_game
@@ -14,7 +14,18 @@ rpg-game play --replay out/walk.json           # what `rpg record` or somebody e
 rpg-game film --out out/engine_landing.mp4     # a minute of it, without a window
 ```
 
-It needs the models in `out/art`, which are not in the repository. `--art` says where else they are. The people are drawn with their textures packed by [`gpu_textures.py`](../../art/gpu_textures.py): `boy-real/fitted01/boy_L0.glb` into `out/game/boy-fitted01`, `dad-ready/dad_L0.glb` into `out/game/dad-ready`, and `dad-fit/dad_seated_L0.glb` into `out/game/dad-fit`. Their clips are read from `out/art` as they are.
+Supply the following folders under `out/art`, or use `--art` to point to another art root. The game reads the shipping files directly.
+
+| What | Folder |
+| --- | --- |
+| Landing | `landing-real/terms-09/shared` |
+| Boy | `boy-real/cotton01/shipping/boy` |
+| Dad, knife and paddle | `dad-carve/shipping/dad` |
+| Mum | `mum-real/worn02/game` |
+| Home | `home-real/home-01/shared` |
+| Wet slip and prints | `home-real/home-01b` |
+
+`LANDING` in `src/main.rs` selects the place. `HOME` and `PAINT` in `src/home.rs` select the house and the replacement maps. The loader looks in `PAINT` first, then in `HOME`. The three maps for each wall state come from `placement.json`. Only the patch changes when the boy touches the wall. The seven distant previews are hidden and have no colliders. The yard, verge and step share the Landing's footing and camera queries.
 
 `film` needs `ffmpeg`. `--from 14 --seconds 5` films only a part, and `--beside 1.8,0.4,0` has the camera beside him instead of behind: so far to his right, up from his feet and ahead of him.
 
@@ -42,8 +53,8 @@ All of it is one table in `src/hands.rs`. Another way to play is more rows there
 - **`rpg_core` is the truth.** It ticks sixty times a second, in the engine's fixed steps, and the engine draws everyone between the last two ticks. The camera and the models read the state and never write to it. A test plays a whole scenario through the game, at a frame rate that is not the rules', and wants the same hash as without a picture. `film` checks the same after every film.
 - **The place comes from `rpg_look`**, which is the one reader of `look.json`. So the light, the sky and the exposure are the bench's.
 - **Only the height of the ground comes from the model.** Where the model ends, he goes on at the height he had. `[model.landing]` in `content/places/village.toml` says how the map and the model line up.
-- **The camera** is over his right shoulder, at the height of his ear. It comes a little behind him as he sets off, and goes back round behind him as he walks. When Dad talks with him it turns part of the way, steps back and widens until Dad's head is in the picture. It goes to his other shoulder when there is something at this one, turns or comes closer when a post, the roof, the ground or somebody is in its way, and doesn't look at him through a net or past somebody's back. Something as narrow as a post can still go by between them for a moment, and doesn't bring it closer. When he bends for something it looks down, and goes round to where that can be seen. Leaves don't stop it.
-- **People look at things, and the rules say at what.** `src/gaze.rs` reads it from the view, so a recording looks the same way again. Whoever talks and whoever is talked to look at each other. Dad watches his hands as he carves, and glances up when the boy comes within three metres. The boy looks at what he can reach, and otherwise at somebody's work close by.
+- **The camera** is over his right shoulder, at the height of his ear. It comes a little behind him as he sets off, and goes back round behind him as he walks. When a parent talks with him it turns part of the way, steps back and widens to get both heads in the picture. At the log it favours the shoulder that keeps Dad's face and hands visible. It goes to his other shoulder when there is something at this one, turns or comes closer when a post, the roof, the ground or somebody is in its way, and doesn't look at him through a net or past somebody's back. Something as narrow as a post can still go by between them for a moment, and doesn't bring it closer. When he bends for something it looks down, and goes round to where that can be seen. Leaves don't stop it.
+- **People look at things, and the rules say at what.** `src/gaze.rs` reads it from the view, so a recording looks the same way again. Whoever talks and whoever is talked to look at each other. Dad sits down on the log and carves on the same rig he walks with. When the boy comes within three metres Dad waits for the knife to pause, then looks up and smiles once that visit. The hands keep their keyed motion. Mum walks with `walk_wrapped`. When her order puts her at the wall she steps within reach and follows the brush with her hand and eyes. There is no painting clip or order to sit. The boy looks at what he can reach, and otherwise at somebody's work close by.
 - **The words by a thing keep to it.** The mark is on the thing or there is none: when it is behind him or out of the picture, the words are at his side.
 - **His body gets there after the rules do.** They have him on the stool, or with a mango in his hand, in one tick. `src/boy.rs` has him step up to it, turn round and sit down, or bend and close his hand. When the player wants him elsewhere he goes at once, and catches up as he walks. What he carries is in front of him while he walks, because that arm has a clip of its own over the others. There is no clip for setting off or stopping: both take longer than the rules do, and his feet would slide.
 - **What he gives goes from hand to hand.** The rules pass it on in one tick. `src/handover.rs` has him step up to where the two clips fit together, start both in the same step, and draws the thing in the other hand from the moment they share. Uyai and the goat aren't drawn, so for them he holds it out and it is gone.
@@ -57,8 +68,6 @@ All of it is one table in `src/hands.rs`. Another way to play is more rows there
 
 ## What is missing
 
-Dad has two models: one on his feet, and one that sits and carves. He goes from one to the other in a single frame, without sitting down. Both he and the boy are drawn from their finest model at every distance, because a character can't change to another level while it moves. With the sun behind them, single curls light up as specks. Nobody else is drawn, and what they say is marked *not drawn*. Tab lists them, with everything in the picture that is not right yet.
+At engine revision `72bce37` the people stay at L0. The intended changes at 2, 6 and 20 m need a way to bind another skinned mesh to a moving character. In `leptoskit_game/src/character/drawn.rs`, `pose_characters` checks `Arc::ptr_eq(&mesh.asset, character.body().model())`. Changing just the mesh stops posing it. The body is read-only. Rebuilding the character at the same clip time loses the previous pose, blend, foot locks, hand targets and gaze. The engine needs to keep that state and map the live skeleton and face and cloth weights onto each level for both frames of interpolation.
 
-Most of what he touches changes in the rules, and the panel says how. No mark is left on the ground yet, and nothing gets wet. What feet and the camera run into stays where the model has it.
-
-The haze is the scene's own. The way home follows the drawn track to its last house. About 21 m inland a row of bushes stands across the track, and he goes through them. The two houses at the end were made to be seen from the Landing, and are about a third of their size. Mum's painted wall isn't drawn there. In the window all words are one small size, because that is all the engine has there. The film has the sizes that are meant.
+Uyai and the goat still appear only in the rules and text. Ground marks and wetness outside the patch on the wall are missing. The boy can go through some of the bushes. Backlit hair can sparkle. The window uses a single text size. The film has the intended sizes.

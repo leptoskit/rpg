@@ -86,17 +86,21 @@ def shoulder(doc, data, part, points, faces, normals):
 
 
 def limit_maps(doc, cloth, level):
-    """Take whole mips of the boy's atlases at distance. Keep the hair mask."""
+    """Take whole mips at distance. Keep the full hair mask."""
     skin = next(m for m in doc["materials"] if m["name"] == "Skin • atlas")
     pbr = skin["pbrMetallicRoughness"]
-    for slot in (
+    slots = [
         pbr["baseColorTexture"],
         pbr["metallicRoughnessTexture"],
         skin["normalTexture"],
         skin["occlusionTexture"],
         cloth["pbrMetallicRoughness"]["baseColorTexture"],
         cloth.get("normalTexture"),
-    ):
+    ]
+    if cloth["name"] == "Red cotton":
+        hair = next(m for m in doc["materials"] if m["name"] == "Curls and fibres")
+        slots.append(hair["pbrMetallicRoughness"]["metallicRoughnessTexture"])
+    for slot in slots:
         if slot is not None:
             image = doc["images"][doc["textures"][slot["index"]]["source"]]
             image.setdefault("extras", {})["maxSide"] = 1024 if level == 1 else 512
@@ -116,8 +120,9 @@ def finish(doc, data, actor):
     normals = accessor(doc, data, attrs["NORMAL"])
     faces = accessor(doc, data, part["indices"]).reshape(-1, 3)
     level = 0
-    if mat["name"] == "Strip weave":
+    if mat["name"] in {"Strip weave", "Red cotton"}:
         level = int(actor.stem.split("_L")[-1])
+    if mat["name"] == "Strip weave":
         shoulder(doc, data, part, points, faces, normals)
     check_pieces(points, faces, normals)
     name = mat["name"]

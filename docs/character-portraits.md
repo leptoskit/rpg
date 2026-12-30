@@ -184,6 +184,18 @@ the pictures in the teeth and the creases.
   width above its centre and the lower lid about half a width below.
   Both the stand and the walk use the same open rest shape. Check the
   full blink and the laugh whenever its opening changes.
+- **Check the light under the lids.** At rest Mum's upper lid covers
+  15–20% of the iris, the lower lid touches its base and the inner brows
+  relax apart. Move the lashes with the lids. Subtract the resting blink
+  from the remaining travel so a full blink still seals. In the eye's
+  occlusion texture, red carries a smooth fall in sky visibility toward
+  the upper lid (1 to 0.22 on Mum). The same ramp's alpha shades the
+  reflection. Check the extremes of vertical gaze, since the ramp turns
+  with the eye.
+  Match camera and pose in Cycles and the compressed game file in low
+  sun and open shade. At a 400 px head, divide mean display luma in a
+  6 × 4 px patch of each half of the white by an 18 × 18 px cheek patch
+  below. Exclude the iris and glint. Compare at 130 and 65 px too.
 - **Check the skin after baking.** In the game's complexion pass, call
   [`skin_detail.grain`](../art/blender/people/skin_detail.py) with rest
   positions in metres, linear colour, height in millimetres and roughness.
@@ -465,8 +477,10 @@ the clips with `clip_proof.load(..., scaled=True)` and switch with
 back to rest when switching from run to walk. Sample the original
 keys and the intervening motion at 60 Hz. Check the woven fabric
 separately from the loose ends, and look from behind as well as the
-side. For this fit, keep contact within 5 mm and check that no finger
-or knee comes through the opposite side. Inspect the lap from 40 cm
+side. For every character, keep L0 and L1 skin penetration within 5 mm
+with none visible, and at L2 and L3 keep everyone covered with no skin
+showing through the cloth over more than one pixel at 1080p and the
+game's field of view from 6 m and 20 m respectively. Inspect the lap from 40 cm
 above the ground, then test the halfway blends in both directions with
 `idle`, `walk` and `run`. Crouching still needs its own fit.
 
@@ -598,7 +612,7 @@ visibility, including Dad's weaker occlusion. A lighter specular weight
 on the crown keeps a narrow sunlit rim. Where the face shares the hair
 material, keep the original on the moving brows, lashes and beard.
 On Dad, narrow the opaque outline of the loose curls by multiplying
-their vertex alpha by 0.52. Keep the dense layers and the boy's mask
+their vertex alpha by 0.33. Keep the dense layers and the boy's mask
 unchanged.
 
 Finish the dressed PNG exports in fresh directories. Mum skips the crown
@@ -687,6 +701,38 @@ curl atlas. The second reads a linear 32 × 4 visibility ramp, with a
 low value near each root. It feeds glTF occlusion, leaving direct light
 independent. Check that every hair primitive has `TEXCOORD_1` and its
 material sets `occlusionTexture.texCoord` to one.
+
+## Pack skin for the engine
+
+Keep the dressed L0 with its PNG textures. After GPU packing, take the
+sealed folder for one person and that original L0. Use a fresh output
+directory and put `ktx` on the path. The same command works for each
+character exported with the shared Face, Eye l and Skin • atlas layout.
+
+```sh
+blender -b -t 4 --factory-startup --python-exit-code 1 \
+  -P art/blender/people/skin_pack.py -- shipping/dad png/dad_L0.glb skin/dad --ear-x 0.080
+blender -b -t 4 --factory-startup --python-exit-code 1 -P art/blender/people/test_skin_pack.py
+```
+
+Measure `--ear-x` in metres from the centre to where the ear leaves the
+head. Start at 0.080 for Dad, 0.074 for the boy and 0.076 for Mum.
+Compare the inner ear and the rim with Cycles in the same backlight.
+Moving the root out keeps the rim thin while reducing light through the
+inner ear. Check that the cheek, nostrils, lids and skull stay opaque.
+
+[The packer](../art/blender/people/skin_pack.py) traces the ears once
+on the dressed L0. Every level shares its UV layout. The linear BC7 map
+stores effective thickness in green, up to 30 mm. The draft
+`KHR_materials_scatter` uses the existing skin colour. The engine reads
+thickness through the emissive slot, so keep it free. BC5 normals start
+from the original PNG and use the same unit-vector mips at each level.
+BC5 and BC7 occupy the same number of blocks. Include the extra R8
+roughness texture from half resolution down when budgeting the engine.
+
+The step verifies source checksums and compares the saved buffer views.
+It copies the motion library, props and notices verbatim and writes
+`SHA256SUMS` over the release. Keep packing logs outside the release.
 
 ## Projecting skin from an invented turnaround
 

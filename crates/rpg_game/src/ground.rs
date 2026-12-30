@@ -72,7 +72,7 @@ const HIGH: f32 = 4.0;
 pub(crate) struct Ground {
     world: World,
     /// What feet stand on.
-    floor: Arc<TriangleMesh>,
+    floors: Vec<(Transform3d, Arc<TriangleMesh>)>,
     /// How high it is at the corners of the tiles that were asked for.
     corners: RefCell<BTreeMap<Tile, Option<f32>>>,
     /// Whether there is a net in the cells that were asked for.
@@ -95,7 +95,10 @@ impl Ground {
     /// Leaves, ropes and what else gives way are not in it.
     pub(crate) fn new(model: &Asset) -> Result<Self, String> {
         let solid = |is_in: &dyn Fn(&str) -> bool| {
-            TriangleMesh::new(model.pieces().filter(|piece| is_in(piece.node()))).map_err(|error| error.to_string())
+            TriangleMesh::new(
+                model.pieces().filter(|piece| !crate::home::PREVIEW.contains(&piece.node()) && is_in(piece.node())),
+            )
+            .map_err(|error| error.to_string())
         };
         let floor = Arc::new(solid(&is_ground).map_err(|error| format!("the ground: {error}"))?);
         let mut world = World::new();
@@ -108,12 +111,39 @@ impl Ground {
             }
         }
 
-        Ok(Self { world, floor, corners: RefCell::default(), nets: RefCell::default() })
+        Ok(Self {
+            world,
+            floors: vec![(Transform3d::IDENTITY, floor)],
+            corners: RefCell::default(),
+            nets: RefCell::default(),
+        })
+    }
+
+    /// Both ray casts and the engine's foot solver need the same translated and rotated tiles.
+    pub(crate) fn add_home(&mut self, model: &Asset, place: Transform3d) -> Result<(), String> {
+        let floor = |name: &str| name.starts_with("home_ground_") || matches!(name, "verge" | "step");
+        let solid = |name: &str| {
+            matches!(name, "walls" | "painted_wall" | "wall_clay" | "posts" | "home_roof" | "shade_tree")
+                || name.ends_with("_stem")
+        };
+        for (layer, include) in [(FEET, &floor as &dyn Fn(&str) -> bool), (HARD, &solid)] {
+            let mesh = Arc::new(
+                TriangleMesh::new(model.pieces().filter(|piece| include(piece.node())))
+                    .map_err(|e| format!("Home: {e}"))?,
+            );
+            if layer == FEET {
+                self.floors.push((place, Arc::clone(&mesh)));
+            }
+            let _ = self.world.spawn((place, MeshCollider::new(mesh).on_layers(layer)));
+        }
+        Ok(())
     }
 
     /// Puts the ground in the game's world, for the feet of whoever is in it.
     pub(crate) fn lay(&self, world: &mut World) {
-        let _ = world.spawn((Transform3d::IDENTITY, MeshCollider::new(Arc::clone(&self.floor)).on_layers(FEET)));
+        for (place, floor) in &self.floors {
+            let _ = world.spawn((*place, MeshCollider::new(Arc::clone(floor)).on_layers(FEET)));
+        }
     }
 
     /// How high the ground is there. `None` where the model has none.
@@ -215,7 +245,7 @@ mod tests {
     #[ignore = "it needs the models in out/art"]
     fn a_net_is_there_though_a_ray_goes_through_it() {
         let art = std::env::var_os("RPG_ART").map_or_else(rpg_look::nearest_art, |folder| Ok(folder.into()));
-        let place = art.expect("there is an art folder").join("landing-real/terms-07/shared/landing_lod0.glb");
+        let place = art.expect("there is an art folder").join(crate::LANDING).join("landing_lod0.glb");
         let model = rpg_look::read_model(&place).expect("it is a model");
         let ground = Ground::new(&model).expect("it has ground");
         // Across the nets on the second rack, and beside them.
