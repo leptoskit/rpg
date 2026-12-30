@@ -72,6 +72,23 @@ def material(out, name, rough, *, straw_only=False):
     return mat
 
 
+def dried_palm(out, *, straw_only=False):
+    """Use the left half of the atlas, with the same finish on every thatched roof."""
+    return material(out, "dried palm", 0.86, straw_only=straw_only)
+
+
+def weathered(batch):
+    """Salt and sun bleach the exposed fibres, leaving darker ribs."""
+    # Desaturate towards the fibre's own brightness. Keep the variation
+    # along a strip, including after the texture has lost its finest grain.
+    colour = np.asarray(batch.c)
+    fade = colour @ [0.32, 0.57, 0.11]
+    length = np.asarray(batch.uv)[:, 1]
+    tint = 0.54 * colour + fade[:, None] * [0.45, 0.48, 0.42]
+    batch.c = np.clip(tint * (0.63 + 0.32 * length[:, None]), 0, 1)
+    return batch
+
+
 def straw_uv(rows, index, span=1):
     left = index % 16
     return np.stack(
