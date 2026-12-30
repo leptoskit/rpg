@@ -130,17 +130,17 @@ def meal(out):
     relief = 0.28 * blot + 0.121 * fleck + 0.074 * fine + 1.25 * ribs + 3.6 * mid
     hot = ((x - 0.34) / 0.111) ** 2 + ((y - 0.5) / 0.084) ** 2
     grease = np.clip(1.7 - hot + 0.3 * blot, 0, 1)
-    base *= 1 - 0.26 * grease[..., None]
+    base *= 1 - 0.33 * grease[..., None]
     steam = np.clip(1.48 - ((x - 0.235) / 0.090) ** 2 - ((y - 0.17) / 0.144) ** 2 + blot * 0.26, 0, 1)
     drops = np.clip((noise(5) + noise(2) * 0.44 - 0.26) * 1.47, 0, 1)
     base *= 1 - 0.51 * steam[..., None]
     gloss = np.maximum(grease, steam) * (0.76 + 0.24 * drops)
     rough = 0.388 - 0.261 * gloss + 0.02 * blot
     # Islands of pooled oil and a rounded meniscus on the leaf in contact with the fish.
-    pool = np.clip((1.5 - hot + 0.24 * blot + 0.075 * noise(5)) * 3.4, 0, 1)
-    relief = relief * (1 - 0.65 * pool) + pool * 1.42 + gloss * drops * 0.39
-    rough = rough * (1 - pool) + pool * 0.117
-    base += pool[..., None] * np.array([0.115, 0.041, 0.007])
+    pool = np.clip((1.09 - hot + 0.38 * blot + 0.14 * noise(5)) * 3.4, 0, 1)
+    relief = relief * (1 - 0.49 * pool) + pool * 1.96 + gloss * drops * 0.82
+    rough = rough * (1 - pool) + pool * 0.138
+    base += pool[..., None] * np.array([0.070, 0.039, 0.002])
     fibre = (x > 0.684) & (x < 0.737)
     base[fibre] = np.array([0.82, 0.66, 0.43]) + (wax[fibre] * 0.071 + 0.027 * fleck[fibre])[:, None]
     relief[fibre] = 0.14 * wax[fibre]
@@ -183,9 +183,9 @@ def bark(out, landing):
     # The moss thickens across the upper face of the root. Keep a clean
     # band of the original scan for the trunk and the roots in the shade.
     edge = 0.066 + 0.019 * grain(38) + 0.013 * grain(11) + 0.006 * grit
-    depth = np.clip((edge - abs(y - 0.187)) * 96, 0, 1)
+    depth = np.clip((edge - abs(y - 0.187) + 0.034 * grain(23) + 0.014 * grit) * 19, 0, 1)
     cushion = np.clip(0.47 + 0.14 * grain(16) + 0.16 * grit, 0, 1)
-    moss = np.array([0.36, 0.45, 0.143]) * (0.72 + 0.45 * cushion[..., None])
+    moss = np.array([0.534, 0.553, 0.259]) * (0.72 + 0.45 * cushion[..., None])
     rgb = base * (1 - depth[..., None]) + moss * depth[..., None]
     relief = 16 * height + lichens * 2 + grit * 0.27 + depth * (1.8 + 3.7 * cushion)
     roughness = 0.70 - 0.12 * lichens + 0.06 * grain(9) + 0.09 * depth
@@ -238,20 +238,35 @@ def fillet(out):
     grain = noise(1.4)
     crisp = noise(6) + 0.5 * noise(3) + 0.22 * grain
     broken = 0.016 * noise(23) + 0.009 * noise(9) + 0.003 * noise(2)
-    crown = np.clip(120 * (0.166 - abs(y - 0.27 + broken)), 0, 1)
+    crown = np.clip(112 * (0.136 - abs(y - 0.161 + broken * 0.49)), 0, 1)
+    # Overlap successive rows of scales. Char obscures the pattern around the torn edges.
+    rows = (y + 0.008 * macro + 0.0008 * crisp) * 43
+    scallop = (x * 51 + 0.5 * np.floor(rows) + macro * 0.29 + 0.032 * crisp) % 1 - 0.5
+    arc = rows % 1 - (0.81 - 1.58 * scallop**2)
+    lip = np.exp(-((arc / 0.11) ** 2))
     # Swollen blisters, collapsed pits and thin ridges at their edges.
     swell = np.clip(crisp * 0.45 + 0.42, 0, 1)
     pits = np.maximum(0, -crisp - 1.31)
     edge = np.exp(-(((swell - 0.078) / 0.10) ** 2))
-    blister = 1.62 * swell + 0.31 * edge - 1.18 * pits + 0.91 * noise(14) + 0.146 * grain
+    blister = 1.62 * swell + 0.31 * edge - 1.18 * pits + 0.49 * noise(14) + 0.235 * grain
     silver = np.clip(1.98 * (x * 0.53 + 0.46 * noise(79) + 0.13 * crisp - 0.24), 0, 1)
     # One torn patch of skin wraps down the near flank of the last bite.
-    patch = np.hypot((x - 0.227) / 0.093, (y - 0.344) / 0.118)
+    patch = np.hypot((x - 0.323) / 0.095, (y - 0.216) / 0.084)
     silver = np.maximum(silver, np.clip(2.8 * (1.08 - patch) + crisp * 0.22, 0, 1))
-    char = np.clip(0.42 - macro * 0.36 + 0.14 * crisp, 0, 1)
-    amber = np.array([0.562, 0.333, 0.121]) - char[..., None] * [0.46, 0.28, 0.099]
-    shine = np.array([0.702, 0.694, 0.645]) + (0.081 * grain + 0.079 * macro)[..., None]
-    skin = amber + (shine - amber) * silver[..., None]
+    char = np.clip(0.266 - macro * 0.21 + 0.11 * crisp + 0.29 * (y < 0.162), 0, 1)
+    # Grill marks break up the silver but leave the raised scale rims in the normal map.
+    blister += silver * (1.48 * lip + 1.46 * arc)
+    torn = np.clip((0.685 - patch + 0.069 * crisp + 0.024 * grain) * 42, 0, 1)
+    visible = np.where(x < 0.44, torn, silver)
+    char *= 1 - visible * 0.86
+    amber = np.array([0.63, 0.351, 0.104]) - char[..., None] * [0.46, 0.28, 0.099]
+    # A 3 mm scale spans 0.0216 in U. The two diagonal seams meet at its tip.
+    u = x / 0.0216 + 0.103 * macro
+    v = y / 0.016 + 0.085 * macro
+    seam = np.minimum(abs((u + v) % 1 - 0.5), abs((u - v) % 1 - 0.5))
+    rim = np.exp(-((seam / 0.078) ** 2))
+    shine = np.array([0.827, 0.776, 0.663]) + (0.039 * grain + 0.055 * macro - 0.32 * rim)[..., None]
+    skin = amber + (shine - amber) * visible[..., None]
     skin += (0.071 * crisp - 0.097 * pits - 0.032 * edge)[..., None]
     skin *= 1 - 0.87 * np.clip(1.56 * char - 0.53 + 0.08 * crisp, 0, 1)[..., None]
     # Clustered fibres bow around the muscle. Shadow the splits in the bake.
@@ -259,8 +274,11 @@ def fillet(out):
     grainline = np.sin(166 * (x + drift))
     split = np.exp(-(((1 - grainline) / 0.23) ** 2))
     strands = noise(2, 23) + 0.5 * noise(0.95, 7)
-    flesh = np.array([0.94, 0.828, 0.651]) + (0.026 * macro + 0.033 * strands - 0.055 * split)[..., None]
-    relief = (1 - crown) * (0.108 * strands - 0.62 * split + 0.36 * macro) + crown * (blister + 1.82)
+    flesh = np.array([0.949, 0.812, 0.612]) + (0.028 * macro + 0.056 * strands - 0.14 * split)[..., None]
+    relief = (1 - crown) * (0.32 * strands - 0.89 * split + 0.43 * macro + 0.14 * crisp) + crown * (blister + 1.82)
     colour = flesh + (skin - flesh) * crown[..., None]
-    rough = (0.232 - 0.092 * crown + 0.04 * crisp).clip(0.092, 0.46)
+    juice = np.clip((0.59 - y) * 23, 0, 1) * (1 - crown)
+    juice *= np.clip(0.8 + 0.19 * macro + 0.24 * crisp, 0.15, 1)
+    colour *= 1 - juice[..., None] * [0.29, 0.51, 0.78]
+    rough = (0.205 - 0.051 * crown + 0.041 * crisp - 0.059 * lip * silver * crown).clip(0.074, 0.46)
     maps(out, "fish", colour, relief, rough)

@@ -72,7 +72,7 @@ def soil(batch, lod):
             rough=0.17,
         )
         batch.uv[start:] = np.array(batch.uv[start:]) * 2.1 + [0.7, rng.uniform(0.1, 0.37)]
-    cream = (0.94, 0.85, 0.61)
+    cream = np.array([0.88, 0.72, 0.49])
     for i in range((5, 4, 2)[lod]):
         j = round((i * 2.4 - 2.13) * n / tau) % n
         side = ray(j * tau / n + pi / 2)
@@ -85,8 +85,12 @@ def soil(batch, lod):
         for a, b in itertools.pairwise(anchors):
             path.extend([a.lerp(b, 0.20), a.lerp(b, 0.8) + outward * 0.00032])
         path.append(anchors[-1] - outward * 0.004 - Z * 0.003)
-        stem(batch, path, np.linspace(0.00091 + 0.00041 * cos(i * 1.94), 0.000025, len(path)), cream, 3)
-        for k in (3, 6, 8) if not lod else (5,):
+        t = np.linspace(0, 1, len(path))
+        glazing = np.clip(0.67 + 0.44 * np.sin(17 * t + i * 4.8), 0.12, 1)
+        taper = (0.00069 + 0.00034 * cos(i * 1.94)) * (1 - t) ** 1.22 + 0.000021
+        stem(batch, path, taper, glazing[:, None, None] * cream, 3)
+        forks = (3, 6, 8, 10) if i in (0, 3) else (3, 6, 8)
+        for k in forks if not lod else (5,):
             p = path[k]
             fork = side * (1 if k % 2 else -1)
             stem(
@@ -97,7 +101,7 @@ def soil(batch, lod):
                     p + fork * 0.006 - Z * 0.007 + outward * 0.002,
                     p + fork * 0.011 - Z * 0.016 - outward * 0.0001,
                 ],
-                [0.00044, 0.00033, 0.00021, 0.000018],
+                [0.00033, 0.00025, 0.00017, 0.000018],
                 cream,
                 3,
             )

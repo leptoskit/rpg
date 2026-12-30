@@ -44,7 +44,14 @@ def capture(folder, bench, width, camera="detail"):
 def distance_sheet(base, target, bench):
     """Pair an unscaled 1440p crop with the 30 cm detail and its drawing."""
     rows = []
-    for name, subject, scale in (("last", "LAST PIECE", 1), ("clod", "CLOD", 0.53), ("scrape", "TOE SCRAPE", 0.84)):
+    for name, subject, scale in (
+        ("last", "LAST PIECE", 0.92),
+        ("clod", "CLOD", 0.53),
+        ("scrape", "TOE SCRAPE", 0.84),
+        ("boat", "LEAF BOAT", 0.56),
+        ("meal", "PARCEL", 0.78),
+        ("shy", "SHY LEAF", 0.96),
+    ):
         folder = base / (name + "_free")
         path = folder / "look.json"
         config = json.loads(path.read_text())
@@ -56,7 +63,7 @@ def distance_sheet(base, target, bench):
         config["cameras"]["orbit"] = {"eye": eye, "target": centre, "fov_degrees": 40.16735}
         path.write_text(json.dumps(config, indent=2) + "\n")
         capture(folder, bench, 2560, "orbit")
-        light = "Q1 AFTERNOON" if name == "clod" else "Q2 GOLDEN HOUR"
+        light = "Q1 AFTERNOON" if name in ("clod", "boat", "shy") else "Q2 GOLDEN HOUR"
         columns = []
         for key, caption, source, options in [
             ("target", f"TARGET   /   {subject}", target, ["-crop", CROPS[name], "+repage", "-resize", "720x400"]),
@@ -75,7 +82,8 @@ def distance_sheet(base, target, bench):
         row = folder / "engine_distance.png"
         magick(*columns, "+append", row)
         rows.append(row)
-    magick(*rows, "-append", base / "engine_distance.png")
+    magick(*rows[:3], "-append", base / "engine_distance.png")
+    magick(*rows[3:], "-append", base / "engine_carried.png")
 
 
 def sheets(root, target, width=960):

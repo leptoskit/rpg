@@ -67,16 +67,8 @@ def wrapper(lod, opened, *, loose=False):
     p[:, 2] -= contraction * (0.0025 * np.sin(x * 51) + 0.005 * (x / 0.088) ** 4) * np.clip((z + 0.02) / 0.038, 0, 1)
     batch.v = list(p)
     # Crumbs stay in the leaf when the last bite transfers to the boy.
-    for j, (x, y) in enumerate([(-0.014, -0.023), (-0.009, -0.026), (0.008, -0.031)]):
-        flake(
-            batch,
-            lod,
-            (x, y, 0),
-            (0.0032 + 0.001 * sin(5 * j), 0.0013 + 0.00058 * cos(7 * j), 0.0012),
-            j * 1.45,
-            j,
-            crumb=True,
-        )
+    for j, (x, y) in enumerate([(-0.016, -0.028), (0.006, -0.031), (-0.004, -0.035)]):
+        crumb(batch, lod, x, y, 1.19 + 1.2 * j, j)
     tie(batch, lod, opened, loose)
     return batch
 
@@ -128,80 +120,75 @@ def tie(batch, lod, opened, loose):
         band(delta + knot, 0.0021)
 
 
-def flake(batch, lod, point, scale, angle, seed, hidden=False, crumb=False):
-    """Closed lenticular pieces split across the grain. Fibre ends round off into the oil."""
-    n = (9, 7, 5)[lod]
-    a, t = np.meshgrid(np.linspace(0, tau, n), np.linspace(-pi / 2, pi / 2, (8, 6, 4)[lod]))
-    edge = np.cos(t).clip(0, 1) ** 0.78
-    x = scale[0] * np.sin(t)
-    y = scale[1] * np.cos(a) * edge
-    z = scale[2] * np.sin(a) * edge
-    if not crumb:
-        # An oblique split fans a flake out at one end but stays buried at the other.
-        y *= 1 - 0.43 * np.sin(t)
-        z += 0.51 * y * sin(seed * 2.7) + 0.21 * x * cos(seed * 3.4)
-        x += 0.32 * y + 0.0012 * np.sin(4 * a + seed) * edge
-        z += 0.0007 * np.sin(6 * a + seed + 4 * t) * edge
-    z += scale[2] * (0.17 * np.sin(3 * a + seed) * edge + 0.28 * np.cos(t))
-    x += scale[0] * 0.086 * np.cos(a * 4 + seed) * edge
-    xx = point[0] + x * cos(angle) - y * sin(angle)
-    yy = point[1] + y * cos(angle) + x * sin(angle)
-    zz = point[2] + z + 0.24 * x
-    if crumb:
-        zz = dish(xx, yy) + scale[2] * 0.82 + z + 0.00018
-    p = np.stack((xx, yy, zz), axis=2)
-    if hidden:
-        p[:] = 0
-    if crumb:
-        uv = np.stack((0.842 + 0.046 * np.sin(t), 0.11 + 0.279 * a / tau), axis=2)
-    else:
-        uv = np.stack((0.19 + 0.035 * np.sin(t) + 0.063 * (seed % 9), 0.692 + 0.107 * a / tau), axis=2)
-    batch.grid(p, [0.99, 0.96, 0.88], uv)
+def crumb(batch, lod, x, y, angle, seed):
+    a, t = np.meshgrid(np.linspace(0, tau, (9, 7, 5)[lod]), np.linspace(-1, 1, (8, 6, 4)[lod]))
+    w = (1 - abs(t)) ** 0.7
+    u = (0.0038 + 0.001 * sin(5 * seed)) * t + 0.00078 * np.sin(3 * a + seed) * w
+    v = 0.0018 * w * (np.cos(a) + 0.41 * np.sin(4 * a + seed + 2 * t))
+    xx = x + u * cos(angle) - v * sin(angle)
+    yy = y + v * cos(angle) + u * sin(angle)
+    zz = dish(xx, yy) + (0.00118 * w * (1 + np.sin(a)) + 0.00025 * (1 + t) + v * 0.25)
+    uv = np.stack((0.842 + 0.046 * t, 0.11 + 0.279 * a / tau), axis=2)
+    batch.grid(np.stack((xx, yy, zz), axis=2), [0.92, 0.68, 0.38] if seed else [0.46, 0.22, 0.087], uv)
+
+
+def muscle(batch, lod, index, offset):
+    """A torn lamella, drawn from its loose tip back up under the skin. Dimensions in mm."""
+    a, t = np.meshgrid(np.linspace(0, tau, (13, 9, 6)[lod]), np.linspace(0, 1, (15, 10, 6)[lod]))
+    # Adjacent flakes share a lie but tear at different depths.
+    x0 = (-9, -5, -1, 2, 5, 8, 11, 13)[index]
+    reach = (2, 5, 8, 5, 8, 11, 6, 5)[index]
+    peak = (8, 10, 13, 8, 11, 13, 8, 10)[index]
+    phi = index * 2.38
+    w = np.sin(pi * t).clip(0, 1) ** 0.39 * (0.55 + t * 1.05)
+    across = (5.31 + 0.82 * cos(phi)) * np.cos(a) * w
+    across += 0.42 * w * np.sin(3 * a + phi + 7 * t)
+    thickness = (1.41 + 0.54 * sin(phi)) * w * np.sin(a) + across * (0.34 + 0.25 * sin(phi))
+    thickness += 0.28 * w * np.sin(6 * a + phi + t * 4)
+    x = x0 + across - (1 - t) * (13.7 + 1.85 * sin(phi) if index > 1 else 5.2) + 0.89 * np.sin(5 * t + phi)
+    y = -8.6 - (1 - t) * reach + 4.65 * t**2 + thickness + 0.9 * np.cos(4 * t + phi)
+    z = (1.7 + 1.1 * sin(phi)) * (1 - t) + peak * t + 0.75 * np.sin(4.8 * t + phi) - 0.76 * thickness
+    torn = (1 - t) ** 2 * (1.33 + 0.73 * cos(phi)) * np.sin(a * 4 + phi) * w
+    x += 2.4 * torn
+    y += 1.48 * torn
+    z = np.clip(z + 0.67 * torn, 0.1, 8.6 + 0.14 * x + 0.4 * np.sin(phi + t * 5))
+    p = np.stack((x, y, z - 15.45), axis=2) * 0.001 + offset
+    light = (0.49 + 0.43 * np.sin(pi * t) - 0.21 * np.sin(a) * w)[..., None]
+    juice = np.clip(1 - 4 * t, 0, 1) + np.clip(4.7 * t - 3.7, 0, 1)
+    tint = np.minimum(1, light * (np.array([1.14, 1.065, 0.99]) - juice[..., None] * [0.29, 0.53, 0.71]))
+    batch.grid(p, tint, np.stack((0.057 + 0.11 * index + 0.095 * a / tau, 0.64 + 0.33 * t), axis=2))
 
 
 def fish(lod, broken=False, last=False):
-    """A continuous blistered crown wraps over the sides of each torn section."""
+    """Four parts of a grilled fillet. The cut at the thin end exposes eight flakes."""
     batch = Batch()
-    ends = (-0.014, 0.019, 0.044, 0.073, 0.098)
+    ends = (-28, 26, 50, 76, 103)
     for i, (start, stop) in enumerate(itertools.pairwise(ends)):
-        a, t = np.meshgrid(np.linspace(0, tau, (29, 19, 13)[lod]), np.linspace(-pi / 2, pi / 2, (13, 9, 6)[lod]))
-        u = 0.5 + 0.5 * np.sign(t) * abs(np.sin(t)) ** 0.79
-        radius = np.cos(t).clip(0, 1) ** 0.33
-        along = start + (stop - start) * u
-        taper = 0.96 - 0.35 * ((along - 0.024) / 0.084) ** 2
-        lean = radius * np.sin(a)
-        offset = (
-            np.array([(-0.004, -0.003, 0, 0.003)[i], (0.006, -0.007, 0.007, -0.007)[i], 0.001 * sin(i)])
-            if broken
-            else np.zeros(3)
-        )
-        x = (
-            along
-            + radius
-            * (0.0037 * np.cos(2 * a + along * 44) + 0.0024 * np.sin(a * 4 + along * 61) + 0.0008 * np.sin(9 * a))
-            + -0.006 * lean
-        )
-        y = 0.0235 * taper * radius * np.sign(np.cos(a)) * abs(np.cos(a)) ** 0.65
-        y += radius * (0.002 * np.sin(37 * along) + 0.0011 * np.sin(5 * a + along * 286))
-        z = 0.0132 * taper * radius * np.sign(np.sin(a)) * abs(np.sin(a)) ** 0.59
-        z += radius * (0.0011 * np.cos(7 * a + along * 112) + 0.0012 * np.sin(a + along * 275)) - 0.002 * (1 - taper)
-        pos = np.stack((x, y, z), axis=2) + offset
-        uv = np.stack((0.05 + (along + 0.014) * 7.9, 0.05 + 0.88 * a / tau), axis=2)
+        m, n = ((11, 7, 5)[lod], (21, 15, 9)[lod]) if i else ((21, 13, 8)[lod], (33, 21, 13)[lod])
+        a, t = np.meshgrid(np.linspace(0, tau, n), np.linspace(0, 1, m))
+        u = 0.5 - 0.5 * np.cos(pi * t)
+        r = np.sin(pi * t).clip(0, 1) ** 0.31
+        s = start + (stop - start) * u
+        side = np.sign(np.cos(a)) * abs(np.cos(a)) ** 0.55
+        up = np.sign(np.sin(a)) * abs(np.sin(a)) ** 0.56
+        lift = (up * r + 1) / 2
+        taper = np.interp(s, [-28, -9, 23, 60, 103], [0.42, 0.76, 0.99, 1.05, 0.71])
+        bite = np.clip(1.5 - ((s - 3) / 16) ** 2, 0, 1) * np.maximum(-side, 0)
+        x = s + r * (3.2 * side + 1.6 * np.sin(3 * a + 0.21 * s) - 0.94 * up)
+        y = 16.5 * side * r * taper + 2.19 * bite * (1 - lift**4)
+        y += r * (0.77 * np.sin(4 * a + s * 0.68) + 0.96 * np.cos(0.32 * s))
+        z = lift * (16.4 * taper + 0.97 * np.cos(0.24 * s) + 1.23 * np.sin(3 * a + s * 0.22))
+        z += r * lift * (0.33 * np.sin(9 * a + 1.4 * s) + 0.56 * np.cos(5 * a + 0.77 * s))
+        offset = np.zeros(3)
+        if broken:
+            offset = np.array([(-4, -1, 2, 5)[i], (6, -7, 7, -7)[i], sin(i)]) * 0.001
+        p = np.stack((x, y, z - 15.45), axis=2) * 0.001 + offset
         if last and i:
-            pos[:] = 0
-        batch.grid(pos, [1, 0.965, 0.94], uv)
-        # Rounded muscle layers, broadest at the broken end. Keep the last piece local to its pivot.
-        rng = np.random.default_rng(31 + i)
-        count = (13, 9, 6)[lod] if not i else (4, 2, 1)[lod]
-        for k in range(count):
-            across = k / (count - 1) if count > 1 else 0.5
-            point = np.array(
-                [start + rng.uniform(-0.003, 0.003), 0.029 * (across - 0.5), -0.003 + rng.uniform(-0.004, 0.005)]
-            )
-            point[0] += 0.004
-            if i:
-                point[0] += 0.006
-                point[1] = (-0.020 if k % 2 else 0.019) * taper.mean()
-            scale = [rng.uniform(0.005, 0.009), rng.uniform(0.0043, 0.0079), rng.uniform(0.0013, 0.0029)]
-            flake(batch, lod, point + offset, scale, rng.uniform(-0.57, 0.18), k, last and i)
+            p[:] = 0
+        uv = np.stack((0.028 + (s + 28) * 0.0072, 0.028 + 0.55 * a / tau), axis=2)
+        tint = np.array([1, 0.94, 0.84]) * (0.47 + 0.53 * lift)[..., None]
+        batch.grid(p, tint, uv)
+        if not i:
+            for index in range(8):
+                muscle(batch, lod, index, offset)
     return batch

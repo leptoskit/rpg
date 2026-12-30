@@ -75,13 +75,16 @@ def tree(lod, scrape=False):
     ripple = np.sin(54 * x + 37 * z + np.sin(89 * z)) + np.sin(123 * x + 68 * z)
     green = np.clip(2.8 * (np.sin(a) - 0.53) + ripple * 0.33 + 0.4 * np.cos(9 * x), 0, 1)
     occlusion = (0.18 + 0.82 * np.clip(0.78 + np.sin(a), 0, 1)) * np.clip(z * 2.9 + 0.38, 0.18, 1)
-    tint = (1 - green[..., None]) * [0.63, 0.50, 0.345] + green[..., None] * [0.54, 0.66, 0.24]
+    tint = (1 - green[..., None]) * [0.63, 0.50, 0.345] + green[..., None] * [0.76, 0.74, 0.44]
     batch.grid(p, tint * occlusion[..., None], grain_uv(x, a, z))
     surface = BVHTree.FromPolygons(batch.v, batch.f, all_triangles=True)
     # A receding wall visible through the opening keeps the resonance chamber dark.
     xx, h = np.meshgrid(np.linspace(-1.36, 0.34, n // 2), np.linspace(0, 1, 10))
     cavity = np.stack((xx, 0.045 + 0.28 * np.sin(h * 3.14) + 0.04 * np.cos(12 * xx + 5 * h), h * 1.0 - 0.24), axis=2)
-    batch.grid(cavity, [0.046, 0.029, 0.017], np.stack((xx, h), axis=2))
+    # Map across the recessed wall, away from the folded trunk UVs.
+    uv = np.stack((1.82 * xx + 0.37 * h, 0.455 + 0.181 * np.sin(7 * h + 3 * xx)), axis=2)
+    batch.grid(cavity, [0.079, 0.046, 0.025], uv)
+    trunk_start = len(batch.uv)
     angle, t = np.meshgrid(np.linspace(0, tau, (63, 37, 19)[lod]), np.linspace(0, 1, (32, 22, 13)[lod]) ** 2)
     z = t * 8.9 - 0.43
     radius = 0.47 + 0.27 * np.exp(-1.01 * z) - 0.015 * z
@@ -111,7 +114,7 @@ def tree(lod, scrape=False):
     # One continuous strip follows the arch. Keep the remaining trunk, cavity
     # and buttresses on the plain bark portion of the same atlas.
     rng = np.random.default_rng(91)
-    for i in range(p.size // 3, len(batch.uv)):
+    for i in range(trunk_start, len(batch.uv)):
         u, v = batch.uv[i]
         batch.uv[i] = (u, 0.40 + 0.276 * abs((v * 3.62) % 2 - 1))
 
@@ -130,7 +133,7 @@ def tree(lod, scrape=False):
     for k in range((245, 92, 0)[lod]):
         centre = rng.uniform(-1.15, 1.06)
         angle = rng.uniform(1.02, 2.1)
-        if abs(centre) < 0.12 and angle > 1.84:
+        if (abs(centre) < 0.12 and angle > 1.84) or sin(19 * centre + 3.2 * angle) < -0.72:
             continue
         foot, normal, *_ = surface.find_nearest(arch(centre, angle))
         up = np.array(normal)
@@ -141,7 +144,7 @@ def tree(lod, scrape=False):
         u = rng.uniform(0.54, 0.82)
         batch.grid(
             [[start - side, start + side], [end - side, end + side]],
-            rng.uniform(0.64, 1.18) * np.array([0.91, 0.97, 0.66]),
+            rng.uniform(0.58, 1.0) * np.array([1, 0.93, 0.79]),
             np.array([[[u, 0.748], [u + 0.14, 0.748]], [[u, 0.976], [u + 0.14, 0.976]]]),
         )
     return batch

@@ -279,11 +279,11 @@ def extra_views(art, landing, base, bench, width, samples):
             meal.wrapper(0, 1).make("parcel", pigment.material(base, "meal"))
             meal.fish(0, last=True).make("fish", pigment.material(base, "fish")).location = (0, 0, FISH_AT[2])
             proof.support(landing, False, -0.021)
-            view = ((-0.1732, -0.1732, 0.1682), (0, 0, -0.005), 15.2)
+            view = ((-0.103, -0.195, 0.198), (0, 0, -0.005), 15.2)
         proof.export(out / "proof.glb")
         if afternoon:
             proof.tint_leaves(bpy.data.materials["shy"])
-        s, eye, aim, fov = proof.setup(out, landing, afternoon, False, False, view)
+        s, eye, aim, fov = proof.setup(out, landing, afternoon, False, False, view, backlit=tag == "last")
         camera.shoot(s, out / "cycles_detail.png", width, samples, eye, aim, fov)
         plates.capture(out, bench, width)
 

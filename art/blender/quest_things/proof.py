@@ -89,7 +89,7 @@ def support(landing, plant, z):
     ground.make("proof_support", mat)
 
 
-def setup(folder, landing, plant, held, wide, view=None):
+def setup(folder, landing, plant, held, wide, view=None, *, backlit=False):
     ref = json.loads((landing / "look.json").read_text())
     config = {k: ref[k] for k in ["sky", "sun", "look", "view_transform", "exposure_ev"]}
     config.update(model="proof.glb", local_exposure=False)
@@ -115,7 +115,13 @@ def setup(folder, landing, plant, held, wide, view=None):
     if not plant:
         # Turn the hand study side-on to the same setting sun.
         x, y, z = config["sun"]["direction_to_sun"]
-        config["sun"]["direction_to_sun"] = [z, y, -x]
+        if backlit:
+            # Look into the same low sun across the oil on the unfolded wrapper.
+            azimuth = math.radians(78)
+            radius = math.hypot(x, z)
+            config["sun"]["direction_to_sun"] = [radius * math.cos(azimuth), y, -radius * math.sin(azimuth)]
+        else:
+            config["sun"]["direction_to_sun"] = [z, y, -x]
     sun = config["sun"]
     s = camera.settings(False, config["exposure_ev"], config["look"])
     s.world = scene.sky(scene.LIGHT["afternoon" if plant else "gold"])
