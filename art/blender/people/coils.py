@@ -308,7 +308,7 @@ def atlas(folder, rng, pigment=None, tufts=None, *, resolve=False):
     alpha[960:, 960:] = 1
     if tufts:
         # Give the brows their own warm strip alongside the darker lashes.
-        rgb[960:, 768:896] = (0.218, 0.134, 0.076)
+        rgb[960:, 768:896] = getattr(tufts, "BROW", (0.218, 0.134, 0.076))
         alpha[960:, 768:896] = 1
     relief = alpha.copy()
     if resolve:
@@ -647,7 +647,9 @@ def build(
                 rgba,
                 p if chin else None,
             )
-        if tufts and level < 3:
+        if tufts and hasattr(tufts, "grow"):
+            tufts.grow(append, S, crown, landmarks, level)
+        elif tufts and level < 3:
             tufts.cards(append, layer, n, f, w, distance, level)
         if not chin and level < 2 and curl_clearance is not None:
             coat = BVHTree.FromPolygons(layer.tolist(), f.tolist(), all_triangles=True)

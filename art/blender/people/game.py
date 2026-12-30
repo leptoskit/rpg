@@ -442,6 +442,9 @@ def oral_parts(o, H, f, profile, level):
     ):
         obj.data.materials[0] = studio.simple(obj.name, tint, 0.28)
         obj["budget"] = budget[level]
+    if hasattr(profile, "ENAMEL_SPECULAR"):
+        enamel = parts[1].data.materials[0].node_tree.nodes["Principled BSDF"]
+        enamel.inputs["Specular IOR Level"].default_value = profile.ENAMEL_SPECULAR
     parts[1].name = parts[1].data.name = "Teeth"
     return parts
 
@@ -467,7 +470,9 @@ def mouth_surface(obj, laugh):
             blocks[name].value = weight
 
 
-def mouth_shadows(head, parts, *, pack=False, laugh=expression.POSES["laugh"]):
+def mouth_shadows(
+    head, parts, *, pack=False, laugh=expression.POSES["laugh"], enamel_visibility=1.0
+):
     """Bake indirect visibility when the teeth first show through the lips."""
     from mathutils import Vector
     from mathutils.bvhtree import BVHTree
@@ -517,7 +522,9 @@ def mouth_shadows(head, parts, *, pack=False, laugh=expression.POSES["laugh"]):
                 # shade between teeth and fade the allowance at the molars.
                 near = smooth(0.012, 0.004, point.y - front)
                 floor = near * (0.35 + 0.20 * smooth(0.0, 0.55, -n.y))
-                values[i] = min(0.06 + 0.49 * near, max(values[i], floor))
+                values[i] = enamel_visibility * min(
+                    0.06 + 0.49 * near, max(values[i], floor)
+                )
         print(
             "Mouth visibility",
             obj.name,
@@ -601,6 +608,8 @@ def serialize_pose(path, arm, sitting, hem_motion, motion_path=None, *, profile=
     print("Cache FIFO32", [row for row in cache if row[1] > 250], flush=True)
     binary = bytearray(tail[8:])
     cloth_normals.add_cloth_normals(doc, binary)
+    if hasattr(profile, "face_normals"):
+        profile.face_normals(doc, binary)
     clip_proof.write(path, doc, binary)
 
 
@@ -956,6 +965,8 @@ def build(
         delta = profile.shapes(H, names, level, out)
     else:
         delta = {key: expression.displacement(key, H, R, rest) for key in names}
+    if names and hasattr(profile, "correct_shapes"):
+        profile.correct_shapes(H, delta)
     if names:
         whiskers = split_groom(groom, H, delta)
         # The copy already carries the same Head weights and armature.
@@ -1011,6 +1022,7 @@ def build(
         o,
         parts,
         pack=level > 0,
+        enamel_visibility=getattr(profile, "ENAMEL_VISIBILITY", 1.0),
         laugh=getattr(profile, "LAUGH_WEIGHTS", expression.POSES["laugh"]),
     )
     if level:
@@ -1044,7 +1056,7 @@ def build(
             item.hide_render = True
     if sitting:
         rig.sit(arm)
-    else:
+    elif walk is not None:
         arm.animation_data.action = walk
         arm.animation_data.action_slot = walk.slots[0]
         sc.frame_set(0)
@@ -1067,14 +1079,14 @@ def build(
             export_format="GLB",
             export_vertex_color="ACTIVE",
             use_selection=True,
-            export_animations=not sitting,
+            export_animations=not sitting and walk is not None,
             export_animation_mode="ACTIONS"
             if "Stand" in clips and not finish_clips
             else "ACTIVE_ACTIONS",
             export_current_frame=sitting,
             export_force_sampling=False,
             export_optimize_animation_size=False,
-            # Only the cloth gets normal targets, after triangulation.
+            # Bake selected normal targets after triangulation.
             export_morph_normal=False,
             export_try_sparse_sk=True,
             export_yup=True,
