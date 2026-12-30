@@ -974,7 +974,8 @@ fn exists(yes: bool, problem: impl FnOnce() -> String) -> Result<(), String> {
 }
 
 fn check_detail(detail: &Detail, report: &mut Report<'_>) {
-    let valid_screen = |[a, b, c]: [f64; 3]| a.is_finite() && b.is_finite() && c.is_finite() && a > b && b > c && c > 0.0;
+    let valid_screen =
+        |[a, b, c]: [f64; 3]| a.is_finite() && b.is_finite() && c.is_finite() && a > b && b > c && c > 0.0;
     let valid_distances =
         |[a, b, c]: [f64; 3]| a.is_finite() && b.is_finite() && c.is_finite() && a > 0.0 && a < b && b < c;
 

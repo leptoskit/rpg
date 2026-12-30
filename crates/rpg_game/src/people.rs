@@ -92,6 +92,7 @@ pub(crate) const WALKERS: [Walks; 3] = [
             Move { clip: "walk_wrapped", ..Move::loops("walk") },
             Move::loops("idle"),
             Move::once("sit_down"),
+            Move::loops("sit"),
             Move::once("carve"),
             Move::once("get_up"),
             Move::once(TAKE),
@@ -207,6 +208,7 @@ impl People {
         seconds: f32,
     ) {
         let wants_seat = sits(rules);
+        let wants_carve = carves(rules);
 
         if let Some(boy) = &mut self.boy {
             boy.follow(world, (rules, things), (map, ground), seconds);
@@ -226,7 +228,7 @@ impl People {
                 let aligned = !walker.yaw.is_finite() || turn_between(walker.yaw, yaw).abs() < 0.01;
                 let ready = wants_seat && walker.at.distance(aim) < 0.001 && aligned;
                 let was_seated = self.is_seated;
-                self.is_seated = carving::sit(character, ready);
+                self.is_seated = carving::sit(character, ready, wants_carve);
                 if self.is_seated != was_seated {
                     // The seated drape is fitted to the keyed knees. Fitting
                     // the soles to uneven soil would move the knees through it.
@@ -236,7 +238,7 @@ impl People {
                     walker.is_taking = false;
                     walker.at = self.seat.translation;
                     walker.yaw = yaw;
-                    if character.motion() != Some("carve") {
+                    if !matches!(character.motion(), Some("carve" | "sit")) {
                         handover::take(character, things, None, None);
                     }
                     put(world, walker.entity, self.seat);
@@ -340,8 +342,10 @@ impl People {
     pub(crate) fn look(&self, world: &mut World, who: &str, gaze: Option<Gaze>, attention: &mut Attention) {
         let Some(entity) = self.drawn(who) else { return };
         if who == DAD && self.is_seated {
+            let sitting_free = world.get_component::<Character>(entity).is_some_and(|c| c.motion() == Some("sit"));
             let pause = world.get_component::<Character>(entity).is_some_and(carving::pauses);
-            let visitor = self.boy.as_ref().filter(|_| attention.greets(pause)).and_then(|boy| {
+            let look_up = if sitting_free { gaze.is_some() } else { attention.greets(pause) };
+            let visitor = self.boy.as_ref().filter(|_| look_up).and_then(|boy| {
                 let eye = world.get_component::<Character>(boy.entity)?.bone("eye_l")?;
                 Some(boy.at + boy::turned(boy.yaw) * eye.translation)
             });
@@ -401,7 +405,7 @@ impl Walks {
 
         for Move { name, clip, is_once } in self.moves {
             let motion = Motion::new(*name).clip(*clip);
-            let motion = if self.who == DAD && matches!(*name, "sit_down" | "carve" | "get_up") {
+            let motion = if self.who == DAD && matches!(*name, "sit_down" | "sit" | "carve" | "get_up") {
                 motion.anchored()
             } else {
                 motion
@@ -442,6 +446,12 @@ fn sits(rules: &Rules) -> bool {
     let seat = rules.content.place(&rules.scenario.state).spots.get(SEAT);
     let dad = rules.scenario.state.cast.get(DAD);
     seat.zip(dad).is_some_and(|(seat, dad)| dad.going.is_none() && dad.at.distance(seat.at) <= ON_SEAT)
+}
+
+/// Whether Dad keeps carving while seated on the log. Eating and holding out the last piece of fish put the tools down.
+fn carves(rules: &Rules) -> bool {
+    let Some(order) = rules.scenario.state.cast.get(DAD).and_then(|dad| dad.order.as_ref()) else { return true };
+    !order.doing.contains("eating") && !order.doing.contains("one piece of fish")
 }
 
 pub(crate) fn show(world: &mut World, entity: Entity, is_shown: bool) {

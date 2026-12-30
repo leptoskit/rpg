@@ -66,8 +66,8 @@ pub(crate) struct Game {
     things: Things,
     home: Option<crate::home::Home>,
     lods: Vec<crate::lod::LevelSet>,
-    goat: Option<Goat>,
-    quest: Option<crate::quest::Objects>,
+    pub(crate) goat: Option<Goat>,
+    pub(crate) quest: Option<crate::quest::Objects>,
     attention: Attention,
     pub(crate) camera: Camera,
     eye: Entity,
@@ -194,7 +194,7 @@ impl Game {
         self.people.follow(world, (&self.rules, &self.things), &self.map, &self.ground, TICK);
         self.things.follow(world, (&self.rules, &self.people), (&self.map, &self.ground), TICK);
         if let Some(quest) = &mut self.quest {
-            quest.follow(world, &self.people, &self.rules.scenario.state);
+            quest.follow(world, &self.people, &self.rules, &self.map, &self.ground, self.goat.as_ref());
         }
 
         self.attention.follow(&self.rules.view, TICK);
@@ -426,6 +426,7 @@ pub(crate) fn app(
     let home = crate::home::Home::new(app.world_mut(), art, &map, &mut ground)?;
     ground.lay(app.world_mut());
 
+    let water_level = place.water_level();
     if let Some(water) = place.water(|at| ground.height(Vec3::new(at.x, 0.0, at.y)))? {
         app.world_mut().insert(water);
     }
@@ -478,7 +479,7 @@ pub(crate) fn app(
     game.home = Some(home);
     game.lods = lods;
     game.update_lods(app.world_mut());
-    game.quest = Some(crate::quest::Objects::new(app.world_mut(), art)?);
+    game.quest = Some(crate::quest::Objects::new(app.world_mut(), art, &game.map, &game.ground, water_level)?);
     game.has_panel = has_panel;
     game.not_drawn = place.not_drawn();
     game.not_drawn.push(format!(
@@ -520,7 +521,7 @@ fn run(app: &mut GameApp, game: Game) {
     app.add_fn(Stage::FixedPostUpdate, "in hand", |world| {
         with(world, |game, world| {
             if let Some(quest) = &game.quest {
-                quest.settle(world, &game.people);
+                quest.settle(world, &game.people, game.goat.as_ref());
             }
         })
     });

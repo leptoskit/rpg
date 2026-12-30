@@ -149,9 +149,7 @@ impl LevelSet {
                 continue;
             };
             let asset = load_pruned(&bytes, &mut doc, bin_start, bin_end, keep, folder)?;
-            let parts = asset
-                .node_names()
-                .fold(Parts3d::default(), |parts, name| parts.with(name, Part3d::HIDDEN));
+            let parts = asset.node_names().fold(Parts3d::default(), |parts, name| parts.with(name, Part3d::HIDDEN));
             let entity = world.spawn((place, Mesh3d::new(Arc::new(asset)), parts));
             entities[idx + 1] = Some(entity);
         }
@@ -328,8 +326,8 @@ fn parse_glb(bytes: &[u8]) -> Result<(Value, usize, usize), String> {
         _ => return Err("needs a binary glTF".into()),
     };
     let json_end = 20 + json_len;
-    let doc: Value = serde_json::from_slice(bytes.get(20..json_end).ok_or("short JSON chunk")?)
-        .map_err(|e| e.to_string())?;
+    let doc: Value =
+        serde_json::from_slice(bytes.get(20..json_end).ok_or("short JSON chunk")?).map_err(|e| e.to_string())?;
     let bin_header = json_end.next_multiple_of(4);
     let bin_len = match bytes.get(bin_header..bin_header + 8) {
         Some([a, b, c, d, b'B', b'I', b'N', 0]) => u32::from_le_bytes([*a, *b, *c, *d]) as usize,
@@ -353,7 +351,9 @@ fn glb_triangle_counts(doc: &Value) -> BTreeMap<String, usize> {
         let (Some(name), Some(mesh_idx)) = (node["name"].as_str(), node["mesh"].as_u64()) else {
             continue;
         };
-        let Some(primitives) = meshes.get(usize::try_from(mesh_idx).unwrap_or(usize::MAX)).and_then(|m| m["primitives"].as_array()) else {
+        let Some(primitives) =
+            meshes.get(usize::try_from(mesh_idx).unwrap_or(usize::MAX)).and_then(|m| m["primitives"].as_array())
+        else {
             continue;
         };
         let mut tris = 0_usize;
@@ -387,7 +387,8 @@ fn load_pruned(
             .is_some_and(|nodes| nodes.iter().all(|n| n["children"].as_array().is_none_or(Vec::is_empty)));
 
     if is_flat_static
-        && let (Some(old_nodes), Some(old_meshes)) = (doc["nodes"].as_array().cloned(), doc["meshes"].as_array().cloned())
+        && let (Some(old_nodes), Some(old_meshes)) =
+            (doc["nodes"].as_array().cloned(), doc["meshes"].as_array().cloned())
     {
         let mut new_nodes = Vec::with_capacity(keep.len());
         let mut new_meshes = Vec::new();

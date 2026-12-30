@@ -12,6 +12,10 @@ use super::{Catalog, Grip, shapes};
 use crate::people::{DAD, MUM};
 
 pub(super) const MEAL: &str = "support_parcel";
+pub(super) const OFFER: &str = "offer_parcel";
+pub(super) const FISH: &str = "hold_fish";
+pub(super) const FISH_SEATED: &str = "offer_fish_seated";
+pub(super) const SHY_LEAF: &str = "support_shy_leaf";
 
 pub(crate) fn layers(
     art: &Path,
@@ -22,13 +26,26 @@ pub(crate) fn layers(
     mut motions: Motions,
 ) -> Result<Motions, String> {
     let grips = Catalog::read(art)?.grips;
-    let (hold, place): (&[Grip], Vec3) = match who {
-        HERO => (&grips.boy.parcel, Vec3::new(0., 0.81, 0.245)),
-        DAD => (&grips.dad.parcel, Vec3::new(-0.16, 1.09, 0.36)),
-        MUM => (&grips.mum.parcel, Vec3::new(0., 1.05, 0.36)),
+    let specs: Vec<(&str, &[Grip], Vec3)> = match who {
+        HERO => vec![
+            (MEAL, &grips.boy.parcel, Vec3::new(0., 0.81, 0.245)),
+            (OFFER, &grips.boy.parcel, Vec3::new(0., 0.84, 0.42)),
+            (FISH, &grips.boy.fish, Vec3::new(-0.14, 0.85, 0.27)),
+            (SHY_LEAF, &grips.boy.shy_leaf, Vec3::new(0., 0.83, 0.265)),
+        ],
+        DAD => vec![
+            (MEAL, &grips.dad.parcel, Vec3::new(-0.16, 1.09, 0.36)),
+            (FISH, &grips.dad.fish, Vec3::new(-0.16, 1.12, 0.46)),
+            (FISH_SEATED, &grips.dad.fish, Vec3::new(-0.24, 1.16, 0.48)),
+        ],
+        MUM => vec![(MEAL, &grips.mum.parcel, Vec3::new(0., 1.05, 0.36))],
         _ => return Ok(motions),
     };
-    let mut poses = vec![(MEAL.to_owned(), support(body, hold, place)?)];
+    let mut poses = Vec::with_capacity(specs.len());
+    for (name, hold, place) in specs {
+        let flat_thumb = who == DAD && name == MEAL;
+        poses.push((name.to_owned(), support(body, hold, place, flat_thumb)?));
+    }
     let parts: Vec<_> = body.model().parts().collect();
     for (_, turns) in &mut poses {
         for (i, _) in turns {
@@ -44,7 +61,7 @@ pub(crate) fn layers(
     Ok(motions)
 }
 
-fn support(body: &Body, grips: &[Grip], place: Vec3) -> Result<Vec<(usize, Quat)>, String> {
+fn support(body: &Body, grips: &[Grip], place: Vec3, flat_thumb: bool) -> Result<Vec<(usize, Quat)>, String> {
     let model = body.model();
     let parts: Vec<_> = model.parts().collect();
     let bind = model.bind_pose();
@@ -90,7 +107,13 @@ fn support(body: &Body, grips: &[Grip], place: Vec3) -> Result<Vec<(usize, Quat)
                 let side = rest.x.signum();
                 let (finger, joint) = part.name.split_once('_').unwrap_or(("", ""));
                 let (curl, bring) = if finger == "thumb" {
-                    if joint.starts_with("01") { (0.14, 0.09) } else { (0.10, -0.24) }
+                    if flat_thumb {
+                        if joint.starts_with("01") { (-0.42, -0.18) } else { (-0.18, -0.12) }
+                    } else if joint.starts_with("01") {
+                        (0.14, 0.09)
+                    } else {
+                        (0.10, -0.24)
+                    }
                 } else if joint.starts_with("01") {
                     let close = match finger {
                         "index" => 0.04,

@@ -26,7 +26,7 @@ fn samples(doc: &mut Value, bin: &mut Vec<u8>, data: &[f32]) -> Result<usize, St
     append(&mut doc["accessors"], json!({"bufferView":view,"componentType":5126,"count":data.len(),"type":"SCALAR"}))
 }
 
-fn source(folder: &Path, file: &str) -> Result<(Value, Vec<u8>), String> {
+fn source(folder: &Path, file: &str, clear_animations: bool) -> Result<(Value, Vec<u8>), String> {
     let path = folder.join(file);
     let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let len = match bytes.get(..20) {
@@ -37,13 +37,29 @@ fn source(folder: &Path, file: &str) -> Result<(Value, Vec<u8>), String> {
     };
     let mut doc: Value =
         serde_json::from_slice(bytes.get(20..20 + len).ok_or("short glTF")?).map_err(|e| e.to_string())?;
-    let mut bin = bytes.get(28 + len..).ok_or("short geometry")?.to_vec();
-    doc["animations"] = json!([]);
+    let bin = bytes.get(28 + len..).ok_or("short geometry")?.to_vec();
+    if clear_animations {
+        doc["animations"] = json!([]);
+    }
     Ok((doc, bin))
 }
 
+/// Reads a morph-target model and keeps its authored animation clips (such as `Shy`),
+/// resetting default morph weights to zero so the rest pose is un-deformed.
+pub(super) fn read_clip(folder: &Path, file: &str) -> Result<Arc<Asset>, String> {
+    let (mut doc, bin) = source(folder, file, false)?;
+    if let Some(meshes) = doc["meshes"].as_array_mut() {
+        for mesh in meshes {
+            if let Some(keys) = mesh["extras"]["targetNames"].as_array().map(Vec::len) {
+                mesh["weights"] = json!(vec![0.; keys]);
+            }
+        }
+    }
+    finish(folder, file, doc, bin)
+}
+
 pub(super) fn read(folder: &Path, file: &str) -> Result<Arc<Asset>, String> {
-    let (mut doc, mut bin) = source(folder, file)?;
+    let (mut doc, mut bin) = source(folder, file, true)?;
     for node in 0..doc["nodes"].as_array().ok_or("missing nodes")?.len() {
         let name = doc["nodes"][node]["name"].clone();
         let index = doc["nodes"][node]["mesh"].as_u64().and_then(|i| usize::try_from(i).ok()).ok_or("missing mesh")?;
@@ -72,7 +88,7 @@ pub(super) fn arms(
     file: &str,
     poses: &[(String, Vec<(usize, leptoskit_game::glam::Quat)>)],
 ) -> Result<Arc<Asset>, String> {
-    let (mut doc, mut bin) = source(folder, file)?;
+    let (mut doc, mut bin) = source(folder, file, true)?;
     let input = samples(&mut doc, &mut bin, &[0., 1.])?;
     for (name, turns) in poses {
         let mut clip = json!({"name":name,"channels":[],"samplers":[]});

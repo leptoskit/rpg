@@ -56,6 +56,12 @@ impl Place {
         self.look.surface().map(|surface| water::as_asked(Water::default(), surface, bed)).transpose()
     }
 
+    /// The water's surface height, if the scene has water.
+    #[must_use]
+    pub fn water_level(&self) -> Option<f32> {
+        self.look.surface().map(|(level, _)| level)
+    }
+
     /// The place itself, without the figures in it.
     #[must_use]
     pub fn model(&self) -> &Arc<Asset> {
