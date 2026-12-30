@@ -14,7 +14,7 @@ UP = np.array([0.0, 0.0, 1.0])
 FORK = np.array([-0.04, 0, 1.73])
 
 
-def spray(batch, base, angle, size, lod, rng, *, count=None, veined=False):
+def spray(batch, base, angle, size, lod, rng, *, count=None, veined=False, foreground=False):
     # A leathery leaf holds a shallow V along the midrib. Model both flanks.
     count = count or [8, 7, 6, 5][lod]
     for i in range(count):
@@ -38,6 +38,12 @@ def spray(batch, base, angle, size, lod, rng, *, count=None, veined=False):
         sections = ([0, 0.22, 0.56, 0.81, 1], [0, 0.32, 0.7, 1], [0, 0.57, 1], [0, 0.57, 1])[lod]
         if veined and lod < 2:
             sections = [0, 0.14, 0.38, 0.68, 0.89, 1] if lod == 0 else [0, 0.22, 0.61, 0.86, 1]
+            if foreground:
+                # Narrow stalk first, then a broad, asymmetrically rolled
+                # shoulder. Keep the drip tip even in the second level.
+                sections = (
+                    [0, 0.086, 0.19, 0.38, 0.59, 0.75, 0.88, 0.96, 1] if not lod else [0, 0.12, 0.36, 0.65, 0.88, 1]
+                )
             if math.sin(11 * a + i) > 0.83:
                 tint = 0.53 * tint + 0.47 * srgb("b4a741")
         for t in sections:
@@ -49,6 +55,12 @@ def spray(batch, base, angle, size, lod, rng, *, count=None, veined=False):
                 p -= UP * length * 0.174 * t**3
                 width = length * (0.177 + 0.085 * t) * math.sin(math.pi * t) ** 0.54
                 side = across + UP * (0.39 * (t - 0.35) * math.sin(a))
+            if foreground and lod < 2:
+                u = max(0, (t - 0.078) / 0.922)
+                width = length * (0.156 + 0.055 * u) * math.sin(math.pi * u) ** 0.59
+                width += 0.0013 * (1 - u)
+                side = across + UP * (0.64 * (t - 0.36) * math.sin(a))
+                p += UP * length * (0.11 * math.sin(2 * a) * t**2 - 0.028 * math.sin(math.pi * t * 2))
             rim = UP * width * (0.11 if veined else 0.27)
             rows.append(
                 [p - side * width + rim, p, p + side * width + rim] if lod < 2 else [p - side * width, p + side * width]
@@ -435,7 +447,7 @@ def near_sprays(bark, green, level):
                     b.tube([start, elbow, p], [0.006, 0.0038, 0.0018], [0.32, 0.24, 0.17], 3, caps=False)
                 else:
                     b.tube([start, p], [0.005, 0.0018], [0.32, 0.24, 0.17], 3, caps=False)
-                spray(leaves, p, a, 0.642, level, rng, count=8, veined=True)
+                spray(leaves, p, a, 0.642, level, rng, count=8, veined=True, foreground=end[1] < 7 and p[2] < 2.95)
     b.make("rear spray stems", bark)
     leaves.make("rear spray leaves", green)
 
