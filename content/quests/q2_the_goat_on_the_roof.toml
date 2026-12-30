@@ -188,11 +188,12 @@ beats = [
   { line = "Q2-190", who = "mum", says = "Now the wall knows you." },
   { line = "Q2-200", who = "hero", says = "Won't the rain wash it off?" },
   { line = "Q2-210", who = "mum", says = "The rain can try." },
-  { order = "uyai", enters = "under_the_paint", route = ["wall_beside_him"], look = "wall_clay", doing = "holding up her own hand", why = "He has one. She hasn't." },
+  { order = "uyai", enters = "under_the_paint", route = ["see_the_prints", "wall_beside_him"], pace = "run", look = "wall_clay", doing = "holding up her own hand", why = "He has one. She hasn't." },
   { line = "Q2-212", who = "uyai", says = "Me." },
   { line = "Q2-214", who = "mum", says = "And you. Flat hand. No, not the tongue." },
   # A second print beside his, half the size.
   { becomes = "two_prints", on = "wall_clay" },
+  { order = "uyai", route = ["see_the_prints"], look = "wall_clay", doing = "stepping back to look at the two hands", why = "One of them is hers." },
   # For a moment this is all she does.
   { order = "mum", look = "hero", doing = "wiping his hand with her thumb, one finger at a time", why = "It needs doing." },
   { wait = "q2_one_finger_at_a_time", seconds = 5 },

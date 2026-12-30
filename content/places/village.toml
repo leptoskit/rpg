@@ -221,6 +221,12 @@ at = [66.5, 115.4]
 [[spot]]
 id = "wall_beside_him"
 name = "the wall beside the two of them"
+at = [66.7, 118.12]
+radius = 0.05
+
+[[spot]]
+id = "see_the_prints"
+name = "a step back from the two prints"
 at = [66.3, 118.9]
 radius = 0.2
 
@@ -448,7 +454,7 @@ shows.pressed = [{ wet = true }]
 shows.printed = [{ wet = true, mark = { what = "handprint", size = 0.14 } }]
 shows.two_prints = [
   { mark = { what = "handprint", size = 0.14 } },
-  { mark = { what = "small_handprint", size = 0.09, from = [0, 0.2, -0.1] } },
+  { mark = { what = "small_handprint", size = 0.09, from = [0, -0.1, -0.1] } },
 ]
 
 [[thing]]
