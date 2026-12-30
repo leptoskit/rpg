@@ -1,0 +1,4 @@
+"Mud Forest" by eye-candy.xyz (Poly Haven), CC0 1.0, https://polyhaven.com/a/mud_forest
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The shy leaf. Cropped the colour and displacement scans, added crumbs and pores, and baked occlusion, normals and roughness across the clod.
