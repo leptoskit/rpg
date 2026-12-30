@@ -109,3 +109,41 @@ track and start dry. Use `shared` on desktop and `web` in the browser.
 and the other twelve wall maps. Both count independent zstd streams.
 The desktop check uses L0 and the web check uses L1. The seam check
 reads the float positions and normals in each uncompressed export.
+
+## Fit the prints to the boy
+
+Use the left hand of the shipping boy from `cotton01`. The bake checks
+the model hash before posing the fingers. Keep the MHR credits and
+notices that ship with the boy. For a full build, put the model at the
+path below or pass `--boy` to the bake.
+
+For the sealed `home-01` set, load the twelve names in `home-01a`
+first for both desktop and web. Everything else, including dry clay,
+comes from the base set. Check both locks. Never copy over the base.
+The normals are 1024 square. Colour and ORM stay at 512.
+
+To repeat the comparison use a fresh patch and work folder. Put the
+four-panel `target_prints.png` in the work folder. Use Python with
+NumPy for the engine step and Python 3.14 for the seal.
+
+```sh
+F=$H/home-01
+D=$H/last-light
+N=$H/new-patch
+W=$H/new-review
+Y=$A/boy-real/cotton01/shipping/boy/boy_L0.glb
+prints_blender() {
+  timeout 460 blender -b --factory-startup -t 4 --python-exit-code 1 \
+    -P "$R/print_review.py" -- "$1" "$F" "$D" "$N" "$W" --boy "$Y"
+}
+prints_blender bake
+timeout 380 python3 "$R/print_review.py" engine "$F" "$D" "$N" "$W" --engine "$E"
+prints_blender cycles
+timeout 90 python3 "$R/print_review.py" sheet "$F" "$D" "$N" "$W"
+timeout 60 python3 "$R/print_review.py" seal "$F" "$D" "$N" "$W"
+(cd "$N" && sha256sum -c locked.sha256)
+```
+
+Read `engine_prints.png` across each row from target to Cycles to
+engine. Both cameras face east from 60 cm away. The smaller hand is
+in shade. The relief is in the normals. It casts no silhouette.

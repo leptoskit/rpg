@@ -77,7 +77,6 @@ def inspect(path):
 
 
 def pack(out):
-    import texture_mips
     from place import package
 
     dest = out / "shared"
@@ -85,8 +84,13 @@ def pack(out):
     shutil.copyfile(out / "placement.json", dest / "placement.json")
     package.pack(out)
     package.build(out, "home", inspect)
-    # Stream the optional states on demand. The default is embedded in every raw level.
-    layout = json.loads((dest / "placement.json").read_text())
+    pack_states(out, dest, json.loads((dest / "placement.json").read_text()))
+
+
+def pack_states(out, dest, layout):
+    """Stream optional wall maps. The default is embedded in every raw level."""
+    import texture_mips
+
     for state, images in layout["wall_materials"].items():
         if state == layout["default_state"]:
             continue
