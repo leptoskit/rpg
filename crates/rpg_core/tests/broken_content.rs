@@ -188,6 +188,24 @@ fn a_mistake_names_the_file_the_id_and_the_problem() {
         ),
         (
             VILLAGE,
+            "screen = [0.075, 0.04, 0.02]",
+            "screen = [0.04, 0.075, 0.02]",
+            "places/village.toml: detail: `screen` needs three decreasing numbers above 0",
+        ),
+        (
+            VILLAGE,
+            "hysteresis = 0.12",
+            "hysteresis = 0.8",
+            "places/village.toml: detail: `hysteresis` must be between 0 and 0.5",
+        ),
+        (
+            VILLAGE,
+            "nodes = \"mangrove.*\"\nsize = 2.8",
+            "nodes = \"mangrove.*\"\nsize = 2.8\ndistances = [10, 20, 40]",
+            "places/village.toml: detail.exception \"mangrove.*\": `distances` cannot be combined with `size` or `screen`",
+        ),
+        (
+            VILLAGE,
             "shows.slack = ",
             "shows.slakc = ",
             r#"places/village.toml: long_rope: "long_rope" is never "slakc""#,

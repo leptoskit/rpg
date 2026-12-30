@@ -1,6 +1,6 @@
 //! A scene for the game to happen in.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use leptoskit_game::glam::{Mat4, Vec2};
@@ -60,6 +60,12 @@ impl Place {
     #[must_use]
     pub fn model(&self) -> &Arc<Asset> {
         &self.models[0].asset
+    }
+
+    /// Where the place's model file stands on disk.
+    #[must_use]
+    pub fn model_path(&self) -> PathBuf {
+        self.look.model()
     }
 
     /// Where the node called `name` is.

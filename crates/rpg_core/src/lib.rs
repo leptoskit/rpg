@@ -43,7 +43,10 @@ mod view;
 
 pub use action::{Action, Going, Heading, Highlight, Pace};
 pub use condition::Condition;
-pub use content::{Content, Doing, Model, Obstacle, Patch, Person, Place, Problem, Problems, Prop, Spot, Thing};
+pub use content::{
+    Content, Detail, DetailException, Doing, Model, Obstacle, Patch, Person, Place, Problem, Problems, Prop, Spot,
+    Thing,
+};
 pub use copy::Copying;
 pub use event::{Event, Happened};
 pub use geometry::{Shape, Vec3};

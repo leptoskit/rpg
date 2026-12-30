@@ -14,6 +14,7 @@ mod ground;
 mod handover;
 mod hands;
 mod home;
+mod lod;
 mod map;
 mod people;
 mod play;

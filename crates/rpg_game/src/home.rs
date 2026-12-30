@@ -85,6 +85,30 @@ impl Home {
         self.place.translation.y
     }
 
+    pub(crate) fn entity(&self) -> Entity {
+        self.entity
+    }
+
+    pub(crate) fn place(&self) -> Transform3d {
+        self.place
+    }
+
+    pub(crate) fn asset(&self, world: &World) -> Option<Arc<Asset>> {
+        world.get_component::<Mesh3d>(self.entity).map(|mesh| Arc::clone(&mesh.asset))
+    }
+
+    pub(crate) fn model_path(art: &Path) -> std::path::PathBuf {
+        art.join(HOME).join("home_lod0.glb")
+    }
+
+    /// Nodes whose state or transform is driven directly on level 0.
+    pub(crate) fn pinned(&self) -> std::collections::BTreeSet<String> {
+        let mut pinned: std::collections::BTreeSet<String> = self.walls.values().cloned().collect();
+        pinned.insert(self.bowl.clone());
+        pinned.insert("brush".to_owned());
+        pinned
+    }
+
     pub(crate) fn shift(&self, world: &mut World, rules: &Rules, people: &People) {
         let state = rules
             .view

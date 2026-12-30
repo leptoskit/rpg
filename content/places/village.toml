@@ -21,6 +21,101 @@ night = "rising"
 origin = "path_home"
 bearing = 238.5
 
+# When static place nodes switch to simpler levels of detail (levels 1, 2 and 3).
+# One rule by share of the picture's height (`size / (2 * distance * tan(fov / 2))`),
+# with exceptions only for shelter thatch, wide tree crowns and merged batches.
+[detail]
+screen = [0.075, 0.04, 0.02]
+hysteresis = 0.12
+
+[[detail.exception]]
+nodes = "palm course*"
+size = 1.4
+
+[[detail.exception]]
+nodes = "eave fringe*"
+size = 1.4
+
+[[detail.exception]]
+nodes = "palm skirt*"
+size = 1.4
+
+[[detail.exception]]
+nodes = "mangrove.*"
+size = 2.8
+
+[[detail.exception]]
+nodes = "spit crown"
+size = 2.2
+
+[[detail.exception]]
+nodes = "mango sprays"
+size = 2.2
+
+[[detail.exception]]
+nodes = "bush mango canopy"
+size = 2.2
+
+[[detail.exception]]
+nodes = "young mangrove leaves"
+size = 2.2
+
+[[detail.exception]]
+nodes = "oil palm*"
+size = 2.4
+
+[[detail.exception]]
+nodes = "tussocks*"
+size = 1.3
+
+[[detail.exception]]
+nodes = "path ferns*"
+size = 1.6
+
+[[detail.exception]]
+nodes = "creek seedlings"
+size = 1.3
+
+[[detail.exception]]
+nodes = "landing_ground*"
+size = 1.2
+
+[[detail.exception]]
+nodes = "home_ground*"
+size = 1.2
+
+[[detail.exception]]
+nodes = "clay beyond*"
+size = 1.6
+
+[[detail.exception]]
+nodes = "home_roof"
+size = 1.5
+
+[[detail.exception]]
+nodes = "posts"
+size = 1.5
+
+[[detail.exception]]
+nodes = "canopy"
+size = 1.5
+
+[[detail.exception]]
+nodes = "walls"
+size = 1.5
+
+[[detail.exception]]
+nodes = "step"
+size = 1.5
+
+[[detail.exception]]
+nodes = "shade_tree"
+size = 1.6
+
+[[detail.exception]]
+nodes = "verge"
+size = 1.5
+
 # --- The eleven landmarks. `radius` is how close counts as being there. ---
 
 [[landmark]]
