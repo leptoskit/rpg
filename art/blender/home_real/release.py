@@ -11,6 +11,24 @@ from place import surface
 LIMITS = (1200000, 450000, 280000, 155000)
 
 
+# Use the same dielectric response on both sides of the wall UV seam.
+# Keep this constant across states. A hand changes roughness in the ORM.
+REFLECTION = {"wall plaster": 0.12, "wall slip": 0.12, "hewn wood": 0.31, "fired clay": 0.025}
+
+
+def response(mat):
+    return REFLECTION.get(mat["name"].removesuffix(" movable").removesuffix(" PBR"), surface.specular_factor(mat))
+
+
+def reflect(path):
+    doc, binary = gpu_textures.read(path)
+    for mat in doc["materials"]:
+        strength = response(mat)
+        if strength != surface.specular_factor(mat):
+            mat.setdefault("extensions", {})[surface.SPECULAR_EXTENSION] = {"specularFactor": strength}
+    gpu_textures.write(path, doc, binary)
+
+
 def inspect(path):
     doc, _ = gpu_textures.read(path)
     level = int(path.stem[-1])
@@ -29,10 +47,20 @@ def inspect(path):
         raise ValueError("Missing house or tree")
     draws = triangles = tiles = 0
     for name, node in nodes.items():
-        for primitive in doc["meshes"][node["mesh"]]["primitives"]:
+        primitives = doc["meshes"][node["mesh"]]["primitives"]
+        if name in {"white_bowl", "charcoal_bowl"}:
+            rough = {
+                doc["materials"][p["material"]]["name"]: doc["materials"][p["material"]]["pbrMetallicRoughness"].get(
+                    "roughnessFactor", 1
+                )
+                for p in primitives
+            }
+            if rough["fired clay PBR movable"] < 0.8 or rough["wet paint movable"] > 0.35:
+                raise ValueError(f"Bad glaze on {name}")
+        for primitive in primitives:
             mat = doc["materials"][primitive["material"]]
             ext = mat.get("extensions", {}).get(surface.SPECULAR_EXTENSION, {})
-            if not math.isclose(ext.get("specularFactor", 1), surface.specular_factor(mat), abs_tol=1e-5):
+            if not math.isclose(ext.get("specularFactor", 1), response(mat), abs_tol=1e-5):
                 raise ValueError(f"Specular response changed on {name}")
             if name in layout["movable_nodes"] and mat["occlusionTexture"]["texCoord"] != 1:
                 raise ValueError(f"Missing self visibility on {name}")

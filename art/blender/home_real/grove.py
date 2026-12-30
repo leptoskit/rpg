@@ -67,6 +67,26 @@ def build(out, level):
         )
         for shape, size in ((FAR, (height + 1.67) / 5.25), (SAPLING, rng.uniform(0.68, 1.55)), (BUSH, 1.13)):
             cards.plant(screen, shape, p, rng.uniform(-0.4, 0.4), i, size, [0.62, 0.83, 0.51], eye=(68, 115, 1))
+    # Root low vegetation in the rising bank, well east of the path.
+    bank = np.random.default_rng(219)
+    for i in range(54):
+        x, y = bank.uniform(80.1, 83.98), bank.uniform(104.6, 117.7)
+        rise = (x - 78) / 6 * np.interp(y, [104, 130], [2.02984, 0.32509])
+        if 107.6 < y < 109.4 and x > 82:
+            continue
+        root = np.array([x, y, rise - 0.085])
+        cards.plant(
+            screen,
+            BUSH,
+            root,
+            bank.uniform(-0.6, 0.6),
+            i,
+            bank.uniform(0.56, 1.28),
+            [0.58, 0.74, 0.49],
+            eye=(68, 115, 1),
+        )
+        if i % 3 == 0:
+            plants.rosette(g, root, bank.uniform(0.55, 1.16), 747 + i, level)
     screen.make("forest", cards.material(out))
     for i in range(92):
         if i < 36:

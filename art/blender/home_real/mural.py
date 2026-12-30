@@ -120,6 +120,8 @@ def bake(out):
         p.color[sl] += straw[sl, ..., None] * [0.19, 0.123, 0.043]
         p.color[sl] += (np.array([0.079, 0.048, 0.029]) - p.color[sl]) * gravel[..., None]
         p.height[sl] += 0.0011 * straw[sl] + 0.0022 * gravel + 0.00053 * grain - 0.0025 * rubbed
+    # Dark laterite under a pale kaolin wash. Retain the wet clay's own colour.
+    p.color *= [0.219, 0.256, 0.576]
     dry = p.color.copy()
     story(p)
     dark = np.clip((dry[..., 0] - p.color[..., 0]) / np.maximum(0.01, dry[..., 0] - CHARCOAL[0]), 0, 1)
@@ -159,26 +161,34 @@ def bake(out):
     height, colour, rough = patch()
     x, y = p.x[cut], p.y[cut]
     u, v = x - 3, y - 0.75
-    # Three overlapping sweeps with independent ends. Each leaves a raised
+    # Four overlapping sweeps with independent ends. Each leaves a raised
     # tongue of slip, thinner at the edge where the palm lifted.
     grain = noise2(x, y, 86, 102, 514)
     rag = 0.028 * noise2(x, y, 16, 19, 890) + 0.009 * grain
     edge = np.full_like(x, 2)
     relief = np.zeros_like(x)
-    for i, (dx, dy, w) in enumerate([(-0.044, 0.158, 0.397), (0.016, 0.008, 0.426), (-0.061, -0.173, 0.366)]):
+    for i, (dx, dy, width) in enumerate(
+        [(-0.038, 0.22, 0.343), (0.012, 0.066, 0.437), (0.038, -0.069, 0.412), (-0.021, -0.206, 0.357)]
+    ):
         q = u - dx
-        d = v - dy - 0.24 * q + 0.62 * q * q + rag * 0.32
-        reach = np.hypot(q / w, d / 0.19)
-        edge = np.minimum(edge, reach + rag * 2.8)
-        relief += smoothstep(1, 0.64, reach) * (
-            0.00042 * np.exp(-(((d + 0.018 * i) / 0.035) ** 2)) + 0.00029 * noise2(q, d, 7, 21, 525 + i)
+        d = v - dy - (0.27 + 0.046 * i) * q + (0.99 - 0.083 * i) * q * q
+        reach = np.hypot(q / width, d / 0.17)
+        edge = np.minimum(edge, reach + rag * 2.15)
+        trail = d + 0.0025 * noise2(q, d, 12, 4, 525 + i)
+        relief += smoothstep(1, 0.47, reach) * (
+            0.00045 * np.exp(-(((trail + 0.042) / 0.016) ** 2)) - 0.00028 * np.exp(-((trail / 0.043) ** 2))
         )
     edge = np.maximum(edge, np.maximum(abs(u), abs(v)) / 0.488)
-    wipe = smoothstep(1.012, 0.966, edge)
-    height += (0.0024 + relief + grain * 0.00013 - height * 0.74) * wipe
-    height += 0.00085 * np.exp(-(((edge - 0.975) / 0.033) ** 2))
-    colour += (colour * [0.37, 0.30, 0.27] + [0.011, 0.002, 0.001] - colour) * wipe[..., None]
-    rough += (0.326 + 0.018 * grain - rough) * wipe
+    wipe = smoothstep(1.013, 0.952, edge)
+    # Fresh slip covers the old plaster, including the straw and the foot course.
+    across = v - 0.29 * u + 0.88 * u * u
+    flow = noise2(u, across, 6, 28, 802)
+    drag = noise2(u, across + flow * 0.003, 31, 125, 811)
+    height += (0.0028 + relief + flow * 0.00034 + drag * 0.000123 - height) * wipe
+    height += 0.00035 * np.exp(-(((edge - 0.975) / 0.041) ** 2))
+    slip = np.array([0.033, 0.0084, 0.0044]) * (1 + 0.16 * flow[..., None] + 0.09 * drag[..., None])
+    colour += (slip - colour) * wipe[..., None]
+    rough += (0.288 + 0.033 * flow - rough) * wipe
     write("wet", (height, colour, rough))
     x, y = p.x[cut], p.y[cut]
     for name, offset, length, push in [
@@ -208,7 +218,11 @@ def material(out, name):
         if key != "color":
             image.colorspace_settings.name = "Non-Color"
         images[key] = image
-    mat = kit.pbr_material(name, images)
+    from release import REFLECTION
+
+    kind = "wall slip" if name != "mural" else "wall plaster"
+    mat = kit.pbr_material(kind, images)
+    mat.node_tree.nodes["Principled BSDF"].inputs["Specular IOR Level"].default_value = REFLECTION[kind] / 2
     for node in mat.node_tree.nodes:
         if node.type == "VERTEX_COLOR":
             node.layer_name = "tint"

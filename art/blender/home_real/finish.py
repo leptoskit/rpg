@@ -149,6 +149,10 @@ def main():
         for view in ("arrive", "wall"):
             files.extend(out / f"{prefix}{view}.png" for prefix in ("target_home_", "cycles_", "engine_"))
             files.append(out / f"engine_{view}_sheet.png")
+        files.append(out / "engine_home.jpg")
+        files.append(out / "engine_arrive_dry.png")
+        layout = json.loads((out / "placement.json").read_text())
+        files.extend(out / f"engine_wall_{state}.png" for state in layout["wall_materials"])
         sources.seal(out, files, True, True)
 
 

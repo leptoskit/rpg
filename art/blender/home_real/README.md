@@ -1,0 +1,111 @@
+# Home in the last light
+
+The track ends at the boy's house. The view from the path is `arrive`.
+The view at his eye height is `wall`. Use the two sunset targets for Home.
+They are references only. The houses, paint, thatch and plants are meshes
+and materials. The sky, sun at 247° and 5° elevation, haze and exposure
+come from the Landing. The review uses the same local exposure in both views.
+
+## Put it in the village
+
+One metre is one unit. For village coordinates (x, y, z), use
+(x − 75, z, 117 − y) in the Home glTF. The yard is 1.30 m above the
+Landing datum. Read `placement.json` for the anchors and `look.json` for
+the cameras. Hide the seven meshes flagged `home_preview` on the Landing
+when Home is present. Their names are `clay beyond home preview`,
+`tussocks home preview`, `forest behind home preview`, `forest trunks home preview`,
+`compound_walls`, `compound_veranda` and `compound_thatch`.
+
+Use the tops of the 24 `home_ground_i_j` tiles and `verge` for ground
+height. The 53 points in `home_join.json` run along x = 62 from y = 104 to
+130. The first 1.5 m take up the rise. The clay blends into the yard over
+4.7 m. Use `step` for both verandas, 0.15 m above the yard. The north return
+is 0.14 m high. The west step starts near x = 65.71. The west door is at
+x = 67, y = 111.98 to 113, with the lintel at z = 2.21. The cook house door
+is at y = 106.8, x = 66.6 to 67.8. Allow for the posts on each side.
+The wall surfaces are `walls`, `painted_wall` and `wall_clay`.
+Use `posts` for the timber. These are surface meshes. No physics bodies
+or navigation data are included.
+
+The goat walks on `home_roof` from (80, 121, 5.8) via (69, 121, 5.8)
+to (69, 117.6, 5.8). The separate fitting mesh `roof_edge.glb` uses the
+last point as its origin. See `roof_edge.json` for the measured offsets
+from each anchor to the thatch and for both slopes. Keep this fitting
+mesh out of the scene.
+
+## Hands and paint
+
+Keep all three wall meshes visible. Change only the colour, normal and
+ORM maps on `wall_clay`. Use the three filenames for that state in
+`placement.json`. The one-metre patch is centred on (67, 118, 0.9).
+
+| State | What appears |
+| --- | --- |
+| `dry` | Bare clay at the start |
+| `wet` | Four sweeps of fresh slip |
+| `pressed` | A shallow dent while the hand is down |
+| `printed` | The boy's 14 cm print |
+| `two_prints` | The first print and a 9 cm print 20 cm north and 10 cm down |
+
+The prop origins stay fixed across all four levels. Attach `white_bowl`
+to the hand for `paint_bowl`. Hide its resting copy while held. Its origin
+is the centre of its base. The brush has its own grip. The other movable
+nodes are `charcoal_bowl`, `stool`, `water_jar`, `small_jar`, `mat`,
+`cooking_pot`, `hearth_1`, `hearth_2`, `hearth_3` and `fire`.
+The fire mesh is fuel and ash. Smoke, people, hens, grips and changes
+of state are up to the game.
+
+## Build outside Git
+
+Use Blender 5.1, Python 3.14 for the final audit, ImageMagick, gltfpack
+and the KTX tools on PATH. Use one Blender at a time. Start in the repo
+root with the sealed Landing and Square. Their scan records are in
+`assets/landing-scans.json` and `assets/woodland.json`. Home uses those
+same inputs. The two labelled targets and their `targets.sha256` live in
+the Home sunset folder. Use fresh directories for each build.
+
+```sh
+set -e
+A=out/art
+R=art/blender/home_real
+T=$A/landing-real/terms-09
+Q=$A/square-real/clay-root
+H=$A/home-real
+D=$H/review
+F=$H/release
+E=out/engine/look-contact/rpg-look
+mkdir "$D" "$F"
+cp "$H/sunset"/{target_home_*.png,targets.sha256} "$D/"
+(cd "$D" && sha256sum -c targets.sha256)
+cp "$T"/{woodland_*.png,compacted_*.png,dry_clay_*.png,damp_clay_*.png,wet_silt_*.png} "$D/"
+cp -RL "$Q/scans" "$D/"
+cp "$Q"/{ceiba_*.png,leaves.png,split_fibre.png} "$D/"
+home_blender() {
+  timeout 760 blender -b --factory-startup -t 4 --python-exit-code 1 -P "$R/build.py" -- "$@" --landing "$T"
+}
+home_blender "$D" bake
+home_blender "$D" ridge
+home_blender "$D" approach
+home_blender "$D" render --gpu --width 1672 --samples 16 --review
+home_blender "$D" export --review
+for k in arrive wall; do
+  timeout 90 "$E" shot "$D" --camera "$k" --size 1672x940 --out "$D/engine_$k.png"
+  timeout 35 magick "$D/target_home_$k.png" "$D/cycles_$k.png" "$D/engine_$k.png" +append "$D/engine_${k}_sheet.png"
+done
+cp -R "$D"/{scans,terrain} "$F/"
+cp "$D"/{*.png,ground.json,rim.json,home_join.json,targets.sha256,roof_edge.glb,roof_edge.json,cycles_sky.exr} "$F/"
+for level in 3 2 1 0; do
+  home_blender "$F" export --level "$level" --state dry
+done
+home_blender "$F" pack
+timeout 610 python3 "$R/proof.py" "$F" "$D" "$E"
+timeout 370 python3 "$R/finish.py" "$F" --seal
+(cd "$F" && timeout 75 sha256sum -c locked.sha256)
+```
+
+`--review` includes the track and starts wet. Shipping sets omit the
+track and start dry. Use `shared` on desktop and `web` in the browser.
+`sizes.json` measures each default level. `transfer.json` adds placement
+and the other twelve wall maps. Both count independent zstd streams.
+The desktop check uses L0 and the web check uses L1. The seam check
+reads the float positions and normals in each uncompressed export.

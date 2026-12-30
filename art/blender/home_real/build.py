@@ -46,7 +46,10 @@ def grey(out):
 
 
 def dressed(out, args):
+    from release import REFLECTION
+
     wood = materials.material("hewn wood", out, materials.WOOD)
+    wood.node_tree.nodes["Principled BSDF"].inputs["Specular IOR Level"].default_value = REFLECTION["hewn wood"] / 2
 
     clay = horizon.soil(out)
     straw = blades.material(out, "dried palm", 0.84, straw_only=True)
@@ -127,6 +130,9 @@ def main():
         export(out, args.level, "home", yard.GROUND, compact=True)
         model = f"home_lod{args.level}.glb"
         occlusion.bind(out / model, household.MOVABLE)
+        from release import reflect
+
+        reflect(out / model)
         if not args.review:
             from release import inspect
 

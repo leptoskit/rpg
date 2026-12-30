@@ -22,7 +22,7 @@ MOVABLE = {
 UP = np.array([0.0, 0.0, 1.0])
 
 
-def pot(mat, level, name, at, r, h, colour, paint=None):
+def pot(mat, level, name, at, r, h, colour, paint=None, liquid=None):
     # Lathe a hollow clay belly, roll the lip and turn down into the neck.
     b = Batch(weld=True)
     bowl = paint is not None
@@ -79,12 +79,13 @@ def pot(mat, level, name, at, r, h, colour, paint=None):
     smoke = np.clip(0.14 + 0.74 * z[:, None] + 0.23 * grit + 0.093 * np.cos(angle * 4 + 1.8), 0.085, 1)
     tint *= smoke[..., None] * [0.65, 0.51, 0.46]
     if name == "cooking_pot":
-        soot = 0.065 + 0.16 * z[:, None] + 0.041 * np.sin(angle * 7) + 0.053 * np.sin(angle * 5 + z[:, None])
+        soot = 0.102 + 0.16 * z[:, None] + 0.029 * np.sin(angle * 7) + 0.028 * np.sin(angle * 5 + z[:, None])
         tint *= 1.3 * soot[:, :, None]
     if bowl:
+        tint *= np.clip(0.76 + 0.42 * noise(p.reshape(-1, 3), 67, 77).reshape(p.shape[:2]), 0.31, 1.16)[..., None]
         # A dried rim and a few runs of pigment, with a continuous lip.
         stain = np.maximum(0, np.cos(3 * angle + 0.7)) ** 14 + np.maximum(0, np.cos(7 * angle - 0.3)) ** 24
-        coverage = np.clip(0.84 * stain + (np.arange(len(shape))[:, None] >= 7), 0, 1)
+        coverage = np.clip(0.06 * stain + (np.arange(len(shape))[:, None] >= 7), 0, 1)
         coverage[:4] = 0
         tint += (paint - tint) * coverage[..., None]
         if name == "white_bowl":
@@ -100,15 +101,38 @@ def pot(mat, level, name, at, r, h, colour, paint=None):
                 b.tube(drip, [0.004, 0.004, 0.002, 0.002, 0.0015, 0.0015, 0.0015, 0.0027, 0.001], paint, 6)
         b.tube([[0, 0, 0.84 * h], [0, 0, 0.87 * h]], r * 0.914, paint, 34 - 6 * level)
     b.grid(p, tint, np.stack(np.meshgrid(angle.ravel() * r, np.linspace(0, 2.1 * h, len(shape))), -1))
-    b.make(name, mat).location = at
+    obj = b.make(name, mat)
+    obj.location = at
+    if bowl:
+        # The top cap already belongs to the bowl. Only its paint is wet.
+        mesh = obj.data
+        mesh.materials.append(liquid)
+        for face in mesh.polygons:
+            if all(abs(mesh.vertices[i].co.z - 0.87 * h) < 1e-6 for i in face.vertices):
+                face.material_index = 1
+                face.use_smooth = False
 
 
 def build(level, wood, straw):
+    from release import REFLECTION
+
     clay = material("fired clay", rough=0.94)
+    clay.node_tree.nodes["Principled BSDF"].inputs["Specular IOR Level"].default_value = REFLECTION["fired clay"] / 2
     dark = material("charcoal and stone", rough=0.89)
+    liquid = material("wet paint", rough=0.265)
     white = [0.84, 0.74, 0.585]
-    pot(clay, level, "white_bowl", (66.41, 116.93, 0.15), 0.122, 0.131, [0.31, 0.125, 0.057], white)
-    pot(clay, level, "charcoal_bowl", (66.46, 116.62, 0.15), 0.113, 0.117, [0.064, 0.036, 0.019], [0.016, 0.013, 0.009])
+    pot(clay, level, "white_bowl", (66.41, 116.93, 0.15), 0.122, 0.131, [0.31, 0.125, 0.057], white, liquid)
+    pot(
+        clay,
+        level,
+        "charcoal_bowl",
+        (66.46, 116.62, 0.15),
+        0.113,
+        0.117,
+        [0.064, 0.036, 0.019],
+        [0.016, 0.013, 0.009],
+        liquid,
+    )
     b = Batch()
     b.tube([[0, 0.18, 0.053], [0, 0, 0], [0.013, -0.071, -0.026]], [0.012, 0.009, 0.012], [0.82, 0.59, 0.32], 10)
     for i in range(19):
