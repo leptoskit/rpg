@@ -1,5 +1,5 @@
 {
-  "checked_on": "2026-12-29",
+  "checked_on": "2026-12-30",
   "scans": {
     "red_dirt_mud_01": {
       "id": "polyhaven-red-dirt-mud-01",
@@ -114,6 +114,35 @@
           "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rough_wood/rough_wood_disp_2k.jpg",
           "sha256": "f41a9053cd5404e439edc6b2f901b322e9d6e43c1d775abfc7ae70439a96f522",
           "bytes": 418227
+        }
+      ]
+    },
+    "bark_willow_02": {
+      "id": "polyhaven-bark-willow-02",
+      "author": "Charlotte Baglioni (Poly Haven)",
+      "licence": "CC0-1.0",
+      "source_url": "https://polyhaven.com/a/bark_willow_02",
+      "credit": "\"Bark Willow 02\" by Charlotte Baglioni (Poly Haven), CC0 1.0, https://polyhaven.com/a/bark_willow_02",
+      "files": [
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/bark_willow_02/bark_willow_02_diff_4k.jpg",
+          "sha256": "c43752aedf4d10fb55479223d4935368c407af8834a7450c52a6dba13308ef8e",
+          "bytes": 16154740
+        },
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/bark_willow_02/bark_willow_02_nor_gl_4k.jpg",
+          "sha256": "61ba79159ee88883bbd005d1d44217df2a25fc5f99afbd8e14f70be29c8080f8",
+          "bytes": 18403595
+        },
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/bark_willow_02/bark_willow_02_arm_4k.jpg",
+          "sha256": "00d6f97991b12cd145d42e51768365d84ccd4bf8050b4bd40b9a0b8c3cae7df1",
+          "bytes": 13668825
+        },
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/bark_willow_02/bark_willow_02_disp_4k.jpg",
+          "sha256": "4b0c55853b68c3cd1ffc22fb5d608da416e1f5106c7eb11cb0af7c4951cffb13",
+          "bytes": 4743072
         }
       ]
     }

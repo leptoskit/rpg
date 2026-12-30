@@ -7,7 +7,7 @@ import numpy as np
 import OpenImageIO as oiio
 import scene
 
-from . import adze, clay
+from . import adze, bark, clay
 from .surface import SPECULAR, TRANSLUCENCY, WET_COLOUR, WET_ROUGHNESS
 
 DRY_MIX = 0.75
@@ -18,6 +18,8 @@ MUD = "brown_mud_02"
 SILT = "silt"
 CRUMB = "crumb"
 BARK = "tree_bark_03"
+PLATES = "bark_willow_02"
+MANGO = "mango_bark"
 WOOD = "rough_wood"
 HULL = "adze"
 
@@ -32,7 +34,7 @@ def path(out, key, kind):
         return out / ("crumb_arm.jpg" if kind == "arm" else f"crumb_{kind}.png")
     if key == SILT and kind == "arm":
         return scan_path(out, MUD, kind)
-    if key in (HULL, SILT):
+    if key in (HULL, MANGO, SILT):
         return out / f"{key}_{kind}.png"
     if key == CLAY and kind in ("diff", "disp", "nor_gl"):
         return out / f"compacted_{kind}.png"
@@ -45,6 +47,7 @@ def prepare(out, *, clay_tint=None):
     for source, key, maps, recipe, build in (
         (CLAY, CLAY, ("diff", "disp", "nor_gl"), clay, clay.compact),
         (WOOD, HULL, ("diff", "nor_gl", "arm"), adze, adze.carve),
+        (PLATES, MANGO, ("diff", "nor_gl", "arm"), bark, bark.strips),
     ):
         stamp = out / f"{key}.ready"
         inputs = [Path(recipe.__file__), *[scan_path(out, source, k) for k in maps]]
