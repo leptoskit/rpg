@@ -100,7 +100,7 @@ enum Command {
     },
 }
 
-const LANDING: &str = "landing-real/terms-11/shared";
+const LANDING: &str = "landing-real/terms-12/shared";
 
 #[derive(Args)]
 struct Start {
@@ -168,7 +168,33 @@ fn beside(text: &str) -> Result<Vec3, String> {
     }
 }
 
+/// On macOS, `libmalloc` reads `MallocSpaceEfficient` before `main` runs, so a binary started
+/// from a terminal must re-exec itself once with the variable set to trim allocator caches.
+#[cfg(target_os = "macos")]
+fn use_space_efficient_malloc() {
+    use std::os::unix::process::CommandExt;
+
+    if std::env::var_os("MallocSpaceEfficient").is_some() {
+        return;
+    }
+
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let mut args = std::env::args_os();
+    let mut command = std::process::Command::new(exe);
+
+    if let Some(first) = args.next() {
+        command.arg0(first);
+    }
+
+    let _ = command.args(args).env("MallocSpaceEfficient", "1").exec();
+}
+
 fn main() -> ExitCode {
+    #[cfg(target_os = "macos")]
+    use_space_efficient_malloc();
+
     match run(Cli::parse().command) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
