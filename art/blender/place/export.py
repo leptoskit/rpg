@@ -7,6 +7,7 @@ import bpy
 import kit
 import scene
 
+from . import tints
 from .surface import CUTOUTS, check_normal_scales, leaf_transmission, specular
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -76,7 +77,7 @@ def pbr(mat, out, tile=None, *, compact=False):
     return m
 
 
-def export(out, level, place, ground, *, compact=False):
+def export(out, level, place, ground, *, compact=False, variants=None):
     path = out / f"{place}_lod{level}.glb"
     meshes = {
         o.data
@@ -99,24 +100,26 @@ def export(out, level, place, ground, *, compact=False):
                 expected[data.materials[0].name] = strength
         for obj in bpy.context.scene.objects:
             obj.select_set(not obj.name.startswith("cycles_") and (obj.type == "EMPTY" or obj.data in meshes))
-        bpy.ops.export_scene.gltf(
-            filepath=str(path),
-            export_format="GLB",
-            use_selection=True,
-            export_tangents=True,
-            export_vertex_color="NAME",
-            export_vertex_color_name="tint",
-            export_all_vertex_colors=False,
-            export_animations=False,
-            export_extras=True,
-            export_yup=True,
-        )
+        with tints.normalise(meshes) as peaks:
+            bpy.ops.export_scene.gltf(
+                filepath=str(path),
+                export_format="GLB",
+                use_selection=True,
+                export_tangents=True,
+                export_vertex_color="NAME",
+                export_vertex_color_name="tint",
+                export_all_vertex_colors=False,
+                export_animations=False,
+                export_extras=True,
+                export_yup=True,
+            )
     finally:
         for data, m in original.items():
             data.materials[0] = m
     # Blender's ID properties cannot hold arbitrary JSON arrays of strings.
     document, binary = gpu_textures.read(path)
     check_normal_scales(document, expected)
+    binary = tints.apply(document, binary, peaks, path, variants or {})
     for mesh in document["meshes"]:
         if mesh["name"].startswith(f"{place}_ground"):
             for primitive in mesh["primitives"]:

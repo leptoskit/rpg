@@ -34,6 +34,7 @@ def check_nodes(document, nodes, meshes):
         raise ValueError(f"Missing {sorted(missing)}")
     leaves = {"dried palm PBR", "gable leaves PBR", "creek leaves PBR", "spent leaves PBR"}
     grain = set()
+    litter = set()
     for mat in document["materials"]:
         if (
             mat["name"] == "inland clay PBR"
@@ -49,22 +50,23 @@ def check_nodes(document, nodes, meshes):
             leaves.remove(mat["name"])
             if mat.get("alphaMode", "OPAQUE") != "OPAQUE" or not mat.get("doubleSided"):
                 raise ValueError(f"Expected opaque, two-sided blades on {mat['name']}")
-            grain.add(mat["pbrMetallicRoughness"]["baseColorTexture"]["index"])
+            group = litter if mat["name"] == "spent leaves PBR" else grain
+            group.add(mat["pbrMetallicRoughness"]["baseColorTexture"]["index"])
         ground = mat.get("extras", {}).get("ground")
         if ground is not None and (
             ground.get("normal_scale") != handover.GROUND_NORMAL_SCALE
             or not math.isclose(mat["normalTexture"].get("scale", 1), ground["normal_scale"], abs_tol=1e-6)
         ):
             raise ValueError(f"Ground layers and tile normals disagree on {mat['name']}")
-    if leaves or len(grain) != 1:
-        raise ValueError("Thatch and nearby leaves must share one grain texture")
+    if leaves or len(grain) != 1 or len(litter) != 1 or litter == grain:
+        raise ValueError("Expected shared canopy grain and its separately exposed litter variant")
     for mesh in meshes:
         for part in mesh["primitives"]:
             mat = document["materials"][part["material"]]
             if mat["name"] == "dried palm PBR" and "TEXCOORD_1" not in part["attributes"]:
                 raise ValueError(f"Lost straw visibility on {mesh['name']}")
             texture = mat.get("pbrMetallicRoughness", {}).get("baseColorTexture", {})
-            if texture.get("index") in grain and not {"COLOR_0", "TEXCOORD_0"} <= part["attributes"].keys():
+            if texture.get("index") in grain | litter and not {"COLOR_0", "TEXCOORD_0"} <= part["attributes"].keys():
                 raise ValueError(f"Lost blade tint or grain coordinates on {mesh['name']}")
     # These objects can be lifted independently. Packing must preserve both
     # the local origins and the material shared by each family.
