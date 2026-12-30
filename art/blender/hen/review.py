@@ -10,7 +10,11 @@ import bpy
 from mathutils import Matrix, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+import gpu_textures
+from place.plants import cutout
 from place.sheets import label
+from place.surface import DIFFUSE_TRANSMISSION
 
 TAKES = {"look": 0, "flap": 6}
 X, Y = -10.8, -3.7
@@ -63,11 +67,35 @@ def write_scene(folder, home, height, clip):
     (folder / "look.json").write_text(json.dumps(look, indent=2) + "\n")
 
 
+def light_through_quills(path):
+    """Blender's importer leaves out KHR_materials_diffuse_transmission."""
+    doc, _ = gpu_textures.read(path)
+    mat = next(m for m in doc["materials"] if m["name"] == "quills")
+    amount = mat["extensions"][DIFFUSE_TRANSMISSION]["diffuseTransmissionFactor"]
+    tree = bpy.data.materials["quills"].node_tree
+    shader = next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED")
+    thin = tree.nodes.new("ShaderNodeBsdfTranslucent")
+    for src, dst in (("Base Color", "Color"), ("Normal", "Normal")):
+        tree.links.new(shader.inputs[src].links[0].from_socket, thin.inputs[dst])
+    mix = tree.nodes.new("ShaderNodeMixShader")
+    mix.inputs[0].default_value = amount
+    tree.links.new(shader.outputs[0], mix.inputs[1])
+    tree.links.new(thin.outputs[0], mix.inputs[2])
+    tree.links.new(mix.outputs[0], tree.nodes["Material Output"].inputs[0])
+    # Clip both sides of a vane at the exported threshold.
+    alpha = shader.inputs["Alpha"]
+    link = alpha.links[0]
+    cutout(tree, link.from_socket)
+    tree.links.remove(link)
+    alpha.default_value = 1
+
+
 def proof(out, home, samples):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     scene.render.fps = 30
     bpy.ops.import_scene.gltf(filepath=str(out / "brown_hen.glb"))
+    light_through_quills(out / "brown_hen.glb")
     rig = next(o for o in scene.objects if o.type == "ARMATURE")
     rig.animation_data.use_nla = False
     bpy.ops.import_scene.gltf(filepath=str(home / "home_lod0.glb"))

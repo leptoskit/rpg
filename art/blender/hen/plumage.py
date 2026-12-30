@@ -1,5 +1,6 @@
 """Pigment, coverage and relief for the brown hen, on coat and quill atlases."""
 
+import feather_bake
 import numpy as np
 from place.earth import png
 
@@ -8,8 +9,10 @@ TILES = {
     "body": (0, 0, 512, 512),
     "hackle": (512, 0, 256, 512),
     "wing": (768, 0, 256, 512),
-    "tail": (0, 512, 256, 512),
-    "flight": (256, 512, 256, 512),
+    "comb": (0, 0, 256, 288),
+    "down": (0, 288, 256, 224),
+    "flight": (256, 0, 256, 512),
+    "tail": (0, 512, 512, 512),
     "scale": (512, 512, 256, 256),
     "skin": (768, 512, 256, 256),
     "horn": (512, 768, 256, 256),
@@ -17,74 +20,55 @@ TILES = {
 }
 
 
+CUTOUTS = {"comb", "flight", "down"}
+
+
 def uv(tile, u, v):
     x, y, w, h = TILES[tile]
-    if tile in ("tail", "flight"):
-        return ((x + 5 + (w - 10) * u) / 512, 1 - (5 + (h - 10) * v) / 512)
-    return ((x + 5 + (w - 10) * u) / 1024, 1 - (y + 5 + (h - 10) * v) / 1024)
+    size = 512 if tile in CUTOUTS else 1024
+    # A vane viewed edge-on reads across many texels. Keep the tail's
+    # outer row clear of the ivory beak tile in the coarser mips.
+    pad = 64 if tile == "tail" else 5
+    return ((x + pad + (w - 2 * pad) * u) / size, 1 - (y + pad + (h - 2 * pad) * v) / size)
 
 
 def mix(a, b, f):
     return a + (np.asarray(b) - a) * np.clip(f, 0, 1)[..., None]
 
 
-def coverts(u, v, kind):
-    # The end of the previous row covers the root of the next. Alternate
-    # rows sit half a feather apart. Barb angles follow each curved shaft.
-    count, rows, base, edge = {
-        "body": (48, 23, [59, 35, 22], [128, 77, 44]),
-        "hackle": (22, 5, [34, 21, 14], [160, 92, 35]),
-        "wing": (19, 12, [56, 29, 14], [133, 73, 35]),
-    }[kind]
-    x = u * count + 0.17 * np.sin(16 * v + 8 * np.pi * u) + 0.10 * np.cos(28 * np.pi * u - 8 * v)
-    y = v * rows + 0.21 * np.sin(12 * np.pi * u + 5 * v) + 0.11 * np.sin(24 * np.pi * u - 11 * v)
-    rgb = np.zeros((*u.shape, 3))
-    relief = np.zeros_like(u)
-    for overlap in (0, 1):
-        row = np.floor(y) - overlap
-        cross = x + 0.5 * row
-        col = np.floor(cross)
-        seed = np.sin(53 * col + row * 132.6) + 0.46 * np.sin(col * 16.2 - row * 2.43)
-        t = y - row
-        d = np.abs((cross - col - 0.5) * 1.65 + 0.09 * seed * (t - 0.5))
-        end = 1.64 + 0.17 * seed - (0.71 if kind == "hackle" else 0.47) * d**2
-        shaft = np.exp(-((d / 0.044) ** 2))
-        fringe = np.maximum(d, (t - end + 0.49) * 1.7)
-        bars = np.sin(82 * t - 42 * d + 4 * seed) + 0.51 * np.sin(129 * t - 48 * d + seed)
-        if kind == "hackle":
-            line = np.clip((fringe - 0.58 + 0.09 * t) * 3, 0, 1)
-        else:
-            line = np.exp(-(((fringe - 0.72) / 0.126) ** 2)) * 0.33 + 0.12 * t
-        colour = mix(base, edge, line + 0.27 * shaft)
-        pigment = 1 + 0.25 * seed + 0.12 * bars
-        mask = (t < end) | (overlap == 0)
-        rgb[mask] = (colour * pigment[..., None])[mask]
-        relief[mask] = (1.7 * (1 - d * d) + 0.8 * t + 0.37 * shaft + 0.08 * bars)[mask]
-    return rgb, relief
-
-
 def bake(folder):
+    detail = feather_bake.barbs(folder)
+    pigment, relief = feather_bake.project()
     rng = np.random.default_rng(715)
-    colour = np.ones((1024, 1024, 4), np.float32)
-    normal = np.zeros((1024, 1024, 3), np.float32)
-    orm = np.zeros_like(normal)
-    orm[:, :, 0] = 1
+    coat = np.ones((1024, 1024, 3), np.float32)
+    quills = np.ones((512, 512, 4), np.float32)
+    atlases = [(rgb, np.zeros_like(rgb[:, :, :3]), np.zeros_like(rgb[:, :, :3])) for rgb in (coat, quills)]
     for key, (x, y, w, h) in TILES.items():
+        colour, normal, orm = atlases[key in CUTOUTS]
         row, col = np.mgrid[:h, :w]
         u, v = (col + 0.5) / w, (row + 0.5) / h
         noise = rng.normal(0, 1, u.shape)
         rough = 0.71
         alpha = np.ones_like(u)
+        scan = detail[row % 256, col % 256]
+        baked = None
         if key in ("body", "hackle", "wing"):
-            u = u + 0.005 * np.cos(36 * v + np.sin(46 * u) * 3) + 0.0014 * noise
-            v = v + 0.005 * np.sin(u * 103 + v * 19)
-            rgb, height = coverts(u, v, key)
-            if key == "body":
-                neck, hackle = coverts(u, v * 1.8, "hackle")
-                weight = np.clip((0.50 - v + 0.04 * np.sin(33 * u)) * 7.1, 0, 1)
-                rgb = mix(rgb, neck, weight)
-                height = height * (1 - weight) + hackle * weight
-            height *= 0.6
+            x0 = 0 if key == "hackle" else x
+            rgb = pigment[:h, x0 : x0 + w]
+            baked = relief[:h, x0 : x0 + w]
+            height = scan * 0.44 + noise * 0.12
+            rough = 0.8
+        elif key == "down":
+            d = 2 * u - 1
+            along = v - 0.51 * abs(d) + 0.15 * d * d + 0.014 * np.sin(18 * d + v * 7)
+            fringe = (
+                0.46 * np.sin(62 * along + 2 * np.sin(21 * d)) + 0.28 * np.cos(142 * along) + 0.17 * np.cos(331 * along)
+            )
+            width = 0.98 - (2 * v - 1.14) ** 2 * 0.57
+            alpha = np.clip(5 * (np.minimum(width - abs(d), 1 - v - 0.23 * d * d) + fringe * v * 0.81 - 0.12), 0, 1)
+            rgb = mix([46, 29, 17], [106, 73, 47], 0.28 + 0.42 * v + fringe * 0.55)
+            height = fringe * 0.31 + scan * 0.18
+            rough = 0.9
         elif key in ("tail", "flight"):
             # Split barbs are broad enough to survive the first few mips.
             tail = key == "tail"
@@ -93,40 +77,46 @@ def bake(folder):
             barbs = v - 0.24 * d + 0.085 * d * d
             ribs = np.sin(572 * barbs) + 0.56 * np.sin(307 * barbs)
             cracks = np.clip((np.cos(barbs * 132 + 3 * np.sin(barbs * 37)) - 0.89) * 10, 0, 1)
-            margin = 0.92 - 0.34 * (2 * v - 1.1) ** 4 - 0.16 * cracks - 0.026 * ribs
-            alpha = np.clip(18 * np.minimum(margin - d, 0.98 - v - 0.15 * d * d - 0.006 * ribs) + 0.5, 0, 1)
+            margin = 0.92 - 0.34 * (2 * v - 1.1) ** 4 - 0.08 * cracks - 0.026 * ribs
+            alpha = np.clip(18 * np.minimum(margin - d, 0.98 - v - 0.09 * d * d - 0.006 * ribs) + 0.5, 0, 1)
             rgb = mix(
-                [33, 24, 19] if tail else [94, 53, 29],
-                [118, 73, 39] if tail else [202, 135, 74],
+                [23, 17, 14] if tail else [69, 42, 27],
+                [61, 41, 29] if tail else [155, 102, 64],
                 0.43 * shaft + 0.15 * d + 0.44 * np.exp(-(((margin - d - 0.045) / 0.047) ** 2)),
             )
             fibres = np.sin(269 * barbs + 1.7 * np.sin(17 * d)) + 0.6 * np.sin(82 * barbs - 13 * d)
             specks = np.maximum(0, np.sin(74 * barbs + 7 * d) - 0.15) * np.exp(-(((d - 0.72) / 0.19) ** 2))
             rgb *= (0.91 + 0.09 * ribs + 0.084 * fibres + 0.31 * specks + 0.14 * np.sin(v * 9 + d * 2))[..., None]
-            height = 0.9 * shaft + 0.19 * ribs + 0.2 * (1 - d)
+            height = scan * 0.24 + 0.9 * shaft + 0.19 * ribs + 0.2 * (1 - d)
             rough = 0.82
         elif key == "scale":
             ridges = (v * 23 + 0.09 * np.sin(u * 12)) % 1
             chips = np.exp(-((ridges / 0.14) ** 2))
-            rgb = mix([141, 88, 34], [79, 42, 15], chips)
+            rgb = mix([136, 102, 32], [85, 54, 15], chips)
             height = 0.47 * (1 - chips) + noise * 0.25
             rough = 0.49
         else:
-            height = noise * {"skin": 0.46, "horn": 0.07, "eye": 0.0}[key]
+            height = noise * {"comb": 0.35, "skin": 0.46, "horn": 0.07, "eye": 0.0}[key]
             rgb = np.full((*u.shape, 3), 245.0)
-            rough = {"skin": 0.61, "horn": 0.38, "eye": 0.18}[key]
+            rough = {"comb": 0.65, "skin": 0.61, "horn": 0.38, "eye": 0.18}[key]
+        if key == "skin":
+            wrinkle = np.sin(87 * u + 3 * np.sin(9 * v) + 2 * np.sin(28 * u + 17 * v))
+            height += 0.7 * wrinkle
+            rgb *= (0.84 + 0.13 * wrinkle + 0.08 * noise)[..., None]
         rgb = rgb * (1 + noise[..., None] * (0.005 if key == "eye" else 0.041))
         if np.any(np.diff(rgb, axis=2) > 0):
             raise ValueError(f"Cool pigment in {key}")
         dy, dx = np.gradient(height)
         n = np.stack([-dx, dy, np.ones_like(dx)], axis=2)
+        if baked is not None:
+            n[:, :, :2] += baked[:, :, :2] * 0.74
         region = np.s_[y : y + h, x : x + w]
         normal[region] = 0.5 + 0.5 * n / np.linalg.norm(n, axis=-1, keepdims=True)
         colour[region][:, :, :3] = rgb / 255
-        colour[region][:, :, 3] = alpha
+        if key in CUTOUTS:
+            colour[region][:, :, 3] = alpha
+        orm[region][:, :, 0] = 1
         orm[region][:, :, 1] = rough
-    for name, values in (("color", colour), ("normal", normal), ("orm", orm)):
-        # Keep alpha coverage filtering away from the opaque body.
-        png(folder / f"quills_{name}.png", values[512:, :512])
-        values[512:, :512] = values[512, 520]
-        png(folder / f"coat_{name}.png", values[:, :, :3])
+    for atlas, images in zip(("coat", "quills"), atlases, strict=True):
+        for channel, data in zip(("color", "normal", "orm"), images, strict=True):
+            png(folder / f"{atlas}_{channel}.png", data)

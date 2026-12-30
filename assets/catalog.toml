@@ -3788,3 +3788,21 @@ restyle = "none"
 use = "ship"
 priority = "later"
 needs_account = true
+
+[[asset]]
+id = "commons-feather-barbs"
+name = "Enhanced image of feather"
+author = "Jen-yu Wang"
+source_url = "https://commons.wikimedia.org/wiki/File:Enhanced_image_of_feather.jpg"
+download_url = "https://upload.wikimedia.org/wikipedia/commons/c/c8/Enhanced_image_of_feather.jpg"
+sha256 = "84457c4f968a67ee42bab6edf14a8673db3339e615c792bc88d123ec0683e521"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+licence_evidence = "asset-page"
+credit = "\"Enhanced image of feather\" by Jen-yu Wang, CC BY 4.0, https://commons.wikimedia.org/wiki/File:Enhanced_image_of_feather.jpg. Cropped and filtered for feather relief."
+category = "texture"
+style = "Fine barbs within a vane."
+restyle = "light"
+use = "base"
+priority = "village-slice"
+needs_account = false

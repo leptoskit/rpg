@@ -45,9 +45,9 @@ def compare(out):
             tiles = []
             for source, crop, anchor, caption in [
                 (out / "target_hens.png", target, "NorthWest", "TARGET   /   brown hen"),
-                (folder / "cycles_near.png", "740x530+0+0", "Center", "CYCLES   /   1.5 m"),
-                (folder / "engine_near.png", "740x530+0+0", "Center", "ENGINE   /   1.5 m"),
-                (folder / "engine_yard.png", "360x530+0+0", "Center", "ENGINE   /   6 m"),
+                (folder / "cycles_near.png", "740x550+0+0", "Center", "CYCLES   /   1.5 m"),
+                (folder / "engine_near.png", "740x550+0+0", "Center", "ENGINE   /   1.5 m"),
+                (folder / "engine_yard.png", "360x550+0+0", "Center", "ENGINE   /   6 m"),
             ]:
                 tile = Path(tmp) / source.name
                 width = int(crop.split("x")[0])
@@ -63,7 +63,7 @@ def compare(out):
                     "-background",
                     "#161713",
                     "-extent",
-                    f"{width}x530",
+                    f"{width}x550",
                     tile,
                 )
                 label(tile, tile, caption, width)

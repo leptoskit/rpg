@@ -13,7 +13,8 @@ sys.path[:0] = [str(HERE), str(HERE.parent), str(HERE.parents[1])]
 import gpu_textures
 import kit
 import plumage
-from quadruped import Rig, rotate
+from place.surface import DIFFUSE_TRANSMISSION, SPECULAR_EXTENSION
+from quadruped import Rig, rotate, translation
 
 SIDES = ((1, ".L"), (-1, ".R"))
 
@@ -41,8 +42,9 @@ def skeleton():
         knee, hock, pad = leg_points(sign)
         for name, parent, a, b in [
             ("wing", "body", (88, 58 * sign, 265), (10, 99 * sign, 232)),
-            ("wrist", "wing", (10, 99 * sign, 232), (-46, 96 * sign, 221)),
-            ("primaries", "wrist", (-46, 96 * sign, 221), (-154, 85 * sign, 213)),
+            ("wrist", "wing", (26, 95 * sign, 247), (-44, 95 * sign, 221)),
+            ("primaries", "wrist", (26, 95 * sign, 247), (-154, 85 * sign, 213)),
+            ("middle", "wrist", (26, 95 * sign, 247), (-96, 95 * sign, 212)),
             ("thigh", "body", (0, 42 * sign, 214), knee),
             ("shank", "thigh", knee, hock),
             ("foot", "shank", hock, pad),
@@ -73,9 +75,14 @@ def animate(rig):
                 "comb": rotate(y=-7 * lift),
             }
             for sign, side in SIDES:
-                turns["wing" + side] = rotate(x=sign * 14 * lift, y=66 * lift, z=-sign * 44 * lift)
-                turns["wrist" + side] = rotate(y=-1 * lift, z=sign * 3 * lift)
-                turns["primaries" + side] = rotate(y=-82 * lift, z=sign * 32 * lift)
+                turns["wing" + side] = rotate(x=sign * 13 * lift, y=60 * lift, z=-sign * 34 * lift)
+                # Unfold the forearm from the elbow. Both rows of primaries
+                # share a wrist. The outer fingers lead the inner fan.
+                turns["wrist" + side] = translation((-99 * lift, sign * 34 * lift, -33 * lift)) @ rotate(
+                    y=-32 * lift, z=sign * 14 * lift
+                )
+                turns["middle" + side] = rotate(y=-37 * lift)
+                turns["primaries" + side] = rotate(y=-67 * lift)
             rig.pose(turns, {}, {})
             for bone in rig.obj.pose.bones:
                 for channel in ("location", "rotation_quaternion"):
@@ -126,7 +133,7 @@ class Hen:
             angle = radians(slope)
             normal = np.array([-sin(angle), 0, cos(angle)])
             rows.append([x, offset, z] + np.sin(a) * [0, w, 0] - np.cos(a) * h * normal)
-        self.patch(np.array(rows), tile, bones, colour, reverse=True)
+        self.patch(np.array(rows), tile, bones, colour, reverse=True, cut=tile == "comb")
 
     def tube(self, path, radii, bone, colour, n=7, tile="horn"):
         path = np.array(path, float)
@@ -147,13 +154,20 @@ class Hen:
 
     def feather(self, start, end, side, width, bow, bone, colour, tile="flight", segments=5):
         t = np.linspace(0, 1, segments + 1)[:, None]
+        if tile == "tail":
+            t = 1 - (1 - t) ** 1.95
         direction = unit(np.subtract(end, start))
         cross = unit(np.array(side) - np.dot(direction, side) * direction)
         centre = start + t * np.subtract(end, start) + 4 * t * (1 - t) * bow
         spread = cross * width * (0.48 + 0.56 * np.sin(np.pi * t * 0.87))
-        ridge = unit(np.cross(cross, direction)) * width * 0.13
+        ridge = unit(np.cross(cross, direction)) * width * (0.045 if tile == "tail" else 0.13)
+        if tile == "tail":
+            spread *= np.sqrt(1 - t**6)
+            spread[-1] = width * 0.22 * cross
         rows = np.stack((centre - spread, centre + ridge, centre + spread), axis=1)
-        self.patch(rows, tile, bone, colour, wrap=False, cut=True)
+        if tile == "tail":
+            rows[-1, 1] += direction * width * 0.15
+        self.patch(rows, tile, bone, colour, wrap=False, cut=tile != "tail")
 
     def trunk(self):
         self.loft(
@@ -206,66 +220,69 @@ class Hen:
         for i in range(13):
             s = (i - 6) / 6
             self.feather(
-                [-89, 44 * s, 201 + 21 * (1 - abs(s))],
-                [-277 + 35 * s * s + 7 * sin(16 * s), 56 * s, 329 - 88 * abs(s) + 6 * sin(19 * s)],
-                [0, 0.32 * s, 1],
-                27,
-                [0, 11 * s, 13 + 5 * sin(7 * i)],
+                [-107, 39 * s, 221],
+                [-244 + 12 * s * s + 7 * sin(15 * s), 49 * s, 337 - 92 * abs(s) ** 1.36 + 4 * cos(19 * s)],
+                [0, 0.14 * s, 1],
+                26,
+                [0, 10 * s, 12 + 3 * cos(i * 9)],
                 "tail",
-                [0.82 - 0.27 * abs(s) + 0.12 * sin(i * 7)] * 3,
+                [0.59 + 0.16 * cos(i * 15)] * 3,
                 "tail",
                 5,
             )
-        for i in range(5):
-            self.feather(
-                [-84, 13 * (i - 2), 213],
-                [-244 + 3 * i, 14 * (i - 2), 318 - 2 * (i - 2) ** 2],
-                [0, 1, 0],
-                22,
-                [0, 0, 19],
-                "tail",
-                [1.0, 0.93, 0.88],
-                "tail",
-            )
-
-        # Short feathers break the outline of the belly, throat and saddle.
+        rng = np.random.default_rng(27)
         for sign, _ in SIDES:
-            for i in range(10):
-                t = i / 9
+            for i in range(6):
+                t = i / 5
                 self.feather(
-                    [-33 - 75 * t, sign * (24 + 18 * sin(8 * t)), 160 + 18 * t],
-                    [-69 - 90 * t, sign * (33 + 14 * sin(8 * t)), 127 + 45 * t**2 + 4 * cos(9 * i)],
-                    [0, sign, 0.74],
-                    13,
-                    [0, 0, -8],
-                    "body",
-                    [0.55 + 0.16 * sin(i * 8)] * 3,
-                    segments=2,
-                )
-            for i in range(9):
-                t = i / 8
-                self.feather(
-                    [151 + 28 * t, sign * (16 + 25 * sin(t * 3.14)), 312 - 46 * t],
-                    [86 + 74 * t, sign * (17 + 38 * sin(t * 3.14)), 293 - 88 * t + 5 * cos(i * 4)],
-                    [0, 0.5, 1],
-                    9,
-                    [0, sign * 3, 0],
-                    "breast",
-                    [0.89, 0.68, 0.45],
-                    segments=2,
-                )
-            for i in range(8):
-                t = i / 7
-                self.feather(
-                    [-62, sign * (24 + 48 * t), 279 - 32 * t],
-                    [-167 - 19 * t + 20 * cos(i * 17), sign * (37 + 28 * t), 283 - 50 * t + 9 * sin(19 * t)],
-                    [0, 0.58 * sign, 1],
-                    16,
-                    [0, 0, 3 + 6 * cos(i * 3)],
+                    [-65, sign * (19 + 51 * t), 277 - 32 * t],
+                    [-186 + 8 * sin(i * 13), sign * (27 + 34 * t), 298 - 76 * t + 7 * cos(i * 4)],
+                    [0, 0.62 * sign, 1],
+                    21,
+                    [0, sign * 4, 6],
                     "tail",
-                    [0.47 + 0.25 * sin(i * 14)] * 3,
-                    segments=3,
+                    [0.98, 0.87, 0.77],
+                    "tail",
+                    4,
                 )
+            # Flyaway tufts on the belly, rump and throat. Most of each
+            # feather sits inside the adjoining volume.
+            for i in range(28):
+                x = rng.uniform(-119, 44)
+                y = rng.uniform(1, 46)
+                z = 125 + 0.0021 * (x + 19) ** 2 + 0.0045 * y * y
+                self.down([x + 29, sign * y, z + 24], [x - 14, sign * (y + 2), z - 7], "body", rng, 6)
+            for i in range(21):
+                t = rng.uniform(0, 1)
+                self.down(
+                    [-91 - 33 * t, sign * rng.uniform(3, 32), 169 + 100 * t],
+                    [-138 - 35 * t, sign * rng.uniform(11, 42), 141 + 107 * t],
+                    "body",
+                    rng,
+                )
+            for i in range(20):
+                t = rng.uniform(0, 1)
+                self.down(
+                    [127 + 68 * t, sign * 12, 302 + 68 * t],
+                    [88 + 75 * t, sign * 17, 310 + 50 * t],
+                    "neck" if t > 0.54 else "breast",
+                    rng,
+                    9,
+                )
+                self.down(
+                    [163 + 28 * t, sign * 20, 265 + 58 * t],
+                    [130 + 47 * t, sign * 15, 222 + 72 * t],
+                    "neck" if t > 0.6 else "breast",
+                    rng,
+                    9,
+                )
+
+    def down(self, start, end, joint, rng, width=8):
+        a, b = np.array(start), np.array(end) + rng.uniform(-4, 4, 3)
+        direction = unit(b - a)
+        across = unit(np.cross(direction, [0, 1, rng.uniform(-1.8, 1.8)])) * rng.uniform(width * 0.52, width)
+        rows = np.array([[a - across * 0.58, a + across * 0.58], [b - across, b + across]])
+        self.patch(rows, "down", joint, [rng.uniform(0.26, 0.55)] * 3, wrap=False, cut=True)
 
     def face(self):
         self.loft(
@@ -307,9 +324,9 @@ class Hen:
                 5,
                 "skin",
             )
-            self.oval([225, s * 28, 367], [11, 3, 10], "head", "502416", n=12)
-            self.oval([225, 30 * s, 367], [8.2, 2.4, 8.1], "head", "bd7319", "eye", 14)
-            self.oval([226, 32 * s, 367], [5.4, 2.9, 5.8], "head", "150b06", "eye", 12)
+            self.oval([225, s * 28, 367], [9, 3.5, 8.9], "head", "502416", n=12)
+            self.oval([225, 30 * s, 367], [6.2, 2.4, 6.25], "head", "995c19", "eye", 14)
+            self.oval([226, 32 * s, 367], [4.15, 2.1, 4.35], "head", "150b06", "eye", 12)
             self.oval([237, 8 * s, 337], [10, 5, 10], "jaw", "ae301d", n=8, m=5)
             self.oval([254, 12.8 * s, 362], [3, 1, 1.3], "head", "391e10", n=6, m=4)
             self.tube(
@@ -320,13 +337,13 @@ class Hen:
                 4,
             )
         # A low, serrated single comb with a trailing lobe.
-        top = [398, 406, 393, 403, 394, 398, 391, 398, 389, 393, 384, 377]
+        top = [398, 408, 394, 405, 393, 395, 390, 399, 386, 391, 384, 377]
         rings = []
         for i, h in enumerate(top):
             x = 193 + 4.9 * i
             lo = 381 - 0.012 * (x - 211) ** 2
-            rings.append((x, (h + lo) / 2, 2.5 + 1.1 * sin(i), (h - lo) / 2, 0))
-        self.loft(rings, "skin", "comb", "9e2012", 7)
+            rings.append((x, (h + lo) / 2, 1.18 + 0.5 * sin(i), (h - lo) / 2, 0))
+        self.loft(rings, "comb", "comb", "c32c16", 7)
 
     def leg(self, s, side):
         knee, ankle, foot = leg_points(s)
@@ -351,75 +368,91 @@ class Hen:
             axis = np.array([dx, dy * s, 0.0])
             tip = foot + axis - [0, 0, 8]
             self.tube(
-                [foot, foot + axis * 0.24 - [0, 0, 7], foot + axis * 0.57 - [0, 0, 9], tip],
-                [7, 6.5, 4.85, 3.6],
+                [foot, foot + axis * 0.24 - [0, 0, 7], foot + axis * 0.57 - [0, 0, 10], tip],
+                [6.3, 5.2, 3.8, 2.8],
                 "toes" + side,
                 [1.0, 1.0, 1.0],
                 6,
                 "scale",
             )
             self.tube(
-                [tip, tip + unit(axis) * 6, tip + unit(axis) * 11 - [0, 0, 4]],
-                [3.65, 2.8, 0.43],
+                [tip, tip + unit(axis) * 6 + [0, 0, 1], tip + unit(axis) * 13 - [0, 0, 5]],
+                [2.86, 2.32, 0.32],
                 "toes" + side,
-                "8a5b31",
+                "493420",
                 5,
             )
 
+        rng = np.random.default_rng(108 + s)
+        for i in range(22):
+            t = rng.uniform(-1, 1)
+            a = knee + [t * 26, s * 20, 9]
+            b = ankle + [t * 19, s * rng.uniform(3, 19), rng.uniform(-8, 6)]
+            self.down(a, b, "shank" + side, rng, 6)
+
     def wing(self, s, side):
+        arm = "wing" + side
+        wrist = "wrist" + side
         self.loft(
             [
-                (-68, 222, 2, 3, 0),
-                (-59, 222, 11, 25, 0),
-                (-36, 229, 17, 39, 0),
-                (-4, 240, 24, 52, 0),
-                (41, 254, 23, 48, 0),
-                (78, 263, 21, 34, 0),
-                (104, 264, 12, 23, 0),
-                (111, 258, 2, 4, 0),
+                (-100, 216, 2, 3, 0),
+                (-78, 225, 8, 22, 0),
+                (-40, 235, 16, 34, 0),
+                (-5, 246, 17, 46, 0),
+                (39, 255, 18, 47, 0),
+                (70, 261, 15, 37, 0),
+                (96, 262, 11, 23, 0),
+                (107, 262, 3, 5, 0),
             ],
             "wing",
-            ["wrist" + side] * 3 + ["wing" + side] * 5,
-            [1, 1, 1],
+            [wrist, {wrist: 0.69, arm: 0.31}, {wrist: 0.28, arm: 0.72}] + [arm] * 5,
+            [1] * 3,
             14,
-            81 * s,
+            79 * s,
         )
-        for i in range(11):
-            t = i / 10
+        # Folded primaries lie below the coverts. At full extension
+        # interpolate across three knuckles to retain the length of each tip.
+        for i in range(12):
+            t = i / 11
+            weight = max(0, 1 - 2 * t)
+            last = max(0, 2 * t - 1)
+            bones = {wrist: weight, "middle" + side: 1 - weight - last, "primaries" + side: last}
             self.feather(
-                [-43 + 18 * t, s * (88 + 5 * t), 234 - 13 * t],
-                [-213 + 67 * t + 8 * cos(17 * t), s * (80 + 21 * t), 243 - 48 * t + 4 * sin(17 * t)],
-                [0, s * 0.13, 1],
-                15 + 1.8 * cos(7 * i),
-                [0, 6 * s, -7 + 4 * sin(i * 18)],
-                {"wrist" + side: 0.52 * (1 - t), "primaries" + side: 0.48 + 0.52 * t},
-                [0.39 + t * 0.21 + 0.17 * sin(i * 4)] * 3,
+                [23 - 20 * t, s * (83 + 4 * t), 252 - 14 * t],
+                [-176 + 60 * t + 5 * sin(i * 4), s * (66 + 19 * t), 233 - 35 * t + 2 * sin(i * 8)],
+                [0, 0.16 * s, 1],
+                12.4 + 4 * t,
+                [0, 5 * s, -4],
+                bones,
+                [0.54 + 0.21 * cos(i * 9)] * 3,
                 segments=5,
             )
         for i in range(9):
             t = i / 8
             self.feather(
-                [15 + 54 * t, s * 92, 254],
-                [-103 + 106 * t, s * 105, 192 + 10 * t + 4 * cos(i * 7)],
-                [0, 0.18 * s, 1],
-                18,
-                [0, 6 * s, 1],
-                {"wrist" + side: 0.52 + 0.48 * t, "primaries" + side: 0.48 * (1 - t)},
-                [0.51 + 0.24 * cos(8 * i)] * 3,
-                segments=5,
-            )
-        for i in range(12):
-            t = i / 11
-            self.feather(
-                [27 + 59 * t, s * 94, 285 - 18 * t],
-                [-59 + 106 * t + 8 * sin(12 * i), s * 106, 235 - 14 * sin(36 * t)],
-                [0, 0.46 * s, 1],
+                [12 + 57 * t, s * 89, 250 + 14 * t],
+                [-102 + 98 * t, s * (86 + 5 * t), 194 + 8 * t + 5 * cos(i * 7)],
+                [0, 0.14 * s, 1],
                 16,
-                [0, 8 * s, 5],
-                "wing" + side,
-                [0.78 + 0.18 * sin(9 * i), 0.52 + 0.16 * sin(9 * i), 0.41 + 0.15 * sin(9 * i)],
-                segments=3,
+                [0, 4 * s, 3],
+                {arm: t, "primaries" + side: 1 - t},
+                [0.64 + 0.21 * sin(i * 4)] * 3,
+                segments=4,
             )
+        for row in range(2):
+            for i in range(9):
+                t = (i + 0.48 * row) / 9
+                self.feather(
+                    [-19 + 94 * t, s * 80, 247 + 15 * t + 19 * row],
+                    [-80 + 125 * t, s * (96 - 10 * (2 * t - 1) ** 2), 217 + 14 * t + 20 * row + 7 * sin(35 * t + row)],
+                    [0, 0.31 * s, 1],
+                    12,
+                    [0, 2 * s, 1],
+                    arm,
+                    [0.69 + 0.26 * sin(i * 11 + row)] * 3,
+                    "flight",
+                    2,
+                )
 
     def mesh(self, folder):
         self.trunk()
@@ -451,7 +484,8 @@ class Hen:
 
 def main(folder):
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    plumage.bake(folder)
+    if "--geometry-only" not in sys.argv:
+        plumage.bake(folder)
     hen = Hen()
     rig = skeleton()
     rig.bind(hen.mesh(folder), hen.weights)
@@ -467,12 +501,23 @@ def main(folder):
         export_force_sampling=True,
         export_anim_single_armature=True,
     )
-    doc, _ = gpu_textures.read(path)
+    doc, binary = gpu_textures.read(path)
+    quills = next(m for m in doc["materials"] if m["name"] == "quills")
+    quills.setdefault("extensions", {})[DIFFUSE_TRANSMISSION] = {
+        "diffuseTransmissionFactor": 0.12,
+        "diffuseTransmissionColorTexture": quills["pbrMetallicRoughness"]["baseColorTexture"].copy(),
+    }
+    doc["extensionsUsed"] = sorted({*doc.get("extensionsUsed", []), DIFFUSE_TRANSMISSION})
+    # Soft keratin on both sheets. Keep the eye glossy through its roughness.
+    for material in doc["materials"]:
+        material.setdefault("extensions", {})[SPECULAR_EXTENSION] = {"specularFactor": 0.115}
+    doc["extensionsUsed"] = sorted({*doc["extensionsUsed"], SPECULAR_EXTENSION})
+    gpu_textures.write(path, doc, binary)
     gpu_textures.image_roles(doc)
     primitives = doc["meshes"][0]["primitives"]
     triangles = sum(doc["accessors"][p["indices"]]["count"] // 3 for p in primitives)
     if len(doc["meshes"]) != 1 or len(primitives) != 2 or triangles > 6000 or len(doc["skins"][0]["joints"]) > 24:
-        raise ValueError("Unexpected L0 mesh, material, triangle or joint count")
+        raise ValueError(f"Unexpected L0 budget. Found {triangles} triangles")
     print(
         json.dumps(
             {
