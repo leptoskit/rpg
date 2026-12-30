@@ -43,7 +43,7 @@ LIFT = 0.30
 # As light as the ends of the twists, which the sun has bleached. The mesh
 # darkens everything below them.
 PIGMENT = np.array((0.0470, 0.0375, 0.0345))
-LOOSE = np.array((0.074, 0.056, 0.046))
+LOOSE = np.array((0.066, 0.052, 0.044))
 BROW_COLOUR, LASH_COLOUR = (0.021, 0.015, 0.012), (0.012, 0.009, 0.008)
 
 

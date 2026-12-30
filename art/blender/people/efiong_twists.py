@@ -70,7 +70,10 @@ def hairline(normals, rotation, cameras):
                 share.append(np.maximum(facing[:, 2], 0) ** 2 * span)
             else:
                 share.append(0.02 + facing[:, 0] ** 2)
-        return np.average(inside, axis=0, weights=share)
+        # The trace is smooth. A real hairline wanders by a few millimetres.
+        x, _, z = p.T
+        wander = np.sin(233 * x + 1) * np.cos(197 * z) + 0.6 * np.sin(420 * x - 310 * z)
+        return np.average(inside, axis=0, weights=share) + 0.0014 * wander
 
     return edge
 
@@ -78,7 +81,7 @@ def hairline(normals, rotation, cameras):
 def lengths(p, landmarks, edge):
     """The bed fills under the ropes, which make most of the depth themselves."""
     inside = edge(p, landmarks)
-    return 0.0022 + 0.0076 * smooth(0.001, 0.015, inside)
+    return 0.0022 + 0.0050 * smooth(0.001, 0.015, inside)
 
 
 def groom(skin, L, edge):
@@ -138,10 +141,10 @@ def courses(p, n, deep, length, stand, eye, rng):
     heading = heading + rng.normal(0, 0.75, (count, 1)) * t
     curl = rng.uniform(0.7, 2.1, (count, 1)) * rng.choice([-1, 1], (count, 1))
     heading = heading + curl * smooth(0.66, 1, t)
-    rest = rng.uniform(0.05, 0.50, count) + rng.uniform(0, 0.55, count) * top
+    rest = rng.uniform(0.0, 0.42, count) + rng.uniform(0, 0.30, count) * top
     rest += rng.uniform(0, 0.45, count) * front
     rest += rng.uniform(0.35, 0.80, count) * stand
-    lift = 1.15 + (rest[:, None] - 1.15) * smooth(0, 0.55, t)
+    lift = 0.95 + (rest[:, None] - 0.95) * smooth(0, 0.50, t)
     lift = lift + rng.uniform(-0.5, 1.0, (count, 1)) * smooth(0.70, 1, t)
     ahead = np.cos(lift)[..., None] * (
         np.cos(heading)[..., None] * fall[:, None]
@@ -162,7 +165,7 @@ def settle(paths, length, radius, skin, bed):
     t = np.tile(np.linspace(0, 1, NODES), count)
     rope = np.repeat(np.arange(count), NODES)
     thick = radius[rope]
-    near = (thick[:, None] + thick) * 0.90
+    near = (thick[:, None] + thick) * 0.76
     near[rope[:, None] == rope] = 0
     step = length / (NODES - 1)
     for turn in range(26):
@@ -229,8 +232,10 @@ def lay(skin, mask, inside, bed, edge, landmarks, count, lock):
     full *= 0.55 + 0.45 * smooth(-0.035, 0.03, p[:, 2] - eye[2])
     length = rng.uniform(0.031, 0.046, count) * (0.66 + 0.34 * full)
     radius = rng.uniform(0.0053, 0.0066, count) * (0.78 + 0.22 * full)
-    # One in four stands clear of the rest.
-    stand = rng.random(count) < 0.25
+    # One in four stands clear of the rest. Those at the back lie lower.
+    back = smooth(0.045, 0.110, p[:, 1] - eye[1])
+    length *= 1 - 0.09 * back
+    stand = (rng.random(count) < 0.27) * (1 - 0.5 * back)
     # Of many courses for each rope, take one that keeps off the face. Shorten
     # the ropes that have none.
     for turn, attempts in enumerate((8, 8, 8, 24)):
