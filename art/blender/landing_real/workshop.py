@@ -7,8 +7,9 @@ import numpy as np
 from kit import srgb
 from place import timber
 from place.geometry import Batch, unit
-from place.materials import BARK, WOOD, material
-from place.palm import basket, pole, wrap
+from place.materials import WOOD, material
+from place.palm import basket, wrap
+from shelter import pole, stripped
 
 UP = np.array([0.0, 0.0, 1.0])
 
@@ -43,7 +44,7 @@ def mesh_net(batch, surface, nx, ny, level, rng, scale=1):
 
 
 def nets(out, level, rng):
-    wood = material("net poles", out, BARK)
+    wood = stripped(out)
     fibre = material("tied meshes", rough=0.87)
     for name, x, y, width, h in [("rack_a", -3.18, 4.72, 1.22, 1.72), ("rack_b", -2.47, 10.11, 1.56, 1.37)]:
         rack, net = Batch(), Batch()
