@@ -21,6 +21,7 @@ use rpg_look::{Place, SHADOWS, Size};
 use crate::boy::{Boy, HIPS, turned};
 use crate::camera::{Camera, Subject, turn_between, yaw_of};
 use crate::gaze::{Attention, Sees};
+use crate::goat::{GOAT, Goat};
 use crate::ground::{Ground, top};
 use crate::hands::{Does, Hands};
 use crate::map::Map;
@@ -36,7 +37,7 @@ const LENS: &str = "wide";
 
 /// One tick, in seconds.
 #[expect(clippy::cast_precision_loss, reason = "it is 60")]
-const TICK: f32 = 1.0 / TICKS_PER_SECOND as f32;
+pub(crate) const TICK: f32 = 1.0 / TICKS_PER_SECOND as f32;
 
 /// The boy is not drawn when the camera is nearer than this, in metres: it would be in his head.
 const TOO_CLOSE: f32 = 0.6;
@@ -64,6 +65,7 @@ pub(crate) struct Game {
     pub(crate) people: People,
     things: Things,
     home: Option<crate::home::Home>,
+    goat: Option<Goat>,
     attention: Attention,
     pub(crate) camera: Camera,
     eye: Entity,
@@ -125,6 +127,7 @@ impl Game {
             near: None,
             work: None,
             low: None,
+            high: None,
         });
         let eye = app.world_mut().spawn((Transform3d::from_translation(camera.eye), lens));
         Self {
@@ -134,6 +137,7 @@ impl Game {
             people,
             things,
             home: None,
+            goat: None,
             attention: Attention::default(),
             camera,
             eye,
@@ -181,7 +185,7 @@ impl Game {
         let timing = Rc::clone(&self.timing);
         let timed = |part| timing.borrow_mut().begin(part);
         timed(Part::Rules);
-        let _ = self.rules.step(&mut self.hands, &self.camera, &self.map);
+        let events = self.rules.step(&mut self.hands, &self.camera, &self.map);
         timed(Part::People);
         self.people.follow(world, (&self.rules, &self.things), &self.map, &self.ground, TICK);
         self.things.follow(world, (&self.rules, &self.people), (&self.map, &self.ground), TICK);
@@ -227,10 +231,26 @@ impl Game {
                 let to = (*at - self.feet).with_y(0.0);
                 to.length() < 3.5 && to.normalize_or_zero().dot(facing) > 0.5 && low.is_none()
             });
-            let subject = Subject { at: self.feet, facing, leads: leads || work.is_some(), partner, near, work, low };
+            let high = self.goat.as_ref().and_then(|g| g.head).filter(|head| {
+                head.y > self.feet.y + 2.0 && matches!(&hero.look, Some(rpg_core::Heading::Toward(id)) if id == GOAT)
+            });
+            let subject = Subject {
+                at: self.feet,
+                facing,
+                leads: leads || work.is_some() || high.is_some(),
+                partner,
+                near,
+                work,
+                low,
+                high,
+            };
             self.camera.follow(subject, &self.ground, &others, TICK);
         }
 
+        let fov = self.fov();
+        if let Some(goat) = &mut self.goat {
+            goat.follow(world, &self.rules, &events, &self.map, &self.ground, (&self.camera, fov));
+        }
         let is_seen = self.beside.is_some() || self.camera.is_free || self.camera.distance() > TOO_CLOSE;
         self.people.show_boy(world, is_seen);
 
@@ -336,11 +356,18 @@ impl Game {
         Some([left, right, top])
     }
 
+    pub(crate) fn is_drawn(&self, id: &str) -> bool {
+        self.people.drawn(id).is_some() || id == GOAT && self.goat.as_ref().is_some_and(|goat| goat.head.is_some())
+    }
+
     /// Where something is in the model, at about the height a hand would reach for it.
     pub(crate) fn place_of(&self, id: &str) -> Option<Vec3> {
         let state = &self.rules.scenario.state;
         let at = state.locate(&self.rules.content, id)?;
 
+        if id == GOAT {
+            return self.goat.as_ref()?.head;
+        }
         if let Some(person) = state.cast.get(id) {
             return Some(stand(&self.map, &self.ground, person.at, f32::NAN, TICK) + Vec3::Y * 1.1);
         }
@@ -402,6 +429,9 @@ pub(crate) fn app(
     let people = People::new(&mut app, art, place, (&rules, &things), &map, &ground)?;
     let (_, lens) = place.camera(LENS)?;
     let mut game = Game::new(&mut app, rules, (map, ground), (people, things), lens);
+    if game.rules.scenario.state.cast.contains_key(GOAT) {
+        game.goat = Some(Goat::new(app.world_mut(), art, home.elevation())?);
+    }
     game.home = Some(home);
     game.has_panel = has_panel;
     game.not_drawn = place.not_drawn();
@@ -605,6 +635,156 @@ pub(crate) mod tests {
             }
         }
         panic!("the bowl never came back after {carried} ticks of walking");
+    }
+
+    #[test]
+    #[ignore = "needs the sealed village and doe"]
+    fn she_waits_if_the_camera_can_see_either_end_of_the_climb() {
+        let art =
+            std::env::var_os("RPG_ART").map_or_else(rpg_look::nearest_art, |folder| Ok(folder.into())).expect("art");
+        let place = Place::read(crate::LANDING, Some(&art)).expect("place");
+        let lib = library();
+        let scenario = lib.scenario("quest2-roof").expect("roof");
+        let spots = &lib.content.place(&scenario.state).spots;
+        let back = spots["behind_home"].at;
+        let roof = spots["roof_back"].at;
+        let track = spots["by_the_root"].at;
+        let rules = Rules::new(lib.content, scenario, Who::Hands);
+        let finish = Finish { edges: AntiAliasing::OverTime, visibility: None, has_contact_shadows: true };
+        let mut app = app(rules, &place, &art, false, finish).expect("game");
+        let game = at(&mut app);
+        let mut goat = game.goat.take().expect("a doe");
+        let mut held = 0;
+        let mut clear = 0;
+        with(app.world_mut(), |game, world| {
+            let points = [
+                track,
+                rpg_core::Vec3::new(63.0, 114.0, 0.0),
+                rpg_core::Vec3::new(65.0, 125.0, 0.0),
+                rpg_core::Vec3::new(76.0, 126.0, 0.0),
+                rpg_core::Vec3::new(84.0, 124.5, 0.0),
+            ];
+            for point in points {
+                let feet = stand(&game.map, &game.ground, point, f32::NAN, TICK);
+                let towards = (game.map.point(back) - feet).with_y(0.0).normalize();
+                for eighth in 0..8_u8 {
+                    let facing =
+                        leptoskit_game::glam::Quat::from_rotation_y(f32::from(eighth) * std::f32::consts::FRAC_PI_4)
+                            * towards;
+                    let subject = Subject {
+                        at: feet,
+                        facing,
+                        leads: false,
+                        partner: None,
+                        near: None,
+                        work: None,
+                        low: None,
+                        high: None,
+                    };
+                    game.camera = Camera::new(subject);
+                    for _ in 0..90 {
+                        game.camera.follow(subject, &game.ground, &[], TICK);
+                    }
+                    let mut put_at = |at| {
+                        game.rules.scenario.state.cast.get_mut(GOAT).expect("goat").at = at;
+                        goat.follow(world, &game.rules, &[], &game.map, &game.ground, (&game.camera, game.fov()));
+                        goat.head.expect("the doe stays drawn")
+                    };
+                    let before = put_at(back);
+                    let mid = put_at(rpg_core::Vec3::new(80.0, 122.75, 2.9));
+                    assert_eq!(before, mid);
+                    let after = put_at(roof);
+                    let visible = |p| {
+                        game.on_screen(p, 16.0 / 9.0)
+                            .is_some_and(|(x, y)| (0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y))
+                    };
+                    if visible(before) || visible(game.map.point(roof) + Vec3::Y * 1.8) {
+                        assert_eq!(before, after);
+                        held += 1;
+                    } else if after.y > 6.0 {
+                        clear += 1;
+                    }
+                    // Walking away along the track must release any pending move
+                    // before we set up the next approach.
+                    let along = (game.map.point(track) - game.map.point(back)).with_y(0.0).normalize();
+                    game.camera = Camera::new(Subject { at: game.map.point(track), facing: along, ..subject });
+                    goat.follow(world, &game.rules, &[], &game.map, &game.ground, (&game.camera, game.fov()));
+                    assert!(goat.head.expect("on the ridge").y > 6.0);
+                }
+            }
+        });
+        assert!(held > 0 && clear > 0, "{held} held, {clear} clear");
+
+        // Hold the lens on her the entire time. The rules can still finish
+        // the roof scene, and turning away then lets her join the ridge.
+        let game = at(&mut app);
+        game.camera.is_free = true;
+        let eye = game.map.point(rpg_core::Vec3::new(76.0, 126.0, 2.6));
+        let target = game.map.point(back) + Vec3::Y * 1.8;
+        game.camera.look_from(eye, target);
+        game.rules.who = Who::Player(curious());
+        with(app.world_mut(), |game, world| {
+            for spot in [back, rpg_core::Vec3::new(80.0, 122.75, 2.9), roof] {
+                game.rules.scenario.state.cast.get_mut(GOAT).expect("goat").at = spot;
+                goat.follow(world, &game.rules, &[], &game.map, &game.ground, (&game.camera, game.fov()));
+            }
+            game.goat = Some(goat);
+        });
+        let waiting = at(&mut app).goat.as_ref().expect("doe").head.expect("at the back");
+        assert!(waiting.y < 3.0);
+        for _ in 0..4800 {
+            app.update(TICK);
+            let game = at(&mut app);
+            assert_eq!(game.goat.as_ref().expect("doe").head, Some(waiting));
+            if game.rules.is_over() {
+                break;
+            }
+        }
+        assert!(at(&mut app).rules.is_over());
+        at(&mut app).camera.look_from(eye, eye + (eye - target));
+        app.update(TICK);
+        assert!(at(&mut app).goat.as_ref().expect("doe").head.expect("on the ridge").y > 6.0);
+    }
+
+    #[test]
+    #[ignore = "needs the sealed village and doe"]
+    fn the_doe_crosses_the_ridge_bleats_then_braces_when_dad_pulls() {
+        use leptoskit_game::Animation3d;
+        let art =
+            std::env::var_os("RPG_ART").map_or_else(rpg_look::nearest_art, |folder| Ok(folder.into())).expect("art");
+        let place = Place::read(crate::LANDING, Some(&art)).expect("place");
+        let lib = library();
+        let scenario = lib.scenario("quest2-roof").expect("roof");
+        let edge = lib.content.place(&scenario.state).spots["roof_edge"].at;
+        let rules = Rules::new(lib.content, scenario, Who::Player(curious()));
+        let finish = Finish { edges: AntiAliasing::OverTime, visibility: None, has_contact_shadows: true };
+        let mut app = app(rules, &place, &art, false, finish).expect("game");
+        let mut clips = Vec::new();
+        for _ in 0..4800 {
+            app.update(TICK);
+            let world = app.world();
+            let game = world.get::<Game>().expect("game");
+            world.for_each_read::<(&Animation3d, &Transform3d)>(|(motion, pose)| {
+                let clip = &motion.0.clip;
+                if clips.last() != Some(clip) {
+                    clips.push(clip.clone());
+                }
+                if matches!(clip.as_str(), "bleat" | "roof_brace") {
+                    let expected =
+                        game.map.point(edge) + game.map.direction(rpg_core::Vec3::new(-0.017, 0.0, 1.3 - 0.064));
+                    assert!(pose.translation.distance(expected) < 0.02, "{pose:?} at {clip}");
+                    let south = game.map.direction(rpg_core::Vec3::new(0.0, -1.0, 0.0));
+                    assert!((pose.rotation * Vec3::X).dot(south) > 0.99);
+                }
+            });
+            if game.rules.is_over() {
+                break;
+            }
+        }
+        let mut seen = clips.iter();
+        for clip in ["roof_trot", "bleat", "ridge", "roof_brace"] {
+            assert!(seen.any(|name| name == clip), "missing {clip} in {clips:?}");
+        }
     }
 
     #[test]
