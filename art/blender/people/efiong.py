@@ -36,10 +36,14 @@ IRIS_SHADE = 0.88
 IRIS_STROMA = (0.36, 0.235, 0.155)
 # The fold is traced in contour below.
 LID_RELIEF = {"crease_depth": 0, "lid_depth": 0}
-SKIN_TINT = (1.10, 0.80, 0.73)
+SKIN_TINT = (1.07, 0.79, 0.79)
 PORE_SPACING = 0.00084
-SPECULAR = 0.40
-OCCLUSION_STRENGTH = {"Curls and fibres": 0.49, "Teeth": 0.93}
+SPECULAR = 0.49
+OCCLUSION_STRENGTH = {"Twists": 0.62, "Loose hair": 0.50, "Teeth": 0.93}
+L0_HAIR_BUDGET = 20000
+# How much of what a loose hair scatters goes on through it, in what colour
+# beside its own.
+THIN = {"Loose hair": (0.50, (1.0, 0.86, 0.70))}
 TURNAROUND = "target_efiong_turnaround.png"
 PROFILE_FIT = "efiong_fit.toml"
 MIRRORED = True
@@ -328,6 +332,11 @@ def face_normals(doc, data):
             if not name.startswith(active):
                 continue
             delta = normals(xyz + field(doc, data, target["POSITION"]), tri) - neutral
+            if not name.startswith("eyeBlink"):
+                # A sliver that folds at the corner of the mouth would turn
+                # its normal up to the sky, and shine.
+                size = np.linalg.norm(delta, axis=1, keepdims=True)
+                delta *= np.minimum(1, 0.9 / np.maximum(size, 0.9))
             if not np.isfinite(delta).all():
                 raise ValueError(f"Non-finite expression normals for {name}")
             target["NORMAL"] = len(doc["accessors"])
@@ -486,7 +495,7 @@ def contour(mm):
 
 # Raised marks at his right temple: across and up from the tail of the brow,
 # then the radius, in metres. The build looks up how deep the skin lies there.
-BUMPS = ((0.002, 0.012, 0.0020), (-0.002, 0.008, 0.00165), (-0.005, -0.002, 0.0018))
+BUMPS = ((0.002, 0.0168, 0.0017), (-0.0018, 0.0125, 0.0019), (-0.0035, -0.0006, 0.0016))
 bump_depths = [0.0] * len(BUMPS)
 
 
@@ -502,14 +511,6 @@ def lash_lines(head, faces):
         yield ring[z > np.interp(x, x[ends], z[ends])]
 
 
-def brow_guides(L):
-    guides = L.copy()
-    taper = np.array([1.8, -0.3, -1.7, -2.5, -2.9]) / 1000
-    guides[17:22, 2] += taper
-    guides[22:27, 2] += taper[::-1]
-    return guides
-
-
 def bump_places(points, L):
     """Depth of the skin under each mark. A mark in x and z alone would smear."""
     out = []
@@ -522,15 +523,95 @@ def bump_places(points, L):
     bump_depths[:] = out
 
 
+def plain(g, v, L, colour, height, roughness):
+    """Bare skin: uneven colour, pores, and where it shines."""
+    from skin_detail import pores
+
+    face = g.mul(g.at("face"), g.ma("SUBTRACT", 1.0, g.at("lip")))
+    x, z = (g.n("SeparateXYZ", i, Vector=v) for i in (0, 2))
+
+    def near(point, radius):
+        point = tuple(float(k) for k in point)
+        away = g.n("VectorMath", 1, {"operation": "DISTANCE"}, _0=v, _1=point)
+        return g.step(radius, 0.3 * radius, away)
+
+    def tone(mask, *gain):
+        return g.mix(mask, colour, g.stretch(colour, *gain))
+
+    # The forehead and the cheeks are cooler than the rest, the nose warmer.
+    colour = tone(g.at("fore"), 0.80, 0.78, 0.84)
+    colour = tone(g.at("cheek"), 1.00, 0.97, 1.02)
+    colour = tone(g.at("dark"), 1.10, 1.12, 0.92)
+    ball = near(L[30] + [0, 0, -0.003], 0.019)
+    ball = g.mul(ball, g.step(float(L[33, 2]) - 0.001, float(L[33, 2]) + 0.005, z))
+    colour = tone(ball, 1.04, 0.86, 0.64)
+    # A first shadow of hair lies on the upper lip.
+    colour = tone(g.mul(near((L[33] + L[51]) / 2, 0.019), 0.55), 0.76, 0.76, 0.86)
+    # The throat and the underside of the jaw see less sun than the face.
+    chin = float(L[8, 2])
+    neck = g.mul(
+        g.step(chin + 0.006, chin - 0.012, z), g.step(chin - 0.19, chin - 0.12, z)
+    )
+    neck = g.mul(neck, g.step(0.150, 0.095, g.ma("ABSOLUTE", x)))
+    turned = g.n("SeparateXYZ", 2, Vector=g.n("NewGeometry", 1))
+    under = g.mul(g.step(-0.30, -0.85, turned), g.step(chin - 0.02, chin + 0.004, z))
+    under = g.mul(under, g.step(chin + 0.040, chin + 0.022, z))
+    colour = tone(g.ma("MAXIMUM", neck, g.mul(under, 0.8)), 0.60, 0.57, 0.60)
+    # Pigment gathers in patches as wide as a finger, and in small freckles.
+    patches = g.mul(
+        g.mul(face, g.ma("SUBTRACT", 1.0, g.at("dark"))),
+        g.step(0.42, 0.70, g.noise(v, 0.011, 3.4)),
+    )
+    colour = tone(g.mul(patches, 0.34), 0.78, 0.71, 0.68)
+    warm = g.mul(face, g.step(0.48, 0.74, g.noise(v, 0.017, 2.6)))
+    colour = tone(g.mul(warm, 0.50), 1.18, 1.05, 0.98)
+    # At seventeen the fine network shows only as a break in the shine.
+    _, relief, matte = pores(g, v, colour, height, roughness)
+    height = g.add(g.mul(height, 0.45), g.mul(relief, 0.72))
+    roughness = g.add(g.mul(roughness, 0.70), g.mul(matte, 0.30))
+    # Open pores on the nose and the cheeks, each a dark pit in the sheen.
+    open_ = g.ma("MAXIMUM", g.at("nose"), g.mul(g.at("cheek"), 0.85))
+    pit = g.mul(open_, g.step(0.30, 0.10, g.vor(v, 0.00125)))
+    pit = g.mul(pit, g.step(0.30, 0.55, g.noise(v, 0.0031)))
+    pit = g.mul(pit, g.step(float(L[33, 2]) - 0.002, float(L[33, 2]) + 0.003, z))
+    height = g.add(height, g.mul(pit, -0.13))
+    roughness = g.add(roughness, g.mul(pit, 0.14))
+    colour = tone(g.mul(pit, 0.45), 0.62, 0.55, 0.50)
+    # A few small raised spots on the forehead catch the light.
+    spots = g.mul(g.at("fore"), g.step(0.20, 0.03, g.vor(v, 0.0088)))
+    height = g.add(height, g.mul(spots, 0.30))
+    # Oil gives the high planes a sheen. Elsewhere it breaks up.
+    bones = [L[36] * 0.72 + L[48] * 0.28, L[45] * 0.72 + L[54] * 0.28]
+    bones = [near(p + [s * 0.012, 0.004, 0], 0.024) for p, s in zip(bones, (-1, 1))]
+    shine = g.ma("MAXIMUM", *bones)
+    shine = g.ma("MAXIMUM", shine, near(L[28], 0.015))
+    shine = g.ma("MAXIMUM", shine, g.mul(g.at("fore"), 0.55))
+    shine = g.ma("MAXIMUM", shine, g.mul(ball, 0.35))
+    broken = g.mul(face, g.add(g.noise(v, 0.0035), -0.5))
+    roughness = g.add(
+        roughness,
+        g.mul(shine, -0.130),
+        g.mul(broken, 0.13),
+        g.mul(neck, 0.06),
+    )
+    # The skin under the nostrils is smooth and dull. Its texels are stretched.
+    sill = g.ma("MAXIMUM", *(near(L[k], 0.013) for k in (31, 35)))
+    sill = g.ma("MAXIMUM", sill, near(L[33], 0.014))
+    height = g.mul(height, g.add(1, g.mul(sill, -0.9)))
+    roughness = g.add(g.mul(roughness, g.add(1, g.mul(sill, -0.8))), g.mul(sill, 0.5))
+    return colour, height, roughness
+
+
 def complexion(g, v, L, colour, height, roughness):
     from skin_detail import grain
 
+    colour, height, roughness = plain(g, v, L, colour, height, roughness)
     # Warmer inner lip. Ease the shift across the lower roll, keeping the
     # corners much darker where they turn under the cheeks.
     x, z = (g.n("SeparateXYZ", i, Vector=v) for i in (0, 2))
     lower = g.mul(g.at("lip"), g.step(L[62, 2] + 0.003, L[62, 2] - 0.007, z))
-    lower = g.mul(lower, g.step(0.027, 0.010, g.ma("ABSOLUTE", x)))
-    colour = g.mix(g.mul(lower, 0.88), colour, (0.276, 0.091, 0.066))
+    lower = g.mul(lower, g.step(0.025, 0.007, g.ma("ABSOLUTE", x)))
+    colour = g.mix(g.mul(lower, 0.88), colour, (0.225, 0.070, 0.055))
     upper = g.mul(g.at("lip"), g.step(L[62, 2] - 0.002, L[62, 2] + 0.004, z))
     colour = g.mix(g.mul(upper, 0.49), colour, (0.049, 0.014, 0.008))
     # A pale ridge runs along the border of the upper lip.
@@ -538,9 +619,35 @@ def complexion(g, v, L, colour, height, roughness):
     ridge = g.mul(g.mul(lip, g.ma("SUBTRACT", 1.0, lip)), 4.0)
     ridge = g.mul(ridge, g.step(L[62, 2] + 0.003, L[62, 2] + 0.007, z))
     colour = g.mix(g.mul(ridge, 0.34), colour, (0.235, 0.105, 0.062))
-    roughness = g.add(roughness, g.mul(lower, -0.056))
-    brow = g.mul(g.at("brow"), g.add(0.62, g.mul(g.noise(v, 0.0013), 0.46)))
-    colour = g.mix(brow, colour, (0.011, 0.006, 0.004))
+    # Upright creases cross the lower lip, and its wet roll shines.
+    crease = g.n(
+        "TexNoise",
+        0,
+        Vector=g.stretch(v, 1.0, 0.12, 0.12),
+        Scale=1 / 0.0026,
+        Detail=2.0,
+    )
+    crease = g.step(0.09, 0.0, g.ma("ABSOLUTE", g.add(crease, -0.5)))
+    crease = g.mul(crease, lower)
+    height = g.add(height, g.mul(crease, -0.12))
+    colour = g.mix(g.mul(crease, 0.35), colour, (0.120, 0.036, 0.029))
+    roughness = g.add(roughness, g.mul(lower, -0.135))
+    # The corners fold inwards. They are dark, and nothing shines in them.
+    for corner in (L[48], L[54]):
+        away = g.n(
+            "VectorMath",
+            1,
+            {"operation": "DISTANCE"},
+            _0=v,
+            _1=tuple(float(k) for k in corner),
+        )
+        fold = g.step(0.0075, 0.0020, away)
+        colour = g.mix(g.mul(fold, 0.55), colour, (0.034, 0.013, 0.008))
+        roughness = g.add(roughness, g.mul(fold, 0.34))
+        height = g.mul(height, g.add(1, g.mul(fold, -0.8)))
+    brow = g.mul(g.at("brow"), g.add(0.58, g.mul(g.noise(v, 0.0013), 0.55)))
+    colour = g.mix(brow, colour, (0.012, 0.008, 0.006))
+    roughness = g.add(roughness, g.mul(brow, 0.22))
     # Three raised marks sit at the right temple, out of the growing hair.
     y = g.n("SeparateXYZ", 1, Vector=v)
     for (dx, dz, radius), depth in zip(BUMPS, bump_depths, strict=True):
@@ -548,10 +655,14 @@ def complexion(g, v, L, colour, height, roughness):
             g.ma("SUBTRACT", axis, float(at))
             for axis, at in ((x, L[17, 0] + dx), (y, depth), (z, L[17, 2] + dz))
         ]
-        mark = g.step(radius**2, 0, g.add(*(g.mul(d, d) for d in away)))
-        height = g.add(height, g.mul(mark, 1.18))
-        colour = g.mix(g.mul(mark, 0.72), colour, (0.078, 0.025, 0.015))
-        roughness = g.add(roughness, g.mul(mark, -0.14))
+        away = g.add(*(g.mul(d, d) for d in away))
+        foot = g.step((1.5 * radius) ** 2, radius**2, away)
+        mark = g.step(radius**2, 0, away)
+        # Taut and shiny on top, with a dark line where each one meets the skin.
+        colour = g.mix(g.mul(foot, 0.62), colour, (0.052, 0.017, 0.011))
+        colour = g.mix(mark, colour, (0.128, 0.046, 0.034))
+        height = g.add(height, g.mul(mark, 1.90))
+        roughness = g.add(roughness, g.mul(mark, -0.24))
     # Hand texels are coarser than the face. Keep the tendons and callused
     # pads, but filter the tiny grooves which would look like transverse fur.
     hand = g.step(0.34, 0.45, g.ma("ABSOLUTE", x))
@@ -598,6 +709,10 @@ def complexion(g, v, L, colour, height, roughness):
         colour = g.mix(g.mul(fold, 0.24), colour, (0.105, 0.042, 0.021))
         height = g.add(height, g.mul(fold, -0.17))
     roughness = g.add(roughness, g.mul(hand, g.ma("SUBTRACT", 0.56, roughness)))
-    return grain(
-        g, v, colour, height, roughness, strength=g.add(0.63, g.mul(hand, -0.54))
+    # The texels of the nape are long and thin, and would draw the grain as fur.
+    nape = g.mul(
+        g.step(L[8, 2] + 0.05, L[8, 2] + 0.03, z),
+        g.step(L[36, 1] + 0.105, L[36, 1] + 0.125, y),
     )
+    fine = g.add(0.60, g.mul(g.ma("MAXIMUM", hand, nape), -0.51))
+    return grain(g, v, colour, height, roughness, strength=fine)

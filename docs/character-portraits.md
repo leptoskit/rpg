@@ -768,18 +768,38 @@ material sets `occlusionTexture.texCoord` to one.
 
 ### Short twists
 
-[efiong_twists.py](../art/blender/people/efiong_twists.py) grows 190 ropes from
-a bed of coils, inside the same 15,000 triangles. Four lessons:
+[efiong_twists.py](../art/blender/people/efiong_twists.py) lays 174 ropes over a
+bed of curls, in 20,000 triangles. The pictures on them are rendered from real
+strands by [efiong_strands.py](../art/blender/people/efiong_strands.py). Cycles
+draws the sheet once, and again only when the strand code changes.
 
-- **Two skins to a rope.** An opaque core carries painted coils and the lumps of
-  the twist. A sparse sleeve of loose hairs frays its outline. One sleeve with
-  holes reads as lace, and one solid tube reads as a pipe.
-- **No holes in the bed.** At one layer, a third of it was open and showed a net.
-- **Start the ropes on top of the bed, and lay them over.** Rooted at the skull,
-  only their tips show and the head looks covered in barnacles.
+- **Render the strands, don't paint them.** A drawn coil reads as clay. A few
+  thousand coiled curves under an even white sky give the loops, the shade
+  between hairs and the knob at the end. Colour the grey picture afterwards.
+- **A solid core, and three cards through it.** Each card is a picture of a whole
+  twist with its loose hairs, so some stand clear of the outline from every side.
+  Wind the cards round the rope. Flat ones make a star when it points at you.
+- **Let the light through the loose hairs only.** They have their own material
+  with `KHR_materials_diffuse_transmission`. That is what turns brown in the sun.
+- **Measure one rope in the drawing.** Ours were a third too thin, so the bed
+  showed between them like felt. The build prints how much of the bed is open.
+  Choose each rope's course by how much bare bed it covers.
+- **Leave room to be brighter.** A vertex colour can't pass 1. Colour the sheet as
+  light as the bleached tips, and darken the rest of each rope.
+- **Keep the lowest curls of the bed above the cutoff.** At the cutoff exactly,
+  compression and mips cut holes in it, and pale dots show through.
 - **Compare tones as numbers.** Take the 10th to 90th percentile of the hair in
   the drawing and in the engine, and the contrast at the width of a hair and of
   a rope. Too much of the first and too little of the second looks like wire.
+
+### Brows from the drawing
+
+Trace the top and bottom edge of one brow on the front view, as `[brow]` in the
+fit. Don't fit a plane from pixels to skin: it put the brow 1.9 mm too low.
+[`onto`](../art/blender/people/efiong_brows.py) casts each pixel at the head and
+corrects the miss until it lands. Near the nose the hairs stand up, so root them
+below the top edge. On the outer half they lie flat, so root them right up to it.
+A soft painted base under the ribbons keeps the brow whole from three metres.
 
 ## Pack skin for the engine
 

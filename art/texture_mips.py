@@ -74,6 +74,18 @@ def preserve_coverage(alpha, cutoff, coverage):
     return np.minimum(alpha * best[1], 1)
 
 
+def ridges(alpha, strength):
+    """Raise each texel by its height above its neighbours.
+
+    Filtering turns a tangle of thin fibres into an even haze, and the alpha
+    test then cuts that haze into plates. The ridges in it are the fibres.
+    """
+    near = np.pad(alpha, 2, mode="edge")
+    for axis in (0, 1):
+        near = np.apply_along_axis(np.convolve, axis, near, np.full(5, 0.2), "valid")
+    return (alpha + strength * (alpha - near)).clip(0, 1)
+
+
 def from_srgb(rgb):
     return np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
 
@@ -96,7 +108,7 @@ def bleed(rgb, covered):
         grown[:-1] |= valid[1:]
 
 
-def levels(rgba, role, cutoff=None, *, tiles=None, pad_mask=False):
+def levels(rgba, role, cutoff=None, *, tiles=None, ridge=0.0, pad_mask=False):
     image = rgba.copy()
     rgb = image[..., :3]
     if role == "colour":
@@ -140,6 +152,8 @@ def levels(rgba, role, cutoff=None, *, tiles=None, pad_mask=False):
                     if x % step or y % step or size % step:
                         continue  # A texel would include a neighbouring tile.
                     tile = out[y // step : (y + size) // step, x // step : (x + size) // step, 3]
+                    if ridge and tile.shape[0] > 12:
+                        tile[:] = ridges(tile, ridge)
                     tile[:] = preserve_coverage(tile, threshold, fraction)
                     # At three BC7 blocks across or less, compression can move
                     # whole rows back over the cutoff. Separate the two sides.
@@ -155,13 +169,15 @@ def levels(rgba, role, cutoff=None, *, tiles=None, pad_mask=False):
         yield np.rint(out.clip(0, 1) * 255).astype(np.uint8)
 
 
-def encode(source, dest, role, target="bc7", quality=1, cutoff=None, *, tiles=None, max_side=None, pad_mask=False):
+def encode(
+    source, dest, role, target="bc7", quality=1, cutoff=None, *, tiles=None, ridge=0.0, max_side=None, pad_mask=False
+):
     if max_side is not None and (type(max_side) is not int or max_side < 1):
         raise ValueError("Expected a positive pixel limit")
     with tempfile.TemporaryDirectory(dir=dest.parent) as folder:
         basis = Path(folder) / "basis.ktx2"
         files = []
-        for level, data in enumerate(levels(pixels(source), role, cutoff, tiles=tiles, pad_mask=pad_mask)):
+        for level, data in enumerate(levels(pixels(source), role, cutoff, tiles=tiles, ridge=ridge, pad_mask=pad_mask)):
             # Drop full levels only after the role-specific filtering, so
             # adjacent models see the same linear colours and unit normals.
             if max_side is not None and max(data.shape[:2]) > max_side:

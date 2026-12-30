@@ -115,6 +115,7 @@ def main():
                 options.quality,
                 cutoff,
                 tiles=extras.get("alphaTiles"),
+                ridge=extras.get("alphaRidge", 0.0),
                 max_side=extras.get("maxSide"),
             )
             chunks[view] = dest.read_bytes()

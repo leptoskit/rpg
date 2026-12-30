@@ -218,6 +218,21 @@ def split_face(o, ids):
     return body, source
 
 
+def let_through(doc, sheets):
+    """Light passes through some materials, which Blender's exporter leaves out."""
+    name = "KHR_materials_diffuse_transmission"
+    for material in doc["materials"]:
+        if material.get("name") in sheets:
+            share, colour = sheets[material["name"]]
+            picture = material["pbrMetallicRoughness"]["baseColorTexture"]
+            material.setdefault("extensions", {})[name] = {
+                "diffuseTransmissionFactor": share,
+                "diffuseTransmissionColorFactor": list(colour),
+                "diffuseTransmissionColorTexture": picture.copy(),
+            }
+            doc["extensionsUsed"] = sorted({*doc.get("extensionsUsed", []), name})
+
+
 def split_groom(groom, H, delta):
     """Keep the crown rigid and give each facial fibre one moving root."""
     roots = np.empty((len(groom.data.vertices), 3), dtype="f")
@@ -571,6 +586,7 @@ def serialize_pose(path, arm, sitting, hem_motion, motion_path=None, *, profile=
     for material in doc["materials"]:
         if material.get("name") in strengths:
             material["occlusionTexture"]["strength"] = strengths[material["name"]]
+    let_through(doc, getattr(profile, "THIN", {}))
     if sitting:
         rig.sit(arm)
         for node in doc["nodes"]:
@@ -590,9 +606,10 @@ def serialize_pose(path, arm, sitting, hem_motion, motion_path=None, *, profile=
     for image in doc.get("images", []):
         source = bpy.data.images.get(image.get("name", ""))
         if source is not None and "alphaTiles" in source:
-            image.setdefault("extras", {})["alphaTiles"] = source[
-                "alphaTiles"
-            ].to_dict()
+            extras = image.setdefault("extras", {})
+            extras["alphaTiles"] = source["alphaTiles"].to_dict()
+            if "alphaRidge" in source:
+                extras["alphaRidge"] = source["alphaRidge"]
     tail = raw[20 + size :]
     if motion_path is not None:
         import movement

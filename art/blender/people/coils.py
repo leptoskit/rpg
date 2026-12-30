@@ -244,7 +244,7 @@ def atlas(folder, rng, pigment=None, tufts=None, *, resolve=False):
     """The coiled tile has a wraparound gutter. The top strip holds edge tufts."""
     resolve = resolve and not tufts and pigment is None
     if tufts:
-        density, group, visibility = getattr(tufts, "overhead", overhead)()
+        density, group, visibility = overhead()
     else:
         group = clumps()
         if resolve:
@@ -308,7 +308,7 @@ def atlas(folder, rng, pigment=None, tufts=None, *, resolve=False):
     alpha[960:, 960:] = 1
     if tufts:
         # Give the brows their own warm strip alongside the darker lashes.
-        rgb[960:, 768:896] = getattr(tufts, "BROW", (0.218, 0.134, 0.076))
+        rgb[960:, 768:896] = (0.218, 0.134, 0.076)
         alpha[960:, 768:896] = 1
     relief = alpha.copy()
     if resolve:
@@ -462,6 +462,30 @@ def groom(
     ):
         raise ValueError("Invalid groom field on the neutral mesh")
     return crown, face, lengths
+
+
+def join(xyz, faces, uv, slots, paint, lighting, visibility, roots, materials):
+    """Make one mesh with the vertex data that every game groom carries."""
+    o = mesh("Coils", np.vstack(xyz), faces, None, 0)
+    o.data.attributes.new("HairRoot", "FLOAT_VECTOR", "POINT").data.foreach_set(
+        "vector", np.vstack(roots).astype("f").ravel()
+    )
+    o.data.uv_layers.new().data.foreach_set("uv", np.vstack(uv).astype("f").ravel())
+    colour = o.data.color_attributes.new(
+        name="Growth", type="FLOAT_COLOR", domain="POINT"
+    )
+    colour.data.foreach_set("color", np.vstack(paint).astype("f").ravel())
+    for m in materials:
+        o.data.materials.append(m)
+    o.data.polygons.foreach_set("material_index", np.array(slots, dtype=np.int32))
+    o.data.update()
+    direction = np.vstack(lighting).astype("f")
+    o.data.attributes.new("FibreNormal", "FLOAT_VECTOR", "POINT").data.foreach_set(
+        "vector", direction.ravel()
+    )
+    o.data.normals_split_custom_set_from_vertices(direction.tolist())
+    occlusion.visibility(o.data, np.concatenate(visibility))
+    return o
 
 
 def build(
@@ -647,9 +671,7 @@ def build(
                 rgba,
                 p if chin else None,
             )
-        if tufts and hasattr(tufts, "grow"):
-            tufts.grow(append, S, crown, landmarks, level)
-        elif tufts and level < 3:
+        if tufts and level < 3:
             tufts.cards(append, layer, n, f, w, distance, level)
         if not chin and level < 2 and curl_clearance is not None:
             coat = BVHTree.FromPolygons(layer.tolist(), f.tolist(), all_triangles=True)
@@ -832,25 +854,7 @@ def build(
             )
     if sum(len(f) - 2 for f in faces) > (60000 if close else 15000):
         raise ValueError("Groom exceeds its triangle budget")
-    o = mesh("Coils", np.vstack(xyz), faces, None, 0)
-    o.data.attributes.new("HairRoot", "FLOAT_VECTOR", "POINT").data.foreach_set(
-        "vector", np.vstack(roots).astype("f").ravel()
-    )
-    o.data.uv_layers.new().data.foreach_set("uv", np.vstack(uv).astype("f").ravel())
-    colour = o.data.color_attributes.new(
-        name="Growth", type="FLOAT_COLOR", domain="POINT"
-    )
-    colour.data.foreach_set("color", np.vstack(paint).astype("f").ravel())
-    for m in materials:
-        o.data.materials.append(m)
-    o.data.polygons.foreach_set("material_index", np.array(slots, dtype=np.int32))
-    o.data.update()
-    direction = np.vstack(lighting).astype("f")
-    o.data.attributes.new("FibreNormal", "FLOAT_VECTOR", "POINT").data.foreach_set(
-        "vector", direction.ravel()
-    )
-    o.data.normals_split_custom_set_from_vertices(direction.tolist())
-    occlusion.visibility(o.data, np.concatenate(visibility))
+    o = join(xyz, faces, uv, slots, paint, lighting, visibility, roots, materials)
     print(
         "Coil triangles",
         sum(len(f) - 2 for f in faces),
