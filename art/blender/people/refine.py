@@ -95,13 +95,47 @@ def observe(basis, points, camera, face, column, total):
     return image, full
 
 
+def loop(faces, first, second):
+    """Vertices of the edge loop that starts first, second. Closed loops only."""
+    near, used = {}, {}
+    for t, q in enumerate(faces):
+        for i, a in enumerate(q):
+            near.setdefault(a, set()).update((q[i - 1], q[(i + 1) % len(q)]))
+            used.setdefault(a, set()).add(t)
+    out = [first, second]
+    while True:
+        a, b = out[-2:]
+        beside = {v for t in used[a] & used[b] for v in faces[t]}
+        ahead = near[b] - beside
+        if len(near[b]) != 4 or len(ahead) != 1:
+            raise ValueError(f"The loop from {first} breaks at vertex {b}")
+        step = ahead.pop()
+        if step == first:
+            return np.array(out)
+        out.append(step)
+
+
+def nearest(points, trace):
+    """Closest point on a polyline, and the normal of the segment it lies on."""
+    a, b = trace[:-1], trace[1:]
+    along = b - a
+    t = np.einsum("nsk,sk->ns", points[:, None] - a, along) / (along**2).sum(1)
+    q = a + np.clip(t, 0, 1)[:, :, None] * along
+    best = np.linalg.norm(points[:, None] - q, axis=2).argmin(1)
+    normal = np.column_stack((along[:, 1], -along[:, 0]))[best]
+    normal /= np.linalg.norm(normal, axis=1, keepdims=True)
+    return q[np.arange(len(points)), best], normal
+
+
 def solve(base, basis, prior, surface, views, cameras, face, options):
     """Damped Gauss-Newton on any linear basis of the skin.
 
     ``basis`` is (vertices, 3, unknowns). ``prior`` is a pair (rows, values)
     that the unknowns should satisfy. ``views`` holds, for each camera, a dict
     with ``inside``, ``arcs`` as rows of (trace, weight) and ``marks`` as rows
-    of (vertex, x, y, weight). Weights are per millimetre at the eye plane.
+    of (vertex, x, y, weight). Optional ``loops`` are rows of (vertices, trace,
+    weight): each vertex may slide along its trace but not leave it. Weights
+    are per millimetre at the eye plane.
     """
     count = basis.shape[2]
     total = count + 6 * len(views)
@@ -137,6 +171,12 @@ def solve(base, basis, prior, surface, views, cameras, face, options):
                 w /= np.sqrt(1 + (d / cam[3] / options["tolerance"]) ** 2)
                 left.append(np.einsum("na,nab->nb", m["normal"], full) * w[:, None])
                 right.append(-d * w)
+            for v, trace, weight in view.get("loops", ()):
+                image, full = observe(basis[v], moved[v], cam, face, column, total)
+                q, normal = nearest(image, trace)
+                w = weight / cam[3]
+                left.append(np.einsum("na,nab->nb", normal, full) * w)
+                right.append(((q - image) * normal).sum(1) * w)
             marks = np.array(view["marks"], float)
             v = marks[:, 0].astype(int)
             image, full = observe(basis[v], moved[v], cam, face, column, total)
@@ -157,7 +197,9 @@ def solve(base, basis, prior, surface, views, cameras, face, options):
 
 def bend(base, surface, views, cameras, face, options):
     """Add the smooth field. The back of the skull and the neck stay put."""
-    marked = sorted({int(m[0]) for v in views for m in v["marks"]})
+    marked = {int(m[0]) for v in views for m in v["marks"]}
+    marked |= {int(i) for v in views for row in v.get("loops", ()) for i in row[0]}
+    marked = sorted(marked)
     near = base[marked] * (
         np.where(base[marked, :1] < 0, -1, 1) * [1, 0, 0] + [0, 1, 1]
     )
@@ -250,13 +292,13 @@ MARKS = (
     (range(36, 48), 1.1),
     (range(48, 68), 0.9),
     ((48, 54), 2.0),
-    (range(68, 70), 0.9),
+    (range(68, 70), 2.5),
     (range(70, 79), 0.5),
 )
 CAMERA = (1.0, 1.0, 1.5, 20, 0.15, 0.15)
 
 
-def drawing(target, config, landmarks):
+def drawing(target, config, landmarks, faces):
     """The three views of a turnaround as arcs and weighted marks."""
     weight = {k: w for keys, w in MARKS for k in keys}
     out = []
@@ -273,13 +315,16 @@ def drawing(target, config, landmarks):
             for k, xy in marks.items()
             if k in weight
         ]
-        if name == "front":
-            rows += [(*row, 2.0) for row in config["lids"]]
+        loops = []
+        for start, trace in config["lids"].get(name, {}).values():
+            closed = np.array([*trace, trace[0]], float)
+            loops.append((loop(faces[:11144], *start), closed, 1.6))
         out.append(
             {
                 "inside": (x + w * 0.61, y + h * 0.61),
                 "arcs": [(np.array(a, float), 1.0) for a in config[name].values()],
                 "marks": rows,
+                "loops": loops,
             }
         )
     return out
@@ -316,10 +361,15 @@ def identity(base, modes, start, views, cameras, faces, face, penalty):
     return total, cameras
 
 
-def follow(head, target, config, views, cameras, faces, face):
-    """Seat the eyes, bend what is left on to the outlines, seat them again."""
+def follow(head, config, views, cameras, faces, face, *, again=False):
+    """Seat the eyes, bend what is left on to the outlines, seat them again.
+
+    Run it once more with ``again`` after sculpting, so that a deeper cheek or
+    a sharper jaw cannot push the face off its outlines.
+    """
     pupils = config["pupils"]
-    head = seat_eyes(head, head, GLOBES, pupils, cameras[0], face)
+    if not again:
+        head = seat_eyes(head, head, GLOBES, pupils, cameras[0], face)
     options = {
         "steps": 12,
         "camera": [1.5, 1.5, 2, 30, 0.3, 0.3],
@@ -344,7 +394,7 @@ def follow(head, target, config, views, cameras, faces, face):
         flush=True,
     )
     out = np.vstack((skin, head[11248:]))
-    inset = config.get("inset", 0)
+    inset = 0 if again else config.get("inset", 0)
     out = seat_eyes(head, out, GLOBES, pupils, cameras[0], face, inset=inset)
     # Teeth, gums and tongue go where the lips went.
     lips = np.array(face.L)[[62, 66]]

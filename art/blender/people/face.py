@@ -332,7 +332,7 @@ def fit_profile(target, config):
     if "outlines" in config:
         import refine
 
-        views = refine.drawing(target, config["outlines"], anchors)
+        views = refine.drawing(target, config["outlines"], anchors, B.topology())
         coefficients, cameras = refine.identity(
             base,
             basis,
@@ -376,15 +376,19 @@ def warp(head, target, cameras):
         if "outlines" in config:
             import refine
 
-            own, faces = sys.modules[__name__], B.topology()
-            views = refine.drawing(target, config["outlines"], L + target.EXTRA)
-            mm, solved = refine.follow(
-                mm, target, config["outlines"], views, cameras, faces, own
-            )
-            # The caller renders and projects with these same cameras.
-            cameras[:] = solved
-            mirror_skin(mm)
-        target.contour(mm)
+            own, faces, traced = sys.modules[__name__], B.topology(), config["outlines"]
+            views = refine.drawing(target, traced, L + target.EXTRA, faces)
+            for again in (False, True):
+                mm, solved = refine.follow(
+                    mm, traced, views, cameras, faces, own, again=again
+                )
+                # The caller renders and projects with these same cameras.
+                cameras[:] = solved
+                mirror_skin(mm)
+                if not again:
+                    target.contour(mm)
+        else:
+            target.contour(mm)
         # The eyes moved, and every later step measures from between them.
         middle = mm[L[36:48]].mean(0)
         for camera in cameras:

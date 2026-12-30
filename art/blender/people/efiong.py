@@ -27,7 +27,8 @@ GAZE = (0.178, -1.60, 0.005)
 SCLERA = 0.85
 SCLERA_WHITE = (0.202, 0.155, 0.115)
 IRIS_RADIUS = 0.00615
-LID_RELIEF = {"crease_height": 6.25, "lid_depth": 1.08}
+# The fold is traced in contour below.
+LID_RELIEF = {"crease_depth": 0, "lid_depth": 0}
 SKIN_TINT = (1.12, 0.80, 0.62)
 PORE_SPACING = 0.00084
 SPECULAR = 0.40
@@ -403,14 +404,26 @@ def contour(mm):
     calm *= smooth(3, 9, np.hypot(u - corner[0] + 1, (y - mark(54)[0, 1]) * 1.4))
     relax(p, faces, np.clip(1.6 * calm, 0, 0.9), 60)
     # A high cheekbone, then the soft hollow under it.
-    out = 1.7 * spot(50, -19, 14, 8) - 2.4 * spot(49, -46, 13, 13)
+    out = 1.6 * spot(52, -17, 16, 9) - 3.4 * spot(49, -49, 16, 16)
     # The brow bone follows the hairs. The orbit below it is full, not round.
     brow = mark(22, 23, 24, 25, 26)
     ridge = np.interp(u, brow[:, 0], brow[:, 1]) - 1.5
     span = smooth(7, 17, u) * smooth(58, 44, u) * smooth(-40, -22, z)
     out += 1.5 * span * np.exp(-(((y - ridge) / 5.0) ** 2))
-    fold = np.interp(u, *mark(42, 43, 44, 45)[:, :2].T) + 9.5
-    out += 0.9 * span * np.exp(-(((y - fold) / 2.6) ** 2))
+    # The fold of the upper lid as drawn, from the nose outwards. A narrow
+    # groove, the lid rounding out below it and the soft skin hanging above.
+    eye = mark(*range(36, 48)).mean(0)
+    fold = eye[1] + np.interp(
+        u,
+        [18.6, 20.7, 25.0, 29.3, 35.0, 40.1, 44.5, 47.9, 51.4],
+        [3.0, 6.0, 9.0, 10.7, 11.4, 10.5, 9.0, 6.9, 3.8],
+    )
+    lid = smooth(17, 23, u) * smooth(52, 43, u) * smooth(-26, -14, z)
+    out += lid * (
+        1.1 * np.exp(-(((y - fold - 2.6) / 1.9) ** 2))
+        - 1.4 * np.exp(-(((y - fold) / 1.0) ** 2))
+        + 0.7 * np.exp(-(((y - fold + 3.0) / 1.9) ** 2))
+    )
     # A straight, clear bridge: hollow its flanks and leave the profile alone.
     # Then a groove between the ball of the nose and each broad wing.
     top, tip = mark(27)[0, 1], mark(30)[0, 1]
@@ -434,6 +447,30 @@ def contour(mm):
     bottom = np.interp(u, low[:, 0], low[:, 1])
     out += 0.55 * lip * np.exp(-(((y - bottom - 1.2) / 1.6) ** 2))
     p += way * out[:, None]
+    # From the front the tip hangs below the wings and the front rim of each
+    # nostril covers all but a slim shadow. The scan had a flat, open base.
+    front = smooth(tip + 1, tip - 5, y) * smooth(base - 5, base - 1, y)
+    ball = np.exp(-((u / 7.5) ** 4)) * smooth(24, 30, z)
+    rim = smooth(6, 12, u) * smooth(25, 21, u) * smooth(18, 23, z)
+    y -= front * (1.5 * ball + (0.9 + 1.3 * smooth(12, 18, u)) * rim)
+    z += 0.5 * front * ball
+    # The edge of the jaw, from beside the chin to the corner below the ear.
+    # Below it the skin turns in at once instead of sliding into the neck.
+    line = mark(9, 10, 11, 12, 13, 14) * 1.0
+    a, b = line[:-1], line[1:]
+    q = np.column_stack((u, y, z))
+    along = np.einsum("nsk,sk->ns", q[:, None] - a, b - a) / ((b - a) ** 2).sum(1)
+    step = np.clip(along, 0, 1)
+    gap = q[:, None] - a - step[:, :, None] * (b - a)
+    best = np.linalg.norm(gap, axis=2).argmin(1)
+    rows = np.arange(len(q))
+    gap, where = gap[rows, best], (best + step[rows, best]) / len(a)
+    below = -(gap @ [0.5, 0.82, 0.28])
+    reach = smooth(0.0, 0.18, where) * smooth(0.86, 0.5, where)
+    reach *= np.linalg.norm(gap, axis=1) < 45
+    under = smooth(0.0, 10, below) * smooth(38, 14, below)
+    edge = np.exp(-(((below + 0.5) / 3.2) ** 2))
+    p += vertex_normals(p, faces) * (reach * (0.8 * edge - 3.4 * under))[:, None]
     # The upper incisors just clear the lower lip. Raise the upper gum
     # with the crowns and keep the contacts around the curved arch.
     mm[14062:14630, 1] += 2.86
