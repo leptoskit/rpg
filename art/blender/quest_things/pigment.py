@@ -24,8 +24,11 @@ def variation(shape, seed=19):
     return field
 
 
-def save(path, rgb):
+def save(path, rgb, *, straight=False):
+    """`straight` writes colour as given. Otherwise colour with alpha must come multiplied by it."""
     image = oiio.ImageBuf(np.ascontiguousarray(rgb[::-1].clip(0, 1), np.float32))
+    if straight:
+        image.specmod().attribute("oiio:UnassociatedAlpha", 1)
     if not image.write(str(path), oiio.UINT8):
         raise ValueError(image.geterror())
 
@@ -42,13 +45,13 @@ def occlusion(heights):
     return 1 - blocked * 0.105
 
 
-def maps(out, name, base, relief, roughness):
+def maps(out, name, base, relief, roughness, *, straight=False):
     y, x = np.gradient(relief)
     n = np.stack((-x, -y, np.ones_like(x)), axis=-1)
     n /= np.linalg.norm(n, axis=-1, keepdims=True)
     arm = np.stack((occlusion(relief), roughness, np.zeros_like(x)), axis=-1)
     for kind, rgb in [("colour", base), ("normal", n * 0.5 + 0.5), ("surface", arm)]:
-        save(out / f"{name}_{kind}.png", rgb)
+        save(out / f"{name}_{kind}.png", rgb, straight=straight and kind == "colour")
 
 
 def plant(out, landing):
