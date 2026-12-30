@@ -1,10 +1,8 @@
 """Support Mum's long wrapper at the seat, leading knee and passing shin."""
 
-import numpy as np
-
 import cloth
 import mum_wrap
-import rig
+import numpy as np
 from sculpt import smooth
 
 # Relative to the leg length used by cloth.bridge and cloth.foot_weights.
@@ -109,10 +107,10 @@ def front(u):
     return smooth(0.390, 0.264, u) + smooth(0.715, 0.848, u)
 
 
-def skin(co, vertex, u):
+def skin(co, u):
     x, y, z = co / SCALE
     if z > 0.98:
-        return mum_wrap.weights(vertex)
+        return mum_wrap.bodice(co[2])
     leg = smooth(1.01, 0.85, z) * 0.975
     width = 0.155 + 0.19 * smooth(0.03, -0.09, y)
     left = smooth(-width, width, x)
@@ -223,32 +221,23 @@ def cuts(rest, u, v, faces):
         yield name, points
 
 
-def dress(panel, arm):
-    """Bind the settled dress after reduction. Follow a single warp down to its hem."""
-    mesh = panel.data
-    rest = np.array([v.co[:] for v in mesh.vertices])
-    uv = np.empty((len(rest), 2))
-    uv[[loop.vertex_index for loop in mesh.loops]] = [
-        d.uv[:] for d in mesh.uv_layers.active.data
-    ]
-    u, v = uv.T
+def bind(rest, u, joints, weights, names):
+    """Follow each warp from the hem. Keep the four strongest influences."""
     binding = rest.copy()
     binding[:, 2] = 0.224
     binding = back(binding, u, -0.08, 0)
     binding[:, 2] = rest[:, 2]
-    rig.attach(
-        panel,
-        arm,
-        (
-            skin(co, vertex, t)
-            for co, vertex, t in zip(binding, mesh.vertices, u, strict=True)
-        ),
-    )
-    panel.shape_key_add(name="Basis")
-    faces = np.array([p.vertices[:] for p in mesh.polygons])
-    for name, points in cuts(rest, u, v, faces):
-        key = panel.shape_key_add(name=name, from_mix=False)
-        key.data.foreach_set("co", points.astype("f").ravel())
+    weights.fill(0)
+    joints.fill(0)
+    for index, (co, t) in enumerate(zip(binding, u, strict=True)):
+        mix = skin(co, t)
+        support = sorted(((w, k) for k, w in mix.items() if w > 0.0001), reverse=True)[
+            :4
+        ]
+        for i, (value, joint) in enumerate(support):
+            weights[index, i] = value
+            joints[index, i] = names.index(joint)
+    weights /= weights.sum(1, keepdims=True)
 
 
 def leading_leg(arm):
