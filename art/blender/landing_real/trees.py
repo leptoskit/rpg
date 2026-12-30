@@ -4,12 +4,13 @@ import math
 
 import bpy
 import numpy as np
-import stilt
-from kit import srgb
+from kit import smoothstep, srgb
 from layout import WATER
 from place import blades, plants
 from place.geometry import Batch, link, unit
-from place.materials import BARK, material
+from place.habit import spline
+from place.limbs import TILE
+from place.materials import BARK, MANGROVE, material
 
 UP = np.array([0.0, 0.0, 1.0])
 FORK = np.array([-0.04, 0, 1.73])
@@ -99,27 +100,12 @@ def spray(batch, base, angle, size, lod, rng, *, count=None, veined=False, foreg
             batch.grid(blade, tones)
 
 
-def tree(seed, lod, close=False, *, distant=False, veined=False, bank_level=None, old=False):
+def tree(seed, lod, *, distant=False, veined=False):
+    """A mangrove that stands in the water, across the creek or down its banks."""
     b, leaves = Batch(), Batch()
     rng = np.random.default_rng(seed)
     bark = np.array([0.40, 0.35, 0.29])
-    buds = []
-    if old:
-        stilt.roots(b, seed, bank_level)
-    elif bank_level is not None:
-        # On dry ground the low forks stand on a fluted tree base.
-        for k in range(7):
-            direction = unit(2.4 * k + seed)
-            b.tube(
-                [UP * 0.72, direction * 0.34 + UP * 0.31, direction * 0.92 - UP * 0.27],
-                [0.13, 0.14, 0.024],
-                [0.58, 0.50, 0.38],
-                7,
-                rough=0.11,
-                caps=False,
-            )
-    count = 0 if bank_level is not None else [13, 9, 6, 4][lod]
-    for i in range(count):
+    for i in range([13, 9, 6, 4][lod]):
         a = i * 2.4 + rng.uniform(-0.33, 0.33)
         start = UP * rng.uniform(1.14, 3.3)
         end = unit(a) * rng.uniform(0.54, 2.74) - UP * rng.uniform(0.38, 0.72)
@@ -151,12 +137,7 @@ def tree(seed, lod, close=False, *, distant=False, veined=False, bank_level=None
                     4,
                 )
     stem = np.array([[0, 0, 1.08], FORK, [0.15, 0.12, 2.4], [0.13, 0.04, 3.6], [0, 0.15, 4.53]])
-    if bank_level is None:
-        b.tube(stem, [0.12, 0.235, 0.21, 0.147, 0.06], bark, 5 if distant else 9, rough=0.06, caps=lod < 2)
-    else:
-        # Start below the swept clay. End at the uppermost fork.
-        axis = np.vstack([[0, 0, -0.38], [0.04, -0.03, 0.45], stem[:-1]])
-        b.tube(axis, [0.43, 0.34, 0.31, 0.28, 0.19, 0.094], bark, 14 if bank_level == 0 else 8, rough=0.117)
+    b.tube(stem, [0.12, 0.235, 0.21, 0.147, 0.06], bark, 5 if distant else 9, rough=0.06, caps=lod < 2)
     # Fewer roots and leaves must not move the scaffold of the crown.
     branches = np.random.default_rng(seed + 181)
     for i in range([12, 10, 8, 7][lod]):
@@ -164,32 +145,13 @@ def tree(seed, lod, close=False, *, distant=False, veined=False, bank_level=None
         base = stem[1 + i % 3]
         tip = base + unit(a) * branches.uniform(1.15, 2.7) + UP * branches.uniform(0.62, 1.64)
         mid = base * 0.48 + tip * 0.52 + unit(a + 1.5) * 0.32 + UP * 0.12
-        if bank_level is not None:
-            collar = base + 0.26 * (mid - base) + 0.069 * UP
-            b.tube(
-                [base - UP * 0.14, collar, mid, tip],
-                [0.194, 0.133, 0.086, 0.019],
-                bark,
-                8 if not bank_level else 5,
-                rough=0.11,
-            )
-        else:
-            b.tube([base, mid, tip], [0.125, 0.088, 0.023], bark, 3 if distant else 5, caps=lod < 2)
+        b.tube([base, mid, tip], [0.125, 0.088, 0.023], bark, 3 if distant else 5, caps=lod < 2)
         for j in range([5, 4, 4, 3][lod]):
             fork = a + j * 2.4
             start = mid * 0.55 + tip * 0.45 if j % 2 else tip
             tips = np.random.default_rng([seed, i, j])
             p = start + unit(fork) * tips.uniform(0.41, 1.08) + UP * tips.uniform(-0.56, 0.84)
             b.tube([start, p], [0.036, 0.012], bark, 3 if distant else 4, caps=False)
-            if bank_level is not None:
-                buds.append(p)
-                for k in range((11, 7, 5, 3)[bank_level]):
-                    az = k * 2.4 + fork
-                    q = p + unit(az) * tips.uniform(0.028, 0.39) + UP * tips.uniform(-0.24, 0.33)
-                    side = unit(az + math.pi / 2) * 0.007
-                    b.grid([[p - side, p + side], [q - side * 0.24, q + side * 0.24]], bark)
-                    buds.append(q)
-                continue
             for k in range([4, 3, 2, 2][lod]):
                 q = p + unit(k * 2.4 + a) * tips.uniform(0.06, 0.51) + UP * tips.uniform(-0.24, 0.43)
                 if lod <= 1:
@@ -198,10 +160,8 @@ def tree(seed, lod, close=False, *, distant=False, veined=False, bank_level=None
                     # A tapered, two-sided twig keeps distant sprays attached.
                     side = unit(k * 2.4 + a + math.pi / 2)
                     b.grid([[p - side * 0.012, p + side * 0.012], [q - side * 0.004, q + side * 0.004]], bark)
-                size = 0.69 if close else [1.29, 1.69, 3.15, 6.08][lod]
+                size = [1.29, 1.69, 3.15, 6.08][lod]
                 spray(leaves, q, fork, size, lod, rng, count=4 if distant else None, veined=veined)
-    if buds:
-        leaves = stilt.crown(buds, seed, bank_level)
     return b, leaves
 
 
@@ -227,9 +187,10 @@ def palm(seed, lod):
     return b, f
 
 
-def seedlings(bark, green, level, land):
-    """A clutch of young mangroves just inside the first painter."""
-    stems, leaves = Batch(), Batch()
+def seedlings(plates, green, level, land, mangoes):
+    """A clutch of young mangroves just inside the first painter. Their thin stems share the leaves' sheet."""
+    leaves = Batch()
+    brown = np.array([0.22, 0.18, 0.14])  # The straw in that sheet is nearly white.
     for i, (x, y, height) in enumerate(
         [
             (2.85, 5.49, 0.19),
@@ -247,30 +208,34 @@ def seedlings(bark, green, level, land):
         base = np.array([x, y, land(x, y)])
         tip = base + UP * height + unit(angle) * 0.055
         bend = base * 0.54 + tip * 0.46 - unit(angle + 1.1) * 0.021
-        stems.tube([base - UP * 0.03, bend, tip], [0.011, 0.006, 0.003], [0.58, 0.38, 0.14], 4, caps=False)
+        leaves.tube([base - UP * 0.03, bend, tip], [0.011, 0.006, 0.003], brown * [0.58, 0.38, 0.14], 4, caps=False)
         spray(leaves, tip, angle, 0.62, level, rng, count=6, veined=True)
         if height > 0.16 and level < 2:
             shoot = bend + unit(angle - 1.67) * 0.062 + UP * 0.039
-            stems.tube([bend, shoot], [0.004, 0.002], [0.42, 0.36, 0.19], 3, caps=False)
+            leaves.tube([bend, shoot], [0.004, 0.002], brown * [0.42, 0.36, 0.19], 3, caps=False)
             spray(leaves, shoot, angle + 1.1, 0.53, level, rng, count=4, veined=True)
-    # Tangled surface roots follow the clay instead of floating over the depressions.
-    for index, (x, y) in enumerate([(-6.61, 13.6), (-8.62, 15.11), (-6.86, 12.02), (-9.66, 18.2), (-9.72, 21.29)]):
-        root_rng = np.random.default_rng([1282, index])
-        for k in range(9 // (level + 1)):
-            a = k * 2.4
+    # A bush mango's roots carry on from its own flare, over the clay and down into it.
+    roots = Batch()
+    for index, flare in mangoes.items():
+        rng = np.random.default_rng([1282, index])
+        for k, (start, way, girth, tint) in enumerate(flare[: 9 // (level + 1)]):
             t = np.linspace(0, 1, 10 if level == 0 else 7)
-            v = unit(a)[:2] * root_rng.uniform(1.39, 2.28)
-            xy = [x, y] + t[:, None] * v + unit(a + 1.57)[:2] * (np.sin(9 * t + k) * t * 0.104)[:, None]
-            heights = np.array([land(u, v) for u, v in xy])
-            z = heights + 0.013 * np.sin(11 * t + k) - 0.009 - 0.039 * t**5
-            stems.tube(
+            a = math.atan2(way[1], way[0])
+            v = unit(a)[:2] * rng.uniform(1.11, 1.82)
+            xy = start[:2] + t[:, None] * v + unit(a + 1.57)[:2] * (np.sin(9 * t + k) * t * 0.104)[:, None]
+            z = np.array([land(*p) for p in xy]) + 0.013 * np.sin(11 * t + k) - 0.009 - 0.039 * t**5
+            z += (start[2] - 0.03 - z) * (1 - smoothstep(0, 0.28, t))
+            roots.tube(
                 np.column_stack([xy, z]),
-                0.044 * (1 - t) + 0.012,
-                [0.72, 0.59, 0.43],
+                girth * (0.35 + 0.65 * smoothstep(0, 0.16, t)) * (1 - t) + 0.012,
+                # The far end takes the colour of the wet ground.
+                (tint * (1 - 0.42 * smoothstep(0.2, 0.9, t))[:, None])[:, None],
                 7 if not level else 6,
+                scale=1 / TILE,
                 caps=False,
                 rough=0.13,
             )
+    roots.make("bush mango roots", plates)
     # Young shoots and narrow tufts fill the lip of the root bed, outside the walk.
     edge = np.random.default_rng(451)
     clumps = [
@@ -297,10 +262,10 @@ def seedlings(bark, green, level, land):
         p = np.array([x, y, land(x, y) - 0.008])
         if i % 6 == 0:
             top = p + unit(i) * 0.086 + UP * edge.uniform(0.12, 0.69 if x < -9 else 0.39)
-            stems.tube(
+            leaves.tube(
                 [p, (p + top) * 0.5 + unit(i + 1) * 0.049, top],
                 [0.009, 0.006, 0.002],
-                [0.82, 0.67, 0.43],
+                brown * [0.82, 0.67, 0.43],
                 5,
                 caps=False,
             )
@@ -315,18 +280,20 @@ def seedlings(bark, green, level, land):
             leaves.grid(
                 strip, srgb(edge.choice(["889942", "927a39", "536029", "587532"])), blades.veins(strip, j, [-1, 1])
             )
-    stems.make("young mangroves", bark)
     leaves.make("young mangrove leaves", green)
 
 
 def forest(out, level, bank_mesh):
     import horizon
+    import mango
+    import mangrove
 
     land = bank_mesh.land
     rng = np.random.default_rng(270)
-    bark = material("tidal bark", out, BARK)
+    bark = material("tidal bark", out, MANGROVE)
+    rough = material("palm bark", out, BARK)
     green = material("wax leaf", rough=0.29)
-    stems, crowns = {}, {}
+    stems, crowns, mangoes, trunks = {}, {}, {}, {}
 
     def plant(x, y, scale, lod, oil=False, *, lean=0, shoulder=None):
         lod = min(3, lod + level)
@@ -336,37 +303,26 @@ def forest(out, level, bank_mesh):
         rise = min(2.8, max(0, (y - 105) * 0.1))
         z = WATER + rise + (0.34 if oil else -0.08 * (variant + 1))
         if shoulder is not None:
-            # The same low forks as the trees beside the canoe. Vary the
-            # lean independently of the view and set each foot in the clay.
+            # Vary the lean independently of the view and set each foot in the clay.
             z = land(x, y) - 0.16
             size = (scale, scale, scale * (0.94 + 0.12 * math.sin(shoulder * 1.38)))
             lean = 0.18 * math.sin(1.45 * shoulder + 0.26)
         if shoulder in (3, 5, 8):
-            sources = mango
+            sources = fruit_tree
             z += 0.11
         else:
             if shoulder is None:
                 key = ("oil" if oil else "creek", lod, variant)
             else:
-                key = ("log" if shoulder == 11 else "shoulder", min(3, 1 + level), shoulder % 2)
+                key = mangrove.OLD if shoulder == 11 else mangrove.LOW if shoulder % 2 else mangrove.TALL
             if key not in crowns:
-                seed = 89 + key[2]
                 if oil:
-                    wood, leaves = palm(seed, lod)
+                    wood, leaves = palm(89 + variant, lod)
                 elif shoulder is not None:
-                    wood, leaves = tree(
-                        694 + key[2] + int(shoulder == 11) * 5, key[1], bank_level=level, old=shoulder == 11
-                    )
-                    for batch in (wood, leaves):
-                        points = np.asarray(batch.v)
-                        batch.v = points + np.maximum(points[:, 2:3] - 0.81, 0) * [
-                            0.14,
-                            0.32 if shoulder == 11 else 0.47,
-                            -0.073,
-                        ]
+                    wood, leaves = mangrove.tree(key, level)
                 else:
-                    wood, leaves = tree(seed, lod, distant=lod == 3)
-                stems[key] = wood.make("roots", bark)
+                    wood, leaves = tree(89 + variant, lod, distant=lod == 3)
+                stems[key] = wood.make("roots", rough if oil else bark)
                 crowns[key] = leaves.make("crown", living if shoulder is not None else green)
             sources = stems[key], crowns[key]
         for source in sources:
@@ -375,16 +331,19 @@ def forest(out, level, bank_mesh):
             o.rotation_euler.z = rot
             o.rotation_euler.y = lean
             o.scale = size
+            if sources is fruit_tree:
+                mangoes[shoulder] = list(mango.runners(np.array(o.matrix_basis), land))
+        if shoulder is not None and sources is not fruit_tree:
+            placed = np.array(o.matrix_basis)
+            trunks[shoulder] = mangrove.stem(key) @ placed[:3, :3].T + placed[:3, 3]
         return np.array(o.location) + np.array(o.rotation_euler.to_matrix()) @ (FORK * size)
 
     living = blades.material(out, "gable leaves", 0.37)
-    grove = plants.Grove(out, level, bark=bark)
+    grove = plants.Grove(out, level, bark=rough)
     original = set(bpy.context.scene.objects)
-    mango = horizon.mango(grove, level, living)
+    fruit_tree = mango.grow(out, level, horizon.foot(-6.7, -5.13), grove.green, living)
     for obj in set(bpy.context.scene.objects) - original:
         obj["extension"] = True
-    near_sprays(bark, living, level)
-    seedlings(bark, living, level, land)
     for i in range(10):
         y = 5.84 + i * 3.09
         plant(
@@ -394,7 +353,9 @@ def forest(out, level, bank_mesh):
             0 if i < 2 else (1 if i < 4 else 2),
             shoulder=i,
         )
+    seedlings(fruit_tree[0].data.materials[0], living, level, land, mangoes)
     plant(-6.34, 9.14, 0.89, 1, shoulder=10)
+    near_sprays(bark, living, level, trunks[10])
     plant(-6.61, 13.6, 0.82, 1, shoulder=11)
     for i in range(12):
         y = 15 + i * 2.35
@@ -475,7 +436,7 @@ def overhang(out, level):
     leader[1::2] = 0.5 * (path[1:] + path[:-1])
     leader[1::2] += np.sin(np.arange(len(path) - 1)[:, None] * 2.7 + 1.2) * [0.022, -0.038, 0.054]
     wood.tube(leader, np.geomspace(0.24, 0.013, len(leader)), [0.51, 0.46, 0.39], 6 if level else 10, rough=0.055)
-    bark = material("branch bark", out, BARK)
+    bark = material("branch bark", out, MANGROVE)
     wood.make("overhanging branch", bark)
     wood = Batch()
     for i in range(3, len(path)):
@@ -551,7 +512,7 @@ def rosette(twigs, leaves, base, tip, rng, level):
         leaves.grid(rows[:, ::-1], tint[:, ::-1], blades.veins(rows, j, across[::-1]))
 
 
-def near_sprays(bark, green, level):
+def near_sprays(bark, green, level, trunk):
     """Low branches that frame the gable. Preserve pairs of 6–12 cm blades."""
     rng = np.random.default_rng(150)
     b, leaves = Batch(), Batch()
@@ -563,12 +524,19 @@ def near_sprays(bark, green, level):
     ]:
         start = np.array(base)
         finish = np.array(end)
+        if end[1] > 9:
+            # These two grow from the mangrove behind the shelter, wherever its trunk leans.
+            start = trunk[np.argmin(abs(trunk[:, 2] - base[2]))]
         if end[1] > 10:
             b.make("gable spray stems", bark)
             leaves.make("gable spray leaves", green)
             b, leaves = Batch(), Batch()
         mid = start * 0.51 + finish * 0.49 + UP * 0.37
-        b.tube([start, mid, finish], [0.076, 0.051, 0.012], [0.51, 0.47, 0.38], 7, rough=0.079)
+        # Each swells where it leaves its trunk, and bends without a corner.
+        limb = spline([start, start + (mid - start) * 0.12 + UP * 0.03, mid, finish], 0.22)
+        along = np.linspace(0, 1, len(limb))
+        girth = np.interp(along, [0, 0.07, 0.5, 1], [0.118, 0.078, 0.051, 0.012])
+        b.tube(limb, girth, [0.80, 0.75, 0.68], 7, scale=1 / TILE, rough=0.079)
         for i in range(14):
             u = rng.uniform(0.06, 1.0)
             branch = mid + u * (finish - mid)
