@@ -131,6 +131,67 @@ At these distances no finger goes into the other person's hand, from the time th
 
 **What is made by hand:** the whole carrying arm but for its sway, the legs in `give` and `take`, the glance at the thing and the one at the face, the point where the hands meet, the bend of the grown-up toward the boy, and the left hand on the knee in `pick_up` and `put_down`. The recorded people passed a box the size of a book, not a fruit, and they were quicker: we play them at 0.83 of their speed. In the recordings behind `put_down` the person picks something up. The body does the same, and our hand opens instead of closing.
 
+## A basket in both hands or on the head
+
+These are for the smaller basket of the village, `basket_path`: 0.43 m wide and 0.32 m tall. The boy and Mum lift it, carry it in front and set it down. Mum and Dad also put it on the head, walk and wait with it, and take it off again. Dad has the first three as well, because the basket has to be in front of him before it goes up.
+
+| Clip | Who | From | Length | `passes` | Worst / median slide | Size |
+| --- | --- | --- | --- | --- | --- | --- |
+| `lift` | the boy | Male 2, Ohio State | 4.40 s | 2.35 s | 0.2 / 0.1 mm | 66.0 kB |
+| | Mum | Male 1 | 3.20 s | 1.45 s | 0.1 / 0.1 mm | 50.0 kB |
+| | Dad | Male 1 | 3.20 s | 1.45 s | 0.1 / 0.1 mm | 50.0 kB |
+| `set_down` | the boy | Male 2 | 2.76 s | 1.70 s | 0.4 / 0.3 mm | 44.3 kB |
+| | Mum | Female 1 | 3.25 s | 1.80 s | 0.4 / 0.2 mm | 51.1 kB |
+| | Dad | Male 2 | 2.40 s | 1.45 s | 0.5 / 0.5 mm | 39.5 kB |
+| `to_head` | Mum | Female 1 | 2.90 s | 1.60 s | 0.1 / 0.1 mm | 43.5 kB |
+| | Dad | Male 1 | 2.35 s | 1.45 s | 0.1 / 0.1 mm | 36.6 kB |
+| `from_head` | Mum | Female 1 | 2.60 s | 1.00 s | 0.1 / 0.1 mm | 39.8 kB |
+| | Dad | Male 1 | 2.25 s | 0.85 s | 0.1 / 0.1 mm | 35.7 kB |
+| `walk_head`, loop, 0.96 m | Mum | Female 1 | 1.13 s, 0.85 m/s | – | 0.5 / 0.3 mm | 14.1 kB |
+| `walk_head`, loop, 1.15 m | Dad | Male 1 | 1.18 s, 0.97 m/s | – | 1.1 / 0.3 mm | 14.3 kB |
+| `wait_head`, loop | Mum | Female 1 | 5.60 s | – | 0.1 / 0.1 mm | 37.1 kB |
+| `wait_head`, loop | Dad | Male 1 | 9.00 s | – | 0.1 / 0.1 mm | 55.0 kB |
+| `carry_front`, layer | all three | both arms, by hand | – | – | – | 5.4 kB each |
+| `steady_right`, layer over `walk_head` | Mum, Dad | the right arm, by hand | as `walk_head` | – | – | 4.0 kB each |
+| `steady_right_still`, layer over `wait_head` | Mum, Dad | the same | as `wait_head` | – | – | 8.9 and 12.5 kB |
+
+**The order.** `lift`, then `carry_front` over any walk or idle, then `set_down`. For the head: `lift`, `to_head`, then `wait_head` or `walk_head`, then `from_head` and `set_down`. All the clips on the spot start and end in the feet and hips of `stop`. Put `steady_right` over `walk_head` for one hand on the load, and leave it out for none. `to_head` ends and `from_head` starts with the right hand still up.
+
+**Where the basket is.** `extras.load` gives each stretch in which the basket hangs from one bone: `spine_03` in front, `Head` on the head. Between those it is on its way, and `extras.path` has its place 15 times a second, in the clip's own space: time, place, and turn as a quaternion. `passes` is when it leaves the ground, touches the ground, comes to rest on the head or leaves the head. Before `lift` its middle stands on the ground in front of the ankles: 0.45 m for the boy, 0.51 m for Mum and 0.53 m for Dad.
+
+**Fade `carry_front` out before he bends.** Over any other clip that goes down it would push the arms up to 9 cm into the thighs. `lift` and `set_down` do their own bending.
+
+**How it is made.** No open recording has a person who carries a load on the head; we looked. The recorded people lift a box from the ground, or up to a shelf, and put a box down. So we first give the basket a path and turn the body toward it, and then the hands follow the basket: `loads.py` does this. A grip is a place on the basket and an open hand. The boy's palms go under its base with the fingers up its sides, because his arms are too short to reach round it. The hands hold the sides at the ground and on the head.
+
+`walk_head` is an ordinary recorded walk in which we take the movement away from the head and give it to the legs. The head keeps 0.22 of the sway that was recorded, the hips come down by 12 to 15 mm, the steps are shorter, and the knees and hips make up the difference. This is the whole range of movement over one loop, up and down, side to side, and forward and back:
+
+| | Head in the plain walk | Head in `walk_head` |
+| --- | --- | --- |
+| Mum | 31, 37, 13 mm | 6, 6, 4 mm |
+| Dad | 23, 76, 12 mm | 4, 12, 2 mm |
+
+Her head turns by 6° in all, and tips by less than 1°. Her hips still go 42 mm from side to side. The steadying hand stays within 0.1 mm of its place on the basket.
+
+**What is recorded and what is ours**
+
+| | Recorded | Ours |
+| --- | --- | --- |
+| `lift`, `set_down` | the bend, the legs, the weight, the timing, and the head but for the boy's glances | the path of the basket, both arms from the shoulder down while they hold it, the fingers, a deeper bend near the ground, the boy's glances |
+| `to_head`, `from_head` | the back, the legs, the timing | the path of the basket, both arms, the fingers, and a level head while the load is on it |
+| `walk_head` | the steps and the swing of the free arms | the still head and upper back, the lower hips, the shorter steps |
+| `wait_head` | the shift of weight | the level head, the breath |
+| the three layers | – | all of it |
+
+**What still looks wrong**, worst first:
+
+- The boy's chin and Mum's cheek touch the rim of the basket for a moment, near the ground: the boy at 2.6 s in `lift` and 1.1 s in `set_down`, Mum at 1.3 s in `set_down`.
+- The folds of the wrappers go into the basket for a moment in `lift`. The cloth hangs from the bones and does not give way.
+- In `set_down` the hands leave the basket 21 to 30 mm early, as they let go.
+- On the head the basket stands right on the hair, up to 11 mm deep. There is no head pad. A ring of cloth, as people really use, would hide that and lift the basket: move the load up by its height.
+- Hands press up to 12 mm into the cane, because the hand is stiffer than a real one.
+- The basket weighs nothing: nobody leans back against it. The recorded box was light.
+- The face and eyes do not move.
+
 ## Dad's clips
 
 `python art/motion/build.py adult` makes them on Dad's fitted skeleton, `dad_fitted_skeleton_L0.glb`. They have the same names as the child's where both have one.
