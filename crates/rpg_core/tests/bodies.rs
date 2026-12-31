@@ -241,3 +241,86 @@ fn nobody_walks_into_anybody_in_the_whole_story() {
         assert!(is(&game, &content, "quest q2 done"));
     }
 }
+
+/// A person walking straight must get round wide trunks (> 0.5 m) and must not be trapped in a pocket
+/// between two overlapping or narrow-gap circles of 1.5–3 m, deterministically.
+#[test]
+fn he_goes_round_wide_trunks_and_overlapping_pockets() {
+    struct Case<'a> {
+        label: &'a str,
+        circles: &'a [([f64; 2], f64)],
+        start: [f64; 2],
+        command: &'a str,
+        want_north: f64,
+    }
+
+    let base = content();
+    let cases = [
+        Case {
+            label: "single 2.8m trunk",
+            circles: &[([80.0, 66.0], 2.8)],
+            start: [80.0, 60.0],
+            command: "walk to 80,75",
+            want_north: 74.8,
+        },
+        Case {
+            label: "symmetric 2.2m overlapping pocket",
+            circles: &[([78.2, 66.0], 2.2), ([81.8, 66.0], 2.2)],
+            start: [80.0, 60.0],
+            command: "walk to 80,76",
+            want_north: 75.8,
+        },
+        Case {
+            label: "unequal 1.6m + 2.9m overlapping pocket",
+            circles: &[([78.4, 65.5], 1.6), ([82.1, 66.8], 2.9)],
+            start: [80.2, 60.0],
+            command: "walk to 80,76",
+            want_north: 75.8,
+        },
+        Case {
+            label: "staggered V-pocket 2.0m + 2.4m (narrow 0.2m gap)",
+            circles: &[([78.0, 65.0], 2.0), ([81.9, 67.3], 2.4)],
+            start: [80.0, 60.0],
+            command: "walk to 80,76",
+            want_north: 75.8,
+        },
+        Case {
+            label: "three-circle mangrove pocket 1.5m + 2.5m + 1.8m",
+            circles: &[([77.8, 66.0], 1.5), ([80.0, 68.2], 2.5), ([82.4, 66.2], 1.8)],
+            start: [80.0, 61.0],
+            command: "walk north",
+            want_north: 74.0,
+        },
+    ];
+
+    for Case { label, circles, start, command, want_north } in cases {
+        let mut custom = base.clone();
+        let village = custom.places.get_mut("village").expect("village");
+        for (centre, radius) in circles {
+            village.obstacles.push(Obstacle {
+                name: format!("test trunk {label}"),
+                shape: rpg_core::Shape::Circle { centre: *centre, radius: *radius },
+                water: false,
+                seats: Vec::new(),
+            });
+        }
+        let run = || {
+            let mut game = meadow(&custom, &[(HERO, start[0] - 80.0, start[1] - 60.0)]);
+            act(&mut game, &custom, command);
+            for _ in 0..ticks(35.0) {
+                game.step(&custom, None);
+                let at = game.state.cast[HERO].at;
+                for (centre, radius) in circles {
+                    let dist = at.distance(Vec3::new(centre[0], centre[1], 0.0));
+                    assert!(dist > *radius, "{label}: walked inside trunk at {at:?} (dist={dist:.3}, r={radius})");
+                }
+            }
+            (game.state.cast[HERO].at, game.state.cast[HERO].going.is_none())
+        };
+
+        let first = run();
+        let second = run();
+        assert_eq!(first, second, "{label}: steering must be deterministic");
+        assert!(first.0.y >= want_north, "{label}: stuck in pocket at {:?} (wanted north >= {want_north})", first.0);
+    }
+}
