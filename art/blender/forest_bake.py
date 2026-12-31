@@ -95,6 +95,31 @@ LEAFLET = (516, 704, 700, 1010)
 SOLID = (536, 24, 680, 168)
 
 
+def mango_spray(i):
+    """Spray `i` of the four bush mango sprays in the leaf sheet, in its texels: the foot and the tip of its
+    stalk, and for each leaf the joint where it leaves the stalk, its foot, its tip, half its width, how far it
+    bows and its colour. The picture is drawn from this, and so is a spray whose leaves are modelled one by one."""
+    rng = Random(602 + i)
+    offset = np.array([256 * (i % 2), 512 + 256 * (i // 2)])
+    root = offset + [128, 5]
+    apex = offset + [rng.uniform(105, 151), 179]
+    leaves = []
+    for j in range(9):
+        side = 1 if j % 2 == 0 else -1
+        if j == 8:
+            joint = apex
+            start = apex + [0, 4]
+            tip = start + [rng.uniform(-12, 12), 60]
+        else:
+            joint = root + (apex - root) * (0.095 + 0.105 * j)
+            start = joint + [side * rng.uniform(10, 25), rng.uniform(1, 8)]
+            tip = start + [side * rng.uniform(49, 62), rng.uniform(3, 21) + j * 1.83]
+        shade = rng.choice(["a0b857", "75943e", "94aa48", "b7c367", "849d46"])
+        width, bend = rng.uniform(8.9, 12.4), rng.uniform(-0.21, 0.21)
+        leaves.append((joint, start, tip, width, bend, shade))
+    return root, apex, leaves
+
+
 class Sprig:
     """Folded blades, ribs and petioles. Distances in texels of the 1K bake."""
 
@@ -325,27 +350,13 @@ class Sprig:
     def mango(self):
         """Four 256 px cutouts. Short petioles keep open air between the blades."""
         for i in range(4):
-            rng = Random(602 + i)
-            offset = np.array([256 * (i % 2), 512 + 256 * (i // 2)])
-            root = offset + [128, 5]
-            apex = offset + [rng.uniform(105, 151), 179]
+            root, apex, leaves = mango_spray(i)
             stalk = srgb("ad9353")
             self.blade(root, apex, 2.25, stalk, taper=0.18)
-            for j in range(9):
-                side = 1 if j % 2 == 0 else -1
-                if j == 8:
-                    joint = apex
-                    start = apex + [0, 4]
-                    tip = start + [rng.uniform(-12, 12), 60]
-                else:
-                    joint = root + (apex - root) * (0.095 + 0.105 * j)
-                    start = joint + [side * rng.uniform(10, 25), rng.uniform(1, 8)]
-                    tip = start + [side * rng.uniform(49, 62), rng.uniform(3, 21) + j * 1.83]
+            for joint, start, tip, width, bend, shade in leaves:
                 self.blade(joint, start, 1.57, stalk, taper=0.08)
-                shade = srgb(rng.choice(["a0b857", "75943e", "94aa48", "b7c367", "849d46"]))
-                self.blade(
-                    start, tip, rng.uniform(8.9, 12.4), shade, bend=rng.uniform(-0.21, 0.21), taper=0.73, steps=21
-                )
+                shade = srgb(shade)
+                self.blade(start, tip, width, shade, bend=bend, taper=0.73, steps=21)
                 self.blade(start, start + (tip - start) * 0.87, 0.92, shade * 1.52, taper=0.3)
 
     def build(self, *, mango=False):

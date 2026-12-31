@@ -31,9 +31,16 @@ BANK_SCAN = "brown_mud"
 BANK_RELIEF = "brown_mud_03"
 # Mean sRGB of the dry, compacted dust before wear and water.
 CLAY_TINT = [0.623, 0.476, 0.396]
-# What each material is to the game's camera. Solid stops it. Brush hides nothing from far off, but may not
-# cross the lens. Debris lies underfoot or moves, and the camera takes no notice of it.
+# What each material is to the game's camera. Ground is the land itself, which the camera stays above. Solid
+# stops it. Brush hides nothing from far off, but may not cross the lens. Debris lies underfoot or moves, and
+# the camera takes no notice of it.
 CAMERA = {
+    "ground": (
+        "creek shelf",
+        "deep green",
+        "inland clay",
+        "landing_ground",
+    ),
     "solid": (
         "blackened dugout",
         "branch bark",
@@ -41,7 +48,7 @@ CAMERA = {
         "dried palm",
         "earth courses",
         "hewn wood",
-        "landing_ground",
+        "oil palm trunk",
         "palm bark",
         "palm stacks",
         "stripped poles",
@@ -61,9 +68,6 @@ CAMERA = {
     ),
     "debris": (
         "clods",
-        "creek shelf",
-        "deep green",
-        "inland clay",
         "mango skin",
         "new fibres",
         "oil fruit",
@@ -74,6 +78,22 @@ CAMERA = {
         "split cane",
         "twisted raffia",
     ),
+}
+
+
+# Nodes that are not what their material is, by their names before Blender's `.001`. The roof's loose ends
+# are dried palm like the thatch above them, and the stems of the sprays and the forks over the creek are bark
+# no thicker than a finger. The basket on the verge is hewn wood, and stands where the camera crosses the path.
+EXCEPTIONS = {
+    "brush": (
+        "eave fringe",
+        "gable spray stems",
+        "overhanging forks",
+        "palm undersides",
+        "palm verge",
+        "rear spray stems",
+    ),
+    "debris": ("verge_basket_path",),
 }
 
 
@@ -89,6 +109,35 @@ def classes(materials):
             raise ValueError(f"Say what {name!r} is to a camera in handover.CAMERA: solid, brush or debris")
         found[name] = kinds[plain]
     return found
+
+
+def family(name):
+    """A node's name without the number Blender gives a second object of that name."""
+    stem, dot, number = name.rpartition(".")
+    return stem if dot and number.isdigit() else name
+
+
+def exceptions(document):
+    """Each node that is not what its material is, by its own name. A rule that names no node, or says
+    what the material says already, stops the build: it would be a rule about a model that has changed."""
+    kinds = {name: kind for kind, names in EXCEPTIONS.items() for name in names}
+    by_material = classes(document["materials"])
+    found, idle = {}, set(kinds)
+    for node in document["nodes"]:
+        kind = kinds.get(family(node["name"]))
+        if kind is None or "mesh" not in node:
+            continue
+        own = {
+            by_material[document["materials"][part["material"]]["name"]]
+            for part in document["meshes"][node["mesh"]]["primitives"]
+        }
+        if own == {kind}:
+            raise ValueError(f"{node['name']!r} is {kind} by its material already. Drop it from handover.EXCEPTIONS")
+        found[node["name"]] = kind
+        idle.discard(family(node["name"]))
+    if idle:
+        raise ValueError(f"No node is named {sorted(idle)}. Mend handover.EXCEPTIONS")
+    return dict(sorted(found.items()))
 
 
 def write(out, trunks):
@@ -173,5 +222,7 @@ def write(out, trunks):
         "trunks": trunks,
         # What the camera may pass through, for every material in the model by its name there.
         "materials": classes(doc["materials"]),
+        # The nodes that are something else than their material, each by its name there.
+        "nodes": exceptions(doc),
     }
     (out / "look.json").write_text(json.dumps(data, indent=2) + "\n")

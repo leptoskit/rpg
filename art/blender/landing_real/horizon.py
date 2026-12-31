@@ -17,7 +17,7 @@ import track
 import trees
 from bank import broken_clay, footing_crumbs
 from kit import smoothstep, srgb
-from place import litter, materials, plants
+from place import litter, materials, oilpalm, plants
 from place.geometry import Batch, link, unit
 from place.plants import UP
 from square_real import compounds
@@ -352,26 +352,31 @@ def hill_trees(stems, fronds, land, side, level):
                 )
 
 
-def orchard(grove, profiles, level, leafy, land, preview, ferns):
+def orchard(out, grove, profiles, level, leafy, land, preview, ferns):
     rng = np.random.default_rng(640)
     heel = Batch()
-    for x, y, h, detail in [
-        (3.9, -5, 1, 2),
-        (6.25, -13, 0.45, 1),
-        (-4.56, -14, 0.49, 1),
-        (-1.68, -19, 0.52, 1),
-        (7.8, -15, 1.03, 3),
-        (11, -13, 0.82, 3),
-        (-10, -8, 0.98, 3),
-        (-13, 1, 0.93, 3),
-        (14, -15, 1.24, 3),
-        (-22, 17, 1.06, 3),
+    ringed = materials.material("oil palm trunk", out, materials.PALM)
+    # The walk passes within five metres of the first five. Two are old and three are young, and each of those
+    # is a palm of its own: stem, leaf bases, roots and leaves (place/oilpalm.py). The rest are seen from afar.
+    for x, y, h, detail, species in [
+        (3.9, -5, 1, 0, oilpalm.tall),
+        (6.25, -13, 0.95, 0, oilpalm.young),
+        (-4.56, -14, 1, 1, oilpalm.young),
+        (-1.68, -19, 1.06, 0, oilpalm.young),
+        (7.8, -15, 1.03, 0, oilpalm.tall),
+        (11, -13, 0.82, 3, plants.palm),
+        (-10, -8, 0.98, 3, plants.palm),
+        (-13, 1, 0.93, 3, plants.palm),
+        (14, -15, 1.24, 3, plants.palm),
+        (-22, 17, 1.06, 3, plants.palm),
     ]:
         base = foot(x, y)
         turn = rng.uniform(-math.pi, math.pi)
-        grove.put(plants.palm, "path palm", base, 41, h, turn, detail)
+        grove.put(species, "path palm", base, 41, h, turn, detail, bark=ringed)
         if y > -15:
             r = h * rng.uniform(0.142, 0.215)
+            if species is not plants.palm:
+                continue  # It stands on its own roots.
             heel.tube(
                 [base - UP * 0.17, base + UP * 0.11, base + UP * 0.57],
                 [r * 2.47, r * 1.49, r * 0.61],
@@ -388,7 +393,7 @@ def orchard(grove, profiles, level, leafy, land, preview, ferns):
                     4,
                     caps=False,
                 )
-    heel.make("oil palm roots", grove.bark)
+    heel.make("oil palm roots", ringed)
     # Trunks and understory stand on the rise. Use the Square's directional
     # profiles among the solid palms, facing the playable part of this bank.
     stems = Batch()
@@ -545,6 +550,9 @@ def orchard(grove, profiles, level, leafy, land, preview, ferns):
     screen.make("bushes behind the work area", profiles)
 
 
+STOOD = 2.6  # A profile this close to his eye is stood up as two folded views.
+
+
 def verge(profiles, level, side, preview, edge):
     rng = np.random.default_rng(868 + side)
     brush = Batch()
@@ -594,6 +602,7 @@ def verge(profiles, level, side, preview, edge):
         else:
             cards.plant(brush, BUSH, p, rng.uniform(-1, 1), i, h, [0.97, 1, 0.69], eye=(0, 4, 1))
     clear_profiles(brush, 4.35, preview["trees"])
+    cards.cross(brush, [foot(x, y) + UP * track.EYE for x, y in track.route()], STOOD)
     brush.make("verge thickets", profiles)
 
 
@@ -821,7 +830,7 @@ def build(out, level, bank, plant, grove, green):
     leafy = {-1: Batch(), 1: Batch()}
     preview = {key: Batch() for key in ("trees", "roots", "grass")}
     ferns = {-1: Batch(), 1: Batch()}
-    orchard(grove, profiles, level, leafy, land, preview, ferns)
+    orchard(out, grove, profiles, level, leafy, land, preview, ferns)
     grass(grove, bank.land, green, level, leafy, land, preview, ferns)
     for name, label, mat in [
         ("grass", "tussocks", green),

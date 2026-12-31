@@ -156,15 +156,25 @@ A circle of radius `roots` about `at` holds the whole cage of a mangrove, so the
 
 ### What the camera may pass through
 
-`look.json` names every material of the model under `materials`, with what it is to the game's camera. The list is kept in [handover.py](../art/blender/landing_real/handover.py), and the build stops at a material that has no class.
+`look.json` names every material of the model under `materials`, with what it is to the game's camera. Under `nodes` it names the few nodes that are not what their material says. Both lists are kept in [handover.py](../art/blender/landing_real/handover.py). The build stops at a material that has no class, at an entry of `nodes` that names no node, and at one that changes nothing.
 
 | Class | What it holds | What the camera does |
 | --- | --- | --- |
-| `solid` | Trunks, limbs, roots, posts, walls, roofs, hulls and the ground. | Stops at it. |
+| `ground` | The clay he walks on and the banks beyond it: every tile of `landing_ground`, and `inland clay`, `creek shelf` and `deep green`. | Stays above it. |
+| `solid` | Trunks, limbs, roots, posts, walls, roofs and hulls. | Stops at it. |
 | `brush` | Leaves, grass, the flat crowns far off and nets. | Sees through it from a distance, and keeps its lens out of it. |
-| `debris` | Litter, fruit, cords, tools and the soft edges of the banks. | Takes no notice of it. |
+| `debris` | Litter, fruit, cords and tools. | Takes no notice of it. |
 
-A material has one class. A tree's twigs are in its skin and carry its bark, so they are solid with the trunk. The roof's fringes are `dried palm` with the thatch above them. Where a part should give way and its material does not, the game goes by the node's name.
+A material has one class. A node listed in `nodes` has the class written there, whatever it wears. Each node is listed by its own name, so the copies that Blender numbers (`eave fringe.001`) each have a line.
+
+| Node | It wears | In `nodes` | Why |
+| --- | --- | --- | --- |
+| `eave fringe` and its 31 copies, `palm verge`, `palm undersides` | `dried palm`, solid with the thatch | `brush` | The loose ends of the thatch, which hang below the roof and give way. |
+| `gable spray stems`, `rear spray stems` | `tidal bark` | `brush` | The stalks of the leaf sprays by the shelter, no thicker than a finger. |
+| `overhanging forks` | `branch bark` | `brush` | The thin ends of the branch over the path. |
+| `verge_basket_path` | `hewn wood` | `debris` | A basket at the side of the path. |
+
+A tree's thin shoots are still solid. They are in its skin and wear its bark, and they cannot have a node of their own: the model stands at its limit of 1,272 placements.
 
 ## The creek's water
 
