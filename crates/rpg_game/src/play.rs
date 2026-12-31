@@ -218,6 +218,11 @@ impl Game {
         // Where he is drawn. He can be a step behind the rules.
         let drawn = self.people.boy.as_ref().map(|boy| boy.at);
         self.feet = drawn.unwrap_or_else(|| stand(&self.map, &self.ground, hero.at, before.y, TICK));
+        if let Some(settings) = world.get_mut::<Render3dSettings>()
+            && let Some(adaptation) = &mut settings.post_process.adaptation
+        {
+            adaptation.point = Some(self.boy_head().to_array());
+        }
         timed(Part::Camera);
 
         if let Some((beside, boy)) = self.beside.zip(self.people.boy.as_ref()) {
@@ -304,6 +309,11 @@ impl Game {
         timed(Part::Rest);
     }
 
+    /// Where the boy's head is, for adaptive exposure metering (`Adaptation::point`).
+    pub(crate) fn boy_head(&self) -> Vec3 {
+        self.feet + Vec3::Y * 1.15
+    }
+
     fn update_lods(&mut self, world: &mut World) {
         let (eye, fov) = (self.camera.eye, self.fov());
         for set in &mut self.lods {
@@ -342,6 +352,9 @@ impl Game {
 
     /// What somebody looks at, as the engine wants it.
     fn gaze(&self, who: &str) -> Option<Gaze> {
+        if who == HERO && self.people.is_uyai_pinching() {
+            return self.people.head_of(UYAI).map(|head| Gaze::at(head - Vec3::Y * 0.10));
+        }
         let is_working = self.people.is_seated;
 
         let attention = self.attention.of(who, &self.rules.view, self.rules.picked, is_working);
@@ -509,7 +522,7 @@ pub(crate) fn app(
     Finish { edges, visibility, has_contact_shadows }: Finish,
 ) -> Result<GameApp, String> {
     let map = Map::new(rules.content.place(&rules.scenario.state), MODEL)?;
-    let mut ground = Ground::new(place.model())?;
+    let mut ground = Ground::new(place.model(), place.materials())?;
     let mut app = GameApp::new();
     app.add_plugin(CharacterPlugin);
     let scenery = place.fill(app.world_mut())?;
@@ -729,7 +742,7 @@ pub(crate) mod tests {
             if wall.is_empty() { "" } else { ", 1" },
         );
         let model = Asset::from_slice_with(file.as_bytes(), |_| Ok::<_, String>(bytes.clone()));
-        Ground::new(&model.expect("it is a model")).expect("it has ground")
+        Ground::new(&model.expect("it is a model"), &std::collections::BTreeMap::new()).expect("it has ground")
     }
 
     /// A game on level ground, with nobody to look at.
@@ -1138,7 +1151,7 @@ pub(crate) mod tests {
         let lib = library();
         let template_scenario = lib.scenario("quest2-parcel").expect("parcel");
         let map = Map::new(lib.content.place(&template_scenario.state), MODEL).expect("map");
-        let mut ground = Ground::new(place.model()).expect("ground");
+        let mut ground = Ground::new(place.model(), place.materials()).expect("ground");
         let mut scratch = World::new();
         let _home = crate::home::Home::new(&mut scratch, &art, &map, &mut ground).expect("home");
         let _objects =
@@ -1179,8 +1192,10 @@ pub(crate) mod tests {
         let mut total_modelled_ticks = 0_usize;
         let mut max_speaker_hidden = 0_u32;
         let mut max_partner_hidden = 0_u32;
+        let mut max_boy_face_hidden = 0_u32;
         let mut worst_speaker = String::new();
         let mut worst_partner = String::new();
+        let mut worst_boy_face = String::new();
         let mut max_near_lens = 0_u32;
         let mut worst_near_lens = String::new();
         let mut violations: Vec<String> = Vec::new();
@@ -1193,12 +1208,18 @@ pub(crate) mod tests {
         let mut full_app = app(rules, &place, &art, false, finish).expect("game");
         let mut full_speaker_hidden = 0_u32;
         let mut full_max_speaker_hidden = 0_u32;
+        let mut full_boy_face_hidden = 0_u32;
+        let mut full_max_boy_face_hidden = 0_u32;
+        let mut worst_full_boy_face = String::new();
         let mut full_max_hands_hidden = 0_u32;
         let mut full_hands_hidden = 0_u32;
         let mut worst_full_hands = String::new();
         let mut film_near_lens = 0_u32;
         let mut worst_film_near_lens = String::new();
         let mut film_near_run = 0_u32;
+        let mut film_lower_brush_max = 0_u32;
+        let mut film_lower_brush_run = 0_u32;
+        let mut film_edge_penalty_max = 0.0_f32;
         let mut min_film_dist = f32::INFINITY;
         let mut min_film_dist_at = String::new();
         while !at(&mut full_app).rules.is_over() && at(&mut full_app).rules.scenario.state.tick < 20_000 {
@@ -1207,6 +1228,7 @@ pub(crate) mod tests {
             let game = world.get::<Game>().expect("game");
             if game.ground.floor(game.feet).is_none() {
                 full_speaker_hidden = 0;
+                full_boy_face_hidden = 0;
                 full_hands_hidden = 0;
                 continue;
             }
@@ -1214,6 +1236,25 @@ pub(crate) mod tests {
             if game.ground.touches_hard(game.camera.eye, 0.08) {
                 violations.push(format!("full quest2-palm tick {tick}: touches HARD at {:?}", game.camera.eye));
                 break;
+            }
+            let boy_ear = game.feet + Vec3::Y * 1.15;
+            let boy_forehead = game.feet + Vec3::Y * 1.27;
+            if (game.ground.blocked(game.camera.eye, boy_ear).is_some()
+                || game.ground.blocked(game.camera.eye, boy_forehead).is_some())
+                && !game.ground.touches_hard(boy_ear, 0.18)
+            {
+                full_boy_face_hidden += 1;
+                if full_boy_face_hidden > full_max_boy_face_hidden {
+                    full_max_boy_face_hidden = full_boy_face_hidden;
+                    worst_full_boy_face = format!(
+                        "tick {tick} ({:.1}s) eye={:?} hero={:?}",
+                        tick as f32 * TICK,
+                        game.camera.eye,
+                        game.rules.scenario.state.cast[HERO].at
+                    );
+                }
+            } else {
+                full_boy_face_hidden = 0;
             }
             if let Some(who) = game.rules.view.scene.as_ref().and_then(|s| s.who.as_deref()) {
                 let face = match who {
@@ -1289,11 +1330,23 @@ pub(crate) mod tests {
                 } else {
                     film_near_run = 0;
                 }
+                if game.ground.lower_brush_near(game.camera.eye, game.camera.rotation(), 1.15) {
+                    film_lower_brush_run += 1;
+                    film_lower_brush_max = film_lower_brush_max.max(film_lower_brush_run);
+                } else {
+                    film_lower_brush_run = 0;
+                }
+                if game.partner().is_some() {
+                    let pen =
+                        game.ground.near_frame_penalty(game.camera.eye, game.camera.rotation(), game.camera.distance());
+                    film_edge_penalty_max = film_edge_penalty_max.max(pen);
+                }
             }
         }
         println!(
-            "full quest2-palm done: speaker hidden max {full_max_speaker_hidden} ticks ({:.2} s), hands hidden max {full_max_hands_hidden} ticks ({:.2} s) [{worst_full_hands}], film near_lens max {film_near_lens} ticks [{worst_film_near_lens}], min film dist={min_film_dist:.2}m [{min_film_dist_at}]",
+            "full quest2-palm done: speaker hidden max {full_max_speaker_hidden} ticks ({:.2} s), boy face hidden max {full_max_boy_face_hidden} ticks ({:.2} s) [{worst_full_boy_face}], hands hidden max {full_max_hands_hidden} ticks ({:.2} s) [{worst_full_hands}], film near_lens max {film_near_lens} ticks [{worst_film_near_lens}], film lower_brush max {film_lower_brush_max} ticks, film exchange edge penalty max {film_edge_penalty_max:.2}, min film dist={min_film_dist:.2}m [{min_film_dist_at}]",
             full_max_speaker_hidden as f32 * TICK,
+            full_max_boy_face_hidden as f32 * TICK,
             full_max_hands_hidden as f32 * TICK,
         );
 
@@ -1332,6 +1385,7 @@ pub(crate) mod tests {
 
                 let mut speaker_hidden = 0_u32;
                 let mut partner_hidden = 0_u32;
+                let mut boy_face_hidden = 0_u32;
                 let mut near_lens_run = 0_u32;
                 let mut pivot_blocked_run = 0_u32;
 
@@ -1414,6 +1468,7 @@ pub(crate) mod tests {
                     if ground.floor(feet).is_none() {
                         speaker_hidden = 0;
                         partner_hidden = 0;
+                        boy_face_hidden = 0;
                         near_lens_run = 0;
                         pivot_blocked_run = 0;
                         continue;
@@ -1446,18 +1501,34 @@ pub(crate) mod tests {
                         break;
                     }
 
-                    // Verify the boy's head is not stuck behind a solid obstacle (a low root arch may briefly cross his waist).
+                    // Verify the boy's own face (ear + forehead) is never hidden for long while walking.
                     let boy_head = feet + Vec3::Y * 1.15;
-                    if ground.blocked(boy_head, camera.eye).is_some() && !ground.touches_hard(boy_head, 0.18) {
-                        pivot_blocked_run += 1;
-                        if pivot_blocked_run > 15 {
-                            violations.push(format!(
-                                "{scenario_name} p{p_idx} ({:?}) tick {tick}: camera behind solid from boy head for {pivot_blocked_run} ticks at {:?} (hero={:?})",
+                    let boy_forehead = feet + Vec3::Y * 1.27;
+                    let boy_blocked = ground.blocked(boy_head, camera.eye).is_some()
+                        || ground.blocked(boy_forehead, camera.eye).is_some();
+                    if boy_blocked && !ground.touches_hard(boy_head, 0.18) {
+                        boy_face_hidden += 1;
+                        if boy_face_hidden > max_boy_face_hidden {
+                            max_boy_face_hidden = boy_face_hidden;
+                            worst_boy_face = format!(
+                                "{scenario_name} p{p_idx} ({:?}) tick {tick} eye={:?} hero={:?}",
                                 player.style, camera.eye, hero.at
-                            ));
-                            break;
+                            );
+                        }
+                        if ground.blocked(boy_head, camera.eye).is_some() {
+                            pivot_blocked_run += 1;
+                            if pivot_blocked_run > 15 {
+                                violations.push(format!(
+                                    "{scenario_name} p{p_idx} ({:?}) tick {tick}: camera behind solid from boy head for {pivot_blocked_run} ticks at {:?} (hero={:?})",
+                                    player.style, camera.eye, hero.at
+                                ));
+                                break;
+                            }
+                        } else {
+                            pivot_blocked_run = 0;
                         }
                     } else {
+                        boy_face_hidden = 0;
                         pivot_blocked_run = 0;
                     }
 
@@ -1531,15 +1602,18 @@ pub(crate) mod tests {
             "Checked {routes_checked} autoplay routes ({total_modelled_ticks} modelled ticks) + full quest2-palm:\n\
              - solid violations: {}\n\
              - max speaker hidden: {max_speaker_hidden} ticks ({:.2} s) [{worst_speaker}]\n\
+             - max boy face/forehead hidden (walking): {max_boy_face_hidden} ticks ({:.2} s) [{worst_boy_face}]\n\
              - max partner hidden: {max_partner_hidden} ticks ({:.2} s) [{worst_partner}]\n\
              - max near_lens (0.6 m): {max_near_lens} ticks ({:.2} s) [{worst_near_lens}]\n\
-             - full quest2-palm: speaker hidden max {full_max_speaker_hidden} ticks ({:.2} s), hands hidden max {full_max_hands_hidden} ticks ({:.2} s) [{worst_full_hands}]\n\
-             - film window (62..97s) max near_lens: {film_near_lens} ticks ({:.2} s) [{worst_film_near_lens}]",
+             - full quest2-palm: speaker hidden max {full_max_speaker_hidden} ticks ({:.2} s), boy face hidden max {full_max_boy_face_hidden} ticks ({:.2} s) [{worst_full_boy_face}], hands hidden max {full_max_hands_hidden} ticks ({:.2} s) [{worst_full_hands}]\n\
+             - film window (62..97s) max near_lens: {film_near_lens} ticks ({:.2} s) [{worst_film_near_lens}], max lower_brush: {film_lower_brush_max} ticks, max exchange edge penalty: {film_edge_penalty_max:.2}",
             violations.len(),
             max_speaker_hidden as f32 * TICK,
+            max_boy_face_hidden as f32 * TICK,
             max_partner_hidden as f32 * TICK,
             max_near_lens as f32 * TICK,
             full_max_speaker_hidden as f32 * TICK,
+            full_max_boy_face_hidden as f32 * TICK,
             full_max_hands_hidden as f32 * TICK,
             film_near_lens as f32 * TICK,
         );
@@ -1553,8 +1627,16 @@ pub(crate) mod tests {
             "speaker face hidden for {max_speaker_hidden} ticks (> 30 = 0.5 s): {worst_speaker}"
         );
         assert!(
+            max_boy_face_hidden <= 60,
+            "boy face/forehead hidden while walking for {max_boy_face_hidden} ticks (> 60 = 1.0 s): {worst_boy_face}"
+        );
+        assert!(
             full_max_speaker_hidden <= 30,
             "full quest2-palm speaker face hidden for {full_max_speaker_hidden} ticks (> 30 = 0.5 s)"
+        );
+        assert!(
+            full_max_boy_face_hidden <= 60,
+            "full quest2-palm boy face/forehead hidden for {full_max_boy_face_hidden} ticks (> 60 = 1.0 s): {worst_full_boy_face}"
         );
         assert!(
             full_max_hands_hidden <= 30,

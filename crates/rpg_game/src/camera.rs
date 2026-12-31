@@ -4,9 +4,10 @@ use leptoskit_game::glam::{EulerRot, Quat, Vec2, Vec3};
 
 use crate::ground::Ground;
 
-/// As high as the boy's ear, over his right shoulder, looking a little down: he is
+/// As high as the boy's ear and forehead, over his right shoulder, looking a little down: he is
 /// in the left third, and what he looks at is beside him and not behind him.
 const EAR: f32 = 1.15;
+const FOREHEAD: f32 = 1.27;
 const PITCH: f32 = -0.07;
 const BEHIND: f32 = 2.7;
 const ASIDE: f32 = 0.6;
@@ -53,6 +54,9 @@ const SWEEP: f32 = CLEAR * 0.75;
 /// Anything (fence rails, posts, grass blades, foliage) within this distance in front of the lens
 /// is kept out of the way by moving the camera rather than dithering in the shader.
 const LENS_CLEAR: f32 = 0.65;
+
+/// Distance ahead of the lens over which dense lower-third grass (`BRUSH`) triggers lifting or steering clear.
+const LOWER_BRUSH_RANGE: f32 = 1.15;
 
 /// Maximum gentle vertical lift to rise above waist-high grass blades when stepping in is not enough, in metres.
 const MAX_LIFT: f32 = 0.72;
@@ -260,7 +264,11 @@ impl Camera {
         let right_soon = self::room(ground, others, ahead, rotation, 1.0);
         let left_soon = self::room(ground, others, ahead, rotation, -1.0);
         let right_wall_soon = right_soon < 1.9 && !passes(ground, ahead, rotation, 1.0, right_soon);
-        let right_ok = right_now > ENOUGH && !right_wall_soon;
+        let right_eye_probe = from + rotation * (line(1.0) * right_now.min(BEHIND));
+        let left_eye_probe = from + rotation * (line(-1.0) * left_now.min(BEHIND));
+        let right_grassy = ground.lower_brush_near(right_eye_probe, rotation, LOWER_BRUSH_RANGE)
+            && !ground.lower_brush_near(left_eye_probe, rotation, LOWER_BRUSH_RANGE);
+        let right_ok = right_now > ENOUGH && !right_wall_soon && !right_grassy;
         let left_ok = left_now > ENOUGH && left_soon > ENOUGH;
         self.room_for = if right_ok { self.room_for + seconds } else { 0.0 };
 
@@ -310,10 +318,15 @@ impl Camera {
         let beside = [-1.0, 1.0].into_iter().any(|side| room(self.aside + side) > free + 0.5);
         let is_post = passes(ground, from, rotation, self.aside, free);
         let is_narrow = beside || is_post;
-        // Give a passing post a moment when walking freely. Never let a post obscure a conversation.
+        // Give a passing post a moment when walking freely. Never let a post or horizontal rack rail
+        // linger across the boy's face/forehead or obscure a conversation.
         let centre = from + rotation * line(self.aside) * back;
-        self.obscured =
-            if is_narrow && ground.blocked(pivot, centre).is_some() { self.obscured + seconds } else { 0.0 };
+        let boy_face = subject.at + Vec3::Y * EAR;
+        let boy_forehead = subject.at + Vec3::Y * FOREHEAD;
+        let face_blocked = ground.blocked(pivot, centre).is_some()
+            || ground.blocked(boy_face, centre).is_some()
+            || ground.blocked(boy_forehead, centre).is_some();
+        self.obscured = if face_blocked { self.obscured + seconds } else { 0.0 };
         let may_pass = subject.partner.is_none() && self.exchange.is_none() && self.obscured < 0.18;
         let free_for =
             |room: f32, is_post: bool| if is_post && may_pass && room < back - 0.7 { room.max(PAST) } else { room };
@@ -432,6 +445,12 @@ impl Camera {
         const NEAREST: f32 = 0.75;
         let rotation = self.rotation();
 
+        let boy_face = subject.at + Vec3::Y * EAR;
+        let boy_forehead = subject.at + Vec3::Y * FOREHEAD;
+        let has_brush = |eye: Vec3| {
+            ground.brush_near_lens(eye, rotation, LENS_CLEAR)
+                || ground.lower_brush_near(eye, rotation, LOWER_BRUSH_RANGE)
+        };
         let blocked_at = |dist: f32, lift: f32| {
             let offset = line(self.aside) * dist;
             let eye = from + rotation * offset + Vec3::Y * lift;
@@ -449,18 +468,21 @@ impl Camera {
                 return true;
             }
             if allow_passing_post {
-                ground.touches_hard(eye, SWEEP) || ground.brush_near_lens(eye, rotation, LENS_CLEAR)
+                ground.touches_hard(eye, SWEEP) || has_brush(eye)
             } else {
                 ground.near_lens(eye, rotation, LENS_CLEAR, SWEEP)
+                    || ground.lower_brush_near(eye, rotation, LOWER_BRUSH_RANGE)
+                    || ground.blocked(eye, boy_face).is_some()
+                    || ground.blocked(eye, boy_forehead).is_some()
             }
         };
 
-        // First try keeping the current distance if only waist-high grass (`BRUSH`) enters the 0.6 m cone.
+        // First try keeping the current distance if only waist-high grass (`BRUSH`) enters the lens foreground.
         if !blocked_at(back, 0.0) {
             return (back, 0.0);
         }
         let eye_back = from + rotation * (line(self.aside) * back);
-        if ground.brush_near_lens(eye_back, rotation, LENS_CLEAR) && !ground.touches_hard(eye_back, SWEEP) {
+        if has_brush(eye_back) && !ground.touches_hard(eye_back, SWEEP) {
             for lift in [0.18_f32, 0.36, 0.52, MAX_LIFT] {
                 if ground.swept_blocked(eye_back, eye_back + Vec3::Y * lift, SWEEP).is_none()
                     && !blocked_at(back, lift)
@@ -492,7 +514,7 @@ impl Camera {
             }
         }
         // If waist-high grass still reaches the lower edge at every step, stay raised over the tips rather than sinking into them.
-        if ground.brush_near_lens(eye_back, rotation, LENS_CLEAR)
+        if has_brush(eye_back)
             && ground.swept_blocked(eye_back, eye_back + Vec3::Y * MAX_LIFT, SWEEP).is_none()
             && !ground.touches_hard(eye_back + Vec3::Y * MAX_LIFT, SWEEP)
         {
@@ -602,8 +624,12 @@ impl Camera {
             return false;
         }
         let boy_face = subject.at + Vec3::Y * EAR;
+        let boy_forehead = subject.at + Vec3::Y * FOREHEAD;
         let partner_face = partner - Vec3::Y * FACE;
-        if ground.blocked(eye, partner_face).is_some() || ground.blocked(eye, boy_face).is_some() {
+        if ground.blocked(eye, partner_face).is_some()
+            || ground.blocked(eye, boy_face).is_some()
+            || ground.blocked(eye, boy_forehead).is_some()
+        {
             return false;
         }
         if let Some(hands) = subject.hands
@@ -636,8 +662,9 @@ impl Camera {
             Exchange { yaw: base, side: self.side, distance: BEHIND, anchor: subject.at, partner, hold: 18 };
         let mut best_cost = f32::INFINITY;
 
-        // 16 angles around the circle (22.5° steps), prioritising angles close to the over-the-shoulder baseline.
-        const STEPS: i32 = 16;
+        // 24 angles around the circle (15° steps), finding open sightlines between shelter posts
+        // and preferring at least a three-quarter view of the boy.
+        const STEPS: i32 = 24;
         for side in [self.side, -self.side] {
             for step in 0..STEPS {
                 let signed = if step == 0 {
@@ -675,6 +702,8 @@ impl Camera {
                     {
                         cost += 35.0;
                     }
+                    // Penalise large near solid posts or trunks filling the edges or foreground of the frame.
+                    cost += ground.near_frame_penalty(eye, rotation, dist);
 
                     // Partner face (center + cheeks + chest) must be clear of posts.
                     let partner_face = partner - Vec3::Y * FACE;
@@ -690,9 +719,11 @@ impl Camera {
                         cost += 4.0;
                     }
 
-                    // Boy face (center + cheeks) must be clear of posts.
+                    // Boy face (center + forehead + cheeks) must be clear of posts.
                     let boy_face = boy_head - Vec3::Y * FACE;
-                    if ground.blocked(eye, boy_face).is_some() {
+                    if ground.blocked(eye, boy_face).is_some()
+                        || ground.blocked(eye, subject.at + Vec3::Y * FOREHEAD).is_some()
+                    {
                         cost += 45.0;
                     }
                     for offset in [across_vec, -across_vec] {
@@ -744,9 +775,18 @@ impl Camera {
                         cost += (0.25 - facing_dot) * 8.0;
                     }
 
-                    // Tie-breakers: smooth transition from current camera, natural over-shoulder framing, comfortable distance.
+                    // Prefer at least a three-quarter back view of the boy (~47° off pure rear) so part of
+                    // his face shows during a talk instead of staring straight at the back of his head.
+                    let boy_front = (partner - subject.at).with_y(0.0).normalize_or_zero();
+                    let boy_to_eye = (eye - subject.at).with_y(0.0).normalize_or_zero();
+                    let boy_dot = boy_to_eye.dot(boy_front);
+                    if boy_dot < -0.68 {
+                        cost += (-0.68 - boy_dot) * 18.0;
+                    }
+
+                    // Tie-breakers: smooth transition from current camera, natural two-shot framing, comfortable distance.
                     cost += turn_between(self.yaw, yaw).abs() * 0.45;
-                    cost += turn_between(base, yaw).abs() * 0.35;
+                    cost += turn_between(base, yaw).abs() * 0.15;
                     if (side - self.side).abs() > 0.5 {
                         cost += 0.35;
                     }
@@ -792,8 +832,12 @@ impl Camera {
                 false => 9.0,
             };
             let filled = if is_filled(ground, others, self.pivot, rotation, back) { 4.0 } else { 0.0 };
+            let brush_here = if subject.near.is_some() { 1.5 } else { 6.5 };
+            let brush_soon = if subject.near.is_some() { 1.0 } else { 3.5 };
             let close_lens = if ground.near_lens_cone(eye, rotation, LENS_CLEAR, SWEEP) { 9.0 } else { 0.0 }
-                + if ground.near_lens_cone(eye_soon, rotation, LENS_CLEAR, SWEEP) { 5.0 } else { 0.0 };
+                + if ground.near_lens_cone(eye_soon, rotation, LENS_CLEAR, SWEEP) { 5.0 } else { 0.0 }
+                + if ground.lower_brush_near(eye, rotation, LOWER_BRUSH_RANGE) { brush_here } else { 0.0 }
+                + if ground.lower_brush_near(eye_soon, rotation, LOWER_BRUSH_RANGE) { brush_soon } else { 0.0 };
             let unseen = subject.partner.is_some_and(|head| !sees(head))
                 || subject.work.is_some_and(|hands| !sees(hands) || subject.near.is_some_and(|head| !sees(head)));
             let unseen = if unseen { talks } else { 0.0 };
@@ -805,10 +849,13 @@ impl Camera {
                 points.map(|point| if ground.blocked(eye, point).is_some() { weight } else { 0.0 }).sum::<f32>()
             };
             let faces = |pivot: Vec3| {
-                let his = hidden(pivot, pivot + Vec3::Y * (EAR + FACE - PIVOT), 0.3);
+                let eye_at = pivot + rotation * back;
+                let forehead_blocked =
+                    if ground.blocked(eye_at, pivot + Vec3::Y * (FOREHEAD - PIVOT)).is_some() { 2.8 } else { 0.0 };
+                let his = hidden(pivot, pivot + Vec3::Y * (EAR + FACE - PIVOT), 1.4) + forehead_blocked;
                 let theirs = subject.near.map_or(0.0, |head| hidden(pivot, head, HIDDEN));
                 let hands = subject.hands.map_or(0.0, |at| {
-                    if ground.blocked(pivot + rotation * back, at).is_some() { HIDDEN * 2.0 } else { 0.0 }
+                    if ground.blocked(eye_at, at).is_some() { HIDDEN * 2.0 } else { 0.0 }
                 });
                 his + theirs + hands
             };
@@ -1215,5 +1262,47 @@ mod tests {
             "rail stayed within {LENS_CLEAR} m of lens at {}",
             camera.eye
         );
+    }
+
+    #[test]
+    fn an_exchange_avoids_edge_posts_and_prefers_three_quarter_view() {
+        // Place a tall shelter post ~1.1 m ahead in the right eighth of the naive straight-behind shot.
+        let ground = yard_with(Some((Vec3::new(1.15, 1.2, 1.60), Vec3::new(0.22, 2.6, 0.22))));
+        let dad_head = Vec3::new(0.0, 1.65, -1.4);
+        let hands = Vec3::new(0.0, 0.90, -0.7);
+        let subject = Subject {
+            partner: Some(dad_head),
+            near: Some(dad_head),
+            hands: Some(hands),
+            ..at(Vec3::ZERO, Vec3::NEG_Z)
+        };
+        let mut camera = Camera::new(subject);
+        for _ in 0..180 {
+            camera.turn(Vec2::ZERO, STEP);
+            camera.follow(subject, &ground, &[dad_head.with_y(0.0)], STEP);
+        }
+        let penalty = ground.near_frame_penalty(camera.eye, camera.rotation(), camera.distance);
+        assert!(penalty < 1.0, "post still intrudes in frame (penalty {penalty:.2}) at {:?}", camera.eye);
+        let boy_front = (dad_head - subject.at).with_y(0.0).normalize();
+        let boy_to_eye = (camera.eye - subject.at).with_y(0.0).normalize();
+        let boy_dot = boy_to_eye.dot(boy_front);
+        assert!(boy_dot > -0.72, "camera stayed straight behind boy (dot={boy_dot:.2}) at {:?}", camera.eye);
+    }
+
+    #[test]
+    fn a_rack_rail_does_not_stay_across_his_forehead() {
+        // A horizontal rack rail at forehead height (1.27 m) 1.0 m behind the boy.
+        let ground = yard_with(Some((Vec3::new(0.2, FOREHEAD, 1.0), Vec3::new(3.0, 0.12, 0.12))));
+        let subject = at(Vec3::ZERO, Vec3::NEG_Z);
+        let mut camera = Camera::new(subject);
+        let mut blocked = 0_u32;
+        for _ in 0..120 {
+            camera.turn(Vec2::ZERO, STEP);
+            camera.follow(subject, &ground, &[], STEP);
+            if ground.blocked(camera.eye, Vec3::Y * FOREHEAD).is_some() {
+                blocked += 1;
+            }
+        }
+        assert!(blocked <= 30, "rack rail stayed across forehead for {blocked} ticks at {:?}", camera.eye);
     }
 }

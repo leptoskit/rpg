@@ -37,6 +37,8 @@ struct Placement {
     anchors: BTreeMap<String, [f32; 3]>,
     thing_nodes: BTreeMap<String, String>,
     wall_materials: BTreeMap<String, Maps>,
+    #[serde(default)]
+    materials: BTreeMap<String, rpg_look::MaterialKind>,
 }
 
 #[derive(Deserialize)]
@@ -74,7 +76,7 @@ impl Home {
         let bowl = placement.thing_nodes.get(BOWL).ok_or("no paint bowl in placement.json")?.clone();
         let base = model.parts().find(|part| part.name == bowl).ok_or("missing white bowl")?.rest.translation;
         let brush = model.parts().find(|part| part.name == "brush").ok_or("missing brush")?.rest.translation;
-        ground.add_home(&model, place)?;
+        ground.add_home(&model, place, &placement.materials)?;
         let mut parts = Parts3d::default();
         for node in walls.values().filter(|node| *node != WALL) {
             *parts.part(node) = Part3d::HIDDEN;
@@ -270,7 +272,6 @@ mod tests {
     use super::*;
     use crate::files::tests::library;
     use crate::rules::Who;
-    use rpg_look::read_model;
 
     #[test]
     fn no_boy_means_nobody_is_carrying_the_bowl() {
@@ -288,8 +289,8 @@ mod tests {
         let scenario = lib.scenario("quest2-wall").expect("wall");
         let map = Map::new(lib.content.place(&scenario.state), "landing").expect("map");
         let mut rules = Rules::new(lib.content, scenario, Who::Hands);
-        let landing = read_model(&art.join(crate::LANDING).join("landing_lod0.glb")).expect("Landing");
-        let mut ground = Ground::new(&landing).expect("ground");
+        let place = rpg_look::Place::read(crate::LANDING, Some(&art)).expect("Landing");
+        let mut ground = Ground::new(place.model(), place.materials()).expect("ground");
         let mut world = World::new();
         let home = Home::new(&mut world, &art, &map, &mut ground).expect("Home");
         let height = |x, y| ground.height(map.point(rpg_core::Vec3::new(x, y, 0.0))).expect("floor");
