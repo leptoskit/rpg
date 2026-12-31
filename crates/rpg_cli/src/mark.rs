@@ -435,7 +435,7 @@ fn cast(library: &Library, line: &Line) -> Option<String> {
 fn add(library: &Library, tray: &Tray, about: AddArgs) -> Result<Answer, String> {
     let AddArgs { line, moment, kind, from, note } = about;
     let moment = match (line, moment) {
-        (Some(line), _) => at_line(&line, &library.files, &library.content, moment::BUILD)?,
+        (Some(line), _) => at_line(&line, &library.files, &library.content, rpg_moment::BUILD)?,
         (None, Some(moment)) => moment::load_moment(&moment)?,
         (None, None) => return Err("say what it is about: --line or --moment".to_owned()),
     };
@@ -467,7 +467,7 @@ pub(crate) fn stuck(
         camera: None,
         region: None,
         subject: None,
-        build: moment::BUILD,
+        build: rpg_moment::BUILD,
     };
     let moment = rpg_moment::from_live(&live, &library.files, &library.content)?;
     let mut mark = Mark::new(Source::Check, Kind::Bug, moment, now());

@@ -64,27 +64,21 @@ impl Move {
     }
 }
 
-/// The boy's movements (`out/motion/ready/child_8.glb`, PR #126 carrying + PR #131 kneeling).
-const CHILD: &str = "../motion/ready/child_8.glb";
-const CHILD_SHA256: (&str, &str) = (
-    "motion/ready/child_8.glb",
-    "1b8bd955e2ed2720e2911908cd90e274485565e67e1e11a4362b3255fe08b4cf",
-);
+/// The boy's movements (`out/motion/ready/child_10.glb`, PR #126 carrying, PR #131 kneeling, PR #136 flinch, PR #145).
+const CHILD: &str = "../motion/ready/child_10.glb";
+const CHILD_SHA256: (&str, &str) =
+    ("motion/ready/child_10.glb", "d910daad8e7b32f7ee928758d535b01ab7150b1bcd8da8886ffae347e8052c54");
 
 /// Dad's shared movements (`out/motion/ready/adult_5.glb`, PR #126) and his carving pack (`people-skin/dad`).
 pub(crate) const ADULT: &str = "../motion/ready/adult_5.glb";
-const ADULT_SHA256: (&str, &str) = (
-    "motion/ready/adult_5.glb",
-    "4d5b0e417a32ea8845ca3d94d663a8472efc120531b76bfb02eb1b3280f29610",
-);
+const ADULT_SHA256: (&str, &str) =
+    ("motion/ready/adult_5.glb", "4d5b0e417a32ea8845ca3d94d663a8472efc120531b76bfb02eb1b3280f29610");
 pub(crate) const ADULT_CARVE: &str = "people-skin/dad/dad_clips.glb";
 
-/// Mum's shared movements (`out/motion/ready/mum_2.glb`, PR #126).
-const MUM_CLIPS: &str = "../motion/ready/mum_2.glb";
-const MUM_SHA256: (&str, &str) = (
-    "motion/ready/mum_2.glb",
-    "579fd104149fc1cfb5ac1bbf62532471554953cabc6175f817a56b338bec420f",
-);
+/// Mum's shared movements (`out/motion/ready/mum_3.glb`, PR #126 carrying + PR #136 loose left hand in idle).
+const MUM_CLIPS: &str = "../motion/ready/mum_3.glb";
+const MUM_SHA256: (&str, &str) =
+    ("motion/ready/mum_3.glb", "0a3e7e6ac96aaf1f08213be37c54d341d4d2abdb046231f4f48cf96dba1118da");
 
 pub(crate) const WALKERS: [Walks; 4] = [
     Walks {
@@ -119,6 +113,7 @@ pub(crate) const WALKERS: [Walks; 4] = [
             Move::once("kneel_scoop"),
             Move::once("kneel_up"),
             Move::loops("carry_cupped"),
+            Move::once("flinch"),
         ],
     },
     Walks {
@@ -294,8 +289,15 @@ impl People {
         let wants_seat = sits(rules);
         let wants_carve = carves(rules);
 
+        let pinch = self.uyai.is_pinching().then(|| {
+            self.drawn(UYAI)
+                .and_then(|u| world.get_component::<Character>(u))
+                .filter(|c| c.motion() == Some("pinch"))
+                .map(Character::phase)
+                .unwrap_or(0.0)
+        });
         if let Some(boy) = &mut self.boy {
-            boy.follow(world, (rules, things), (map, ground), seconds, self.uyai.is_pinching());
+            boy.follow(world, (rules, things), (map, ground), seconds, pinch);
         }
 
         for walker in &mut self.walkers {
@@ -469,25 +471,28 @@ impl People {
         }
         // He watches what his hands do. The clip has that in it.
         let is_busy = match who {
-            HERO => self.boy.as_ref().is_some_and(Boy::is_busy),
+            HERO => self.boy.as_ref().is_some_and(|boy| boy.is_busy() || boy.is_flinching()),
             UYAI => self.uyai.is_busy() || self.walkers.iter().any(|walker| walker.who == who && walker.is_taking),
             _ => self.walkers.iter().any(|walker| walker.who == who && walker.is_taking),
         };
         let gaze = gaze.filter(|_| !is_busy);
         let pinch_phase = if who == HERO && self.uyai.is_pinching() {
-            self.drawn(UYAI).and_then(|u| world.get_component::<Character>(u)).map(Character::phase)
+            self.drawn(UYAI)
+                .and_then(|u| world.get_component::<Character>(u))
+                .filter(|c| c.motion() == Some("pinch"))
+                .map(Character::phase)
         } else {
             None
         };
 
         if let Some(character) = world.get_component_mut::<Character>(entity) {
             if who == HERO {
-                // Quick reaction blink as Uyai catches his wrapper, plus gentle downward eye glance.
+                // Startled blink right as Uyai's fingers close, plus downward eye glance during `flinch`.
                 let blink = pinch_phase.map_or(0.0, |phase| {
-                    let dist = (phase - 0.36).abs();
-                    if dist < 0.08 { 1.0 - dist / 0.08 } else { 0.0 }
+                    let dist = (phase - boy::PINCH_CLOSES_PHASE).abs();
+                    if dist < 0.07 { 1.0 - dist / 0.07 } else { 0.0 }
                 });
-                let down = if pinch_phase.is_some() { 0.22 } else { 0.0 };
+                let down = pinch_phase.map_or(0.0, |phase| if (0.50..=0.72).contains(&phase) { 0.25 } else { 0.0 });
                 for shape in ["eyeBlink_L", "eyeBlink_R"] {
                     character.set_face(shape, blink, 0.04);
                 }
@@ -564,6 +569,7 @@ impl Walks {
                         | "set_down"
                         | "to_head"
                         | "from_head"
+                        | "flinch"
                 ) {
                 motion.anchored()
             } else {
@@ -787,9 +793,45 @@ mod tests {
         };
 
         // Check `to_head` and `from_head` cloth on Mum and Dad, plus Boy kneeling & carrying the real shy-leaf clod.
-        shoot_pose(&mut renderer, &WALKERS[2], "to_head", None, 1.60, Vec3::new(1.65, 0.45, 2.05), 0.95, "engine_cloth_mum_to_head.png");
-        shoot_pose(&mut renderer, &WALKERS[2], "from_head", None, 1.00, Vec3::new(1.65, 0.45, 2.05), 0.95, "engine_cloth_mum_from_head.png");
-        shoot_pose(&mut renderer, &WALKERS[1], "to_head", None, 1.45, Vec3::new(1.75, 0.45, 2.15), 1.00, "engine_cloth_dad_to_head.png");
-        shoot_pose(&mut renderer, &WALKERS[1], "from_head", None, 0.85, Vec3::new(1.75, 0.45, 2.15), 1.00, "engine_cloth_dad_from_head.png");
+        shoot_pose(
+            &mut renderer,
+            &WALKERS[2],
+            "to_head",
+            None,
+            1.60,
+            Vec3::new(1.65, 0.45, 2.05),
+            0.95,
+            "engine_cloth_mum_to_head.png",
+        );
+        shoot_pose(
+            &mut renderer,
+            &WALKERS[2],
+            "from_head",
+            None,
+            1.00,
+            Vec3::new(1.65, 0.45, 2.05),
+            0.95,
+            "engine_cloth_mum_from_head.png",
+        );
+        shoot_pose(
+            &mut renderer,
+            &WALKERS[1],
+            "to_head",
+            None,
+            1.45,
+            Vec3::new(1.75, 0.45, 2.15),
+            1.00,
+            "engine_cloth_dad_to_head.png",
+        );
+        shoot_pose(
+            &mut renderer,
+            &WALKERS[1],
+            "from_head",
+            None,
+            0.85,
+            Vec3::new(1.75, 0.45, 2.15),
+            1.00,
+            "engine_cloth_dad_from_head.png",
+        );
     }
 }
