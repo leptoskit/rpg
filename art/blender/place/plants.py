@@ -134,7 +134,8 @@ def crown(b, g, base, size, rng, level, hero=False, spread=1, forest=False, twig
                 fan(g, p, angle, length, tilt, color, cell)
 
 
-def palm(level, seed):
+def palm(level, seed, young=False):
+    """An oil palm. A `young` one has not borne yet: it has no fruit, and no old frond hangs under its crown."""
     layout = np.random.default_rng(seed)
     b, g, fruit = Batch(), Batch(), Batch()
     top = np.array([-0.18, 0.17, 8.5])
@@ -214,7 +215,7 @@ def palm(level, seed):
             )
     # A few old fronds are still attached below the fruit.
     dry = np.random.default_rng(seed + 305)
-    for i in range([4, 4, 3, 2][level]):
+    for i in range(0 if young else [4, 4, 3, 2][level]):
         angle = i * 2.4 + dry.uniform(-0.42, 0.42)
         axis, side = unit(angle), unit(angle + math.pi / 2)
         span = dry.uniform(0.62, 1.41)
@@ -232,7 +233,7 @@ def palm(level, seed):
             coords[:, :, 1] *= stop
             g.grid(np.stack((spine, edge), axis=1), np.array([0.49, 0.226, 0.132]) * dry.uniform(0.57, 1.21), coords)
     rng = np.random.default_rng(seed + 411)
-    for i in range([155, 64, 41, 16][level]):
+    for i in range(0 if young else [155, 64, 41, 16][level]):
         a = 2.4 * i
         h = (i + 0.5) / [155, 64, 41, 16][level]
         p = top + [0.34, -0.34, -0.99] + UP * 0.76 * h + unit(a) * (0.31 * math.sin(h * math.pi) ** 0.5)
@@ -315,12 +316,18 @@ class Grove:
             parts = species(level, seed)
             templates = []
             for index, (batch, mat) in enumerate(zip(parts, (self.bark, self.green, self.fruit))):
+                if not batch.f:
+                    # A plant with no fruit yet has no such part.
+                    templates.append(None)
+                    continue
                 label = f"{species.__name__}_{seed}_{level}_{index}"
                 o = batch.make(label, mat, FRUIT if index == 2 else None)
                 templates.append(o.data)
                 bpy.data.objects.remove(o, do_unlink=True)
             self.cache[key] = templates
         for i, data in enumerate(self.cache[key]):
+            if data is None:
+                continue
             o = link(name + ("_stem", "_leaves", "_fruit")[i], data)
             o.location = base
             o.rotation_euler.z = turn

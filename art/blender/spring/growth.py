@@ -7,6 +7,7 @@ the same scan by `cards.py`, or a frond from the Landing's leaf sheet.
 
 import math
 
+import barks
 import cards
 import grey
 import ground
@@ -15,23 +16,40 @@ import numpy as np
 from kit import fbm, smoothstep
 from place import litter, materials, plants
 from place.geometry import Batch, unit
-from place.habit import DETAIL, lumps, spline
-from place.limbs import STRIP, Branch, Skin, normal
-from place.plants import BLADE, FERN, FROND, UP, uv
+from place.habit import DETAIL, girth, lumps, nearest, spline
+from place.limbs import STRIP, TILE, Branch, Side, Skin, normal
+from place.plants import FERN, FROND, UP, uv
 from woodland import broadleaf
 
 # Tints over the pachira scan. It is a very dark leaf, so the bushes are lifted as the sheets of boughs are.
-BROAD = cards.LIFT * np.array([[0.80, 0.95, 0.62], [0.66, 0.84, 0.66], [0.95, 0.98, 0.55], [0.58, 0.78, 0.60]])
+# The scan is a yellow green, with a third as much blue as red. A leaf of the forest floor is a blue green,
+# and the drawing's wall has as much blue as red, so every tint here gives the scan its blue back.
+BROAD = cards.LIFT * np.array([[0.55, 0.82, 0.85], [0.46, 0.74, 0.90], [0.66, 0.88, 0.75], [0.42, 0.68, 0.85]])
 TURNED = np.array([3.2, 2.4, 0.6])  # An old leaf that has gone yellow.
+# The great leaves at his knees are older and darker than a bush's, and they shine.
+DEEP = cards.LIFT * np.array([[0.34, 0.58, 0.62], [0.30, 0.52, 0.62], [0.40, 0.64, 0.58]])
 # Tints over the sheets of boughs and of dead leaves, which hold their own colour.
-LEAFY = np.array([[0.95, 1.0, 0.85], [0.80, 0.92, 0.80], [1.0, 0.98, 0.70], [0.72, 0.85, 0.75]])
-DEAD = np.array([[1.0, 1.0, 1.0], [0.9, 0.8, 0.7], [0.7, 0.7, 0.75], [1.0, 0.9, 0.6]])
+LEAFY = np.array([[0.62, 0.95, 1.0], [0.52, 0.85, 1.0], [0.70, 0.95, 0.90], [0.46, 0.78, 0.95]])
+# A leaf that fell this week is yellow. The rest have gone the brown of the earth, which the sheet's orange
+# needs some of its blue back for, but not so much that a leaf in the sun goes grey.
+FELL = np.array([0.75, 0.62, 0.48])
+DEAD = np.array([[0.48, 0.55, 0.95], [0.40, 0.44, 0.75], [0.34, 0.40, 0.80], [0.52, 0.48, 0.70]])
 WHOLE = (0, 0, 1024, 1024)  # All four boughs on one card, for a tree far off.
 FRESH = np.array([0.72, 1.0, 0.52])  # Over the Landing's leaf sheet: a fern or a great leaf in the open.
 WOOD = np.array([0.16, 0.13, 0.09])
 STALK = np.array([0.20, 0.30, 0.10])
-SHADE = np.array([0.010, 0.017, 0.010])  # The dark between the leaves of the wall.
-BARKS = np.array([[0.74, 0.70, 0.60], [0.60, 0.55, 0.45], [0.66, 0.68, 0.55], [0.52, 0.47, 0.40]])
+SHADE = np.array([0.011, 0.02, 0.013])  # The dark between the leaves of the wall.
+# Tints for each of the three barks, over its own sheet: pale and flaking, dark with moss, and crusted with lichen.
+BARKS = np.array(
+    [
+        [[0.70, 0.68, 0.64], [0.58, 0.57, 0.53], [0.64, 0.66, 0.60]],
+        [[0.92, 0.92, 0.95], [0.78, 0.78, 0.80], [1.0, 0.98, 0.98]],
+        [[0.78, 0.76, 0.70], [0.66, 0.65, 0.60], [0.72, 0.74, 0.66]],
+    ]
+)
+DAMP = np.array([0.42, 0.40, 0.36])  # A trunk's foot, dark with the wet of the ground.
+MOSS = np.array([0.45, 0.74, 0.30])
+NEAR = 2.0  # A leaf nearer his path than this is folded along its rib, and no flat card.
 
 
 def reach(at):
@@ -43,8 +61,38 @@ def reach(at):
 
 def rows(near, level):
     """How many rows of points a modelled leaf gets. None means a diamond will do."""
-    steps = 4 if near < 2.5 else 3 if near < 6.5 else 0
+    steps = 5 if near < NEAR else 4 if near < 3.5 else 3 if near < 6.5 else 0
     return max(0, steps - level) if steps - level >= 3 else 0
+
+
+def folded(batch, origin, angle, length, pitch, twist, tint, steps, crease=0.5, droop=0.3, across=3, slim=None):
+    """A blade of the pachira scan, folded along its rib as a living leaf is, and bent by its own weight.
+
+    `crease` is how far each half is turned up, in radians. With five points `across`, the halves are cupped as
+    well, which a leaf as long as his forearm needs. `slim` narrows it, or widens it: a bush's long leaves are
+    slim, and the great leaves of the forest floor are half as wide as they are long.
+    """
+    if slim is None:
+        slim = 0.62 if length > 0.3 else 0.8 if length > 0.22 else 1.0
+    v = np.linspace(0, 1, steps)
+    u = np.linspace(-1, 1, across)
+    side = unit(angle + math.pi / 2)
+    axis = unit(angle) * math.cos(pitch) + UP * math.sin(pitch)
+    face = np.cross(axis, side)
+    rib = origin + np.outer(v * length, axis) + np.outer((0.42 * v * (1 - v) - droop * v**2.4) * length, UP)
+    wide = 0.034 + 0.137 * np.sin(v * math.pi) ** 0.85
+    roll = v * twist
+    out = np.outer(np.cos(roll), side) + np.outer(np.sin(roll), face)
+    up = np.outer(np.cos(roll), face) - np.outer(np.sin(roll), side)
+    # Each half rises from the rib, and its margin turns down again a little.
+    rise = np.abs(u) * math.sin(crease) - 0.3 * np.abs(u) ** 3 * math.sin(crease)
+    span = u * math.cos(crease)
+    points = rib[:, None, :] + (length * wide * slim)[:, None, None] * (
+        span[None, :, None] * out[:, None, :] + rise[None, :, None] * up[:, None, :]
+    )
+    # A blade wider than the scan's is the scan's, stretched: its picture never runs past the leaf in the scan.
+    over = (u[None, :, None] * (wide * min(slim, 1.0))[:, None, None]) * (cards.INSET * np.array([315, 84]))
+    batch.grid(points, tint, ([294, 641] + np.outer(v, [-88, 330])[:, None, :] + over) / 1024)
 
 
 def foot(at, sink=0.03):
@@ -79,29 +127,40 @@ def fern(batch, at, size, seed, level, cell=FROND, tone=1.0):
         batch.grid(strip, tint, uv(cell, 3, n))
 
 
-def great_leaves(leaves, wood, at, size, seed, level):
-    """A few great blades on long stalks, as on an arrowroot or a young plantain."""
+def deep_leaves(leaves, wood, at, size, seed, near, level):
+    """A plant of the forest floor with big, dark, shining leaves, each on its own arching stalk.
+
+    Above a metre and a quarter it is a clump as tall as a man: more leaves, each as long as his arm and half
+    as wide, held out flat to the little light there is.
+    """
     rng = np.random.default_rng(seed)
     base = foot(at)
-    n = (6, 5, 4, 3)[level]
-    t = np.linspace(0, 1, n)
-    for k in range(int(rng.integers(4, 8))):
-        a = k * 2.4 + rng.uniform(-0.3, 0.3)
-        stalk, lean = size * rng.uniform(0.45, 0.9), rng.uniform(0.15, 0.5)
+    tone = DEEP[seed % len(DEEP)] * rng.uniform(0.8, 1.0)
+    close = near < NEAR and level == 0
+    steps = max(3, (9 if close else 6) - 2 * level)
+    clump = size > 1.25
+    for k in range(int(rng.integers(8, 14) if clump else rng.integers(5, 10))):
+        a = k * 2.4 + rng.uniform(-0.35, 0.35)
+        stalk, lean = size * rng.uniform(0.3 if clump else 0.35, 0.85 if clump else 1.0), rng.uniform(0.2, 0.75)
         top = base + UP * stalk * math.cos(lean) + unit(a) * stalk * math.sin(lean)
-        knee = (base + top) / 2 + unit(a) * 0.04 * stalk
-        wood.tube([base, knee, top], np.array([0.011, 0.008, 0.005]) * size, STALK, 4, caps=False)
-        long = size * rng.uniform(0.5, 0.8)
-        # The blade leaves its stalk rising, and its own weight bends it over.
-        start = rng.uniform(0.3, 1.0)
-        pitch = start - (start + rng.uniform(0.3, 1.0)) * t**1.3
-        out = np.r_[0, np.cumsum(np.cos(pitch[:-1]))] * long / (n - 1)
-        up = np.r_[0, np.cumsum(np.sin(pitch[:-1]))] * long / (n - 1)
-        spine = top + np.outer(out, unit(a)) + np.outer(up, UP)
-        half = unit(a + math.pi / 2 + rng.uniform(-0.25, 0.25)) * long * 0.18
-        lift = 0.3 * np.linalg.norm(half) * UP
-        strip = np.stack([spine - half + lift, spine, spine + half + lift], 1)
-        leaves.grid(strip, FRESH * rng.uniform(0.5, 0.95), uv(BLADE, 3, n))
+        knee = (base + top) / 2 + unit(a) * 0.07 * stalk + UP * 0.04 * stalk
+        wood.tube([base, knee, top], np.array([0.008, 0.006, 0.004]) * (0.6 + 0.5 * size), STALK * 0.25, 4, caps=False)
+        long = rng.uniform(0.45, 0.78) if clump else (0.24 + 0.3 * size) * rng.uniform(0.75, 1.15)
+        tint = tone * rng.uniform(0.75, 1.0) if rng.random() > 0.05 else TURNED * 0.8
+        folded(
+            leaves,
+            top,
+            a + rng.uniform(-0.4, 0.4),
+            long,
+            rng.uniform(-0.3, 0.3) if clump else rng.uniform(-0.1, 0.5),
+            rng.uniform(-0.5, 0.5),
+            tint,
+            steps,
+            rng.uniform(0.15, 0.35) if clump else rng.uniform(0.3, 0.6),
+            rng.uniform(0.25, 0.6),
+            5 if close else 3,
+            rng.uniform(1.25, 1.6) if clump else rng.uniform(0.9, 1.3),
+        )
 
 
 def shrub(leaves, wood, at, tall, seed, steps):
@@ -127,7 +186,9 @@ def shrub(leaves, wood, at, tall, seed, steps):
             # An old leaf here and there has turned.
             tint = tone * rng.uniform(0.8, 1.0) if rng.random() > 0.03 else TURNED
             tilt, twist = rng.uniform(-0.45, 0.4), rng.uniform(-0.9, 0.9)
-            if steps:
+            if steps >= 5:
+                folded(leaves, p, hand, long * 1.2, tilt, twist, tint, steps, rng.uniform(0.3, 0.55), 0.3)
+            elif steps:
                 broadleaf.blade(leaves, p, hand, long, tilt, twist, tint, steps, cards.INSET)
             else:
                 broadleaf.spear(leaves, p, hand, long * 1.15, tilt, twist, tint, cards.INSET)
@@ -141,9 +202,16 @@ def floor(wear, level):
     rng = np.random.default_rng(5)
     for i, at in enumerate(layout.foot(1.5, 5)):
         fern(fronds, at, rng.uniform(0.55, 1.0), 400 + i, level, tone=0.8)
-    for i, at in enumerate(layout.foot(1.15, 17, (-0.5, 0.1), 0.8)):
-        if i % 3 == 0:
-            great_leaves(fronds, wood, at, rng.uniform(0.7, 1.3), 700 + i, level)
+    # Great dark leaves stand in front of the bushes, all the way round, and thickest beside the path.
+    sites = layout.foot(0.8, 17, (-0.5, 0.25), 0.8)
+    near = reach(sites)
+    for i, at in enumerate(sites):
+        if near[i] > 2.5 and i % (2 if near[i] > 5.0 else 4) == 0:
+            # A clump as tall as a man closes the far bank. None stands where it would hide the water from him
+            # as he comes down the path.
+            deep_leaves(blades, wood, at, rng.uniform(1.3, 2.1), 700 + i, near[i], level)
+        elif i % 2 == 0 or near[i] < 3.0:
+            deep_leaves(blades, wood, at, rng.uniform(0.5, 1.25), 700 + i, near[i], level)
     sites = layout.foot(1.0, 19, (0.1, 1.4))
     near = reach(sites)
     for i, at in enumerate(sites):
@@ -154,12 +222,12 @@ def floor(wear, level):
         kind = rng.random()
         if kind < 0.3:
             fern(fronds, at, rng.uniform(0.28, 0.6), 2000 + i, level, FERN, 0.85)
-        elif kind < 0.42:
-            great_leaves(fronds, wood, at, rng.uniform(0.35, 0.6), 2000 + i, level)
+        elif kind < 0.55:
+            deep_leaves(blades, wood, at, rng.uniform(0.25, 0.7), 2000 + i, near[i], level)
         else:
             shrub(blades, wood, at, rng.uniform(0.25, 0.95), 2000 + i, rows(near[i], level))
     # The first row of the thicket is bushes he can touch from the path.
-    edge = [(middle, size, seed) for middle, size, seed, row, _ in layout.masses() if row == 0]
+    edge = [(middle, size, seed) for middle, size, seed, row, *_ in layout.masses() if row == 0]
     near = reach([middle[:2] for middle, _, _ in edge])
     for (middle, size, seed), close in zip(edge, near, strict=True):
         if layout.depth(middle[None, :2])[0] < -0.1:
@@ -172,17 +240,40 @@ def floor(wear, level):
 # --- Trunks and saplings ---------------------------------------------------
 
 
-def bole(skin, at, radius, tall, seed, tint):
-    """One straight forest trunk as a closed skin, a little bent, with a foot that swells into the earth."""
+def bole(skin, at, radius, tall, seed, tint, lean=(0.0, 0.0), fork=0.0):
+    """One forest trunk as a closed skin, with a foot that swells into the earth.
+
+    `lean` is how many degrees it leans, and the heading it leans to. With `fork` it divides at that height, and
+    the two stems lean apart.
+    """
     rng = np.random.default_rng(seed)
     base = foot(at, 0.25)
-    lean, bend = rng.normal(0, 0.02, 2), rng.normal(0, 0.25, 2)
+    heading = math.radians(lean[1])
+    slope = math.tan(math.radians(lean[0])) * np.array([math.sin(heading), math.cos(heading)])
+    sway, bend = rng.normal(0, 0.02, 2) + slope, rng.normal(0, 0.25, 2)
     heights = np.unique(np.r_[0, 0.3, np.arange(1.5, tall, 2.5), tall])
-    points = [base + [*(lean * h + bend * math.sin(h / tall * 2.2)), h] for h in heights]
+    points = np.array([base + [*(sway * h + bend * math.sin(h / tall * 2.2)), h] for h in heights])
+    limb = None
+    if fork:
+        # Above the fork the stems part: this one a little, and the other more.
+        apart = unit(rng.uniform(0, math.tau))[:2]
+        above = np.clip(heights - fork, 0, None)
+        points[:, :2] += np.outer(above * 0.16 + 0.03 * above**1.5 / max(1.0, tall - fork) ** 0.5, apart)
+        crotch = np.array([*(base[:2] + sway * fork + bend * math.sin(fork / tall * 2.2)), base[2] + fork])
+        rise = np.r_[0.0, 0.6, 1.6, np.arange(3.5, tall - fork, 2.5)]
+        way = np.outer(rise * 0.34 - 0.02 * rise**1.5, -apart)
+        limb = np.column_stack([crotch[:2] + way + np.outer(rise, sway), crotch[2] + rise])
     path = spline(points, 0.25)
     h = path[:, 2] - base[2]
-    girth = radius * (1 + 0.75 * np.exp(-np.clip(h - 0.25, 0, None) / 0.4)) * (1 - 0.35 * h / tall)
-    trunk = Branch(path, girth, tint=tint)
+    trunk = Branch(path, radius * (1 - 0.35 * h / tall), tint=tint)
+    if limb is not None:
+        other = spline(limb, 0.25)
+        thin = np.interp(
+            np.linspace(0, 1, len(other)), [0, 1], [0.74 * radius * (1 - 0.35 * fork / tall), 0.4 * radius]
+        )
+        trunk.kids.append(Side(nearest(trunk, crotch), Branch(other, thin, tint=tint)))
+        girth(trunk, radius, 0.5 * radius)
+    trunk.radius = trunk.radius * (1 + 0.75 * np.exp(-np.clip(h - 0.25, 0, None) / 0.4))
     n = skin.detail.sides(trunk.width(0))
     angle = np.arange(n) * math.tau / n
     d = trunk.direction(0)
@@ -194,10 +285,22 @@ def bole(skin, at, radius, tall, seed, tint):
     return trunk
 
 
+def weathered(skin, seed):
+    """Darken every trunk of a skin where it stands in the damp, and green it a little way up one side."""
+    p, c = np.array(skin.p), np.array(skin.c)
+    above = p[:, 2] - ground.land(p[:, :2])
+    damp = smoothstep(0.7, 0.05, above) * (0.6 + 0.4 * smoothstep(-0.3, 0.3, fbm(p, 2.3, 2, seed=seed)))
+    c += (c * DAMP - c) * (0.8 * damp)[:, None]
+    green = smoothstep(2.6, 0.3, above) * smoothstep(-0.1, 0.5, fbm(p * [1, 1, 0.4], 1.1, 3, seed=seed + 1))
+    c += (c * MOSS / MOSS.max() - c) * (0.55 * green)[:, None]
+    skin.c = list(c)
+
+
 def sapling(skin, leaves, wood, at, tall, seed, steps):
     """A thin stem with a few tiers of side shoots, each with its leaves."""
     rng = np.random.default_rng(seed)
-    stem = bole(skin, at, 0.03 + 0.006 * tall, tall, seed, BARKS[seed % len(BARKS)] * 0.8)
+    lean = (rng.uniform(2, 9), rng.uniform(0, 360))
+    stem = bole(skin, at, 0.03 + 0.006 * tall, tall, seed, BARKS[0, seed % 3] * 0.8, lean)
     tone = BROAD[seed % len(BROAD)] * rng.uniform(0.8, 1.0)
     shoots = round(5 + 2 * tall)
     for j in range(shoots):
@@ -217,29 +320,52 @@ def sapling(skin, leaves, wood, at, tall, seed, steps):
                 broadleaf.spear(leaves, p, hand, long * 1.15, tilt, twist, tone * rng.uniform(0.8, 1.0), cards.INSET)
 
 
+def rope(batch, line, radius, rng):
+    """A liana: a woody rope, with a thinner one wound round it where it is thick enough to show."""
+    line = np.asarray(line, float)
+    tint = np.array([0.46, 0.40, 0.34]) * rng.uniform(0.7, 1.0)
+    batch.tube(line, radius, tint, 6, 1 / TILE, caps=False, rough=0.12)
+    if radius < 0.02:
+        return
+    along = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
+    s = np.linspace(0, along[-1], max(8, round(along[-1] / 0.12)))
+    centre = np.column_stack([np.interp(s, along, line[:, k]) for k in range(3)])
+    way = normal(np.gradient(centre, axis=0))
+    side = normal(np.cross(way, [0.3, 0.2, 0.93]))
+    turn = s * math.tau / 0.9
+    wound = centre + (np.cos(turn)[:, None] * side + np.sin(turn)[:, None] * np.cross(way, side)) * radius * 1.25
+    batch.tube(wound, radius * 0.45, tint * 0.8, 4, 1 / TILE, caps=False)
+
+
 def trunks(wear, level):
     """The trunks in and just behind the edge, the saplings between them, the lianas, and the trunks beyond."""
-    skin, blades, wood, far = Skin(DETAIL[level], lambda p: 0.5 * lumps(p)), Batch(), Batch(), Batch()
+    skins = [Skin(DETAIL[level], lambda p: 0.5 * lumps(p)) for _ in range(3)]
+    blades, wood, far = Batch(), Batch(), Batch()
     top = layout.CANOPY + 2.0
-    for i, (x, y, radius, tall, _) in enumerate(layout.TRUNKS):
-        bole(skin, (x, y), radius, min(tall, top), 40 + i, BARKS[i % len(BARKS)])
+    for i, (x, y, radius, tall, _, kind, lean, heading, fork) in enumerate(layout.TRUNKS):
+        bole(skins[kind], (x, y), radius, min(tall, top), 40 + i, BARKS[kind, i % 3], (lean, heading), fork)
+    for i, (x, y, radius, tall, _) in enumerate(layout.LIT):
+        bole(skins[i % 3], (x, y), radius, min(tall, top), 60 + i, BARKS[i % 3, i % 3])
     near = reach([each[:2] for each in layout.SAPLINGS])
     for i, (x, y, tall) in enumerate(layout.SAPLINGS):
-        sapling(skin, blades, wood, (x, y), tall, 70 + i, rows(near[i], level))
-    skin.make("trunks", wear["bark"])
+        sapling(skins[0], blades, wood, (x, y), tall, 70 + i, rows(near[i], level))
+    for kind, (name, bark) in enumerate((("pale", "pale"), ("mossy", "mossy"), ("lichen", "bark"))):
+        weathered(skins[kind], 80 + kind)
+        skins[kind].make(f"trunks_{name}", wear[bark])
     plants.wind(blades.make("sapling_leaves", wear["broad"]))
     wood.make("sapling_wood", wear["twig"])
     rng = np.random.default_rng(13)
     for line, radius in layout.lianas():
-        far.tube(line, radius, [0.5, 0.42, 0.3], 5, caps=False)
+        rope(far, line, radius, rng)
     for x, y, radius, tall in layout.back_trunks():
         t = np.array([-0.03, 0, 0.03, 0.12, 0.3, 0.6, 1.0])
         z = t * min(tall, top)
-        lean, bend = rng.normal(0, 0.02, 2), rng.normal(0, 0.25, 2)
+        lean, bend = rng.normal(0, 0.035, 2), rng.normal(0, 0.3, 2)
         path = np.column_stack([*(c + l * z + b * np.sin(t * 2.2) for c, l, b in zip((x, y), lean, bend)), z])
         path[:, 2] += layout.height((x, y))
-        girth = radius * (1 + 0.7 * np.exp(-np.clip(z, 0, None) / 0.45)) * (1 - 0.35 * t)
-        far.tube(path, girth, np.array([0.62, 0.58, 0.5]) * rng.uniform(0.55, 1.0), 7 - level, caps=False, rough=0.05)
+        girth_ = radius * (1 + 0.7 * np.exp(-np.clip(z, 0, None) / 0.45)) * (1 - 0.35 * t)
+        tint = np.array([0.60, 0.58, 0.56]) * rng.uniform(0.55, 1.0)
+        far.tube(path, girth_, tint, 7 - level, 1 / TILE, caps=False, rough=0.05)
     # A few fallen sticks lie on the floor.
     sites = layout.floor(260, 29)[:: 6 * (level + 1)]
     for at in sites:
@@ -289,21 +415,33 @@ def clothe(batch, middle, size, seed, count, long, light, towards=None, whole=Fa
 
 def wall(wear, level):
     """The thicket beyond the first bushes: dark masses, hung with boughs on the side he can see."""
-    boughs, shade = Batch(), Batch()
+    boughs, shade, stems = Batch(), Batch(), Batch()
     # For each row: cards to a square metre, and how long a card is. A bough is 0.8 m at its true size.
-    cover = {1: (8.0, (0.7, 0.95)), 2: (6.5, (0.9, 1.2)), 3: (1.1, (2.2, 3.0)), 4: (1.1, (2.2, 3.0))}
-    for middle, size, seed, row, light in layout.masses():
+    cover = {1: (8.0, (0.7, 0.95)), 2: (6.5, (0.9, 1.25)), 3: (1.9, (2.2, 3.0)), 4: (1.1, (2.2, 3.0))}
+    rng = np.random.default_rng(15)
+    for middle, size, seed, row, light, lift in layout.masses():
         if row == 0:
             continue
-        grey.lump(shade, middle, size, seed, SHADE, 7, 10)
+        grey.lump(shade, middle, size * (0.82 if lift else 1.0), seed, SHADE, 7, 10)
         nudge = 0.3
         slope = [layout.outside([middle[:2] + d])[0] - layout.outside([middle[:2] - d])[0] for d in np.eye(2) * nudge]
-        # A mass over the path is seen from below, and from every side.
-        inward = None if seed >= 5000 else -np.array([*slope, 0.0]) / max(np.linalg.norm(slope), 1e-6)
+        # A mass over the path, or up on a stem, is seen from below and from every side.
+        inward = None if seed >= 5000 or lift else -np.array([*slope, 0.0]) / max(np.linalg.norm(slope), 1e-6)
         each, long = cover[row]
         count = int(math.tau * size[0] * size[2] * each / (level + 1))
         clothe(boughs, middle, size, seed, count, long, light, inward, whole=row >= 3)
+        if lift:
+            # The young tree whose crown this is: a pole that leans a little, from the ground into its leaves.
+            at = middle[:2] + rng.normal(0, 0.25, 2)
+            t = np.linspace(0, 1, 6)[:, None]
+            path = np.array([*at, layout.height(at) - 0.1]) + (middle - [*at, layout.height(at) - 0.1]) * t
+            path[:, :2] += rng.normal(0, 0.18, 2) * np.sin(np.pi * t)
+            thick = rng.uniform(0.045, 0.085) * (1 - 0.4 * t.ravel())
+            stems.tube(
+                path, thick, np.array([0.6, 0.55, 0.45]) * rng.uniform(0.6, 1.0), 6 - level, 1 / TILE, caps=False
+            )
     plants.wind(boughs.make("thicket", wear["boughs"]))
+    stems.make("thicket_stems", wear["forest"])
     return shade
 
 
@@ -345,6 +483,11 @@ def roof(wear, level, shade):
     shade.make("leaf_shade", wear["shade"])
 
 
+def young_palm(level, seed):
+    """The Landing's oil palm before it has borne: no fruit yet, and no dead frond left hanging."""
+    return plants.palm(level, seed, young=True)
+
+
 def palms(out, level, wear):
     """The oil palms. The drawing's stands on the pool's far bank, and the others are in the thicket.
 
@@ -355,37 +498,59 @@ def palms(out, level, wear):
     for i, (x, y, tall, heading) in enumerate(layout.PALMS):
         scale = 0.9
         base = foot((x, y), max(0.1, scale * 8.5 - tall))
-        grove.put(plants.palm, f"palm_{i + 1}", base, 41 + i, scale, math.radians(90 - heading), 1 + (i > 0))
+        grove.put(young_palm, f"palm_{i + 1}", base, 41 + i, scale, math.radians(90 - heading), 1 + (i > 0))
 
 
 # --- What has fallen -------------------------------------------------------
 
 
-def fallen(batch, rng, at, land, long):
+def fallen(batch, rng, at, land, long, tone=1.0, curl=1.0):
     """One dead leaf on the ground: a card that follows the earth, with its tip and one edge curled up."""
     a = rng.uniform(0, math.tau)
     way, side = unit(a)[:2], unit(a + math.pi / 2)[:2]
     ends, edges = np.array([-0.5, 0.0, 0.5])[:, None, None], np.array([-1, 1])[None, :, None]
     spots = at + ends * long * way + edges * 0.205 * long * side
     z = np.array([[land(x, y) for x, y in row] for row in spots]) + 0.003
-    z[2] += long * rng.uniform(0, 0.16)
-    z[:, int(rng.integers(2))] += long * rng.uniform(0, 0.12)
-    tint = DEAD[rng.integers(len(DEAD))] * rng.uniform(0.5, 0.9)
-    batch.grid(np.dstack([spots, z]), tint, uv(cards.DEAD[rng.integers(len(cards.DEAD))], 2, 3))
+    z[2] += long * rng.uniform(0, 0.16) * curl
+    z[:, int(rng.integers(2))] += long * rng.uniform(0, 0.12) * curl
+    tint = (
+        FELL * rng.uniform(0.6, 0.9) if rng.random() < 0.1 else DEAD[rng.integers(len(DEAD))] * rng.uniform(0.55, 1.0)
+    )
+    batch.grid(np.dstack([spots, z]), tint * tone, uv(cards.DEAD[rng.integers(len(cards.DEAD))], 2, 3))
 
 
 def litter_fall(wear, level, points, faces):
-    """Dead leaves over the floor: thick under the bushes, thin on the path, none in the water."""
+    """Dead leaves: over the floor, thick under the bushes and thin on the path, on the pool's bed, and afloat."""
     land = litter.ground_height(points, faces)
     rng = np.random.default_rng(23)
     at = rng.uniform([-13, -9.5], [7, 16], ((44000, 22000, 9000, 3000)[level], 2))
-    _, mask, _, dry = ground.survey(at)
-    drifts = 0.45 + 0.55 * smoothstep(-0.15, 0.4, fbm(layout.flat(at), 0.9, 3, seed=27))
-    keep = (dry > 0.06) & (layout.outside(at) < 2.0) & (rng.random(len(at)) < (1 - 0.93 * mask[:, 1]) * drifts)
+    _, _, _, dry, trodden = ground.survey(at)
+    # They lie in drifts: thick in the hollows and against whatever stops them, and thin between.
+    drifts = 0.3 + 0.7 * smoothstep(-0.05, 0.35, fbm(layout.flat(at), 0.55, 3, seed=27)) ** 1.5
+    stopped = [layout.SILK_COTTON, *(each[:2] for each in layout.TRUNKS), *(each[:2] for each in layout.SAPLINGS)]
+    against = np.linalg.norm(at[:, None] - np.array(stopped)[None], axis=2).min(1)
+    drifts = np.maximum(drifts, smoothstep(1.3, 0.4, against))
+    keep = (dry > 0.06) & (layout.outside(at) < 2.0) & (rng.random(len(at)) < (1 - 0.93 * trodden) * drifts)
+    # The pool keeps what falls in it. Black leaves lie on its bed, most where the water is still.
+    sunk = (dry < -0.12) & (rng.random(len(at)) < 0.05 + 0.2 * smoothstep(0.2, 1.5, -dry))
     batch = Batch()
     for xy in at[keep]:
         fallen(batch, rng, xy, land, rng.uniform(0.14, 0.3))
+    for xy in at[sunk]:
+        fallen(batch, rng, xy, land, rng.uniform(0.14, 0.3), 0.45, 0.3)
     batch.make("fallen_leaves", wear["dead"])
+    # A few float, close under the banks and behind the stones, where nothing carries them off. None is near
+    # the way the leaf he floats will go.
+    at = rng.uniform([-7, 0.5], [6, 13.5], (3000, 2))
+    inside = layout.depth(at)
+    way = np.array([math.sin(layout.STONES_TURN), math.cos(layout.STONES_TURN)])
+    crossing = layout.to_line(at, [layout.STONES, layout.STONES + 3.4 * way])
+    clear = (layout.to_line(at, layout.MAP.voyage) > 0.8) & (crossing > 0.35) & (inside > 0.07)
+    lee = at[clear & ((inside < 0.5) | (crossing < 0.8))]
+    afloat = Batch()
+    for xy in [*lee[:: max(1, len(lee) // 16)][:16], *at[clear & (inside > 1.2)][:4]]:
+        fallen(afloat, rng, xy, lambda x, y: layout.WATER + 0.003, rng.uniform(0.14, 0.26), 1.0, 0.25)
+    afloat.make("floating_leaves", wear["dead"])
 
 
 def build(out, level, bark, points, faces):
@@ -396,6 +561,8 @@ def build(out, level, bark, points, faces):
         "broad": broadleaf.material(out),
         "twig": materials.material("twig wood", rough=0.7),
         "bark": bark,
+        "pale": materials.material("pale bark", out, materials.MANGROVE),
+        "mossy": barks.material("mossy bark", out, barks.MOSSY),
         "forest": materials.material("forest bark", out, materials.BARK),
         "boughs": cards.sheet("tree profiles", out / cards.BOUGH_SHEET, 0.4),
         "dead": cards.sheet("spent leaves", out / cards.DEAD_SHEET, 0.8),

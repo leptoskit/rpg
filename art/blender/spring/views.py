@@ -26,6 +26,11 @@ from place.sheets import label, magick
 
 MODEL = "spring_grey.glb"
 SHADE = 16.0
+# The sky as the floor of a rainforest has it. Overhead it is leaves with the sun on their far side, and
+# gaps: green, with its red and its blue alike. Round the sides it is the dark of the thicket. Measured in
+# the drawing, as red to green to blue: its shaded trunk is 1 : 0.97 : 0.65, its wall of leaves 1 : 1.67 : 1.05
+# and its water 1 : 1.2 : 0.6. Under a yellower roof than this, every shade here had half the drawing's blue.
+UNDER_LEAVES = {"zenith": [0.60, 0.80, 0.62], "horizon": [0.10, 0.20, 0.13], "cloud": [1.0, 0.97, 0.80]}
 # Who stands where, for each of the game's cameras. The other views have nobody in them.
 STANDS = {"arrive": "stand_arrive", "stone": "stand_stone"}
 GAME = ("arrive", "kneel", "stone")
@@ -43,10 +48,11 @@ def captions(stage, kneeling):
     }
 
 
-# Clear spring water over pebbles, where the engine's own water is a silty creek.
+# Clear spring water over pebbles, where the engine's own water is a silty creek. A hand deep it hides
+# nothing. In the pool, a stride deep, it has gone green and the pebbles are dim.
 CLEAR = {
-    "absorption": [0.55, 0.16, 0.3],
-    "scatter": [0.012, 0.03, 0.02],
+    "absorption": [0.95, 0.38, 0.75],
+    "scatter": [0.010, 0.034, 0.016],
     "bed_tint": [0.9, 0.9, 0.86],
     "sky_tint": [0.9, 0.9, 0.9],
     "scum": [0.2, 0.2, 0.18],
@@ -84,13 +90,17 @@ def config(art, stones, ev, model=MODEL, bed="spring_ground"):
     look = {key: square[key] for key in ("sky", "sun", "look", "view_transform")}
     look["sun"].update(direction_to_sun=game(layout.to_sun()), elevation_degrees=layout.SUN_HEIGHT)
     # The engine lights the ground under a roof as if it were in the open. Until it shades the sky's light, the
-    # sky is turned down here to what gets through the crowns: the shade is four stops under the sun.
+    # sky here stands in for the roof: it is turned down to what gets through the crowns, four stops under the
+    # sun, and it has the colour of light that has come through leaves and off them.
     look["sun"]["sun_to_sky_ratio"] = SHADE
+    look["sky"]["draw"].update(UNDER_LEAVES)
+    # The light that comes up from the ground is the Square's sunlit red earth. Here the floor is brown
+    # litter, in shade.
+    look["sky"]["draw"]["ground"] = [0.22 / SHADE, 0.17 / SHADE, 0.13 / SHADE]
     look["stand_in"] = (
-        "sun.sun_to_sky_ratio and sky.draw.ground are dimmed for the canopy. Remove when light probes are on."
+        "sun.sun_to_sky_ratio and sky.draw's zenith, horizon, cloud and ground are a roof of leaves, not a sky. "
+        "Remove when light probes are on."
     )
-    # The light that comes up from the ground is the Square's sunlit red earth. Here the floor is in shade.
-    look["sky"]["draw"]["ground"] = [0.2 / SHADE] * 3
     look.update(model=model, exposure_ev=ev, local_exposure=False)
     look["cameras"] = {
         name: {"eye": game(view["eye"]), "target": game(view["target"]), "fov_degrees": view["fov_degrees"]}
@@ -179,7 +189,7 @@ def plan(out, stones, scale=44):
         ring(layout.stone(i, stones), 0.27, "#ffffff", "stepping stones" if i == 0 else None, "#d8d8d8")
     for i, leaf in enumerate(layout.MAP.leaves):
         ring(leaf, 0.12, "#f4ff7a", "shy leaves" if i == 3 else None, "#f4ff7a", (-112, -6))
-    for i, ((spot, half), (hole, _)) in enumerate(zip(layout.FLECKS, layout.gaps(), strict=True)):
+    for i, ((spot, half), (hole, _)) in enumerate(zip(layout.flecks(), layout.gaps(), strict=True)):
         ring(spot, max(half), "#ffe066", None if i else "sun on the ground", shift=(-60, -108))
         ring(hole, max(half), "#ffb000", None if i else "gap in the crowns", shift=(-178, 0))
     for key in ("spring_edge", "fern_bank", "through_the_leaves", "far_bank", "pool_edge"):

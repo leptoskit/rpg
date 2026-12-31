@@ -4,9 +4,11 @@
         --out <folder> --art <out/art> --bench <rpg-look> --bake --model --views target,arrive
 
 `--art` is the folder that holds the other places' output. The Landing's ground layers, scans and leaves, the
-Square's sky and silk-cotton bark, the boy and the quest's own things are read from it, and nothing in it is
-changed. `--cards` draws the two sheets of leaves again, `--bake` writes the mask and the tiles' normal maps, `--model` builds and exports one level, and
-`--views` draws it. `--sheet` puts the views on one sheet beside the drawing.
+Square's sky, the boy and the quest's own things are read from it, and nothing in it is changed. `--cards`
+draws the two sheets of leaves again, `--bake` writes the mask and the tiles' normal maps, `--model` builds and
+exports one level, and `--views` draws it. `--sheet` puts the views on one sheet beside the drawing.
+
+The model's pictures are written into a folder beside it, `spring_lod<level>/`, and the model names them.
 """
 
 import argparse
@@ -15,13 +17,16 @@ import math
 import shutil
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 import bpy
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent), str(HERE.parents[1])]
+import barks
 import cards
+import gpu_textures
 import ground
 import growth
 import kit
@@ -43,7 +48,7 @@ BORROWED = [
     "weathered_bark.png",
     "sources",
 ]
-SCANS = ("red_dirt_mud_01", "brown_mud_02", "tree_bark_03", "japanese_zelkova_bark")
+SCANS = ("red_dirt_mud_01", "brown_mud_02", "tree_bark_03", "japanese_zelkova_bark", "bark_willow_02")
 MANIFEST = Path(__file__).resolve().parents[3] / "assets/spring-scans.json"
 
 
@@ -72,6 +77,7 @@ def prepare(out, art, fresh=False):
     if not (out / "mangrove_bark_diff.png").exists():
         # The silk-cotton wears the mangroves' grey bark with its lichen, cut into the limb code's strips.
         bark.flakes(out, lambda kind: materials.scan_path(out, materials.FLAKES, kind))
+    barks.prepare(out)
     if fresh or not all((out / sheet).exists() for sheet in (cards.BOUGH_SHEET, cards.DEAD_SHEET)):
         cards.bake(out, kit.reset)
     if not (out / "cycles_sky.exr").exists():
@@ -108,14 +114,52 @@ def things(art, stones):
     return figures
 
 
+def beside(path):
+    """Move the model's pictures into a folder beside it, named after it.
+
+    With five barks in it, level 0 alone is over the engine's 128 MiB for one file. The engine reads a picture
+    the model names as readily as one inside it, so the pixels it draws are the same.
+    """
+    document, binary = gpu_textures.read(path)
+    folder = path.with_suffix("")
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+    parts, moved = document["bufferViews"], set()
+    for i, image in enumerate(document["images"]):
+        index = image.pop("bufferView")
+        view = parts[index]
+        start = view.get("byteOffset", 0)
+        kind = {"image/png": "png", "image/jpeg": "jpg"}[image["mimeType"]]
+        file = folder / f"{i:02}_{image['name']}.{kind}"
+        file.write_bytes(binary[start : start + view["byteLength"]])
+        image["uri"] = quote(f"{folder.name}/{file.name}")
+        moved.add(index)
+    packed, kept = bytearray(), {}
+    for i, view in enumerate(parts):
+        if i in moved:
+            continue
+        kept[i] = len(kept)
+        start = view.get("byteOffset", 0)
+        packed.extend(bytes(-len(packed) % 4))
+        view["byteOffset"] = len(packed)
+        packed.extend(binary[start : start + view["byteLength"]])
+    document["bufferViews"] = [parts[i] for i in kept]
+    for accessor in document["accessors"]:
+        accessor["bufferView"] = kept[accessor["bufferView"]]
+    document["buffers"][0]["byteLength"] = len(packed)
+    gpu_textures.write(path, document, bytes(packed))
+    print("MODEL", path.name, path.stat().st_size, "with", len(moved), "pictures beside it", flush=True)
+
+
 def model(out, art, level, stones):
     kit.reset()
     points, faces = ground.build(out, level)
-    bark = materials.material("silk-cotton bark", out, materials.MANGROVE)
+    bark = barks.material("silk-cotton bark", out, barks.SILK)
     silk_cotton.build(ground.land, level, bark)
     growth.build(out, level, bark, points, faces)
     figures = things(art, stones)
     export(out, level, "spring", ground.GROUND, compact=True)
+    beside(out / f"spring_lod{level}.glb")
     (out / "figures.json").write_text(json.dumps(figures, indent=2) + "\n")
     count = {o.name: len(o.data.polygons) for o in bpy.data.objects if o.type == "MESH"}
     print("TRIANGLES", count, sum(count.values()), flush=True)

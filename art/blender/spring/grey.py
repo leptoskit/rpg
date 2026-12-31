@@ -116,7 +116,7 @@ def trunk(batch, x, y, radius, height, seed):
 
 def forest(batch):
     """The trunks at the edge, some hung with lianas, the saplings between them, and many more trunks behind."""
-    for i, (x, y, radius, height, _) in enumerate(layout.TRUNKS):
+    for i, (x, y, radius, height, *_) in enumerate(layout.TRUNKS):
         trunk(batch, x, y, radius, height, 40 + i)
     for line, radius in layout.lianas():
         batch.tube(line, radius, grey(BARK * 0.9), sides=5, caps=False)
@@ -138,7 +138,7 @@ def lump(batch, centre, size, seed, tint, rings=11, around=18):
 
 def thicket(batch):
     """Leaves from the ground to the crowns, all the way round. He can look anywhere, so there is no back to it."""
-    for middle, size, seed, _, shade in layout.masses():
+    for middle, size, seed, _, shade, _ in layout.masses():
         lump(batch, middle, size, seed, BUSH * shade)
 
 
@@ -241,7 +241,12 @@ def roof(batch, tint):
     first, start = len(batch.f), len(batch.v)
     batch.grid(np.column_stack([xy, z]).reshape(*gx.shape, 3), tint)
     faces = np.array(batch.f[first:])
-    batch.f[first:] = map(tuple, faces[~inside[faces - start].any(1)])
+    # Round the widest gap the roof is thin, and the sun comes through it in spots as well.
+    hole, half = layout.gaps()[0]
+    off = xy[faces - start].mean(1) - hole
+    far = np.hypot(off @ sun / half[0], off @ [-sun[1], sun[0]] / half[1])
+    thin = np.random.default_rng(41).random(len(faces)) < 0.2 * kit.smoothstep(1.9, 1.2, far) * (far > 1.12)
+    batch.f[first:] = map(tuple, faces[~inside[faces - start].any(1) & ~thin])
 
 
 def crowns(batch):

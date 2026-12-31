@@ -1,4 +1,4 @@
-"""The Spring's ground: red clay on the path, dark earth under the trees, pebbles under the water.
+"""The Spring's ground: wet brown clay on the path, dark earth under the trees, pebbles under the water.
 
 The clay and the earth are the Landing's three layers, laid out by this place's own mask. The engine wets them
 from the mask's red, so no colour here is darkened for water. The pool's bed is a part of its own, of scanned
@@ -35,9 +35,15 @@ PEBBLES, PEBBLES_WIDE = "ganges_river_pebbles", 2.16
 # Rain runs down the middle of the path to the water, and stands in three hollows on the way:
 # (x, y, half its length, half its width, depth).
 PUDDLES = [(0.14, -2.7, 0.36, 0.2, 0.014), (-0.2, -0.95, 0.27, 0.17, 0.012), (0.22, -5.4, 0.31, 0.16, 0.010)]
-RED = np.array([0.78, 0.47, 0.31])  # Laterite: the path is redder and darker than the Landing's silt.
-HUMUS = np.array([0.36, 0.28, 0.21])
+# The Landing's clay is red in the sun. Under leaves the drawing's path is a duller brown, its red to green
+# to blue 1 : 0.7 : 0.55, and the earth under the trees is darker and no redder. So these take red out, but
+# not so much that the earth goes pink where the sun finds it.
+CLAY = np.array([0.80, 0.66, 0.80])
+HUMUS = np.array([0.36, 0.33, 0.40])
 BED = np.array([0.80, 0.64, 0.47])
+SILT = np.array([0.36, 0.28, 0.21])  # What settles on the pebbles at the water's edge.
+SAND = np.array([0.62, 0.56, 0.48])  # Over the dry clay: silt is darker than the pebbles it lies on.
+BAND = 0.7  # The bank is dark with water this far from the waterline.
 
 
 def tile(i, j):
@@ -93,22 +99,25 @@ def survey(xy):
     trail = smoothstep(0.34, 0.08, lines + 0.7 * ragged)
     bare = np.maximum(clay, 0.4 * trail)
     rill, pools = standing(xy)
-    damp = 0.5 + 0.08 * noise(p, 0.7, 21)
-    damp += (0.6 + 0.22 * smoothstep(-8.0, 0.0, xy[:, 1]) - damp) * clay
-    damp = np.maximum(damp, smoothstep(0.55, 0.05, dry))
+    damp = 0.36 + 0.1 * noise(p, 0.7, 21)
+    damp += (0.55 + 0.35 * smoothstep(-6.0, 0.5, xy[:, 1]) - damp) * clay
+    # Every bank is soaked for a hand's breadth and dark for a stride, with a ragged upper edge.
+    damp = np.maximum(damp, smoothstep(BAND, 0.18, dry + 0.5 * ragged))
     damp = np.maximum(damp, np.maximum(0.95 * smoothstep(0, 0.006, rill), smoothstep(0, 0.004, pools)))
     wear = (clay * (0.55 + 0.25 * noise(p, 1.9, 23)) + 0.3 * trail).clip(0, 1)
-    # Green picks the Landing's third layer, its reddest earth, for what feet keep bare. Under the trees the
-    # second layer shows, tinted dark. The mask runs on under the water, so the waterline stays soaked as it blurs.
+    # Green picks the Landing's third layer, its reddest earth. Here it is only streaks in what feet keep bare:
+    # the path is the clay layers, damp. The mask runs on under the water, so the waterline stays soaked as it
+    # blurs.
     # No standing water is marked yet. Under the crowns the engine's water still mirrors the open sky, so a
     # puddle shows as a pale disc. The hollows stay soaked, and take their water when the engine shades it.
-    mask = np.column_stack([damp.clip(0, 1), bare, wear, np.zeros(len(xy))])
+    streaks = 0.3 * bare * smoothstep(-0.1, 0.3, fbm(p, 1.6, 3, seed=17))
+    mask = np.column_stack([damp.clip(0, 1), streaks, wear, np.zeros(len(xy))])
     bumps = 0.05 * fbm(p, 0.4, 4, seed=3) * smoothstep(0.2, 1.5, dry)
     z = layout.ground(xy[:, 0], xy[:, 1]) + bumps - 0.035 * clay * smoothstep(0.0, 0.5, dry)
-    red = RED * (0.9 + 0.1 * fbm(p, 0.8, 3, seed=31))[:, None]
+    clay = CLAY * (0.9 + 0.1 * fbm(p, 0.8, 3, seed=31))[:, None]
     humus = HUMUS * (0.85 + 0.15 * fbm(p, 1.7, 3, seed=33))[:, None]
-    tint = (red + (humus - red) * (1 - bare)[:, None]).clip(0, 1)
-    return z, mask, tint, dry
+    tint = (clay + (humus - clay) * (1 - bare)[:, None]).clip(0, 1)
+    return z, mask, tint, dry, bare
 
 
 def land(xy):
@@ -116,12 +125,17 @@ def land(xy):
     return survey(np.atleast_2d(np.asarray(xy, float)[..., :2]))[0]
 
 
+def bare(xy):
+    """How bare feet keep the ground at each point: 1 on the path, less on a trail, 0 under the trees."""
+    return survey(xy)[4]
+
+
 def fine(xy):
     """Relief finer than the mesh, in metres up: prints, the rain's channel, hollows, crumbs and litter."""
     xy = np.asarray(xy, float)
     p = layout.flat(xy)
-    _, mask, _, dry = survey(xy)
-    earth = 1 - mask[:, 1]
+    _, _, _, dry, trodden = survey(xy)
+    earth = 1 - trodden
     rill, pools = standing(xy)
     pressed = press(xy[:, 0], xy[:, 1], np.zeros(len(xy)), PRINTS, soft_from=SOFT)
     crumbs = 0.0016 * fbm(p, 9.0, 3, seed=41) * (1 - earth)
@@ -208,6 +222,97 @@ def soil(out):
     return mat
 
 
+# The biggest pebbles in the scan, for a cobble's skin: the middle of each, in 1,024ths of the scan from its
+# top left corner. A skin is the disc of this radius round one, which is inside the smallest of them.
+BIG = [
+    (118, 343),
+    (652, 190),
+    (700, 790),
+    (543, 822),
+    (350, 487),
+    (783, 668),
+    (930, 940),
+    (370, 965),
+    (935, 360),
+    (495, 660),
+    (766, 485),
+    (402, 627),
+]
+SKIN = 27
+
+
+def crossing(xy):
+    """How far each point is from the line of the stepping stones."""
+    way = np.array([math.sin(layout.STONES_TURN), math.cos(layout.STONES_TURN)])
+    return layout.to_line(xy, [layout.STONES - 0.6 * way, layout.STONES + 3.9 * way])
+
+
+def cobbles(material, level):
+    """Stones as big as his fist and as his foot, half in the bed: most in the first stride of water, where the
+    bank sheds them. The scan under them is the small pebbles and the grit, so the bed has three sizes of stone."""
+    rng = np.random.default_rng(61)
+    at = rng.uniform([-7, 0.5], [6, 13.5], (2600, 2))
+    inside = layout.depth(at)
+    chance = 0.35 * (0.1 + 0.9 * smoothstep(0.7, 0.1, inside))
+    clear = (crossing(at) > 0.55) & (layout.to_line(at, layout.MAP.voyage) > 0.45)
+    keep = (inside > 0.02) & (inside < 1.6) & clear & (rng.random(len(at)) < chance)
+    rings, around = ((6, 11), (4, 8))[level]
+    down, turn = np.linspace(0, 0.64 * math.pi, rings), np.linspace(math.tau, 0, around)
+    ring = np.sin(down)[:, None]
+    ball = np.stack(
+        [ring * np.cos(turn), ring * np.sin(turn), np.broadcast_to(np.cos(down)[:, None], (rings, around))], -1
+    )
+    batch = Batch()
+    for x, y in at[keep]:
+        long = rng.uniform(0.045, 0.11) + 0.09 * rng.random() ** 4
+        size = long * np.array([1, rng.uniform(0.6, 0.9), rng.uniform(0.38, 0.62)])
+        # A river stone is no ball: one end is blunter than the other.
+        p = ball * size
+        p[..., 0] *= 1 + 0.18 * ball[..., 0]
+        # And its faces are worn unevenly.
+        p *= 1 + 0.1 * np.sin(3.1 * ball[..., :1] + rng.uniform(0, 6)) * np.sin(
+            2.3 * ball[..., 1:2] + rng.uniform(0, 6)
+        )
+        heading = rng.uniform(0, math.tau)
+        c, s = math.cos(heading), math.sin(heading)
+        p = np.stack([p[..., 0] * c - p[..., 1] * s, p[..., 0] * s + p[..., 1] * c, p[..., 2]], -1)
+        floor = float(land([[x, y]])[0])
+        top = floor + size[2] * rng.uniform(0.5, 0.85)
+        # Only at the bank does one stand out of the water.
+        if layout.depth(np.array([[x, y]]))[0] > 0.3:
+            top = min(top, layout.WATER - 0.03)
+        p += [x, y, top - size[2]]
+        u, v = BIG[rng.integers(len(BIG))]
+        spin = rng.uniform(0, math.tau)
+        disc = SKIN / 1024 * ring[..., None] * np.stack([np.cos(turn + spin), np.sin(turn + spin)], -1)
+        batch.grid(p, BED * rng.uniform(0.45, 0.9), [u / 1024, 1 - v / 1024] + disc)
+    batch.make("spring_cobbles", material)
+
+
+def silt(material, level):
+    """Low drifts of silt and sand on the pebbles, where the spring's slow water drops what it carries."""
+    rng = np.random.default_rng(63)
+    at = rng.uniform([-7, 0.5], [6, 13.5], (400, 2))
+    inside = layout.depth(at)
+    sites = []
+    for xy in at[(inside > 0.45) & (inside < 2.4) & (crossing(at) > 0.9) & ~layout.in_the_sun(at, 0.6)]:
+        if all(np.linalg.norm(xy - other) > 1.5 for other in sites):
+            sites.append(xy)
+    rings, around = ((8, 25), (5, 17))[min(level, 1)]
+    out_, turn = np.linspace(0, 1, rings)[:, None], np.linspace(0, math.tau, around)[None, :]
+    batch = Batch()
+    for xy in sites[:12]:
+        size, heading = rng.uniform(0.35, 0.8) * np.array([1.0, rng.uniform(0.45, 0.8)]), rng.uniform(0, math.tau)
+        edge = 1 + 0.28 * np.sin(2 * turn + rng.uniform(0, 6)) + 0.14 * np.sin(5 * turn + rng.uniform(0, 6))
+        own = np.stack([out_ * edge * np.cos(turn) * size[0], out_ * edge * np.sin(turn) * size[1]], -1)
+        c, s = math.cos(heading), math.sin(heading)
+        flat = xy + np.stack([own[..., 0] * c - own[..., 1] * s, own[..., 0] * s + own[..., 1] * c], -1)
+        # Its edge is under the pebbles, so that it has none.
+        z = land(flat.reshape(-1, 2)).reshape(rings, around) + rng.uniform(0.02, 0.04) * (1 - out_**2) ** 1.5 - 0.007
+        batch.grid(np.dstack([flat, z]), SAND * rng.uniform(0.8, 1.0), flat / REPEAT)
+    batch.make("spring_silt", material)
+
+
 def build(out, level):
     """The tiles of earth, the bed, and the coarse ground beyond them. Hands back a function for its height."""
     step = 0.125 * 2**level
@@ -223,7 +328,7 @@ def build(out, level):
     on_join = ((index[None, :] % joins == 0) | (index[:, None] % joins == 0)).ravel()
     shore = (np.abs(inside) < 0.72 * step) & ~on_join
     xy[shore] -= (inside[:, None] * slope / np.maximum((slope**2).sum(1, keepdims=True), 0.25))[shore]
-    z, mask, tint, dry = survey(xy)
+    z, mask, tint, dry, _ = survey(xy)
     z[shore] = layout.WATER + 0.004
     under = (dry < 0) | shore
     mask[shore, 0] = 1
@@ -238,15 +343,12 @@ def build(out, level):
     deep = -dry[ids]
     silted = smoothstep(0.35, 0.0, deep)[:, None]
     grain = (0.86 + 0.14 * fbm(layout.flat(xy[ids]), 1.3, 3, seed=51))[:, None]
-    bed = (BED + (HUMUS - BED) * silted) * grain
-    mesh(
-        "spring_bed",
-        scanned("spring pebbles", out, PEBBLES),
-        points[ids],
-        local.reshape(-1, 3),
-        xy[ids] / PEBBLES_WIDE,
-        bed,
-    )
+    bed = (BED + (SILT - BED) * silted) * grain
+    pebbles, earth = scanned("spring pebbles", out, PEBBLES), soil(out)
+    mesh("spring_bed", pebbles, points[ids], local.reshape(-1, 3), xy[ids] / PEBBLES_WIDE, bed)
+    if level < 2:
+        cobbles(pebbles, level)
+        silt(earth, level)
 
     # Beyond the mask the thicket hides the ground. It starts a hand lower under the tiles' edge, so that no
     # gap shows where a coarse edge meets a fine one.
@@ -255,7 +357,7 @@ def build(out, level):
     fx, fy = np.meshgrid(x, y)
     far = np.column_stack([fx.ravel(), fy.ravel()])
     beyond = np.maximum(np.abs(far - (CORNER + SIDE / 2)).max(1) - SIDE / 2, 0)
-    height, _, tint, _ = survey(far)
+    height, _, tint, _, _ = survey(far)
     height -= 0.07 * smoothstep(2.0, 0.0, beyond)
     batch = Batch()
     batch.grid(
@@ -266,5 +368,5 @@ def build(out, level):
     middle = np.asarray(batch.v)[np.asarray(batch.f)].mean(1)[:, :2]
     keep = np.abs(middle - (CORNER + SIDE / 2)).max(1) > SIDE / 2 - 1.5
     batch.f = [f for f, k in zip(batch.f, keep, strict=True) if k]
-    batch.make("spring_far", soil(out))
+    batch.make("spring_far", earth)
     return points, faces
