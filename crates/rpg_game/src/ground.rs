@@ -40,15 +40,8 @@ const SOLID_MATERIALS: [&str; 19] = [
 ];
 
 /// Fallback material substrings for foliage, grass and nets in older packs that omit `materials` in `look.json`.
-const BRUSH_MATERIALS: [&str; 7] = [
-    "backlit leaves",
-    "gable leaves",
-    "wax leaf",
-    "creek leaves",
-    "creek crowns",
-    "tree profiles",
-    "tied meshes",
-];
+const BRUSH_MATERIALS: [&str; 7] =
+    ["backlit leaves", "gable leaves", "wax leaf", "creek leaves", "creek crowns", "tree profiles", "tied meshes"];
 
 /// Fallback material substrings for small ground litter, fruit, cords and movable props in older packs.
 const DEBRIS_MATERIALS: [&str; 14] = [
@@ -92,6 +85,9 @@ pub(crate) struct Ground {
     corners: RefCell<BTreeMap<Tile, Option<f32>>>,
     /// Whether there is a net in the cells that were asked for.
     nets: RefCell<BTreeMap<Cell, bool>>,
+    /// World-space AABB enclosing all `NETS` geometry (padded by `SIDE`) so queries outside the
+    /// shelter/rack nets skip cell marching and voxel raycasts immediately.
+    nets_bounds: Option<(Vec3, Vec3)>,
 }
 
 /// A square of the ground, by how many of them it is right and back from the model's zero.
@@ -129,13 +125,22 @@ impl Ground {
         let brush = |piece: &Piece<'_>| piece_layer(piece, materials, nodes, is_ground(piece)) == BRUSH;
         let terrain = |piece: &Piece<'_>| piece_layer(piece, materials, nodes, is_ground(piece)) == TERRAIN;
 
+        let mut nets_min = Vec3::splat(f32::INFINITY);
+        let mut nets_max = Vec3::splat(f32::NEG_INFINITY);
+        for piece in model.pieces().filter(|piece| !crate::home::PREVIEW.contains(&piece.node()) && net(piece)) {
+            for tri in piece.triangles() {
+                for corner in tri {
+                    nets_min = nets_min.min(corner);
+                    nets_max = nets_max.max(corner);
+                }
+            }
+        }
+        let nets_bounds = nets_min.is_finite().then_some((nets_min - Vec3::splat(SIDE), nets_max + Vec3::splat(SIDE)));
+
         // A yard in a test has none of some layers.
-        for (layer, is_in) in [
-            (HARD, &hard as &dyn Fn(&Piece<'_>) -> bool),
-            (NETS, &net),
-            (BRUSH, &brush),
-            (TERRAIN, &terrain),
-        ] {
+        for (layer, is_in) in
+            [(HARD, &hard as &dyn Fn(&Piece<'_>) -> bool), (NETS, &net), (BRUSH, &brush), (TERRAIN, &terrain)]
+        {
             if let Ok(mesh) = solid(is_in) {
                 let _ = world.spawn((Transform3d::IDENTITY, MeshCollider::new(Arc::new(mesh)).on_layers(layer)));
             }
@@ -146,6 +151,7 @@ impl Ground {
             floors: vec![(Transform3d::IDENTITY, floor)],
             corners: RefCell::default(),
             nets: RefCell::default(),
+            nets_bounds,
         })
     }
 
@@ -165,17 +171,12 @@ impl Ground {
         let brush = |piece: &Piece<'_>| piece_layer(piece, materials, nodes, is_floor(piece)) == BRUSH;
         let terrain = |piece: &Piece<'_>| piece_layer(piece, materials, nodes, is_floor(piece)) == TERRAIN;
 
-        let floor_mesh = Arc::new(
-            TriangleMesh::new(model.pieces().filter(is_floor)).map_err(|e| format!("Home floor: {e}"))?,
-        );
+        let floor_mesh =
+            Arc::new(TriangleMesh::new(model.pieces().filter(is_floor)).map_err(|e| format!("Home floor: {e}"))?);
         self.floors.push((place, Arc::clone(&floor_mesh)));
         let _ = self.world.spawn((place, MeshCollider::new(floor_mesh).on_layers(FEET)));
 
-        for (layer, include) in [
-            (HARD, &hard as &dyn Fn(&Piece<'_>) -> bool),
-            (BRUSH, &brush),
-            (TERRAIN, &terrain),
-        ] {
+        for (layer, include) in [(HARD, &hard as &dyn Fn(&Piece<'_>) -> bool), (BRUSH, &brush), (TERRAIN, &terrain)] {
             if let Ok(mesh) = TriangleMesh::new(model.pieces().filter(include)) {
                 let _ = self.world.spawn((place, MeshCollider::new(Arc::new(mesh)).on_layers(layer)));
             }
@@ -225,6 +226,12 @@ impl Ground {
 
     /// Whether there is a net between two points. A ray alone goes through its holes.
     pub(crate) fn has_net(&self, from: Vec3, to: Vec3) -> bool {
+        let Some((min, max)) = self.nets_bounds else {
+            return false;
+        };
+        if from.max(to).cmplt(min).any() || from.min(to).cmpgt(max).any() {
+            return false;
+        }
         let all = from.distance(to);
         std::iter::successors(Some(0.0), |gone| (*gone < all).then_some(gone + SIDE / 2.0))
             .any(|gone| self.is_net(cell(from.move_towards(to, gone))))
@@ -384,6 +391,66 @@ impl Ground {
         false
     }
 
+    /// Fraction (`0.0..=1.0`) of the 16:9 frame covered by solid obstacles (`HARD`, such as thin posts)
+    /// within `range` metres of the lens, or hung fishing nets (`NETS`) within `range.max(1.5)` metres.
+    pub(crate) fn foreground_coverage(&self, eye: Vec3, rotation: Quat, range: f32) -> f32 {
+        const HALF_H: f32 = 0.366;
+        const HALF_W: f32 = HALF_H * (16.0 / 9.0);
+        const COLS: [f32; 5] = [-0.80, -0.40, 0.0, 0.40, 0.80];
+        const ROWS: [f32; 4] = [-0.66, -0.22, 0.22, 0.66];
+        let net_range = range.max(1.5);
+        let near_net = self.nets_bounds.is_some_and(|(min, max)| {
+            (eye + Vec3::splat(net_range)).cmpge(min).all() && (eye - Vec3::splat(net_range)).cmple(max).all()
+        });
+        let mut hits = 0_u32;
+        for x in COLS {
+            for y in ROWS {
+                let dir = (rotation * Vec3::new(x * HALF_W, y * HALF_H, -1.0)).normalize();
+                if physics_raycast(&self.world, eye, dir, range, HARD).is_some()
+                    || (near_net && self.has_net(eye, eye + dir * net_range))
+                {
+                    hits += 1;
+                }
+            }
+        }
+        hits as f32 / (COLS.len() * ROWS.len()) as f32
+    }
+
+    /// Fast early-exiting version of [`Self::foreground_coverage`] for `coverage > max_fraction` checks.
+    pub(crate) fn foreground_exceeds(&self, eye: Vec3, rotation: Quat, range: f32, max_fraction: f32) -> bool {
+        const HALF_H: f32 = 0.366;
+        const HALF_W: f32 = HALF_H * (16.0 / 9.0);
+        const COLS: [f32; 5] = [0.0, -0.40, 0.40, -0.80, 0.80];
+        const ROWS: [f32; 4] = [-0.22, 0.22, -0.66, 0.66];
+        const TOTAL: usize = COLS.len() * ROWS.len();
+        #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "small bounded grid count")]
+        let limit = (max_fraction * 20.0).floor() as usize;
+        let net_range = range.max(1.5);
+        let near_net = self.nets_bounds.is_some_and(|(min, max)| {
+            (eye + Vec3::splat(net_range)).cmpge(min).all() && (eye - Vec3::splat(net_range)).cmple(max).all()
+        });
+        let mut hits = 0_usize;
+        let mut seen = 0_usize;
+        for x in COLS {
+            for y in ROWS {
+                seen += 1;
+                let dir = (rotation * Vec3::new(x * HALF_W, y * HALF_H, -1.0)).normalize();
+                if physics_raycast(&self.world, eye, dir, range, HARD).is_some()
+                    || (near_net && self.has_net(eye, eye + dir * net_range))
+                {
+                    hits += 1;
+                    if hits > limit {
+                        return true;
+                    }
+                }
+                if hits + (TOTAL - seen) <= limit {
+                    return false;
+                }
+            }
+        }
+        false
+    }
+
     /// Scores how much near solid geometry (`HARD`, such as a shelter post filling the right eighth)
     /// intrudes inside the camera frustum closer than the subjects.
     pub(crate) fn near_frame_penalty(&self, eye: Vec3, rotation: Quat, subject_dist: f32) -> f32 {
@@ -426,11 +493,8 @@ pub(crate) fn unclassified_materials(model: &Asset, materials: &BTreeMap<String,
         if mat.is_empty() {
             continue;
         }
-        let known = if materials.is_empty() {
-            fallback_material_kind(mat).is_some()
-        } else {
-            materials.contains_key(mat)
-        };
+        let known =
+            if materials.is_empty() { fallback_material_kind(mat).is_some() } else { materials.contains_key(mat) };
         if !known {
             missing.insert(mat.to_owned());
         }
@@ -754,8 +818,7 @@ mod tests {
             let origin = village.spots["path_home"].at;
             let expected = [origin.x + delta.x, origin.y + delta.y];
             let found = circles.iter().any(|&(c, r)| {
-                (c[0] - expected[0]).hypot(c[1] - expected[1]) <= 0.025
-                    && (r - f64::from(trunk.roots)).abs() <= 0.015
+                (c[0] - expected[0]).hypot(c[1] - expected[1]) <= 0.025 && (r - f64::from(trunk.roots)).abs() <= 0.015
             });
             assert!(
                 found,
@@ -782,7 +845,9 @@ mod tests {
         let blocked = |x: f64, y: f64| {
             village.obstacles.iter().any(|obs| match &obs.shape {
                 Shape::Circle { centre, radius } => (x - centre[0]).hypot(y - centre[1]) < radius + 0.30,
-                Shape::Box { min, max } => x > min[0] - 0.30 && x < max[0] + 0.30 && y > min[1] - 0.30 && y < max[1] + 0.30,
+                Shape::Box { min, max } => {
+                    x > min[0] - 0.30 && x < max[0] + 0.30 && y > min[1] - 0.30 && y < max[1] + 0.30
+                }
                 Shape::Outline { corners: pts, .. } => {
                     let mut inside = false;
                     let mut j = pts.len() - 1;

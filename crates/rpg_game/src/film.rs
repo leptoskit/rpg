@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 
 use image::RgbaImage;
-use leptoskit_game::{GameApp, GameSession, propagate_transforms};
+use leptoskit_game::{CameraCut, GameApp, GameSession, propagate_transforms};
 use leptoskit_native::components::View;
 use rpg_core::{Content, Scenario};
 use rpg_look::{Pen, Size};
@@ -37,6 +37,9 @@ pub(crate) fn film(
     for _ in 0..frames(from) {
         app.update(1.0 / f32::from(FPS));
         propagate_transforms(app.world_mut());
+    }
+    if from > 0.0 {
+        app.world_mut().insert(CameraCut);
     }
 
     let mut session = GameSession::new(app, size.width, size.height);

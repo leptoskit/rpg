@@ -7,7 +7,8 @@ use leptoskit_game::winit::dpi::PhysicalPosition;
 use leptoskit_game::winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
 use leptoskit_game::winit::keyboard::{KeyCode, PhysicalKey};
 use leptoskit_game::{
-    Camera3d, CloseWindow, GameApp, GameWindow, Render3dSettings, RenderStats, Stage, Time, Transform3d, World,
+    Camera3d, CameraCut, CloseWindow, GameApp, GameWindow, Render3dSettings, RenderStats, Stage, Time, Transform3d,
+    World,
 };
 use leptoskit_native::Element;
 use leptoskit_native::components::{Text, View};
@@ -236,6 +237,7 @@ fn press(world: &mut World, key: KeyCode, look: &Look, cameras: &[(String, Camer
 
     if let (Some((name, camera)), Some(flight)) = (jump, world.get_mut::<Flight>()) {
         flight.jump(name, camera);
+        world.insert(CameraCut);
     }
 
     let Some(choice) = world.get_mut::<Choice>() else { return };
