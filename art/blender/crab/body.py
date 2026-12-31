@@ -40,16 +40,17 @@ PARTS = {
     "coxa": part(an.COXA, skin.coxa, (858, 740, 938, 824), **TUBE),
     "tooth": part(an.TOOTH, skin.tooth, (858, 690, 898, 730), closed=True, pole1=True, flip=True),
     "merus": part(an.MERUS, skin.leg(2.75, 2.1, 1, low=(0, 0.12)), (4, 90, 194, 358), **TUBE),
-    "carpus": part(an.CARPUS, skin.leg(1.0, 1.5, 2, low=(0.12, 0.3)), (200, 46, 316, 152), **TUBE),
-    "propodus": part(an.PROPODUS, skin.leg(1.9, 1.5, 3, low=(0.3, 0.85)), (200, 158, 316, 358), **TUBE),
-    "dactyl": part(an.DACTYL, skin.leg(1.6, 0.75, 4, tip=1.0, low=(0.85, 1.0)), (322, 188, 392, 358), **TUBE),
+    "carpus": part(an.CARPUS, skin.leg(1.0, 1.5, 2, low=(0.12, 0.3), grey=0.3), (200, 46, 316, 152), **TUBE),
+    "propodus": part(an.PROPODUS, skin.leg(1.9, 1.5, 3, low=(0.3, 0.85), grey=0.8), (200, 158, 316, 358), **TUBE),
+    "dactyl": part(an.DACTYL, skin.leg(1.6, 0.75, 4, tip=1.0, low=(0.85, 1.0), grey=0.2), (322, 188, 392, 358), **TUBE),
     "palm": part(an.PALM, skin.palm, (450, 320, 838, 648), **TUBE),
     "finger": part(an.FINGER, skin.finger, (844, 440, 994, 648), **TUBE),
     "wrist": part(an.WRIST, skin.wrist, (450, 186, 698, 314), **TUBE),
     "arm": part(an.ARM, skin.arm, (704, 136, 904, 314), **TUBE),
 }
 
-BRISTLES = (326, 50, 440, 180)
+# The bristles are a cut-out, and a cut-out is filtered for the GPU in its own way: they have small maps of their own.
+HAIR, HAIR_SIZE = "crab_bristles", 128
 SHELL = ("top", "front", "side", "belly")
 
 # Where the front face is cut into columns, and the sheets into rows. Neighbours share the cuts of their edge, and
@@ -81,7 +82,8 @@ LOW = {
 # The small claw is half the size, and needs fewer sides.
 SMALL = {"palm": (12, LOW["palm"][1])}
 # From four metres it is some fifty pixels across at 1440p: the same parts on the same joints, each cut as few times
-# as will hold its outline.
+# as will hold its outline. A part of a leg keeps a ring near each end: with one ring it is a spindle, half as broad
+# as the leg it stands for. Four sides keep the whole breadth of a flat leg, where five do not.
 _FAR = ACROSS[[0, 4, 7, 11, 15, 18, 22]]
 _BACK = DOWN[[0, 2, 5, 8, 11, 13]]
 FAR = {
@@ -91,14 +93,14 @@ FAR = {
     "belly": (ACROSS[[0, 11, 22]], [0, 1]),
     "jaw": ([0, 0.5, 1], [0, an.LAP, 1]),
     "eye": (4, [0, 0.43, 0.70, 1]),
-    "merus": (5, [0, 0.35, 0.89, 1]),
-    "carpus": (4, [0, 0.5, 1]),
-    "propodus": (4, [0, 0.33, 1]),
+    "merus": (4, [0, 0.16, 0.88, 1]),
+    "carpus": (4, [0, 0.14, 0.90, 1]),
+    "propodus": (4, [0, 0.12, 0.90, 1]),
     "dactyl": (3, [0, 0.25, 1]),
     "palm": (6, [0, 0.21, 0.51, 0.63, 1]),
     "finger": (4, [0, 0.32, 1]),
     "wrist": (5, [0, 0.5, 1]),
-    "arm": (4, [0, 0.5, 1]),
+    "arm": (4, [0, 0.20, 0.85, 1]),
 }
 LENGTH = {
     "finger": an.FINGER_LENGTH,
@@ -182,7 +184,8 @@ class Crab:
         p = np.array(
             [[a + way * root[0], b + way * root[1]], [a + way * (root[0] + high), b + way * (root[1] + high * 0.6)]]
         )
-        left, bottom, east, top = (k / SIZE for k in BRISTLES)
+        # Half a pixel in from each edge, so that the roots do not bleed into the tips.
+        left, bottom, east, top = (k / HAIR_SIZE for k in (0.5, 0.5, HAIR_SIZE - 0.5, HAIR_SIZE - 0.5))
         uv = np.array([[[left, bottom], [east, bottom]], [[left, top], [east, top]]])
         self.hair.grid(world(p * CM) * ([-1, 1, 1] if right else [1, 1, 1]), (1, 1, 1), uv)
         self.hair_bones += [bone] * 4
@@ -327,7 +330,7 @@ def build(material, hair, cuts=LOW):
 def fill(maps):
     """Spread the baked colours into the gaps, so that no black creeps in when the map is seen small."""
     bare = maps["color"].sum(2) + maps["rough"].sum(2) == 0
-    for _ in range(SIZE // 24):
+    for _ in range(len(bare) // 24):
         for step, axis in ((1, 0), (-1, 0), (1, 1), (-1, 1)):
             take = bare & ~np.roll(bare, step, axis)
             for name in maps:
@@ -335,30 +338,50 @@ def fill(maps):
             bare &= ~take
 
 
-def bake(folder, draft=False):
-    """Bake every part once, each on its own, so that no ray from one can land on another."""
+# The maps of each level: their name, the cuts they are baked onto, how wide they are, and how far from the light
+# mesh the dense one may lie.
+MAPS = {"near": ("crab", LOW, SIZE, 0.0016), "far": ("crab_far", FAR, 256, 0.0030)}
+
+
+def bake(folder, level="near", draft=False):
+    """Bake every part once, each on its own, so that no ray from one can land on another.
+
+    The far level is baked onto its own few faces, or its colours and its light would not be the near level's.
+    """
+    name, cuts, size, cage = MAPS[level]
     low, high = kit.MeshData(), kit.MeshData()
-    for i, (name, patch) in enumerate(PARTS.items()):
-        apart = np.zeros(3) if name in SHELL else np.array([0.15 * (1 + i % 4), 0.15 * (i // 4), 0])
+    for i, (part_, patch) in enumerate(PARTS.items()):
+        if part_ not in cuts:
+            continue
+        apart = np.zeros(3) if part_ in SHELL else np.array([0.15 * (1 + i % 4), 0.15 * (i // 4), 0])
 
         def place(p, apart=apart):
             return world(p) + apart
 
-        us, vs = LOW[name]
-        kit.add_low(low, patch, us, vs, place)
+        kit.add_low(low, patch, *cuts[part_], place)
         left, bottom, right, top = (round(k * SIZE * (0.8 if draft else 1.3)) for k in patch.rect)
         kit.add_high(high, patch, right - left, top - bottom, place)
     low, high = weld(low.build("low")), high.build("high")
-    maps = kit.bake(low, high, SIZE, cage=0.0016, ao_samples=12 if draft else 48, ao_distance=0.008)
+    maps = kit.bake(low, high, size, cage=cage, ao_samples=12 if draft else 48, ao_distance=0.008)
     for obj in (low, high):
         bpy.data.objects.remove(obj)
     fill(maps)
-    left, bottom, right, top = BRISTLES
-    rgb, cover = skin.bristles(right - left, top - bottom)
-    box = np.s_[bottom:top, left:right]
-    maps["color"][box], maps["normal"][box], maps["ao"][box] = rgb, (0.5, 0.5, 1), 1
-    maps["rough"][box] = (0, 0.6, 0)
-    # The bristles are cut out of the same picture as the body.
-    maps["alpha"] = np.ones((SIZE, SIZE))
-    maps["alpha"][box] = cover
-    return kit.save_maps("crab", maps, str(folder))
+    if level == "near":
+        bristles(folder)
+    return kit.save_maps(name, maps, str(folder))
+
+
+def bristles(folder):
+    """The maps of the bristles: a comb of hairs cut out of a small picture, flat and a little rough."""
+    rgb, cover = skin.bristles(HAIR_SIZE, HAIR_SIZE)
+    flat = np.ones((HAIR_SIZE, HAIR_SIZE, 3))
+    maps = {"color": rgb, "normal": flat * (0.5, 0.5, 1), "ao": flat, "rough": flat * (0, 0.6, 0), "alpha": cover}
+    return kit.save_maps(HAIR, maps, str(folder))
+
+
+def worn(folder, level="near"):
+    """The materials a level wears: the body's, and the bristles' if it has any."""
+    skin_ = kit.pbr_material("crab", kit.load_maps(MAPS[level][0], str(folder)))
+    if level != "near":
+        return skin_, None
+    return skin_, kit.pbr_material("bristles", kit.load_maps(HAIR, str(folder)), cutout=True)

@@ -193,10 +193,11 @@ def jaw(u, v, p):
 # --- The limbs -----------------------------------------------------------
 
 
-def leg(length, round_, seed, *, tip=0.0, low=(0.0, 0.0)):
+def leg(length, round_, seed, *, tip=0.0, low=(0.0, 0.0), grey=1.0):
     """A walking leg: brown nets over a dusty olive, two ribs down each face, and pale saws on its narrow edges.
 
-    `low` is how much of the mud it has been in, at its near end and at its far end.
+    `low` is how much of the mud it has been in, at its near end and at its far end. `grey` is how dark the part is
+    between its joints: the leg is banded, pale at each joint with a brown ring round it.
     """
 
     def paint(u, v, p):
@@ -218,6 +219,11 @@ def leg(length, round_, seed, *, tip=0.0, low=(0.0, 0.0)):
         rgb = rgb * (1 + 0.35 * fine + 0.35 * patch)[:, None]
         rgb = mix(rgb, srgb("9a8259"), np.clip(0.45 * rib + 0.40 * blade, 0, 1))
         rgb = mix(rgb, CREAM, 0.60 * saw)
+        between = smoothstep(0.10, 0.32, v) * smoothstep(0.90, 0.68, v)
+        rgb = mix(rgb, srgb("b59d70"), (0.46 - 0.16 * grey) * (1 - between))
+        rgb = mix(rgb, srgb("66624f"), 0.34 * grey * between * (1 - 0.7 * blade))
+        ring = np.exp(-(((v - 0.115) / 0.022) ** 2)) + (tip == 0) * np.exp(-(((v - 0.895) / 0.022) ** 2))
+        rgb = mix(rgb, srgb("8a5c2e"), 0.50 * ring)
         # A soft, dark skin in the joint, and a smooth pale lip where the next part turns.
         inside = smoothstep(0.085, 0.045, v)
         lip = smoothstep(0.935, 0.96, v + 0.03 * patch) * (tip == 0)

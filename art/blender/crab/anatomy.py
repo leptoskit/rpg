@@ -360,12 +360,14 @@ EYE = limb(
 
 # --- How it stands -------------------------------------------------------
 
-# Upper arm, wrist, foot blade and claw of each leg, front to back, against the second one.
+# The drawing's walking legs are stouter than the leg that was measured, by this much.
+STOUT = 1.16
+# Upper arm, wrist, foot blade and claw of each leg, front to back, and how stout it is against the second one.
 LEGS = {
-    "p2": ((2.35, 0.95, 1.95, 1.60), 0.86),
-    "p3": ((2.75, 1.00, 2.30, 1.80), 1.00),
-    "p4": ((2.70, 1.00, 2.30, 1.80), 1.00),
-    "p5": ((2.05, 0.80, 1.90, 1.65), 0.76),
+    "p2": ((2.35, 0.95, 1.95, 1.60), 0.86 * STOUT),
+    "p3": ((2.75, 1.00, 2.30, 1.80), 1.00 * STOUT),
+    "p4": ((2.70, 1.00, 2.30, 1.80), 1.00 * STOUT),
+    "p5": ((2.05, 0.80, 1.90, 1.65), 0.76 * STOUT),
 }
 # The shell was measured first, and then found to ride this much higher above the ground.
 RIDE = 0.9

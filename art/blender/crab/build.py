@@ -20,8 +20,8 @@ import rig
 from mathutils import Vector
 from place.sheets import label, magick
 
-# The file of each level, the cuts it is made with, and the most triangles it may have.
-LEVELS = {"ghost_crab": (body.LOW, 6000), "ghost_crab_far": (body.FAR, 800)}
+# The file of each level, which of the maps it wears, and the most triangles it may have.
+LEVELS = {"ghost_crab": ("near", 6000), "ghost_crab_far": ("far", 800)}
 # The furthest a limb may fall short of where a pose wants it, in centimetres, before the clip is refused.
 REACH = 0.1
 
@@ -55,6 +55,7 @@ def animate(bones, joints, skeleton):
             "seconds": last / motion.FPS,
             "loops": loop,
             "metres_a_second_to_its_left": round(speed, 4),
+            "degrees_a_second_to_its_left": motion.SPIN.get(name, 0.0),
             "short_of_reach_mm": round(10 * short, 3),
             "joints_apart_mm": round(1000 * apart, 4),
             "loop_gap": round(gap, 6),
@@ -98,9 +99,8 @@ def export(path, most):
 def model(out, name):
     """One level of the crab in an empty scene, on its bones, with every clip keyed."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    maps = kit.load_maps("crab", str(out))
-    cuts, _ = LEVELS[name]
-    obj, joints = body.build(kit.pbr_material("crab", maps), kit.pbr_material("bristles", maps, cutout=True), cuts)
+    level = LEVELS[name][0]
+    obj, joints = body.build(*body.worn(out, level), body.MAPS[level][1])
     obj.name = obj.data.name = name
     skeleton = rig.Skeleton(joints)
     bones = rig.armature(joints)
@@ -218,9 +218,10 @@ def main():
     args = p.parse_args(sys.argv[sys.argv.index("--") + 1 :])
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    if args.bake or not (out / "crab_color.png").exists():
-        kit.reset().cycles.device = "CPU"
-        body.bake(out, args.draft)
+    for level, (worn, *_) in body.MAPS.items():
+        if args.bake or not (out / f"{worn}_color.png").exists():
+            kit.reset().cycles.device = "CPU"
+            body.bake(out, level, args.draft)
     if args.stills is not None:
         (out / "stills").mkdir(exist_ok=True)
         return stills(out, args.stills or list(motion.CLIPS), args.moments)

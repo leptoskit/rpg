@@ -3,6 +3,9 @@
 Sixty keys a second. A crab walks sideways: the legs that lead reach out and pull, and the legs that trail push. At a
 walk all eight legs step, four at a time. At a run the last pair is carried in the air and it goes on six, three at a
 time, with both sets off the ground between steps (Burrows and Hoyle 1973; Blickhan and Full 1987).
+
+Places are (left, forward, up) in centimetres. Seen from above, a turn to its left is a turn the other way to the
+one that `spin` makes about `up`, since left, forward and up are a left hand.
 """
 
 from math import cos, pi, sin, tau
@@ -19,9 +22,15 @@ LEGS = tuple(an.LEGS)
 # Frames in a stride, centimetres in a stride, the share of it that a foot is down, and how high a foot is carried.
 WALK = (24, 4.8, 0.625, 0.55)
 RUN = (10, 12.0, 0.30, 1.0)
+# Frames in a stride of a turn on the spot, the degrees it turns in one, the share that a foot is down, and its lift.
+TURN = (20, 40.0, 0.6, 0.45)
 # Where it has to stop before its hole, and how many keys it takes to go down it.
 HOLE = 7.5
 DIVE = 20
+# Coming out: the key by which its eyes are over the rim, the key it begins to climb at, and the last key.
+RISE, WATCH, EMERGE = 22, 66, 112
+# How far down its middle is while it watches, and how far its front is tipped up, in degrees.
+PEER = (5.4, 14.0)
 # Where the tip of a finger has to be for the big claw to take hold of it, from the crab's own middle on the ground,
 # and the way the finger lies from its tip: he points down at the crab from in front of it.
 FINGER = np.array([-0.8, 3.9, 3.4])
@@ -161,6 +170,24 @@ TUCK = {
 }
 
 
+# Where they are held while it waits in the mouth of its hole: under it, against the wall.
+DEN = {
+    "p2": np.array([2.7, 2.6, -1.7]),
+    "p3": np.array([3.0, 0.3, -2.2]),
+    "p4": np.array([2.9, -1.2, -2.2]),
+    "p5": np.array([2.2, -2.3, -1.6]),
+}
+# How a leg comes out of the hole: each step's share of the climb, and how far short of its place the first one lands.
+# The legs that lead take two steps, because the first cannot reach. The ones that trail are drawn out last.
+LEAD = {
+    "p2": (((0.00, 0.22), (0.50, 0.75)), 5.2),
+    "p3": (((0.03, 0.25), (0.52, 0.78)), 5.0),
+    "p4": (((0.12, 0.36), (0.66, 0.90)), 4.5),
+    "p5": (((0.16, 0.40), (0.70, 0.94)), 4.5),
+}
+TRAIL = {"p2": (0.45, 0.72), "p3": (0.50, 0.78), "p4": (0.62, 0.90), "p5": (0.68, 0.96)}
+
+
 def walk(stage, frame, way):
     """Eight legs, four at a time, at 0.12 m/s. The body hardly rises: a walking crab swings over its feet."""
     period = WALK[0]
@@ -168,6 +195,20 @@ def walk(stage, frame, way):
     sway = about((0, 0, 2.0), degrees(f=-1.5 * way * sin(tau * frame / period)))
     carried = then(sway, (np.eye(3), np.array([0, 0, bob])))
     return stage.pose(carried, gait(stage, frame, way, WALK, sets(way, 0.035), carried))
+
+
+def turn(stage, frame, way):
+    """It turns on the spot on eight legs, four at a time, at 120 degrees a second.
+
+    The game turns the model, and each foot that is down goes round the other way under it.
+    """
+    period, sweep, duty, lift = TURN
+    lag = sets(way)
+    tips = {}
+    for (leg, side), rest in stage.neutral.items():
+        along, high = step((frame / period + lag[leg, side]) % 1, duty, sweep * duty, lift)
+        tips[leg, side] = degrees(z=-way * along) @ rest + [0, 0, high]
+    return stage.pose((np.eye(3), np.array([0, 0, 0.03 * cos(2 * tau * frame / period)])), tips)
 
 
 def running(stage, frame, way):
@@ -217,6 +258,64 @@ def dive(stage, frame, way):
     fold = 70 * stroke(0.15, 0.55, t)
     eyes = {side: degrees(f=fold, side=side) for side in (LEFT, RIGHT)}
     return stage.pose(carried, tips, claws=tucked(stage), eyes=eyes)
+
+
+def _climb(frame, way):
+    """Where the body is as it comes out of a hole to its `way`: down the hole, in its mouth, and then out."""
+    rise = stroke(0, RISE, frame)
+    out = (frame - WATCH) / (EMERGE - WATCH)
+    deep, tipped = PEER
+    down = 9.0 - (9.0 - deep) * rise - deep * ease(out / 0.6)
+    across = -way * HOLE * (1 - ease((out - 0.10) / 0.80))
+    # It lies on its side in the hole, levels to look out, and leans out of the hole as it climbs.
+    roll = 42 * (1 - rise) + 16 * sin(pi * min(1.0, max(0.0, out / 0.85))) ** 2
+    pitch = tipped * (rise - ease(out / 0.5))
+    # While it watches it turns a little, one way and the other.
+    watched = min(1.0, max(0.0, (frame - RISE) / (WATCH - RISE)))
+    look = 6 * sin(tau * watched) * sin(pi * watched)
+    turned = about((0, 0, 2.0), degrees(x=pitch, f=-roll * way, z=look))
+    return then(turned, (np.eye(3), np.array([across, 0, -down])))
+
+
+def emerge(stage, frame, way):
+    """Out of a hole whose middle is `HOLE` to its other side, to stand at the model's origin.
+
+    It begins where `dive` to the other side ends. Its eyes come up over the rim first, it watches, and then it
+    climbs out sideways: the legs that lead reach out and pull, and the others are drawn out after them.
+    """
+    carried = _climb(frame, way)
+    rise = stroke(0, RISE, frame)
+    out = (frame - WATCH) / (EMERGE - WATCH)
+    tips = {}
+    for (leg, side), stands in stage.neutral.items():
+        held = blend(TUCK[leg], DEN[leg], rise) * [side, 1, 1]
+        tip = move(carried, held)
+        steps, short = LEAD[leg] if side == way else ((TRAIL[leg],), 0.0)
+        for i, (start, end) in enumerate(steps):
+            if out <= start:
+                break
+            lands = stands - (0 if i == len(steps) - 1 else [way * short, 0, 0])
+            came = move(_climb(WATCH + start * (EMERGE - WATCH), way), held) if i == 0 else tip
+            reach = ease((out - start) / (end - start))
+            tip = blend(came, lands, reach) + [0, 0, 1.3 * sin(pi * reach) ** 2]
+        tips[leg, side] = tip
+    # The eyes are up before the shell is, and look about while it waits.
+    fold = 70 * (1 - stroke(5, 19, frame))
+    watched = min(1.0, max(0.0, (frame - RISE) / (WATCH - RISE)))
+    lean = 9 * sin(2 * tau * watched) * sin(pi * watched)
+    # Both blinks are over before the watch ends, so the game can play the watch again from `RISE` to wait longer.
+    eyes = {
+        side: degrees(f=fold, side=side) @ degrees(f=lean) @ blink(frame, RISE + 20 + 9 * side, side)
+        for side in (LEFT, RIGHT)
+    }
+    # The claws are held low while it waits, or they would show over the rim before its eyes do.
+    low = {
+        LEFT: stage.claw(LEFT, wrist=(1.9, 2.0, 1.2), along=(-0.62, 0.30, -0.72)),
+        RIGHT: stage.claw(RIGHT, wrist=(-2.5, 2.1, 1.2), along=(0.66, 0.26, -0.70)),
+    }
+    drawn, loose = tucked(stage), ease((out - 0.45) / 0.5)
+    claws = {side: mix(mix(drawn[side], low[side], rise), stage.claw(side), loose) for side in (LEFT, RIGHT)}
+    return stage.pose(carried, tips, claws=claws, eyes=eyes)
 
 
 # --- Claws ---------------------------------------------------------------
@@ -344,15 +443,21 @@ def finger(clip, frame):
     return None
 
 
+# How fast the game turns the crab to its left while it plays a clip, in degrees a second.
+SPIN = {"turn_left": TURN[1] * FPS / TURN[0], "turn_right": -TURN[1] * FPS / TURN[0]}
 # Each clip: its last key, whether it goes round, how fast the game moves it to the crab's left, and its pose.
 CLIPS = {
     "idle": (150, True, 0.0, idle),
+    "turn_left": (TURN[0], True, 0.0, lambda stage, frame: turn(stage, frame, LEFT)),
+    "turn_right": (TURN[0], True, 0.0, lambda stage, frame: turn(stage, frame, RIGHT)),
     "walk_left": (WALK[0], True, WALK[1] * FPS / WALK[0] / 100, lambda stage, frame: walk(stage, frame, LEFT)),
     "walk_right": (WALK[0], True, -WALK[1] * FPS / WALK[0] / 100, lambda stage, frame: walk(stage, frame, RIGHT)),
     "run_left": (RUN[0], True, RUN[1] * FPS / RUN[0] / 100, lambda stage, frame: run(stage, frame, LEFT)),
     "run_right": (RUN[0], True, -RUN[1] * FPS / RUN[0] / 100, lambda stage, frame: run(stage, frame, RIGHT)),
     "dive_left": (DIVE, False, 0.0, lambda stage, frame: dive(stage, frame, LEFT)),
     "dive_right": (DIVE, False, 0.0, lambda stage, frame: dive(stage, frame, RIGHT)),
+    "emerge_left": (EMERGE, False, 0.0, lambda stage, frame: emerge(stage, frame, LEFT)),
+    "emerge_right": (EMERGE, False, 0.0, lambda stage, frame: emerge(stage, frame, RIGHT)),
     "claws_up": (24, False, 0.0, claws_up),
     "threat": (72, True, 0.0, threat),
     "pinch": (18, False, 0.0, pinch),

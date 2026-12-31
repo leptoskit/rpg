@@ -52,7 +52,7 @@ def clay(normal=None):
     return mat
 
 
-def shoot(out, landing, view, args):
+def shoot(out, landing, view, args, mud=(0.62, 0.63, 0.58)):
     round_, up, goal, span = VIEWS[view]
     folder = out / view
     folder.mkdir(exist_ok=True)
@@ -68,7 +68,7 @@ def shoot(out, landing, view, args):
     # Darker than the Landing's bank, as the mud in the drawing is.
     tint = bpy.data.objects["proof_support"].data.color_attributes["tint"]
     for item in tint.data:
-        item.color = (*(k * c for k, c in zip((0.62, 0.63, 0.58), item.color[:3], strict=True)), 1)
+        item.color = (*(k * c for k, c in zip(mud, item.color[:3], strict=True)), 1)
     if not args.clay:
         proof.export(folder / "proof.glb", {})
     s, eye, aim, fov = proof.setup(folder, landing, False, False, False, view=(eye, goal, fov))
@@ -146,20 +146,19 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     if args.sheet:
         return sheet(out, args.art.resolve())
-    if not args.clay and (args.bake or not (out / "crab_color.png").exists()):
+    worn, level, _, _ = body.MAPS["far" if args.far else "near"]
+    if not args.clay and (args.bake or not (out / f"{worn}_color.png").exists()):
         kit.reset().cycles.device = "CPU"
-        body.bake(out, args.draft)
-    level = body.FAR if args.far else body.LOW
+        body.bake(out, "far" if args.far else "near", args.draft)
     for view in args.views:
         bpy.ops.wm.read_factory_settings(use_empty=True)
         bpy.context.scene.world = bpy.data.worlds.new("World")
         if args.clay:
             # Once the maps are baked, the clay wears their relief, as the game will light it.
-            relief = kit.load_maps("crab", str(out))["normal"] if (out / "crab_normal.png").exists() else None
+            relief = kit.load_maps(worn, str(out))["normal"] if (out / f"{worn}_normal.png").exists() else None
             obj, _ = body.build(clay(relief), None, level)
         else:
-            maps = kit.load_maps("crab", str(out))
-            obj, _ = body.build(kit.pbr_material("crab", maps), kit.pbr_material("bristles", maps, cutout=True), level)
+            obj, _ = body.build(*body.worn(out, "far" if args.far else "near"), level)
         print("CRAB", kit.triangles(obj), "triangles", [round(k, 4) for k in obj.dimensions], flush=True)
         shoot(out, args.art.resolve() / LANDING, view, args)
 
