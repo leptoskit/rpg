@@ -404,7 +404,7 @@ impl Game {
             shore.follow(world, &self.rules, &self.map, &self.ground, self.camera.eye, fov);
         }
         if let Some(crabs) = &mut self.crabs {
-            crabs.follow(world, self.feet, &self.ground, self.camera.eye, fov);
+            crabs.follow(world, self.rules.scenario.state.tick, self.feet, &self.ground, self.camera.eye, fov);
         }
         let is_seen = self.beside.is_some() || self.camera.is_free || self.camera.distance() > TOO_CLOSE;
         self.people.show_boy(world, is_seen);

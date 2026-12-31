@@ -131,6 +131,27 @@ impl Things {
         self.loose.iter().find(|loose| loose.id == id).map(|loose| loose.at).filter(|at| at.is_finite())
     }
 
+    #[cfg(test)]
+    pub(crate) fn with_prop(world: &mut World, id: &str, at: Vec3) -> Self {
+        let entity = world.spawn((Transform3d::from_translation(at),));
+        Self {
+            loose: vec![Loose {
+                id: id.to_owned(),
+                entity,
+                low: 0.05,
+                grip: 0.05,
+                above: 0.05,
+                turned: Quat::IDENTITY,
+                at,
+                from: at,
+                gone: 1.0,
+                takes: 1.0,
+            }],
+            scenery: None,
+            parts: BTreeMap::new(),
+        }
+    }
+
     /// Puts everything that nobody holds where the rules have it.
     pub(crate) fn follow(
         &mut self,

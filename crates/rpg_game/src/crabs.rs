@@ -67,6 +67,13 @@ const BOY_WALK_SPEED: f32 = 0.12;
 const WANDER_MIN: f32 = 0.16;
 const WANDER_MAX: f32 = 0.72;
 
+/// Length of one tick-anchored wander epoch (8.0 s at 60 Hz): covers up to a 180° turn (1.5 s),
+/// a 0.45 m sideways scurry at 0.12 m/s (3.75 s), and at least 2.75 s of idle.
+const WANDER_EPOCH_TICKS: u64 = 480;
+
+/// Maximum pairwise distance between precomputed wander waypoints, in metres.
+const WANDER_LEG_MAX: f32 = 0.45;
+
 /// Alignment tolerance (radians) before transitioning from turning to locomotion or threat.
 const ALIGN_TOL: f32 = 0.09;
 
@@ -222,19 +229,72 @@ impl Side {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum State {
-    Idle { left: f32 },
-    TurnToWalk { target_yaw: f32, side: Side, goal: Vec3 },
-    Walk { side: Side, goal: Vec3, left: f32 },
-    TurnToThreat { target_yaw: f32 },
-    ClawsUp { key: u32 },
-    Threat { calm_s: f32 },
-    ClawsDown { key: u32 },
-    TurnToFlee { target_yaw: f32, side: Side, stop_at: Vec3 },
-    RunToHole { side: Side, stop_at: Vec3, run_key: u32, ticks_left: u32 },
-    Dive { side: Side, key: u32 },
-    Hidden { dive_side: Side, calm_s: f32, wait_s: f32 },
-    Emerge { side: Side, key: u32, watch_loops_left: u8 },
-    Retract { side: Side, key: u32 },
+    /// Tick-anchored ambient wander around the burrow so snapshots and from-start replays match.
+    Wander {
+        synced: bool,
+    },
+    Idle {
+        left: f32,
+    },
+    TurnToWalk {
+        target_yaw: f32,
+        side: Side,
+        goal: Vec3,
+    },
+    Walk {
+        side: Side,
+        goal: Vec3,
+        left: f32,
+    },
+    TurnToThreat {
+        target_yaw: f32,
+    },
+    ClawsUp {
+        key: u32,
+    },
+    Threat {
+        calm_s: f32,
+    },
+    ClawsDown {
+        key: u32,
+    },
+    TurnToFlee {
+        target_yaw: f32,
+        side: Side,
+        stop_at: Vec3,
+    },
+    RunToHole {
+        side: Side,
+        stop_at: Vec3,
+        run_key: u32,
+        ticks_left: u32,
+    },
+    Dive {
+        side: Side,
+        key: u32,
+    },
+    Hidden {
+        dive_side: Side,
+        calm_s: f32,
+        wait_s: f32,
+    },
+    Emerge {
+        side: Side,
+        key: u32,
+        watch_loops_left: u8,
+    },
+    Retract {
+        side: Side,
+        key: u32,
+    },
+}
+
+#[derive(Clone, Copy, Debug)]
+struct WanderPose {
+    at: Vec3,
+    yaw: f32,
+    clip: &'static str,
+    phase: f32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -261,7 +321,9 @@ struct Crab {
     yaw: f32,
     state: State,
     anim: AnimState,
-    dice: u32,
+    seed: u32,
+    offset_ticks: u64,
+    waypoints: Vec<Vec3>,
 }
 
 pub(crate) struct Crabs {
@@ -352,29 +414,17 @@ impl Crabs {
                 Mesh3d::new(Arc::clone(&burrow_assets[variant][0])),
             ));
 
-            let mut dice = seed;
-            let offset_ang = roll01(&mut dice) * std::f32::consts::TAU;
-            let offset_r = 0.22 + 0.24 * roll01(&mut dice);
-            let mut crab_at = burrow_at + Vec3::new(offset_ang.cos() * offset_r, 0.0, offset_ang.sin() * offset_r);
-            if let Some(y) = ground.height(crab_at)
-                && y > water_level + 0.015
-                && ground.blocked(burrow_at + Vec3::Y * 0.05, crab_at.with_y(y) + Vec3::Y * 0.05).is_none()
-            {
-                crab_at.y = y;
-            } else {
-                crab_at = burrow_at + Quat::from_rotation_y(yaw_deg.to_radians()) * Vec3::new(spec.stop_short_m + 0.12, 0.0, 0.0);
-                crab_at.y = ground.height(crab_at).unwrap_or(burrow_at.y);
-            }
-            let yaw = roll01(&mut dice) * std::f32::consts::TAU - std::f32::consts::PI;
-            let start_phase = roll01(&mut dice);
+            let waypoints = build_crab_waypoints(burrow_at, yaw_deg, seed, ground, water_level, spec.stop_short_m);
+            let offset_ticks = u64::from(seed) % WANDER_EPOCH_TICKS;
+            let initial = wander_pose_at(&waypoints, seed, offset_ticks, spec, ground, 0);
             let entity = world.spawn((
                 Transform3d {
-                    translation: crab_at,
-                    rotation: Quat::from_rotation_y(yaw),
+                    translation: initial.at,
+                    rotation: Quat::from_rotation_y(initial.yaw),
                     ..Transform3d::IDENTITY
                 },
                 Mesh3d::new(Arc::clone(&crab_assets[0])),
-                Animation3d(Play::new("idle").phase(start_phase)),
+                Animation3d(Play::new(initial.clip).phase(initial.phase)),
             ));
 
             crabs.push(Crab {
@@ -386,33 +436,34 @@ impl Crabs {
                 entity,
                 lod: 0,
                 visible: true,
-                at: crab_at,
-                yaw,
-                state: State::Idle { left: 0.8 + 2.2 * roll01(&mut dice) },
+                at: initial.at,
+                yaw: initial.yaw,
+                state: State::Wander { synced: false },
                 anim: AnimState {
-                    clip: "idle",
+                    clip: initial.clip,
                     speed: 1.0,
                     once: false,
-                    phase: start_phase,
+                    phase: initial.phase,
                     easing_flip: false,
                 },
-                dice,
+                seed,
+                offset_ticks,
+                waypoints,
             });
         }
 
-        Ok(Self {
-            spec,
-            crab_assets,
-            burrow_assets,
-            crab_detail,
-            burrow_detail,
-            water_level,
-            prev_hero: None,
-            crabs,
-        })
+        Ok(Self { spec, crab_assets, burrow_assets, crab_detail, burrow_detail, water_level, prev_hero: None, crabs })
     }
 
-    pub(crate) fn follow(&mut self, world: &mut World, hero_at: Vec3, ground: &Ground, eye: Vec3, fov_y: f32) {
+    pub(crate) fn follow(
+        &mut self,
+        world: &mut World,
+        tick: u64,
+        hero_at: Vec3,
+        ground: &Ground,
+        eye: Vec3,
+        fov_y: f32,
+    ) {
         let hero_speed = self.prev_hero.map_or(0.0, |prev| {
             let speed = (hero_at - prev).with_y(0.0).length() / TICK;
             // Ignore single-tick teleports (scenario load / seat snaps) so they don't spoof a sprint.
@@ -436,7 +487,7 @@ impl Crabs {
             }
 
             // 2. Step deterministic crab behaviour.
-            step_crab(world, crab, spec, ground, water_level, hero_at, hero_walking, hero_running);
+            step_crab(world, crab, tick, spec, ground, water_level, hero_at, hero_walking, hero_running);
 
             // 3. Advance local animation clock and update crab LOD (preserving clip phase across swaps).
             advance_anim_clock(&mut crab.anim, spec.durations);
@@ -480,6 +531,7 @@ impl Crabs {
 fn step_crab(
     world: &mut World,
     crab: &mut Crab,
+    tick: u64,
     spec: Spec,
     ground: &Ground,
     water_level: f32,
@@ -487,6 +539,14 @@ fn step_crab(
     hero_walking: bool,
     hero_running: bool,
 ) {
+    // Evaluate tick-anchored position first when unsynced so threat/flee distances on a snapshot's
+    // first frame match a from-start replay.
+    if let State::Wander { synced: false } = crab.state {
+        let pose = wander_pose_at(&crab.waypoints, crab.seed, crab.offset_ticks, spec, ground, tick);
+        crab.at = pose.at;
+        crab.yaw = pose.yaw;
+    }
+
     let dist_to_hero = (hero_at - crab.at).with_y(0.0).length();
     let hole_dist_to_hero = (hero_at - crab.burrow_at).with_y(0.0).length();
 
@@ -494,7 +554,7 @@ fn step_crab(
     let should_threat = !should_flee && hero_walking && dist_to_hero <= THREAT_DIST;
 
     match crab.state {
-        State::Idle { .. } | State::TurnToWalk { .. } | State::Walk { .. } => {
+        State::Wander { .. } | State::Idle { .. } | State::TurnToWalk { .. } | State::Walk { .. } => {
             if should_flee {
                 begin_flee(world, crab, spec, ground);
                 return;
@@ -527,13 +587,25 @@ fn step_crab(
     }
 
     match crab.state {
+        State::Wander { synced } => {
+            let pose = wander_pose_at(&crab.waypoints, crab.seed, crab.offset_ticks, spec, ground, tick);
+            crab.at = pose.at;
+            crab.yaw = pose.yaw;
+            if !synced {
+                crab.state = State::Wander { synced: true };
+                play_clip(world, crab, pose.clip, 1.0, false, 0.0, Some(pose.phase));
+            } else if crab.anim.clip != pose.clip {
+                play_clip(world, crab, pose.clip, 1.0, false, BLEND, Some(pose.phase));
+            }
+            sync_transform(world, crab, false);
+        }
         State::Idle { mut left } => {
             left -= TICK;
             if crab.anim.clip != "idle" {
                 play_clip(world, crab, "idle", 1.0, false, BLEND, None);
             }
             if left <= 0.0 {
-                if let Some(goal) = pick_wander_goal(crab, ground, water_level) {
+                if let Some(goal) = pick_wander_goal(crab, tick, ground, water_level) {
                     let (target_yaw, side) = best_side_move(crab.yaw, crab.at, goal);
                     if turn_between(crab.yaw, target_yaw).abs() <= ALIGN_TOL {
                         crab.yaw = target_yaw;
@@ -544,7 +616,7 @@ fn step_crab(
                         crab.state = State::TurnToWalk { target_yaw, side, goal };
                     }
                 } else {
-                    crab.state = State::Idle { left: 1.5 + 1.5 * roll01(&mut crab.dice) };
+                    crab.state = State::Idle { left: 1.5 + 1.5 * hash01(crab.seed, tick ^ 0x1D1E_0001) };
                 }
             } else {
                 crab.state = State::Idle { left };
@@ -565,7 +637,7 @@ fn step_crab(
             let dist = to.length();
             left -= TICK;
             if dist <= step || left <= 0.0 {
-                crab.state = State::Idle { left: 1.2 + 2.6 * roll01(&mut crab.dice) };
+                crab.state = State::Idle { left: 1.2 + 2.6 * hash01(crab.seed, tick ^ 0x1D1E_0002) };
                 play_clip(world, crab, "idle", 1.0, false, BLEND, None);
             } else {
                 let next = crab.at + side.direction(crab.yaw) * step;
@@ -578,7 +650,7 @@ fn step_crab(
                         play_clip(world, crab, side.walk_clip(), 1.0, false, BLEND, None);
                     }
                 } else {
-                    crab.state = State::Idle { left: 1.0 + 1.8 * roll01(&mut crab.dice) };
+                    crab.state = State::Idle { left: 1.0 + 1.8 * hash01(crab.seed, tick ^ 0x1D1E_0003) };
                     play_clip(world, crab, "idle", 1.0, false, BLEND, None);
                 }
             }
@@ -587,7 +659,7 @@ fn step_crab(
         State::TurnToThreat { .. } => {
             let target_yaw = yaw_facing(crab.at, hero_at);
             if dist_to_hero > THREAT_RELEASE_DIST {
-                crab.state = State::Idle { left: 1.0 + 1.5 * roll01(&mut crab.dice) };
+                crab.state = State::Idle { left: 1.0 + 1.5 * hash01(crab.seed, tick ^ 0x1D1E_0004) };
                 play_clip(world, crab, "idle", 1.0, false, BLEND, None);
             } else if step_turn(world, crab, target_yaw, spec.turn_rad_s) {
                 crab.state = State::ClawsUp { key: 0 };
@@ -626,7 +698,7 @@ fn step_crab(
         State::ClawsDown { mut key } => {
             key += 1;
             if key >= spec.claws_up_keys {
-                crab.state = State::Idle { left: 1.2 + 1.8 * roll01(&mut crab.dice) };
+                crab.state = State::Idle { left: 1.2 + 1.8 * hash01(crab.seed, tick ^ 0x1D1E_0005) };
                 play_clip(world, crab, "idle", 1.0, false, BLEND, None);
             } else {
                 crab.state = State::ClawsDown { key };
@@ -669,7 +741,7 @@ fn step_crab(
             if key >= spec.dive_keys {
                 crab.visible = false;
                 show(world, crab.entity, false);
-                let wait_s = 3.2 + 2.4 * roll01(&mut crab.dice);
+                let wait_s = 3.2 + 2.4 * hash01(crab.seed, tick ^ 0xD1AE_0001);
                 crab.state = State::Hidden { dive_side: side, calm_s: 0.0, wait_s };
             } else {
                 crab.state = State::Dive { side, key };
@@ -683,7 +755,7 @@ fn step_crab(
                     crab.visible = true;
                     show(world, crab.entity, true);
                     sync_transform(world, crab, true);
-                    let watch_loops = 1 + u8::try_from(roll_u32(&mut crab.dice, 2)).unwrap_or(0);
+                    let watch_loops = 1 + u8::try_from(hash_u32(crab.seed, tick ^ 0xE3E4_0001) % 2).unwrap_or(0);
                     crab.state = State::Emerge { side: emerge_side, key: 0, watch_loops_left: watch_loops };
                     play_clip(world, crab, emerge_side.emerge_clip(), 1.0, true, 0.0, Some(0.0));
                 } else {
@@ -700,7 +772,7 @@ fn step_crab(
                 if key == 0 {
                     crab.visible = false;
                     show(world, crab.entity, false);
-                    let wait_s = 3.2 + 2.0 * roll01(&mut crab.dice);
+                    let wait_s = 3.2 + 2.0 * hash01(crab.seed, tick ^ 0xD1AE_0002);
                     crab.state = State::Hidden { dive_side: side.opposite(), calm_s: 0.0, wait_s };
                 } else {
                     #[expect(clippy::cast_precision_loss, reason = "clip key <= 112")]
@@ -722,7 +794,7 @@ fn step_crab(
                 crab.anim.easing_flip = !crab.anim.easing_flip;
                 play_clip(world, crab, side.emerge_clip(), 1.0, true, 0.0, Some(phase));
             } else if key >= spec.emerge_keys {
-                crab.state = State::Idle { left: 1.0 + 2.0 * roll01(&mut crab.dice) };
+                crab.state = State::Idle { left: 1.0 + 2.0 * hash01(crab.seed, tick ^ 0x1D1E_0006) };
                 // `emerge_` last key cuts directly to `idle` (`crab.json`).
                 play_clip(world, crab, "idle", 1.0, false, 0.0, Some(0.0));
                 sync_transform(world, crab, false);
@@ -735,7 +807,7 @@ fn step_crab(
             if key == 0 {
                 crab.visible = false;
                 show(world, crab.entity, false);
-                let wait_s = 3.2 + 2.2 * roll01(&mut crab.dice);
+                let wait_s = 3.2 + 2.2 * hash01(crab.seed, tick ^ 0xD1AE_0003);
                 crab.state = State::Hidden { dive_side: side.opposite(), calm_s: 0.0, wait_s };
             } else {
                 crab.state = State::Retract { side, key };
@@ -746,11 +818,8 @@ fn step_crab(
 
 fn begin_flee(world: &mut World, crab: &mut Crab, spec: Spec, ground: &Ground) {
     let from_hole = (crab.at - crab.burrow_at).with_y(0.0);
-    let approach_dir = if from_hole.length() > 1.0e-3 {
-        from_hole.normalize()
-    } else {
-        Quat::from_rotation_y(crab.yaw) * Vec3::X
-    };
+    let approach_dir =
+        if from_hole.length() > 1.0e-3 { from_hole.normalize() } else { Quat::from_rotation_y(crab.yaw) * Vec3::X };
     let stop_xz = crab.burrow_at + approach_dir * spec.stop_short_m;
     // Align dive stop point onto the burrow's tangent plane so the 7.5 cm dive hits the exact mouth.
     let stop_local = crab.burrow_tilt * (approach_dir * spec.stop_short_m);
@@ -832,10 +901,168 @@ fn wrap_angle(angle: f32) -> f32 {
     (angle + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI
 }
 
-fn pick_wander_goal(crab: &mut Crab, ground: &Ground, water_level: f32) -> Option<Vec3> {
-    for _ in 0..10 {
-        let ang = roll01(&mut crab.dice) * std::f32::consts::TAU;
-        let radius = WANDER_MIN + (WANDER_MAX - WANDER_MIN) * roll01(&mut crab.dice);
+fn build_crab_waypoints(
+    burrow_at: Vec3,
+    yaw_deg: f32,
+    seed: u32,
+    ground: &Ground,
+    water_level: f32,
+    stop_short_m: f32,
+) -> Vec<Vec3> {
+    let mut points = Vec::new();
+    for attempt in 0..24_u64 {
+        let ang = hash01(seed, attempt * 2 + 1) * std::f32::consts::TAU;
+        let r = 0.22 + 0.24 * hash01(seed, attempt * 2 + 2);
+        let candidate = burrow_at + Vec3::new(ang.cos() * r, 0.0, ang.sin() * r);
+        if let Some(y) = ground.height(candidate)
+            && y > water_level + 0.015
+            && (y - burrow_at.y).abs() <= 0.22
+            && ground.blocked(burrow_at + Vec3::Y * 0.05, candidate.with_y(y) + Vec3::Y * 0.05).is_none()
+        {
+            points.push(candidate.with_y(y));
+            break;
+        }
+    }
+    if points.is_empty() {
+        let mut fallback =
+            burrow_at + Quat::from_rotation_y(yaw_deg.to_radians()) * Vec3::new(stop_short_m + 0.12, 0.0, 0.0);
+        fallback.y = ground.height(fallback).unwrap_or(burrow_at.y);
+        points.push(fallback);
+    }
+
+    for attempt in 0..96_u64 {
+        if points.len() >= 8 {
+            break;
+        }
+        let ang = hash01(seed, 100 + attempt * 2) * std::f32::consts::TAU;
+        let r = WANDER_MIN + (WANDER_MAX - WANDER_MIN) * hash01(seed, 101 + attempt * 2);
+        let candidate = burrow_at + Vec3::new(ang.cos() * r, 0.0, ang.sin() * r);
+        let Some(y) = ground.height(candidate) else {
+            continue;
+        };
+        if y <= water_level + 0.015 || (y - burrow_at.y).abs() > 0.22 {
+            continue;
+        }
+        let pt = candidate.with_y(y);
+        let ok = points.iter().all(|&other| {
+            let d = pt.with_y(0.0).distance(other.with_y(0.0));
+            (0.16..=WANDER_LEG_MAX).contains(&d) && segment_clear_for_crab(ground, water_level, burrow_at, other, pt)
+        });
+        if ok {
+            points.push(pt);
+        }
+    }
+    points
+}
+
+fn segment_clear_for_crab(ground: &Ground, water_level: f32, burrow: Vec3, from: Vec3, to: Vec3) -> bool {
+    if !can_step_to(ground, water_level, burrow, from, to) {
+        return false;
+    }
+    for frac in [0.25_f32, 0.50, 0.75] {
+        let mid = from.lerp(to, frac);
+        if mid.with_y(0.0).distance(burrow.with_y(0.0)) < 0.12 {
+            return false;
+        }
+        let Some(y) = ground.height(mid) else {
+            return false;
+        };
+        if y <= water_level + 0.015 || (y - burrow.y).abs() > 0.22 {
+            return false;
+        }
+    }
+    true
+}
+
+fn crab_waypoint(waypoints: &[Vec3], seed: u32, epoch: u64) -> Vec3 {
+    if waypoints.len() <= 1 {
+        return waypoints.first().copied().unwrap_or(Vec3::ZERO);
+    }
+    // Split waypoints by epoch parity so consecutive epochs always pick distinct waypoints.
+    let h = hash_u32(seed, epoch.wrapping_mul(0x9E37_79B9) ^ 0xA5A5_5A5A) as usize;
+    let idx = if epoch.is_multiple_of(2) {
+        (h % waypoints.len().div_ceil(2)) * 2
+    } else {
+        (h % (waypoints.len() / 2)) * 2 + 1
+    };
+    waypoints[idx]
+}
+
+fn epoch_move(waypoints: &[Vec3], seed: u32, epoch: u64) -> (Vec3, Vec3, f32, Side) {
+    let from = crab_waypoint(waypoints, seed, epoch);
+    let to = crab_waypoint(waypoints, seed, epoch + 1);
+    let delta = (to - from).with_y(0.0);
+    let side = if hash_u32(seed, epoch ^ 0x51DE_0001).is_multiple_of(2) { Side::Left } else { Side::Right };
+    if delta.length() <= 1.0e-3 {
+        let yaw = hash01(seed, 0xBA5E) * std::f32::consts::TAU - std::f32::consts::PI;
+        return (from, to, yaw, side);
+    }
+    let dir = delta.normalize();
+    let yaw_left = (-dir.z).atan2(dir.x);
+    let yaw = match side {
+        Side::Left => yaw_left,
+        Side::Right => wrap_angle(yaw_left + std::f32::consts::PI),
+    };
+    (from, to, yaw, side)
+}
+
+fn wander_pose_at(
+    waypoints: &[Vec3],
+    seed: u32,
+    offset_ticks: u64,
+    spec: Spec,
+    ground: &Ground,
+    tick: u64,
+) -> WanderPose {
+    let t = tick.saturating_add(offset_ticks).saturating_add(WANDER_EPOCH_TICKS);
+    let epoch = t / WANDER_EPOCH_TICKS;
+    let in_epoch = t % WANDER_EPOCH_TICKS;
+
+    let (_, _, prev_yaw, _) = epoch_move(waypoints, seed, epoch - 1);
+    let (w0, w1, target_yaw, side) = epoch_move(waypoints, seed, epoch);
+
+    let delta_yaw = turn_between(prev_yaw, target_yaw);
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "turn <= 1.5 s")]
+    let turn_ticks = if delta_yaw.abs() <= ALIGN_TOL {
+        0
+    } else {
+        ((delta_yaw.abs() / spec.turn_rad_s) / TICK).round().max(1.0) as u64
+    };
+    let dist = (w1 - w0).with_y(0.0).length();
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "leg <= 3.75 s")]
+    let walk_ticks = if dist < 0.02 { 0 } else { ((dist / spec.walk_speed) / TICK).round().max(1.0) as u64 };
+
+    if in_epoch < turn_ticks {
+        #[expect(clippy::cast_precision_loss, reason = "in_epoch < turn_ticks <= 90")]
+        let frac = in_epoch as f32 / turn_ticks as f32;
+        let yaw = wrap_angle(prev_yaw + delta_yaw * frac);
+        let clip = if delta_yaw > 0.0 { "turn_left" } else { "turn_right" };
+        #[expect(clippy::cast_precision_loss, reason = "small tick count")]
+        let phase = ((in_epoch as f32 * TICK) / spec.durations.turn).rem_euclid(1.0);
+        return WanderPose { at: w0, yaw, clip, phase };
+    }
+
+    if in_epoch < turn_ticks + walk_ticks {
+        let walk_i = in_epoch - turn_ticks;
+        #[expect(clippy::cast_precision_loss, reason = "walk_i < walk_ticks <= 225")]
+        let frac = walk_i as f32 / walk_ticks as f32;
+        let raw = w0.lerp(w1, frac);
+        let y = ground.height(raw).unwrap_or(raw.y);
+        #[expect(clippy::cast_precision_loss, reason = "small tick count")]
+        let phase = ((walk_i as f32 * TICK) / spec.durations.walk).rem_euclid(1.0);
+        return WanderPose { at: raw.with_y(y), yaw: target_yaw, clip: side.walk_clip(), phase };
+    }
+
+    #[expect(clippy::cast_precision_loss, reason = "phase wraps modulo 1")]
+    let phase = ((t as f32 * TICK) / spec.durations.idle).rem_euclid(1.0);
+    WanderPose { at: w1, yaw: target_yaw, clip: "idle", phase }
+}
+
+fn pick_wander_goal(crab: &Crab, tick: u64, ground: &Ground, water_level: f32) -> Option<Vec3> {
+    for attempt in 0..10_u64 {
+        let ang = hash01(crab.seed, tick.wrapping_mul(31) + attempt * 2) * std::f32::consts::TAU;
+        let radius =
+            WANDER_MIN + (WANDER_MAX - WANDER_MIN) * hash01(crab.seed, tick.wrapping_mul(31) + attempt * 2 + 1);
         let candidate = crab.burrow_at + Vec3::new(ang.cos() * radius, 0.0, ang.sin() * radius);
         if candidate.with_y(0.0).distance(crab.at.with_y(0.0)) < 0.14 {
             continue;
@@ -980,16 +1207,21 @@ fn parse_spec(pack: &CrabPack) -> Result<Spec, String> {
     })
 }
 
-fn roll_u32(dice: &mut u32, sides: u32) -> u32 {
-    *dice ^= *dice << 13;
-    *dice ^= *dice >> 17;
-    *dice ^= *dice << 5;
-    *dice % sides
+fn hash_u32(seed: u32, key: u64) -> u32 {
+    let mut x = u64::from(seed) ^ key.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    x ^= x >> 30;
+    x = x.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x ^= x >> 27;
+    x = x.wrapping_mul(0x94D0_49BB_1331_11EB);
+    x ^= x >> 31;
+    #[expect(clippy::cast_possible_truncation, reason = "intentional low 32 bits of mix")]
+    let out = x as u32;
+    out
 }
 
-fn roll01(dice: &mut u32) -> f32 {
+fn hash01(seed: u32, key: u64) -> f32 {
     #[expect(clippy::cast_precision_loss, reason = "small uniform bucket")]
-    let frac = roll_u32(dice, 10_000) as f32 / 10_000.0;
+    let frac = (hash_u32(seed, key) % 10_000) as f32 / 10_000.0;
     frac
 }
 
@@ -1026,6 +1258,77 @@ mod tests {
         let face_x = yaw_facing(Vec3::ZERO, Vec3::X);
         let fwd = Quat::from_rotation_y(face_x) * Vec3::Z;
         assert!((fwd - Vec3::X).length() < 1e-5);
+    }
+
+    #[test]
+    fn crab_wander_matches_between_from_start_and_snapshot() {
+        let ground = crate::play::tests::yard(None);
+        let burrow = Vec3::ZERO;
+        let seed = COLONIES[0].4;
+        let offset_ticks = u64::from(seed) % WANDER_EPOCH_TICKS;
+        let spec = Spec {
+            walk_speed: 0.12,
+            run_speed: 0.72,
+            turn_rad_s: 120.0_f32.to_radians(),
+            stop_short_m: 0.075,
+            run_keys: 10,
+            dive_keys: 24,
+            emerge_keys: 112,
+            watch_start: 22,
+            watch_end: 66,
+            claws_up_keys: 18,
+            durations: ClipDurations {
+                idle: 2.0,
+                turn: 0.8,
+                walk: 0.6,
+                run: 0.1667,
+                dive: 0.4,
+                emerge: 1.8667,
+                claws_up: 0.3,
+                threat: 1.0,
+            },
+        };
+        let waypoints = build_crab_waypoints(burrow, 25.0, seed, &ground, -0.82, spec.stop_short_m);
+        assert!(waypoints.len() >= 2, "flat mud should yield multiple wander waypoints");
+
+        // Verify yaw and position continuity across an epoch boundary, and exact equality
+        // between a tick reached from 0 and a snapshot starting at tick `target - 180`.
+        let target: u64 = 1_800;
+        let snap_tick = target - 180;
+        let mut from_start = None;
+        let mut prev_pose: Option<WanderPose> = None;
+        for tick in 0..=target {
+            let pose = wander_pose_at(&waypoints, seed, offset_ticks, spec, &ground, tick);
+            if let Some(prev) = prev_pose {
+                assert!(
+                    (pose.at - prev.at).length() <= spec.walk_speed * TICK * 1.15 + 1e-4,
+                    "crab jumped at tick {tick}: {:.4} m",
+                    (pose.at - prev.at).length()
+                );
+                assert!(
+                    turn_between(prev.yaw, pose.yaw).abs() <= spec.turn_rad_s * TICK * 1.15 + 1e-4,
+                    "crab yaw jumped at tick {tick}: {:.4} rad",
+                    turn_between(prev.yaw, pose.yaw).abs()
+                );
+            }
+            prev_pose = Some(pose);
+            if tick == target {
+                from_start = Some(pose);
+            }
+        }
+        let mut from_snap = None;
+        for tick in snap_tick..=target {
+            let pose = wander_pose_at(&waypoints, seed, offset_ticks, spec, &ground, tick);
+            if tick == target {
+                from_snap = Some(pose);
+            }
+        }
+        let a = from_start.expect("from_start");
+        let b = from_snap.expect("from_snap");
+        assert_eq!(a.at, b.at);
+        assert_eq!(a.yaw, b.yaw);
+        assert_eq!(a.clip, b.clip);
+        assert_eq!(a.phase, b.phase);
     }
 
     #[test]
@@ -1157,16 +1460,22 @@ mod tests {
             let mut world = std::mem::take(game_app.world_mut());
             let mut game = world.remove_resource::<Game>().expect("g");
             let crabs = game.crabs.as_mut().expect("crabs");
+            for (i, crab) in crabs.crabs.iter().enumerate() {
+                assert!(crab.waypoints.len() >= 2, "colony {i} should have >= 2 wander waypoints");
+            }
             let far = hole + Vec3::new(0.0, 0.0, 12.0);
+            let mut tick = 0_u64;
             for _ in 0..240 {
-                crabs.follow(&mut world, far, &ground, hole + Vec3::new(0.0, 1.0, 2.0), fov);
+                crabs.follow(&mut world, tick, far, &ground, hole + Vec3::new(0.0, 1.0, 2.0), fov);
+                tick += 1;
                 let snap = crabs.crab_snapshot(2).expect("c2");
                 assert_eq!(snap.lod, 0);
                 assert_eq!(snap.burrow_lod, 0);
                 seen.insert(snap.clip);
             }
             // Test LOD switch to far at 6 m.
-            crabs.follow(&mut world, far, &ground, hole + Vec3::new(0.0, 1.0, 6.0), fov);
+            crabs.follow(&mut world, tick, far, &ground, hole + Vec3::new(0.0, 1.0, 6.0), fov);
+            tick += 1;
             let far_snap = crabs.crab_snapshot(2).expect("c2");
             assert_eq!(far_snap.lod, 1, "crab should switch to far LOD beyond 4 m");
             assert_eq!(far_snap.burrow_lod, 1, "burrow should switch to far LOD beyond 4 m");
@@ -1179,7 +1488,8 @@ mod tests {
                 // Walk smoothly at ~0.9 m/s along an arc 1.20 m from the crab.
                 let ang = (step as f32) * 0.0125;
                 boy = crabs.crabs[2].at + Vec3::new(-1.20 * ang.cos(), 0.0, 1.20 * ang.sin());
-                crabs.follow(&mut world, boy, &ground, eye, fov);
+                crabs.follow(&mut world, tick, boy, &ground, eye, fov);
+                tick += 1;
                 let c = &crabs.crabs[2];
                 seen.insert(c.anim.clip);
                 if matches!(c.state, State::Threat { .. }) {
@@ -1191,7 +1501,8 @@ mod tests {
             // Back boy away > 2.2 m so crab plays `claws_up` backwards and returns to `idle`.
             let away = hole + Vec3::new(-4.0, 0.0, 0.0);
             for _ in 0..90 {
-                crabs.follow(&mut world, away, &ground, eye, fov);
+                crabs.follow(&mut world, tick, away, &ground, eye, fov);
+                tick += 1;
                 let c = &crabs.crabs[2];
                 if matches!(c.state, State::ClawsDown { .. }) {
                     assert!(c.anim.speed < 0.0, "claws down must play backwards");
@@ -1206,7 +1517,8 @@ mod tests {
             crabs.crabs[2].state = State::Idle { left: 2.0 };
             let close = crabs.crabs[2].at + Vec3::new(-0.55, 0.0, 0.0);
             for _ in 0..140 {
-                crabs.follow(&mut world, close, &ground, eye, fov);
+                crabs.follow(&mut world, tick, close, &ground, eye, fov);
+                tick += 1;
                 let c = &crabs.crabs[2];
                 seen.insert(c.anim.clip);
                 if matches!(c.state, State::RunToHole { .. }) {
@@ -1233,7 +1545,8 @@ mod tests {
             // Keep boy > 3 m away so crab emerges with watch loop 22..66 and returns to idle.
             let mut prev_emerge_key = 0_u32;
             for _ in 0..600 {
-                crabs.follow(&mut world, away, &ground, eye, fov);
+                crabs.follow(&mut world, tick, away, &ground, eye, fov);
+                tick += 1;
                 let c = &crabs.crabs[2];
                 seen.insert(c.anim.clip);
                 if let State::Emerge { key, .. } = c.state {
@@ -1258,9 +1571,12 @@ mod tests {
             let mut saw_run_flee = false;
             for _ in 0..80 {
                 sprinter.x += 2.5 * TICK;
-                crabs.follow(&mut world, sprinter, &ground, eye, fov);
-                if matches!(crabs.crabs[3].state, State::TurnToFlee { .. } | State::RunToHole { .. } | State::Dive { .. })
-                {
+                crabs.follow(&mut world, tick, sprinter, &ground, eye, fov);
+                tick += 1;
+                if matches!(
+                    crabs.crabs[3].state,
+                    State::TurnToFlee { .. } | State::RunToHole { .. } | State::Dive { .. }
+                ) {
                     saw_run_flee = true;
                     break;
                 }
@@ -1275,7 +1591,8 @@ mod tests {
             let near_hole = burrows[3].0 + Vec3::new(-0.9, 0.0, 0.0);
             crabs.prev_hero = Some(near_hole);
             for _ in 0..50 {
-                crabs.follow(&mut world, near_hole, &ground, eye, fov);
+                crabs.follow(&mut world, tick, near_hole, &ground, eye, fov);
+                tick += 1;
                 if matches!(crabs.crabs[3].state, State::Retract { .. }) {
                     saw_retract = true;
                 }
@@ -1297,9 +1614,9 @@ mod tests {
             let mut c = Crabs::new(&mut w, &art, &r, &ground, Some(water_level)).expect("crabs");
             let eye = burrows[2].0 + Vec3::new(0.0, 1.0, 2.0);
             let mut hero = burrows[2].0 + Vec3::new(-4.0, 0.0, 0.0);
-            for step in 0..240 {
+            for step in 0..240_u64 {
                 hero.x += if step < 120 { 0.8 * TICK } else { -0.8 * TICK };
-                c.follow(&mut w, hero, &ground, eye, fov);
+                c.follow(&mut w, step, hero, &ground, eye, fov);
             }
             (0..c.count()).map(|i| c.crab_snapshot(i).expect("snap")).collect::<Vec<_>>()
         };

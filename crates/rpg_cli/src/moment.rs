@@ -7,17 +7,14 @@ use clap::{Args, Subcommand, ValueEnum};
 use rpg_core::TICKS_PER_SECOND;
 use rpg_core::autoplay::Style;
 use rpg_moment::{
-    CameraPose, LEAD_IN_TICKS, LiveContext, MakeRequest, Moment, ResolveOptions, content_hash, from_live, is_short,
-    make_at, parse_line_spec, resolve, words_hash,
+    BUILD, CameraPose, LEAD_IN_TICKS, LiveContext, MakeRequest, Moment, ResolveOptions, content_hash, from_live,
+    is_short, make_at, parse_line_spec, resolve, words_hash,
 };
 use rpg_script::{Library, read_text};
 use serde_json::json;
 
 use crate::commands::Answer;
 use crate::files;
-
-/// Build commit embedded at compile time.
-const BUILD: &str = env!("RPG_BUILD");
 
 /// Subcommands under `rpg moment`.
 #[derive(Subcommand)]

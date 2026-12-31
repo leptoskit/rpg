@@ -12,8 +12,8 @@ use leptoskit_game::{CameraCut, GameApp, GameRenderer3d, Render3dSettings, propa
 use rpg_core::{Content, Event, HERO, History, Scenario, State, TICKS_PER_SECOND};
 use rpg_look::Size;
 use rpg_moment::{
-    LEAD_IN_TICKS, LiveContext, MakeRequest, Moment, ResolveOptions, Resolved, from_live, make_at, parse_line_spec,
-    resolve,
+    BUILD, LEAD_IN_TICKS, LiveContext, MakeRequest, Moment, ResolveOptions, Resolved, from_live, make_at,
+    parse_line_spec, resolve,
 };
 
 use crate::files::{self, Library};
@@ -23,9 +23,6 @@ use crate::map::Map;
 use crate::play::{Cover, Game};
 use crate::rules::Who;
 use crate::words::words;
-
-/// Build commit embedded at compile time.
-pub(crate) const BUILD: &str = env!("RPG_BUILD");
 
 /// How many 1-second snapshots are retained in memory (one full minute, ~130 KB).
 const SNAPSHOT_CAPACITY: usize = 60;

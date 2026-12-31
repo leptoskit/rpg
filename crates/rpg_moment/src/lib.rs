@@ -26,6 +26,9 @@ pub use short::{MAX_SHORT_LEN, is_short};
 /// The version of the moment format this crate reads and writes.
 pub const VERSION: u32 = 1;
 
+/// Short git commit SHA captured at compile time (or `"unknown"` outside a git checkout).
+pub const BUILD: &str = env!("RPG_BUILD");
+
 /// The default content pack name.
 pub const DEFAULT_PACK: &str = "era-1";
 

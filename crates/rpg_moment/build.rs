@@ -1,4 +1,4 @@
-//! Captures the short git commit SHA at compile time for `moment.build`.
+//! Captures the short git commit SHA at compile time for `rpg_moment::BUILD`.
 
 use std::process::Command;
 
