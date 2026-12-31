@@ -1521,10 +1521,11 @@ def raised(sheet, skin, tree, room, band=None):
     the panels the faded length, band. More comes through as he moves, the
     more the fewer its crossings are, so the room grows with the distance.
     Each face that is nearer than that moves out by what it lacks where it
-    does, most at the corners nearest. tree is his skin to cast on.
+    does, each corner by its share of that place. tree is his skin to cast on.
     """
     import efiong
     from mathutils import Vector
+    from mathutils.interpolate import poly_3d_calc
 
     mesh = sheet.data
     width, low, high = efiong.COVERED["walk"]
@@ -1555,10 +1556,13 @@ def raised(sheet, skin, tree, room, band=None):
             if hit is None or lack < 1e-5:
                 continue
             through += 1
-            # The least the corners can move for the face to stand that far off the point.
+            # The least the corners can move for the face to stand that far
+            # off the point. Shares by distance lift the near corner of a long
+            # thin face several times over: one stood 7 cm off his chest.
             corners = list(faces[face])
-            near = 1 / (np.linalg.norm(co[corners] - np.array(hit), axis=1) + 1e-4)
-            near /= near.sum()
+            near = np.array(
+                poly_3d_calc([Vector(co[corner]) for corner in corners], hit)
+            )
             for corner, rise in zip(corners, lack * near / (near**2).sum()):
                 if rise > move[corner]:
                     move[corner], way[corner] = rise, out
