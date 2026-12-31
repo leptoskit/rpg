@@ -1,5 +1,7 @@
 """Bake Uyai's eyes, face and curls for the dressed portrait."""
 
+from functools import partial
+
 import bake
 import boy_body
 import bpy
@@ -17,8 +19,14 @@ import uyai
 import uyai_body
 import uyai_hair
 
+# Pigment of her upper and her lower lip, linear.
+LIPS = ((0.079, 0.033, 0.029), (0.226, 0.066, 0.049))
+# The share of a brow's width kept at its inner end: of the shadow painted
+# under it, and of its cards.
+INNER_BROW = (0.38, 0.43)
 
-def finish(g, v, landmarks, colour, height, roughness):
+
+def finish(g, v, landmarks, colour, height, roughness, lips=LIPS):
     lip = g.at("lip")
     z = g.n("SeparateXYZ", 2, Vector=v)
     seam = float(landmarks[62, 2])
@@ -35,7 +43,7 @@ def finish(g, v, landmarks, colour, height, roughness):
     )
     colour = g.mix(chin, colour, g.stretch(colour, 1.046, 1.008, 0.851))
     lower = g.step(seam + 0.0001, seam - 0.0019, z)
-    tint = g.mix(lower, (0.079, 0.033, 0.029), (0.226, 0.066, 0.049))
+    tint = g.mix(lower, *lips)
     colour = g.mix(g.mul(lip, 0.89), colour, tint)
     strokes = g.noise(g.stretch(v, 2.2, 0.15, 0.46), 0.0024)
     grain = g.mul(lip, g.add(strokes, -0.46))
@@ -79,9 +87,9 @@ def finish(g, v, landmarks, colour, height, roughness):
     return g.mix(0.48, colour, fine), height, roughness
 
 
-def painted(g, v, landmarks, colour, height, roughness):
+def painted(g, v, landmarks, colour, height, roughness, lips=LIPS):
     """A fingertip left a thin wipe of kaolin on her nose at the wall."""
-    colour, height, roughness = finish(g, v, landmarks, colour, height, roughness)
+    colour, height, roughness = finish(g, v, landmarks, colour, height, roughness, lips)
     centre = landmarks[30] + [-0.0005, 0.0, 0.001]
     radius = g.n(
         "VectorMath",
@@ -116,12 +124,15 @@ def build(
     growth=uyai_hair.growth,
     tufts=uyai_hair.Puffs,
     brows=None,
+    inner_brow=INNER_BROW,
+    lips=LIPS,
 ):
     """Her head, hands and hair on her body, with the skin baked into `out`.
 
     The defaults build her first head. A second head passes its own profile,
-    where the hair grows, the layers over the scalp and the ten points of
-    its brows, which replace the brow landmarks of the mesh.
+    where the hair grows, the layers over the scalp, the ten points of its
+    brows, which replace the brow landmarks of the mesh, how full the brows
+    stay towards the nose, and the pigment of its lips.
     """
     obj, H, L, faces, rotation, *_, rest = model.build(
         profile, studio.simple("Guide", (0.16, 0.08, 0.05), 0.5)
@@ -130,7 +141,8 @@ def build(
     skin.masks(obj.data, L, L[8, 2] - 0.05, profile)
     nails = hands.build(sc, obj, joints, scale=0.55)
     boy_body.dust(obj.data, joints)
-    obj.data.materials[0] = skin.skin(L, profile, finish=finish if clean else painted)
+    paint = partial(finish if clean else painted, lips=lips)
+    obj.data.materials[0] = skin.skin(L, profile, finish=paint)
     bpy.context.view_layer.update()
     bake.unwrap(obj, 14062)
     # Subdivide before computing the scalp mask. It has one weight per vertex.
@@ -143,7 +155,7 @@ def build(
         brow[17:27, 2] += np.array([0, -1, -1.5, 0, 2, 2, 0, -1.5, -1, 0]) * 0.001
     else:
         brow[17:27] = brows
-    coils.undercoat(obj, brow, growth=growth, inner_brow=0.38, tufts=tufts)
+    coils.undercoat(obj, brow, growth=growth, inner_brow=inner_brow[0], tufts=tufts)
     # Extend the neck's own UV strip around its offset centre. The seam is
     # behind the nape, so the two sides never borrow colour from the oral swatches.
     me = obj.data
@@ -187,7 +199,7 @@ def build(
         growth=growth,
         batch=True,
         brow_width=0.72,
-        inner_brow=0.43,
+        inner_brow=inner_brow[1],
         tufts=tufts,
         pigment=(0.23, 0.209, 0.207),
     )

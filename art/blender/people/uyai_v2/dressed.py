@@ -40,14 +40,22 @@ from sculpt import smooth
 
 # Her eyes, in millimetres of the game: up, and forward.
 ANCHOR = np.array([0.0, 883.0, 72.0])
-# The drawn iris is 33.5 px across where a millimetre is 3.05 px.
-IRIS = 0.0055
+# The drawn iris is 33.5 px across where a millimetre is 3.05 px: 5.5 mm from
+# its middle. game.eyes keeps the iris rim inside its next ring at 0.51 rad,
+# which on her 11.2 mm globe is 5.47 mm, so hers stops just short of the drawing.
+IRIS = 0.0053
 # Where both eyes look: straight ahead at their own height, at the viewer's
 # distance in the pictures she is judged in.
 GAZE = (0.0, -1.67, 0.0)
 # strands.brows roots the middle of a brow 2.4 mm under its line. The traced
 # line is the top edge of a brow whose middle is 1.3 mm under that edge.
 BROW_LIFT = 0.0011
+# The drawn brows are fullest from the middle to the nose and thin out at the
+# tail. Her first head thins them towards the nose.
+INNER_BROW = (1.0, 1.0)
+# Pigment of her upper and her lower lip, linear, set by lips.py against the
+# skin beside them in the drawing: warmer than her first head's.
+LIPS = ((0.120, 0.034, 0.020), (0.160, 0.048, 0.023))
 # Height of the stand-in cap over the scalp, in metres.
 CAP = 0.004
 
@@ -121,10 +129,13 @@ class Cap(uyai_hair.Puffs):
 
 def build(args):
     fit = np.load(args.run / "fit.npz")
-    digest = hashlib.sha256((args.run / "fit.npz").read_bytes()).hexdigest()[:8]
+    digest = hashlib.sha256(
+        (args.run / "fit.npz").read_bytes() + Path(__file__).read_bytes()
+    ).hexdigest()[:8]
     args.output.mkdir(parents=True, exist_ok=True)
-    # The baked maps are kept by the scripts that made them, not by the shape
-    # of the head, so every fit has its own folder for them.
+    # The baked maps are kept by the shared scripts that made them, not by the
+    # shape of the head or by what this file passes, so every fit and every
+    # state of this file has its own folder for them.
     work = args.output / ("maps_" + digest)
     work.mkdir(exist_ok=True)
     profile = SimpleNamespace(
@@ -148,6 +159,8 @@ def build(args):
         growth=growth,
         tufts=Cap,
         brows=brows,
+        inner_brow=INNER_BROW,
+        lips=LIPS,
     )
     _, _, marks, _, _, joints, *_ = items
     arm = uyai_rig.skeleton(sc, args.art.parent / "motion/ready/child_6.glb", joints)
