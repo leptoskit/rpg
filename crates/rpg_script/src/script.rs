@@ -72,7 +72,7 @@ pub struct Line {
     pub by: Option<Author>,
     /// Whether it is finished.
     pub locked: bool,
-    /// Whether the words have changed since somebody last said who wrote them.
+    /// Whether it has changed since somebody last said who wrote it.
     pub changed: bool,
 }
 
@@ -200,7 +200,7 @@ impl Reader<'_> {
                 how: line.how.clone(),
                 by: entry.map(|entry| entry.by),
                 locked: entry.is_some_and(|entry| entry.locked),
-                changed: entry.is_some_and(|entry| entry.words != lines::hash(&line.says)),
+                changed: entry.is_some_and(|entry| entry.words != lines::hash(line)),
                 id,
             }));
         }

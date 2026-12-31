@@ -87,14 +87,11 @@ fn answer(done: Result<(serde_json::Value, String), Refusal>) -> Result<Answer, 
 
 fn describe(line: &str, saved: &Saved) -> String {
     let how = saved.how.as_ref().map(|how| format!("  ({how})")).unwrap_or_default();
-    let mut text = format!("{line} said: {}\n     now says: {}{how}\nin {}", saved.said, saved.says, saved.file);
+    let page = saved.prologue.as_ref().map(|page| format!("\nand {page}")).unwrap_or_default();
+    let mut text = format!("{line} said: {}\n     now says: {}{how}\nin {}{page}", saved.said, saved.says, saved.file);
 
     if let Some(warning) = &saved.warning {
         text.push_str(&format!("\n{warning}."));
-    }
-
-    if let Some(prologue) = &saved.prologue {
-        text.push_str(&format!("\nUntil the page says so too, `rpg check` will fail:\n{prologue}"));
     }
 
     text

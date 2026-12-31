@@ -8,6 +8,10 @@ use rpg_script::{Author, Edit, Entry, Library, Lines, Prologue, Refusal, Script,
 const Q1: &str = "quests/q1_the_shy_leaf.toml";
 const Q2: &str = "quests/q2_the_goat_on_the_roof.toml";
 
+/// The page has the direction in the middle of these, where only a person can
+/// put it.
+const BY_HAND: [&str; 2] = ["Q2-131", "Q2-493"];
+
 /// A copy of the content, and of the page with the same lines.
 fn copy(name: &str) -> PathBuf {
     let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -37,6 +41,18 @@ fn read(content: &Path, file: &str) -> String {
     fs::read_to_string(content.join(file)).expect(file)
 }
 
+fn page(content: &Path) -> String {
+    read(content, "../docs/story/prologue.md")
+}
+
+/// What `rpg check` finds wrong with the page and the entries.
+fn problems(content: &Path) -> Vec<String> {
+    let library = Library::open(Some(content.to_owned())).expect("good content");
+    let page = Prologue::read(content).expect("the page").problems(&library.content);
+
+    [page, Lines::read(content).expect("good entries").problems(&library.content)].concat()
+}
+
 fn says(line: &str, says: &str) -> Edit {
     Edit { line: line.to_owned(), says: Some(says.to_owned()), how: None, by: Author::Owner, unlock: false }
 }
@@ -59,9 +75,10 @@ fn differ(before: &str, after: &str) -> Vec<usize> {
     (0..before.len()).filter(|nth| before[*nth] != after[*nth]).collect()
 }
 
-/// Every other line of the file is the same, so every comment is too.
+/// Every other line of the file is the same, so every comment is too. So is
+/// every other row of the page.
 #[test]
-fn changing_any_line_changes_one_line_of_the_file() {
+fn changing_any_line_changes_one_line_of_the_file_and_one_of_the_page() {
     const HANDS: usize = 4;
 
     // Each has its own copy, so that they don't have to wait for each other.
@@ -84,6 +101,7 @@ fn change_every(step: usize, first: usize) -> usize {
     for (file, line) in lines.skip(first).step_by(step) {
         let id = &line.id;
         let before = read(&content, file);
+        let told = page(&content);
         // As many words as before, so that the story takes as long.
         let words = line.says.split(' ').count();
         let new = if words < 3 {
@@ -92,10 +110,23 @@ fn change_every(step: usize, first: usize) -> usize {
             format!("\"Eh\" isn't C:\\new.{}", " Eh.".repeat(words - 3))
         };
 
+        if BY_HAND.contains(&id.as_str()) {
+            for edit in [says(id, &new), how(id, "as if for the first time")] {
+                let refusal = set(&content, &edit, None).expect_err("only a person can write that row");
+                assert!(refusal.why().contains(&format!("prologue.md:{}: {id}", place(&told, id))), "{refusal:?}");
+            }
+
+            assert!(read(&content, file) == before && page(&content) == told, "{id}");
+            count += 1;
+            continue;
+        }
+
         set(&content, &says(id, &new), None).unwrap_or_else(|refusal| panic!("{id}: {}", refusal.why()));
         let after = read(&content, file);
         let [changed] = differ(&before, &after)[..] else { panic!("{id} changed more than its own line") };
         assert!(after.lines().nth(changed).is_some_and(|line| line.contains(&format!("\"{id}\""))), "{id}");
+        assert_eq!(differ(&told, &page(&content)), [place(&told, id) - 1], "{id}");
+        assert_eq!(problems(&content), Vec::<String>::new(), "{id}");
 
         let library = Library::open(Some(content.clone())).expect("good content");
         assert_eq!(library.content.line(id).map(|line| line.says.as_str()), Some(new.as_str()), "{id}");
@@ -105,13 +136,20 @@ fn change_every(step: usize, first: usize) -> usize {
 
         set(&content, &how(id, "as if for the first time"), None).expect("a direction");
         assert_eq!(differ(&before, &read(&content, file)).len(), 1, "{id}");
+        assert_eq!(differ(&told, &page(&content)), [place(&told, id) - 1], "{id}");
+        assert_eq!(problems(&content), Vec::<String>::new(), "{id}");
         set(&content, &how(id, line.how.as_deref().unwrap_or_default()), None).expect("the old direction");
-        assert!(read(&content, file) == before, "{id} isn't as it was");
+        assert!(read(&content, file) == before && page(&content) == told, "{id} isn't as it was");
 
         count += 1;
     }
 
     count
+}
+
+/// The number of the row that a line has on the page.
+fn place(page: &str, id: &str) -> usize {
+    page.lines().position(|line| line.contains(&format!("`{id}` ·"))).expect("it is on the page") + 1
 }
 
 #[test]
@@ -141,7 +179,8 @@ fn an_edit_says_whose_words_they_are() {
     let saved = set(&content, &says("Q2-310", "You can have whatever he leaves."), None).expect("good words");
 
     assert_eq!((saved.file.as_str(), saved.said.as_str()), (Q2, "You can have what he leaves."));
-    assert!(saved.prologue.is_some_and(|page| page.contains("You can have whatever he leaves.")));
+    assert_eq!(saved.prologue, Some(format!("docs/story/prologue.md:{}", place(&page(&content), "Q2-310"))));
+    assert!(page(&content).contains("\n- `Q2-310` · **Mum** · You can have whatever he leaves.\n"));
 
     let entry = Lines::read(&content).expect("good entries").0["Q2-310"].clone();
     assert_eq!((entry.by, entry.locked, entry.words.len()), (Author::Owner, false, 8));
@@ -195,6 +234,45 @@ fn what_the_check_would_refuse_is_never_written() {
 }
 
 #[test]
+fn a_row_that_cannot_be_changed_safely_stops_the_edit() {
+    let edit = says("Q2-310", "You can have some of it.");
+    let row = "- `Q2-310` · **Mum** · You can have what he leaves.\n";
+    let refused = |name: &str, row_now: &str, edit: &Edit, why: &str| {
+        let content = copy(name);
+        let text = page(&content).replacen(row, row_now, 1);
+        fs::write(content.join("../docs/story/prologue.md"), &text).expect("our own copy");
+        let before = read(&content, Q2);
+        let refusal = set(&content, edit, None).expect_err(name);
+
+        assert!(matches!(&refusal, Refusal::Broken(said) if said.contains(why)), "{refusal:?}");
+        assert!(read(&content, Q2) == before && page(&content) == text, "{name}");
+        assert!(!content.join("lines.toml").exists(), "{name}");
+    };
+
+    refused("row_gone", "", &edit, "has no row for Q2-310");
+    refused("row_twice", &row.repeat(2), &edit, "Q2-310 is on the page twice");
+    // Somebody changed the page first, and those words are nowhere else.
+    refused("row_ahead", &row.replace("what he leaves", "the bones"), &edit, "have to agree about Q2-310");
+    refused("row_strange", row, &says("Q2-310", "Him · (you) · `Q2-320`"), "can't hold these words");
+
+    let content = copy("page_gone");
+    fs::remove_file(content.join("../docs/story/prologue.md")).expect("our own copy");
+    assert!(matches!(set(&content, &edit, None), Err(Refusal::Failed(why)) if why.contains("prologue.md")));
+}
+
+#[test]
+fn a_row_with_two_lines_keeps_the_other_one() {
+    let content = copy("two");
+    let row = "- `Q2-730` · **Boy** · Udo? · / · `Q2-731` · Umo?";
+    assert!(page(&content).contains(row));
+
+    set(&content, &says("Q2-730", "Udo, then?"), None).expect("good words");
+    set(&content, &how("Q2-731", "softer"), None).expect("a direction");
+    assert!(page(&content).contains("- `Q2-730` · **Boy** · Udo, then? · / · `Q2-731` · Umo? · (softer)\n"));
+    assert_eq!(problems(&content), Vec::<String>::new());
+}
+
+#[test]
 fn a_file_that_has_changed_is_not_written_over() {
     let content = copy("stale");
     let revision = script(&content).quests[1].revision.clone();
@@ -214,19 +292,25 @@ fn a_file_that_has_changed_is_not_written_over() {
 
 #[cfg(unix)]
 #[test]
-fn words_that_cannot_be_marked_are_not_kept() {
-    let content = copy("half");
-    let before = read(&content, Q2);
-    // Where the new `lines.toml` would be written first.
-    fs::create_dir(content.join("lines.toml.part")).expect("a new folder");
+fn all_of_the_files_change_or_none() {
+    let edit = says("Q2-310", "You can have some of it.");
+    // Where a new text is written before it is used.
+    let ways = ["lines.toml.part", "../docs/story/prologue.md.part", "quests/q2_the_goat_on_the_roof.toml.part"];
 
-    let refusal = set(&content, &says("Q2-310", "You can have some of it."), None).expect_err("it can't be marked");
-    assert!(matches!(refusal, Refusal::Failed(_)), "{refusal:?}");
-    assert!(read(&content, Q2) == before, "the new words are still there");
+    for (nth, blocked) in ways.into_iter().enumerate() {
+        let content = copy(&format!("half_{nth}"));
+        let before = (read(&content, Q2), page(&content));
+        fs::create_dir(content.join(blocked)).expect("a new folder");
+
+        let refusal = set(&content, &edit, None).expect_err(blocked);
+        assert!(matches!(refusal, Refusal::Failed(_)), "{refusal:?}");
+        assert!((read(&content, Q2), page(&content)) == before, "{blocked}: the new words are still there");
+        assert!(!content.join("lines.toml").exists(), "{blocked}");
+    }
 }
 
 #[test]
-fn nothing_outside_the_content_folder_is_written() {
+fn nothing_outside_the_content_folder_and_the_page_is_written() {
     let content = copy("outside");
     let outside = content.join("../outside");
     let edit = says("Q2-310", "You can have some of it.");
@@ -246,6 +330,15 @@ fn nothing_outside_the_content_folder_is_written() {
     std::os::unix::fs::symlink(&victim, content.join("quests/q2_the_goat_on_the_roof.toml.part")).expect("a link");
     set(&content, &edit, None).expect("the link is not followed");
     assert_eq!(fs::read_to_string(&victim).expect("a file"), "mine");
+
+    // The page is in a folder that is somewhere else.
+    let (story, elsewhere) = (content.join("../docs/story"), content.join("../elsewhere"));
+    fs::rename(&story, &elsewhere).expect("our own copy");
+    std::os::unix::fs::symlink(elsewhere.canonicalize().expect("a folder"), &story).expect("a link");
+    let before = (read(&content, Q2), page(&content));
+    let refusal = set(&content, &says("Q2-310", "None of it."), None).expect_err("the page is outside");
+    assert!(refusal.why().contains("prologue.md is outside"), "{refusal:?}");
+    assert!((read(&content, Q2), page(&content)) == before);
 }
 
 #[test]
@@ -263,10 +356,33 @@ fn a_change_that_nobody_owned_up_to_is_noticed() {
     let problems = lines.problems(&library.content);
 
     assert_eq!(problems.len(), 2, "{problems:?}");
-    assert!(problems[0].contains("Q2-310 is locked, and its words have changed"));
+    assert!(problems[0].contains("Q2-310 is locked, and it has changed"));
     assert!(problems[1].contains("Q9-010: there is no such line"));
     assert_eq!(lines.notes(&library.content).len(), 1);
     assert!(lines.notes(&library.content)[0].contains("Q2-371"));
+}
+
+#[test]
+fn a_lock_is_about_how_it_is_said_too() {
+    let content = copy("direction");
+    let changed = |from: &str, to: &str| {
+        let text = read(&content, Q2);
+        assert!(text.contains(from), "{from}");
+        fs::write(content.join(Q2), text.replacen(from, to, 1)).expect("our own copy");
+        let library = Library::open(Some(content.clone())).expect("good content");
+        Lines::read(&content).expect("good entries").problems(&library.content)
+    };
+    lock(&content, "Q2-112", None).expect("it is there");
+    lock(&content, "Q2-310", None).expect("it is there");
+
+    let problems = changed("how = \"softer\"", "how = \"louder\"");
+    assert!(matches!(&problems[..], [problem] if problem.contains("Q2-112 is locked")), "{problems:?}");
+    assert_eq!(changed("how = \"louder\"", "how = \"softer\""), Vec::<String>::new());
+
+    // One that comes from nowhere.
+    let problems =
+        changed("says = \"You can have what he leaves.\"", "says = \"You can have what he leaves.\", how = \"kindly\"");
+    assert!(matches!(&problems[..], [problem] if problem.contains("Q2-310 is locked")), "{problems:?}");
 }
 
 #[test]

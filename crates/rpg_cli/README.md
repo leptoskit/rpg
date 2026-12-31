@@ -42,7 +42,7 @@ rpg act  out/palm.json hold --until 'is wall_clay two_prints'
 | `rpg list` | Lists the scenarios that ship |
 | `rpg check [scenario…]` | Checks all the content, and every scenario or the ones you name. With no names it also plays the story, and fails if he goes 15 seconds with nothing in reach, if nothing ever notices something he can do, if nobody has said how a thing looks in one of its states, if [`docs/story/prologue.md`](../../docs/story/prologue.md) and the quests don't say the same, if a locked line has changed, or if a thing isn't where its model is in the [table of what moves](../../docs/places.md#what-moves-at-the-landing) |
 | `rpg script show [quest]` | Prints the quests as a script: scenes, who speaks, the line, how it is said, the choices, and what happens in between. Beside each line is who wrote it |
-| `rpg script set <line> --says <words> --by owner\|ai` | Changes one line in its quest file, and nothing else there. `--how` changes how it is said. A locked line needs `--unlock` too |
+| `rpg script set <line> --says <words> --by owner\|ai` | Changes one line in its quest file, and the same line in `docs/story/prologue.md`. Nothing else in either. `--how` changes how it is said. A locked line needs `--unlock` too |
 | `rpg script lock\|unlock <line>` | Says that a line is finished, or that it isn't |
 | `rpg start <scenario> <file>` | Starts a scenario, or a copy of a saved game. `--seed` changes chance |
 | `rpg step <file>` | Lets time pass: `--ticks`, `--seconds`, or `--until <condition>` |
@@ -86,12 +86,13 @@ rpg act  out/palm.json hold --until 'is wall_clay two_prints'
 [Q2-310]
 by = "owner"
 locked = true
-words = "77d0c1e2"  # the hash of the words this is about
+words = "77d0c1e2"  # the hash of the words this is about, and of how they are said
 ```
 
-- An edit that `rpg check` would refuse is not written, and it says why. There is one exception: the words in `docs/story/prologue.md` have to be changed by hand. `set` prints the row that has to change, and `rpg check` fails until it has.
+- An edit that `rpg check` would refuse is not written, and it says why.
+- The quests are the truth, and `docs/story/prologue.md` repeats them. So `set` changes the quest file, that row and `lines.toml`, or none of them. It refuses when it can't change the row safely, and says which one it is. That is so when the direction is in the middle of the words, as in `Q2-131` and `Q2-493`, or when the row already says something else than the quest.
 - If somebody changes a locked line in the quest file, `rpg check` fails. If the line wasn't locked, it only says so.
-- A lock is about the words. It doesn't notice a direction that was changed by hand.
+- That goes for how it is said as well as for the words.
 
 [`rpg-studio`](../rpg_studio/README.md) does the same in a browser.
 

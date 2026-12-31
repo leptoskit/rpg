@@ -7,7 +7,9 @@
 //! website can point a name of its own at `127.0.0.1`.
 //!
 //! It has no rules of its own. [`rpg_script`] decides what may be written, and
-//! writes it.
+//! writes it: the quests and `lines.toml` in the content folder, and one file
+//! outside it, `docs/story/prologue.md`, which repeats the quests. No request
+//! can name a file.
 
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};

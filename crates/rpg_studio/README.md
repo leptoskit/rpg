@@ -22,7 +22,7 @@ A **draft** is a line that nobody has said they wrote. Saving a line makes it yo
 
 Every edit is checked before it is written, which takes a few seconds, because the story is played to see that it still works. If the file has changed since the page read it, nothing is written, and the page shows both versions.
 
-`docs/story/prologue.md` has the same lines. The studio doesn't write there. It says which row has to change, and `rpg check` fails until it has.
+`docs/story/prologue.md` has the same lines, so saving changes that row too. The quest file, the page and `content/lines.toml` all change, or none of them does. A row that can't be changed safely stops the save, and you are told which one it is: when its direction is in the middle of the words, as in `Q2-131` and `Q2-493`, or when it already says something else than the quest.
 
 ## How it is made
 
@@ -44,7 +44,7 @@ The server writes files, so another website that is open in another tab must not
 - The address starts with 128 random bits, made when it starts. Without them it refuses everything, the page included. They are not in a cookie, so a browser never adds them for somebody else.
 - A request that changes something has to come from this page's own origin. One that only reads may leave the origin out, because browsers do.
 - It has to have been sent to `127.0.0.1` by that name. A website can't point a name of its own here.
-- It writes `content/quests/*.toml` and `content/lines.toml`, and nothing else. A link that leads out of the folder is refused.
+- It writes `content/quests/*.toml`, `content/lines.toml`, and **one file outside `content/`: `docs/story/prologue.md`** beside it. In that one it only changes the row of the line that was saved. No request can name a file, and it writes nothing behind a link to another folder.
 
 It doesn't protect you from a program on your own machine that runs as you. That can change the files without asking.
 

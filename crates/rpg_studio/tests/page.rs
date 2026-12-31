@@ -126,7 +126,7 @@ fn saved(says: &str) -> Saved {
         says: says.to_owned(),
         how: None,
         warning: None,
-        prologue: Some("prologue.md:1 has to change".to_owned()),
+        prologue: Some("prologue.md:1".to_owned()),
     }
 }
 
@@ -151,10 +151,7 @@ fn enter_saves_what_was_written() {
     bench.answer(Ok(Some(saved(&says))));
     assert!(!bench.is_open());
     assert!(bench.is_shown(&says));
-    assert!(bench.is_shown(
-        "Q2-310 is saved, and it is yours. The story's own page has to say so too, or `rpg check` will fail. \
-         prologue.md:1 has to change"
-    ));
+    assert!(bench.is_shown("Q2-310 is saved, and it is yours."));
 }
 
 #[test]

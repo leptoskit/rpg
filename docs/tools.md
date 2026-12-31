@@ -192,7 +192,7 @@ Click a line and it becomes an editor. `Enter` saves and `Esc` puts it back. Bes
 
 That puts one duty on the editor: **change the words between the quotes and nothing else.** Those files are full of comments, and writing a file out again would lose them. The `toml_edit` crate is made for this. A test edits a line and wants a diff of exactly one line.
 
-[prologue.md](story/prologue.md) holds the same 202 lines a second time. They agree today: we compared them. Nothing keeps it that way. From slice 1, `rpg check` compares them and fails when they differ. Generating one from the other can wait until that becomes a nuisance.
+[prologue.md](story/prologue.md) holds the same 202 lines a second time, for people to read. The quests are the truth, and it follows: changing a line changes its row there too, and `rpg check` fails when the two differ.
 
 #### Who wrote a line, and which ones are finished
 
@@ -202,11 +202,11 @@ A beat in a quest file refuses fields it doesn't know (`deny_unknown_fields` in 
 [Q2-310]
 by = "owner"        # or "ai"
 locked = true       # nobody changes this without being asked to
-words = "77d0c1e2"  # the hash of the words this is about
+words = "77d0c1e2"  # the hash of the words this is about, and of how they are said
 ```
 
 - **A line with no entry is a draft**: a machine wrote it, or we don't know who did, and the owner hasn't passed it. All 202 start there. It is the honest default, and it makes *what haven't I read yet?* a question the page can answer.
-- **The hash catches edits made elsewhere.** If the words change and the entry doesn't, `rpg check` says so. If the line was locked, it fails.
+- **The hash catches edits made elsewhere.** If the words or the direction change and the entry doesn't, `rpg check` says so. If the line was locked, it fails.
 - **A lock is a safeguard, not security.** An AI that can edit one file can edit the other. But then the pull request shows a lock being changed.
 - **History stays in Git.** Who, when and what it said before are all there already.
 
@@ -517,10 +517,14 @@ Rules for all nine: read `CLAUDE.md` first. Branch from `origin/main`. Run `carg
 
 ### Slice 1: the script page
 
-> **Built, but for `--compare`,** which is now part of slice 3. How to run it is in [its README](../crates/rpg_studio/README.md). Building it showed two things:
+> **Built,** in https://github.com/leptoskit/rpg/pull/143 and the pull request after it. How to run it is in [its README](../crates/rpg_studio/README.md). What is different from the plan below:
 >
-> - **The game has to learn to skip `content/lines.toml`.** `rpg_core` refuses a file it doesn't know, and `rpg-game` gives it every TOML file it finds. So **after the first line is saved or locked, `rpg-game` won't start**. The fix is in slice 2. `rpg` skips it already.
-> - **Changing the words of a line makes `rpg check` fail** until somebody changes the same row of `prologue.md`. The studio may only write in `content/`, so it says which row, and what it has to say. This is the nuisance that generating one from the other would end.
+> - **`--compare` isn't built.** It is part of slice 3 now.
+> - **Saving a line changes three files, or none:** the quest, `content/lines.toml`, and the line's row in `docs/story/prologue.md`. That last one is the only file outside `content/` that the studio and `rpg script` may write. Without it, `rpg check` failed after every edit until somebody changed the row by hand.
+> - **A row that can't be changed safely stops the save,** and the owner is told which one. Two are like that today: `Q2-131` and `Q2-493` have their direction in the middle of the words, where the quests have no place for it. Writing those two rows like the others would end it.
+> - **A lock covers how a line is said** as well as its words.
+> - **The first save or lock makes `content/lines.toml`,** which `rpg_core` refuses. `rpg` and `rpg-game` both leave it out of what they give to the rules.
+> - **The cursor starts at the beginning of an opened line,** and `End` takes it to the end. Canvist can put it there itself, with `Doc::select` and `position::end_selection`. LeptosKit's handle for it, `leptoskit_canvist::CanvistState`, doesn't pass that on: it has nothing that moves the cursor. What is missing is one method, `pub fn move_to_end(self)`. It would be one more `Action` beside `Undo` and `Redo`, which selects `end_selection(session.doc.document())` in `Session::act`, for an editor that isn't on the page yet, and in the web editor's `act`. So the change is for `leptoskit/leptoskit`, and Canvist needs none. The page would then call it in `Words::write`, after `load`.
 
 - **Repository:** `leptoskit/rpg`. No engine change. No decision needed.
 - **Goal:** the owner runs one command, reads Quest 1 and Quest 2 as a script in a browser, changes a line, and finds that line changed in the TOML file, marked as theirs.
@@ -528,17 +532,16 @@ Rules for all nine: read `CLAUDE.md` first. Branch from `origin/main`. Run `carg
   - `crates/rpg_script` (new, in the root workspace): reads quests in order (scene, line, speaker, direction, choices, and orders in plain words); changes `says` and `how` in place with `toml_edit`; reads and writes `content/lines.toml`.
   - `crates/rpg_cli`: `rpg script show [quest]`, `rpg script set <line> [--says …] [--how …] --by owner|ai`, `rpg script lock|unlock <line>`, each with `--json`. `rpg check` also fails when a locked line has changed, when an entry names a line that doesn't exist, and when `docs/story/prologue.md` and the quests disagree.
   - `crates/rpg_studio` (new): a server on `127.0.0.1` and a LeptosKit page. It joins the workspace in `crates/rpg_look/Cargo.toml`, so that there is one engine commit, and the root's `exclude`. Copy the shape of `examples/sketchnote` in LeptosKit. The server calls `rpg_script`, and has no rules of its own.
-  - `--compare <git ref>`: only the lines that differ, with *Keep*, *Put back* and *Edit*. Build it last. If the rest is ready first, open the pull request without it, and it becomes part of slice 3.
 - **Leave alone:** `crates/rpg_core`, `crates/rpg_game`, `crates/rpg_look/src`, and the words of every line.
 - **Accept when:**
-  1. Changing one line gives a diff of one line in the quest file. Every comment is still there. A test does this to all 202 lines in turn.
+  1. Changing one line gives a diff of one line in the quest file, and one in `prologue.md`. Every comment is still there. A test does this to all 202 lines in turn.
   2. `rpg script set` refuses a locked line unless `--unlock` is given, and says why.
   3. An edit that `rpg check` would refuse is never written, and the page shows the reason.
   4. If the file has changed on disk since the page read it, saving says so and doesn't overwrite it.
   5. The server refuses a request with no token, or from another origin. A test tries both.
   6. The page works with the keyboard alone, and at 400 pixels wide.
 - **Prove it with:** `mbx test --workspace && target/release/rpg check && (cd crates/rpg_studio && mbx test)`, then `rpg script set Q2-310 --says "You can have whatever he leaves." --by owner && git diff --stat`, and put it back.
-- **Return:** that output, a picture of the page with a line open and one of the compare page, the size of the page's wasm, and the seconds from the command to a page that can be read.
+- **Return:** that output, a picture of the page with a line open, the size of the page's wasm, and the seconds from the command to a page that can be read.
 
 ### Slice 2: jump to a moment
 
@@ -547,7 +550,6 @@ Rules for all nine: read `CLAUDE.md` first. Branch from `origin/main`. Run `carg
 - **In scope:**
   - `crates/rpg_moment` (new, in the root workspace): the type in [section 2](#the-fields), the short form both ways, the content hash, and the four ways of getting there. It reads no files and knows no renderer.
   - `crates/rpg_cli`: `rpg moment make`, `show` and `check`.
-  - `crates/rpg_game`, first of all: leave `lines.toml` out of what `Library::open` in `src/files.rs` gives to `Content::load`, as `crates/rpg_script/src/library.rs` does. A test opens a folder that has one.
   - `crates/rpg_game`: `play --moment <file>`, `play --at <line>`, `shot --moment <file> --out <png>`. `P` pauses, `.` goes one tick on, and `M` saves the moment. `map.rs` turns a map point into the model's; it needs the way back too. A snapshot is kept each second for the last minute. The three seconds before the instant are drawn behind the cover that is there already. The camera is *cut* to its new place (`CameraCut` in the engine), so that nothing smears across the jump.
 - **Leave alone:** `crates/rpg_core`, unless a field is unreachable, and then ask. `content/`. The look of anything.
 - **Accept when:**

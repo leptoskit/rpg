@@ -157,14 +157,10 @@ impl Desk {
         let is_gone = self.open.with_untracked(Option::is_none) && self.line(line).is_none();
         let (tone, text) = match (answer, ask) {
             (Err(refusal), _) => (Tone::Bad, format!("{}. Nothing was saved.", refusal.why())),
-            (Ok(saved), Ask::Save { .. }) => {
+            (Ok(_), Ask::Save { .. }) => {
                 self.close();
 
-                let page = saved
-                    .and_then(|saved| saved.prologue)
-                    .map(|page| format!(" The story's own page has to say so too, or `rpg check` will fail. {page}"));
-
-                (Tone::Good, format!("{line} is saved, and it is yours.{}", page.unwrap_or_default()))
+                (Tone::Good, format!("{line} is saved, and it is yours."))
             }
             (Ok(_), Ask::Lock { .. }) => {
                 self.close();

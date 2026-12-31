@@ -212,6 +212,8 @@ async fn a_line_is_saved_as_the_owners_and_can_be_locked() {
     let saved: Option<Saved> = serde_json::from_str(&reply.body).expect("what was saved");
     assert_eq!(saved.map(|saved| saved.says).as_deref(), Some("You can have whatever he leaves."));
     assert!(studio.quest().contains(r#"{ line = "Q2-310", who = "mum", says = "You can have whatever he leaves." },"#));
+    let page = || fs::read_to_string(studio.content.join("../docs/story/prologue.md")).expect("the page");
+    assert!(page().contains("- `Q2-310` · **Mum** · You can have whatever he leaves.\n"));
     let lines = || fs::read_to_string(studio.content.join("lines.toml")).expect("entries");
     assert!(lines().contains("[Q2-310]\nby = \"owner\"\nwords = "), "{}", lines());
 
@@ -233,4 +235,17 @@ async fn a_line_is_saved_as_the_owners_and_can_be_locked() {
     assert_eq!(reply.status, 422);
     assert!(refusal(&reply).why().contains("has to say something"));
     assert!(studio.quest().contains("whatever he leaves"));
+
+    // Nor would it have this one without its row on the page.
+    let ask = Ask::Save {
+        line: "Q2-131".to_owned(),
+        says: "Hm.".to_owned(),
+        how: String::new(),
+        revision: studio.revision().await,
+    };
+    let (quest, before) = (studio.quest(), page());
+    let reply = studio.ask(&ask).await;
+    assert_eq!(reply.status, 422);
+    assert!(refusal(&reply).why().contains("docs/story/prologue.md:"), "{}", reply.body);
+    assert_eq!((studio.quest(), page()), (quest, before));
 }
