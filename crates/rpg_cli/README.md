@@ -40,7 +40,10 @@ rpg act  out/palm.json hold --until 'is wall_clay two_prints'
 | Command | What it does |
 | --- | --- |
 | `rpg list` | Lists the scenarios that ship |
-| `rpg check [scenario…]` | Checks all the content, and every scenario or the ones you name. With no names it also plays the story, and fails if he goes 15 seconds with nothing in reach, if nothing ever notices something he can do, if nobody has said how a thing looks in one of its states, or if a thing isn't where its model is in the [table of what moves](../../docs/places.md#what-moves-at-the-landing) |
+| `rpg check [scenario…]` | Checks all the content, and every scenario or the ones you name. With no names it also plays the story, and fails if he goes 15 seconds with nothing in reach, if nothing ever notices something he can do, if nobody has said how a thing looks in one of its states, if [`docs/story/prologue.md`](../../docs/story/prologue.md) and the quests don't say the same, if a locked line has changed, or if a thing isn't where its model is in the [table of what moves](../../docs/places.md#what-moves-at-the-landing) |
+| `rpg script show [quest]` | Prints the quests as a script: scenes, who speaks, the line, how it is said, the choices, and what happens in between. Beside each line is who wrote it |
+| `rpg script set <line> --says <words> --by owner\|ai` | Changes one line in its quest file, and nothing else there. `--how` changes how it is said. A locked line needs `--unlock` too |
+| `rpg script lock\|unlock <line>` | Says that a line is finished, or that it isn't |
 | `rpg start <scenario> <file>` | Starts a scenario, or a copy of a saved game. `--seed` changes chance |
 | `rpg step <file>` | Lets time pass: `--ticks`, `--seconds`, or `--until <condition>` |
 | `rpg act <file> <action>` | Does something, then lets time pass the same way. One tick by default |
@@ -75,6 +78,23 @@ rpg act  out/palm.json hold --until 'is wall_clay two_prints'
 
 `rpg assert --help` has the list: `quest q1 done`, `near hero spring 8`, `not open shy_leaf`, `is gift noticed`, `did hero kick_a_pod 2`, `tide falling`, `at Q1-130`, `free` and so on. Content files use the same ones to start scenes.
 
+## Who wrote a line
+
+`rpg script set` and `lock` keep what they know in `content/lines.toml`. A line with no entry there is a draft: a machine wrote it, or nobody knows who did.
+
+```toml
+[Q2-310]
+by = "owner"
+locked = true
+words = "77d0c1e2"  # the hash of the words this is about
+```
+
+- An edit that `rpg check` would refuse is not written, and it says why. There is one exception: the words in `docs/story/prologue.md` have to be changed by hand. `set` prints the row that has to change, and `rpg check` fails until it has.
+- If somebody changes a locked line in the quest file, `rpg check` fails. If the line wasn't locked, it only says so.
+- A lock is about the words. It doesn't notice a direction that was changed by hand.
+
+[`rpg-studio`](../rpg_studio/README.md) does the same in a browser.
+
 ## Files
 
 | Where | What |
@@ -82,6 +102,7 @@ rpg act  out/palm.json hold --until 'is wall_clay two_prints'
 | `content/cast.toml`, `items.toml` | People, animals, and what can be carried |
 | `content/places/` | Maps: landmarks, spots, paths, obstacles, leaves, things and how they look, the tide, what can be done to things, and what time does to them |
 | `content/quests/` | Quests: steps, scenes, lines, choices, and the verbs that belong to them |
+| `content/lines.toml` | Who wrote which line, and which are finished. The rules never read it |
 | `content/scenarios/` | Moments to start from |
 
 `rpg` uses the nearest `content` folder at or above the working directory. `--content <folder>` picks another.

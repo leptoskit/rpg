@@ -517,6 +517,11 @@ Rules for all nine: read `CLAUDE.md` first. Branch from `origin/main`. Run `carg
 
 ### Slice 1: the script page
 
+> **Built, but for `--compare`,** which is now part of slice 3. How to run it is in [its README](../crates/rpg_studio/README.md). Building it showed two things:
+>
+> - **The game has to learn to skip `content/lines.toml`.** `rpg_core` refuses a file it doesn't know, and `rpg-game` gives it every TOML file it finds. So **after the first line is saved or locked, `rpg-game` won't start**. The fix is in slice 2. `rpg` skips it already.
+> - **Changing the words of a line makes `rpg check` fail** until somebody changes the same row of `prologue.md`. The studio may only write in `content/`, so it says which row, and what it has to say. This is the nuisance that generating one from the other would end.
+
 - **Repository:** `leptoskit/rpg`. No engine change. No decision needed.
 - **Goal:** the owner runs one command, reads Quest 1 and Quest 2 as a script in a browser, changes a line, and finds that line changed in the TOML file, marked as theirs.
 - **In scope:**
@@ -542,6 +547,7 @@ Rules for all nine: read `CLAUDE.md` first. Branch from `origin/main`. Run `carg
 - **In scope:**
   - `crates/rpg_moment` (new, in the root workspace): the type in [section 2](#the-fields), the short form both ways, the content hash, and the four ways of getting there. It reads no files and knows no renderer.
   - `crates/rpg_cli`: `rpg moment make`, `show` and `check`.
+  - `crates/rpg_game`, first of all: leave `lines.toml` out of what `Library::open` in `src/files.rs` gives to `Content::load`, as `crates/rpg_script/src/library.rs` does. A test opens a folder that has one.
   - `crates/rpg_game`: `play --moment <file>`, `play --at <line>`, `shot --moment <file> --out <png>`. `P` pauses, `.` goes one tick on, and `M` saves the moment. `map.rs` turns a map point into the model's; it needs the way back too. A snapshot is kept each second for the last minute. The three seconds before the instant are drawn behind the cover that is there already. The camera is *cut* to its new place (`CameraCut` in the engine), so that nothing smears across the jump.
 - **Leave alone:** `crates/rpg_core`, unless a field is unreachable, and then ask. `content/`. The look of anything.
 - **Accept when:**
@@ -557,6 +563,7 @@ Rules for all nine: read `CLAUDE.md` first. Branch from `origin/main`. Run `carg
 - **Repository:** `leptoskit/rpg`. No engine change. **Decide first:** that marks become public issues ([question 1](#open-questions-for-the-owner)). Needs a GPU and a screen.
 - **Goal:** the owner sees a fault, marks it in five seconds, and later looks at the same place before and after.
 - **In scope:**
+  - `crates/rpg_studio --compare <git ref>`, which slice 1 left out: only the lines that differ, with *Keep*, *Put back* and *Edit*.
   - `crates/rpg_moment`: the record in [section 4](#one-record), and grouping.
   - `crates/rpg_game`: `N`, a rectangle, and a number for the kind. The nearest person, thing or named part of a model in the rectangle becomes `subject`. The mark goes to `out/marks/`.
   - `crates/rpg_studio`: a page of marks. Add words, join and split groups, throw away, send. *I don't like this* on a line makes one of the kind `text`.

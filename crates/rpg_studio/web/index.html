@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!-- The page's own address starts with the key to the server, so everything
+         it loads and asks for is relative to that. -->
+    <base href="./" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="data:," />
+    <title>The script</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        min-height: 100%;
+        background: #f5f5f4;
+      }
+    </style>
+  </head>
+  <body>
+    <script type="module">
+      import init from "./pkg/rpg_studio.js";
+      await init();
+    </script>
+  </body>
+</html>

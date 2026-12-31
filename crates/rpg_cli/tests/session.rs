@@ -113,11 +113,11 @@ fn a_person_can_carry_a_stone_and_throw_it() {
     assert!(thrown.contains("Uyai DOES IT TOO: throw, the open water."), "{thrown}");
 }
 
-/// A copy of the content and of the page about its models, with some mistakes.
+/// A copy of the content and of the pages it is compared with, with some mistakes.
 fn content_with(desk: &Path, mistakes: &[(&str, &str, &str)]) -> PathBuf {
     let from = content().join("..");
 
-    for folder in ["content/places", "content/quests", "content/scenarios", "docs"] {
+    for folder in ["content/places", "content/quests", "content/scenarios", "docs/story"] {
         std::fs::create_dir_all(desk.join(folder)).expect("a folder");
     }
 
@@ -129,6 +129,7 @@ fn content_with(desk: &Path, mistakes: &[(&str, &str, &str)]) -> PathBuf {
         "content/quests/q2_the_goat_on_the_roof.toml",
         "content/scenarios/quest1-start.json",
         "docs/places.md",
+        "docs/story/prologue.md",
     ] {
         let mut text = std::fs::read_to_string(from.join(path)).expect(path);
 
@@ -228,6 +229,64 @@ fn check_needs_the_page_that_the_table_is_on() {
     assert!(said.contains("places.md"), "{said}");
 }
 
+/// Every command about a script, and what `check` makes of what they did.
+#[test]
+fn a_line_can_be_changed_and_locked() {
+    const SCRIPT: &str = "content/quests/q2_the_goat_on_the_roof.toml";
+    const PROLOGUE: &str = "docs/story/prologue.md";
+
+    let desk = desk("script");
+    let content = content_with(&desk, &[]);
+    let read = |path: &str| std::fs::read_to_string(desk.join(path)).expect(path);
+    let run = |arguments: &[&str]| {
+        let output = rpg_with(&content, &desk, arguments);
+
+        (output.status.code(), String::from_utf8_lossy(&output.stdout).into_owned())
+    };
+    let set = |more: &[&str]| run(&[&["script", "set", "Q2-310", "--by", "owner"], more].concat());
+
+    let (code, said) = run(&["script", "show", "q2"]);
+    assert_eq!(code, Some(0));
+    assert!(said.contains("Q2-310  Mum: You can have what he leaves.\n"), "{said}");
+    assert!(said.contains("    [He is given a warm leaf parcel.]\n"), "{said}");
+    assert!(!said.contains("Q1-010"), "that is another quest");
+    assert_eq!(run(&["script", "show", "q9"]).0, Some(2));
+
+    // The page has to be told too, and it says how.
+    let (code, said) = set(&["--says", "You can have whatever he leaves."]);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(said.contains("Until the page says so too"), "{said}");
+    let checked = run(&["check"]);
+    assert_eq!(checked.0, Some(1));
+    assert!(checked.1.contains("prologue.md:"), "{}", checked.1);
+    assert!(checked.1.contains("In the quests it is Mum: You can have whatever he leaves."), "{}", checked.1);
+    std::fs::write(desk.join(PROLOGUE), read(PROLOGUE).replace("what he leaves", "whatever he leaves"))
+        .expect("a page");
+
+    assert_eq!(run(&["script", "lock", "Q2-310"]).0, Some(0));
+    let (code, said) = set(&["--says", "None of it."]);
+    assert_eq!((code, said.contains("Q2-310 is locked")), (Some(1), true), "{said}");
+    assert_eq!(run(&["check"]).0, Some(0), "a locked line that hasn't changed is good");
+
+    // Behind its back.
+    std::fs::write(desk.join(SCRIPT), read(SCRIPT).replace("whatever he leaves", "what he leaves")).expect("a quest");
+    std::fs::write(desk.join(PROLOGUE), read(PROLOGUE).replace("whatever he leaves", "what he leaves"))
+        .expect("a page");
+    let checked = run(&["check"]);
+    assert_eq!(checked.0, Some(1));
+    assert!(checked.1.contains("Q2-310 is locked, and its words have changed"), "{}", checked.1);
+
+    // Unlocked, it is only worth a mention.
+    assert_eq!(run(&["script", "unlock", "Q2-310"]).0, Some(0));
+    let checked = run(&["check"]);
+    assert_eq!(checked.0, Some(0), "{}", checked.1);
+    assert!(checked.1.contains("Note: lines.toml: the words of Q2-310 have changed"), "{}", checked.1);
+
+    // It has to be a change, and somebody's.
+    assert_eq!(set(&[]).0, Some(2));
+    assert_eq!(run(&["script", "set", "Q2-310", "--says", "Hm."]).0, Some(2));
+}
+
 #[test]
 fn a_game_can_branch_and_go_back() {
     let desk = desk("branch");
@@ -260,7 +319,7 @@ fn every_command_can_answer_in_json() {
     good(&desk, &["start", "quest1-start", "play.json"]);
     std::fs::write(desk.join("steps.json"), good(&desk, &["record", "play.json"])).expect("a recording");
 
-    let commands: [&[&str]; 14] = [
+    let commands: [&[&str]; 15] = [
         &["list"],
         &["check"],
         &["start", "quest1-start", "play.json"],
@@ -275,6 +334,7 @@ fn every_command_can_answer_in_json() {
         &["assert", "play.json", "looking hero goat"],
         &["hash", "play.json"],
         &["verbs"],
+        &["script", "show", "q2"],
     ];
 
     for command in commands {
