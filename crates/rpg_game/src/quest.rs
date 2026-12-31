@@ -948,7 +948,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs sealed quest-01, child_8, Landing, GPU, and RPG_OUT"]
+    #[ignore = "needs sealed quest-01, child_10, Landing, GPU, and RPG_OUT"]
     fn boy_kneels_scoops_and_carries_shy_leaf_in_cupped_palms() {
         use std::path::Path;
 
