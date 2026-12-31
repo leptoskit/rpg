@@ -68,6 +68,18 @@ pub(crate) fn words(game: &Game, aspect: f32) -> Vec<Words> {
 fn label(game: &Game) -> Vec<String> {
     let mut lines = vec!["ENGINE, the game".to_owned()];
 
+    for line in &game.moment_status {
+        lines.extend(wrap(line));
+    }
+
+    if game.paused {
+        lines.push("PAUSED  (P play · . one tick · C fly · M save moment)".to_owned());
+    }
+
+    if let Some((notice, _)) = &game.notice {
+        lines.extend(wrap(notice));
+    }
+
     if game.has_panel {
         lines.extend(wrap(&format!("Not drawn: {}, and all below.", undrawn(game).join(", "))));
         lines.extend(game.not_drawn.iter().flat_map(|line| wrap(line)));

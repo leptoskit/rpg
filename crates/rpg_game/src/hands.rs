@@ -31,6 +31,12 @@ pub(crate) enum Does {
     Panel,
     /// Leave the boy, and fly.
     Free,
+    /// Freeze or resume the simulation while keeping the camera live.
+    Pause,
+    /// Advance exactly one simulation tick while paused.
+    StepTick,
+    /// Save the current instant as an addressable moment JSON file.
+    SaveMoment,
     /// Up and down, while flying.
     Rise,
     Sink,
@@ -43,7 +49,7 @@ pub(crate) enum Does {
 impl Does {
     /// Whether it is about the game and not about him.
     pub(crate) const fn is_for_the_game(self) -> bool {
-        matches!(self, Panel | Free | TurnSlower | TurnQuicker | Quit)
+        matches!(self, Panel | Free | Pause | StepTick | SaveMoment | TurnSlower | TurnQuicker | Quit)
     }
 }
 
@@ -56,14 +62,14 @@ pub(crate) enum Input {
 }
 
 use Does::{
-    Ahead, Back, Down, Free, Left, Next, Panel, Pick, PutDown, Quit, Right, Rise, Run, Sink, Touch, TurnQuicker,
-    TurnSlower, Up,
+    Ahead, Back, Down, Free, Left, Next, Panel, Pause, Pick, PutDown, Quit, Right, Rise, Run, SaveMoment, Sink,
+    StepTick, Touch, TurnQuicker, TurnSlower, Up,
 };
 use Input::{Key, Mouse, Pad};
 
 /// Everything the player can press. The names of the buttons are gilrs's: on an Xbox controller `South` is A, `East` is
 /// B, `North` is Y, `Select` is View, and the second triggers are LT and RT. The sticks are in [`Hands::poll`].
-pub(crate) const TABLE: [(Input, Does); 36] = [
+pub(crate) const TABLE: [(Input, Does); 39] = [
     (Key(KeyCode::KeyW), Ahead),
     (Key(KeyCode::KeyS), Back),
     (Key(KeyCode::KeyA), Left),
@@ -92,6 +98,9 @@ pub(crate) const TABLE: [(Input, Does); 36] = [
     (Pad(Button::Select), Panel),
     (Key(KeyCode::KeyC), Free),
     (Pad(Button::RightThumb), Free),
+    (Key(KeyCode::KeyP), Pause),
+    (Key(KeyCode::Period), StepTick),
+    (Key(KeyCode::KeyM), SaveMoment),
     (Key(KeyCode::KeyR), Rise),
     (Pad(Button::RightTrigger), Rise),
     (Key(KeyCode::KeyF), Sink),
@@ -104,7 +113,7 @@ pub(crate) const TABLE: [(Input, Does); 36] = [
 
 /// The keys, in a line, for whoever has the window open.
 pub(crate) const HELP: &str = "WASD walk   Shift run   Mouse look, - and = for how far   E touch   Q put down   Space next   Tab panel   \
-     C fly   Esc lets go of the mouse, and then quits";
+     C fly   P pause   . step   M save moment   Esc lets go of the mouse, and then quits";
 
 /// How far the mouse turns him for each of its own units, about a pixel, in radians.
 const MOUSE_TURNS: f32 = 0.0022;

@@ -16,6 +16,7 @@ path = "src/main.rs"
 [dependencies]
 rpg_core = { path = "../rpg_core" }
 rpg_look = { path = "../rpg_look" }
+rpg_moment = { path = "../rpg_moment" }
 rpg_script = { path = "../rpg_script" }
 
 leptoskit_game.workspace = true

@@ -175,6 +175,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "rpg_core",
+ "rpg_moment",
  "rpg_script",
  "serde_json",
 ]
@@ -185,6 +186,17 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "toml",
+]
+
+[[package]]
+name = "rpg_moment"
+version = "0.1.0"
+dependencies = [
+ "rpg_core",
+ "serde",
+ "serde_json",
+ "sha2",
  "toml",
 ]
 

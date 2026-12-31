@@ -41,8 +41,8 @@ pub(crate) fn load_verified(path: &Path) -> Result<Arc<LightProbes>, String> {
 
 /// Returns the local-exposure curve to apply with `--probes`: the place's `look.json` curve via
 /// `rpg_look`'s reader when present, or [`LocalExposure::natural`] otherwise.
-pub(crate) fn local_exposure(place: &Place) -> LocalExposure {
-    place.local_exposure().unwrap_or_else(LocalExposure::natural)
+pub(crate) fn local_exposure(place: &Place) -> Result<LocalExposure, String> {
+    Ok(place.local_exposure()?.unwrap_or_else(LocalExposure::natural))
 }
 
 /// Loads, SHA-256-verifies, and attaches a baked light-probe volume together with natural
@@ -52,7 +52,7 @@ pub(crate) fn attach(app: &mut GameApp, place: &Place, spec: &Path, art: &Path) 
     let path = resolve(spec, art);
     let probes = load_verified(&path)?;
     let head = app.world().get::<Game>().map(|game| game.boy_head().to_array());
-    let lift = local_exposure(place);
+    let lift = local_exposure(place)?;
     let world = app.world_mut();
     let _ = world.spawn((LightProbes3d(probes),));
     if let Some(settings) = world.get_mut::<Render3dSettings>() {
@@ -98,8 +98,8 @@ mod tests {
         let probes = load_verified(&path).expect("v2 probes should verify and decode");
         assert!(Arc::strong_count(&probes) == 1);
         let place = Place::read(crate::LANDING, Some(&art)).expect("landing place");
-        assert_eq!(place.local_exposure(), Some(LocalExposure::natural()));
-        assert_eq!(local_exposure(&place), LocalExposure::natural());
+        assert_eq!(place.local_exposure(), Ok(Some(LocalExposure::natural())));
+        assert_eq!(local_exposure(&place), Ok(LocalExposure::natural()));
     }
 
     /// Renders matched 1080p game-camera stills at the Shelter two-shot and inside Home's room with
