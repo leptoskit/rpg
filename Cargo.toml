@@ -14,6 +14,7 @@ publish = false
 
 [workspace.dependencies]
 rpg_core = { path = "crates/rpg_core" }
+rpg_moment = { path = "crates/rpg_moment" }
 rpg_script = { path = "crates/rpg_script" }
 
 clap = { version = "4.6.10", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
@@ -21,6 +22,7 @@ serde = { version = "1.0.230", features = ["derive"] }
 # Without `float_roundtrip`, a saved position can come back a hair away from
 # where it was, and then the same game has two hashes.
 serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
+sha2 = "0.11.3"
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
 
 [workspace.lints.rust]
@@ -41,6 +43,8 @@ unwrap_used = "warn"
 
 # The tests play whole games, and take minutes without this.
 [profile.dev.package.rpg_core]
+opt-level = 1
+[profile.dev.package.rpg_moment]
 opt-level = 1
 # One of them reads every content file two thousand times.
 [profile.dev.package.toml_edit]

@@ -4,16 +4,19 @@
 //! files such as `lines.toml` are skipped in one place. `rpg_core` may not read
 //! files.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use rpg_core::{Content, Recording, Scenario};
+use rpg_moment::{Moment, is_short};
 use sha2::{Digest, Sha256};
 
 /// The content folder, and what is in it.
 pub(crate) struct Library {
-    folder: PathBuf,
+    pub(crate) folder: PathBuf,
+    pub(crate) files: BTreeMap<String, String>,
     pub(crate) content: Content,
 }
 
@@ -21,7 +24,7 @@ impl Library {
     /// Opens the folder that was asked for, or the nearest `content` here or above.
     pub(crate) fn open(asked_for: Option<PathBuf>) -> Result<Self, String> {
         let library = rpg_script::Library::open(asked_for)?;
-        Ok(Self { folder: library.folder, content: library.content })
+        Ok(Self { folder: library.folder, files: library.files, content: library.content })
     }
 
     /// A scenario by its name, or a saved game by its path.
@@ -36,6 +39,29 @@ impl Library {
 /// What somebody did, as `rpg record` prints it.
 pub(crate) fn recording(path: &Path) -> Result<Recording, String> {
     serde_json::from_str(&read(path)?).map_err(|error| format!("{}: {error}", path.display()))
+}
+
+/// Reads a moment from either a one-line `/m1/...` short string or a JSON file path.
+pub(crate) fn load_moment(spec: &str) -> Result<Moment, String> {
+    if is_short(spec) {
+        return Moment::from_short(spec);
+    }
+    let path = Path::new(spec);
+    let text = read(path)?;
+    Moment::parse(&text).map_err(|error| format!("{spec}: {error}"))
+}
+
+/// Writes a moment JSON file atomically, creating parent directories if needed.
+pub(crate) fn write_moment(path: &Path, moment: &Moment) -> Result<(), String> {
+    let wrong = |error: std::io::Error| format!("{}: {error}", path.display());
+    let unfinished = path.with_extension("json.part");
+    if let Some(folder) = path.parent()
+        && !folder.as_os_str().is_empty()
+    {
+        fs::create_dir_all(folder).map_err(wrong)?;
+    }
+    fs::write(&unfinished, moment.to_json() + "\n").map_err(wrong)?;
+    fs::rename(&unfinished, path).map_err(wrong)
 }
 
 /// Reads `path` and verifies its SHA-256 digest against the nearest `SHA256SUMS`, `SHA256SUMS*.txt`,

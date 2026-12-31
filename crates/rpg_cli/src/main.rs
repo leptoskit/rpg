@@ -7,6 +7,7 @@ mod commands;
 mod files;
 mod map;
 mod models;
+mod moment;
 mod script;
 mod words;
 
@@ -176,6 +177,11 @@ enum Command {
     },
     /// Measure how fast the simulation runs on this machine.
     Bench,
+    /// Make, inspect, or resolve an addressable moment of the game.
+    Moment {
+        #[command(subcommand)]
+        command: moment::MomentCommand,
+    },
 }
 
 /// How long to let pass.

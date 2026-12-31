@@ -118,9 +118,12 @@ impl Place {
     }
 
     /// Local exposure configured for the place in `look.json`, if any.
-    #[must_use]
-    pub fn local_exposure(&self) -> Option<LocalExposure> {
-        stage::settings(&self.look, Switches::ALL).ok()?.post_process.local_exposure
+    ///
+    /// # Errors
+    ///
+    /// What `look.json` asks for that the engine doesn't have.
+    pub fn local_exposure(&self) -> Result<Option<LocalExposure>, String> {
+        Ok(stage::settings(&self.look, Switches::ALL)?.post_process.local_exposure)
     }
 }
 

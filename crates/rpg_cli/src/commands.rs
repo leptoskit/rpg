@@ -8,7 +8,7 @@ use rpg_core::{Action, Condition, Content, Event, HERO, Happened, Recording, Sce
 use rpg_script::{BEGINNING, Empty, Library, Lines, Played, Prologue, find_boredom, play, read_text, style};
 use serde_json::{Value, json};
 
-use crate::{Command, Out, Span, files, map, models, script, words};
+use crate::{Command, Out, Span, files, map, models, moment, script, words};
 
 /// What a command found out.
 pub(crate) struct Answer {
@@ -78,6 +78,7 @@ pub(crate) fn run(command: Command, folder: Option<PathBuf>) -> Result<Answer, S
         Command::Verbs => Ok(Answer::yes(json!(content.doings()), words::doings(content))),
         Command::Script { command } => script::run(command, &library),
         Command::Bench => bench(content, &library.read("quest1-start")?),
+        Command::Moment { command } => moment::run(&library, command),
     }
 }
 

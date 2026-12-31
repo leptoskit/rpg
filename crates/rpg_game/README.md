@@ -11,6 +11,9 @@ rpg-game play                                  # quest2-parcel: the boy is besid
 rpg-game play --scenario quest2-listen         # any scenario, or a saved game
 rpg-game play --player curious --seconds 40    # watch the automatic player, and time the frames
 rpg-game play --replay out/walk.json           # what `rpg record` or somebody else did, once more
+rpg-game play --at Q2-310                      # jump straight to a line, paused with a 3 s lead-in
+rpg-game play --moment out/moments/m.json      # open a saved moment (or `/m1/...` short string), paused
+rpg-game shot --at Q2-310 --out out/engine_q2-310.png  # render one still of a moment without a window
 rpg-game film --out out/engine_landing.mp4     # a minute of it, without a window
 ```
 
@@ -49,6 +52,9 @@ The west door opens onto the room. Stand inside and turn the camera to look at t
 | Hurry past a line | Space | Y |
 | What is going on underneath | Tab | View |
 | Leave him and fly. Again to go back | C, with R and F for up and down | Right stick, with RB and LB |
+| Pause or resume the rules while keeping the camera live | P | |
+| Advance one tick while paused | . | |
+| Save the current instant as a moment in `out/moments/` | M | |
 | How far the mouse turns the camera | - and = | |
 | Quit | Esc | Menu |
 

@@ -41,6 +41,38 @@ impl Map {
         let (right, back) = (f64::from(to.x), f64::from(to.z));
         rpg_core::Vec3::new(right * cos - back * sin, -right * sin - back * cos, f64::from(to.y))
     }
+
+    /// A point in the model, on the map. Its height is above the ground, matching [`Self::point`].
+    pub(crate) fn on_map(&self, at: Vec3) -> rpg_core::Vec3 {
+        let offset = self.heading(at);
+        rpg_core::Vec3::new(self.origin.x + offset.x, self.origin.y + offset.y, offset.z)
+    }
+
+    /// Converts a map-metre point (`[east, north, height_above_ground]`) into model coordinates,
+    /// adding the local ground elevation (or `fallback_floor` if outside ground geometry).
+    pub(crate) fn point_on_ground(
+        &self,
+        ground: &crate::ground::Ground,
+        pt: [f64; 3],
+        fallback_floor: f32,
+    ) -> Vec3 {
+        let model = self.point(rpg_core::Vec3::new(pt[0], pt[1], pt[2]));
+        let floor = ground.floor(model).or_else(|| ground.height(model)).unwrap_or(fallback_floor);
+        model.with_y(floor + model.y)
+    }
+
+    /// Converts a model-space point back to map metres (`[east, north, height_above_ground]`),
+    /// subtracting the local ground elevation (or `fallback_floor` if outside ground geometry).
+    pub(crate) fn point_to_map(
+        &self,
+        ground: &crate::ground::Ground,
+        pt: Vec3,
+        fallback_floor: f32,
+    ) -> [f64; 3] {
+        let floor = ground.floor(pt).or_else(|| ground.height(pt)).unwrap_or(fallback_floor);
+        let map = self.on_map(pt.with_y(pt.y - floor));
+        [map.x, map.y, map.z]
+    }
 }
 
 #[cfg(test)]
@@ -74,6 +106,28 @@ mod tests {
         for to in [Vec3::X, Vec3::NEG_Z, Vec3::new(0.6, 0.0, 0.8), Vec3::Y] {
             let back = map.direction(map.heading(to));
             assert!(back.abs_diff_eq(to, 1e-6), "{to} came back as {back}");
+        }
+    }
+
+    #[test]
+    fn a_point_comes_back_as_it_was() {
+        let (content, map) = landing();
+        let spots = &content.places.values().next().expect("there is a village").spots;
+        let samples = [
+            map.origin,
+            spots["dad_seat"].at,
+            rpg_core::Vec3::new(64.1, 113.9, 1.35),
+            rpg_core::Vec3::new(52.8, 101.5, 4.0),
+            rpg_core::Vec3::new(41.2, 90.8, 1.5),
+        ];
+
+        for at in samples {
+            let model = map.point(at);
+            let back = map.on_map(model);
+            assert!(
+                (back.x - at.x).abs() < 1e-4 && (back.y - at.y).abs() < 1e-4 && (back.z - at.z).abs() < 1e-4,
+                "{at:?} -> {model:?} -> {back:?}"
+            );
         }
     }
 }

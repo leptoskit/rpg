@@ -5,7 +5,7 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use gilrs::Gilrs;
@@ -95,6 +95,19 @@ pub(crate) struct Game {
     pub(crate) beside: Option<Vec3>,
     /// Whether the shadows are set for something close.
     is_close: bool,
+    /// Whether the simulation is frozen (`P`) while the camera remains live.
+    pub(crate) paused: bool,
+    /// Set by `.` while paused to advance exactly one fixed step on the next frame.
+    stepping: bool,
+    /// Rolling 1-second snapshots for the last minute, for saving moments on `M`.
+    pub(crate) snapshots: crate::moment::Snapshots,
+    /// Content metadata kept so pressing `M` can hash content and write under `out/moments/`.
+    content_folder: PathBuf,
+    content_files: BTreeMap<String, String>,
+    /// On-screen banner describing how an opened moment was reached.
+    pub(crate) moment_status: Vec<String>,
+    /// Short on-screen confirmation message (e.g. after pressing `M`), with remaining display seconds.
+    pub(crate) notice: Option<(String, f32)>,
 }
 
 /// How the picture is finished, where that can be chosen.
@@ -138,6 +151,7 @@ impl Game {
             low: None,
             high: None,
         });
+        let snapshots = crate::moment::Snapshots::new(&rules.scenario, None);
         let eye = app.world_mut().spawn((Transform3d::from_translation(camera.eye), lens));
         Self {
             rules,
@@ -167,7 +181,87 @@ impl Game {
             cover: Cover::Off,
             beside: None,
             is_close: false,
+            paused: false,
+            stepping: false,
+            snapshots,
+            content_folder: PathBuf::new(),
+            content_files: BTreeMap::new(),
+            moment_status: Vec::new(),
+            notice: None,
         }
+    }
+
+    /// Attaches content folder, rule-file map, and optional starting scenario name so `M` can save moments.
+    pub(crate) fn set_content_meta(
+        &mut self,
+        folder: PathBuf,
+        files: BTreeMap<String, String>,
+        start_scenario: Option<String>,
+    ) {
+        self.content_folder = folder;
+        self.content_files = files;
+        self.snapshots.start_scenario = start_scenario;
+    }
+
+    /// Freezes or resumes the simulation clock (`Time::time_scale`) while keeping the camera live.
+    pub(crate) fn set_paused(&mut self, world: &mut World, paused: bool) {
+        self.paused = paused;
+        self.stepping = false;
+        if let Some(time) = world.get_mut::<Time>() {
+            time.time_scale = if paused { 0.0 } else { 1.0 };
+            if paused {
+                time.accumulator = 0.0;
+                time.alpha = 1.0;
+            }
+        }
+        if paused {
+            world.insert(Interpolation::default());
+        }
+    }
+
+    /// Arms a single fixed tick (`.` while paused) to execute on the next frame.
+    pub(crate) fn step_one_tick(&mut self, world: &mut World) {
+        if !self.paused {
+            return;
+        }
+        self.stepping = true;
+        if let Some(time) = world.get_mut::<Time>() {
+            time.accumulator = time.fixed_dt;
+        }
+    }
+
+    /// Captures the current camera pose in map metres (`[east, north, height_above_ground]`).
+    pub(crate) fn capture_moment_camera(&self) -> rpg_moment::CameraPose {
+        let dist = if self.camera.is_free { 3.0 } else { self.camera.distance().clamp(1.0, 6.0) };
+        let target_model = self.camera.eye + self.camera.ahead() * dist;
+        rpg_moment::CameraPose {
+            eye: self.map.point_to_map(&self.ground, self.camera.eye, self.feet.y),
+            target: self.map.point_to_map(&self.ground, target_model, self.feet.y),
+            fov_degrees: f64::from(self.fov().to_degrees()),
+        }
+    }
+
+    /// Cuts the camera to a saved map-metre [`rpg_moment::CameraPose`] and enters free camera mode.
+    pub(crate) fn apply_moment_camera(&mut self, world: &mut World, pose: &rpg_moment::CameraPose) {
+        let eye = self.map.point_on_ground(&self.ground, pose.eye, self.feet.y);
+        let target = self.map.point_on_ground(&self.ground, pose.target, self.feet.y);
+        self.camera.is_free = true;
+        self.camera.look_from(eye, target);
+        #[expect(clippy::cast_possible_truncation, reason = "vertical FOV fits in f32")]
+        let fov_rad = (pose.fov_degrees as f32).to_radians();
+        self.camera.wide = (fov_rad / 2.0).tan() / (self.lens / 2.0).tan().max(1e-4);
+
+        let mut place = Transform3d::from_translation(self.camera.eye);
+        place.rotation = self.camera.rotation();
+        put(world, self.eye, place);
+        if let Some(lens) = world.get_component::<Camera3d>(self.eye) {
+            put(world, self.eye, Camera3d { fov_y: self.fov(), ..*lens });
+        }
+        let is_seen = self.beside.is_some() || self.camera.is_free || self.camera.distance() > TOO_CLOSE;
+        self.people.show_boy(world, is_seen);
+        self.update_lods(world);
+        let _ = self.camera.take_cut();
+        world.insert(CameraCut);
     }
 
     /// One tick of the rules, and of everything that follows them.
@@ -186,6 +280,7 @@ impl Game {
         self.camera.turn(turn, TICK);
 
         // What is not about him.
+        let mut paused_now = false;
         while let Some(does) = self.hands.take(|does| does.is_for_the_game().then_some(does)) {
             match does {
                 Does::Panel => self.has_panel = !self.has_panel,
@@ -193,16 +288,28 @@ impl Game {
                     self.camera.is_free = !self.camera.is_free;
                     world.insert(CameraCut);
                 }
+                Does::Pause => {
+                    let next = !self.paused;
+                    self.set_paused(world, next);
+                    paused_now = next;
+                }
+                Does::StepTick => self.step_one_tick(world),
+                Does::SaveMoment => self.save_moment_notice(),
                 Does::TurnSlower => self.hands.turns = (self.hands.turns / QUICKER).max(0.2),
                 Does::TurnQuicker => self.hands.turns = (self.hands.turns * QUICKER).min(5.0),
                 _ => world.insert(CloseWindow),
             }
         }
+        if paused_now {
+            return;
+        }
+        self.stepping = false;
 
         let timing = Rc::clone(&self.timing);
         let timed = |part| timing.borrow_mut().begin(part);
         timed(Part::Rules);
         let events = self.rules.step(&mut self.hands, &self.camera, &self.map, &self.ground);
+        self.snapshots.record(&self.rules.scenario, &events);
         timed(Part::People);
         self.people.follow(world, (&self.rules, &self.things), &self.map, &self.ground, TICK);
         self.things.follow(world, (&self.rules, &self.people), (&self.map, &self.ground), TICK);
@@ -349,11 +456,83 @@ impl Game {
 
     /// Once a frame.
     fn shift(&mut self, world: &mut World) {
-        let seconds = world.get::<Time>().map_or(TICK, |time| time.delta);
+        let (seconds, unscaled) = world.get::<Time>().map_or((TICK, TICK), |time| (time.delta, time.unscaled_delta));
+
+        if let Some((_, left)) = &mut self.notice {
+            *left -= unscaled.max(0.0);
+            if *left <= 0.0 {
+                self.notice = None;
+            }
+        }
+
+        if self.paused && self.cover == Cover::Off {
+            let dt = if unscaled > 0.0 { unscaled } else { TICK };
+            if let Some(pointer) = world.get_mut::<Pointer>() {
+                self.hands.follow_pointer(pointer);
+            }
+            let turn = self.hands.take_turn(dt);
+            if self.camera.is_free || turn.length() > 1e-4 {
+                self.camera.turn(turn, dt);
+            }
+
+            while let Some(does) = self.hands.take(|does| does.is_for_the_game().then_some(does)) {
+                match does {
+                    Does::Panel => self.has_panel = !self.has_panel,
+                    Does::Free => {
+                        self.camera.is_free = !self.camera.is_free;
+                        world.insert(CameraCut);
+                    }
+                    Does::Pause => self.set_paused(world, false),
+                    Does::StepTick => self.step_one_tick(world),
+                    Does::SaveMoment => self.save_moment_notice(),
+                    Does::TurnSlower => self.hands.turns = (self.hands.turns / QUICKER).max(0.2),
+                    Does::TurnQuicker => self.hands.turns = (self.hands.turns * QUICKER).min(5.0),
+                    _ => world.insert(CloseWindow),
+                }
+            }
+            // Discard gameplay key presses while paused so they don't fire on resume.
+            self.hands.settle();
+
+            if self.camera.is_free {
+                let hands = &self.hands;
+                let axis = |does| f32::from(u8::from(hands.holds(does)));
+                let up = axis(Does::Rise) - axis(Does::Sink);
+                self.camera.fly(hands.way(), up, hands.holds(Does::Run), dt);
+            }
+
+            let is_seen = self.beside.is_some() || self.camera.is_free || self.camera.distance() > TOO_CLOSE;
+            self.people.show_boy(world, is_seen);
+            let mut place = Transform3d::from_translation(self.camera.eye);
+            place.rotation = self.camera.rotation();
+            put(world, self.eye, place);
+            if self.camera.take_cut() {
+                world.insert(CameraCut);
+            }
+            self.update_lods(world);
+            return;
+        }
+
         if let Some(home) = &self.home {
             home.shift(world, &self.rules, &self.people);
         }
         self.things.shift(world, &self.rules, &self.map, seconds);
+    }
+
+    fn save_moment_notice(&mut self) {
+        if self.content_files.is_empty() {
+            self.notice = Some(("Cannot save moment: no content folder loaded".to_owned(), 4.0));
+            return;
+        }
+        match crate::moment::save_live_moment(self, &self.content_folder, &self.content_files) {
+            Ok((path, _)) => {
+                let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("moment.json");
+                self.notice = Some((format!("Saved out/moments/{name}"), 4.0));
+            }
+            Err(error) => {
+                eprintln!("rpg-game: save moment failed: {error}");
+                self.notice = Some((format!("Save failed: {error}"), 5.0));
+            }
+        }
     }
 
     /// From the top of the picture to the bottom, in radians.
@@ -530,7 +709,20 @@ pub(crate) fn app(
     place: &Place,
     art: &Path,
     has_panel: bool,
+    finish: Finish,
+) -> Result<GameApp, String> {
+    app_checked(rules, place, art, has_panel, finish, None)
+}
+
+/// Like [`app`], optionally checking that `drawn_check` stands on drawn ground
+/// (Landing or Home) right after loading ground geometry and before spawning people or opening a window.
+pub(crate) fn app_checked(
+    rules: Rules,
+    place: &Place,
+    art: &Path,
+    has_panel: bool,
     Finish { edges, visibility, has_contact_shadows }: Finish,
+    drawn_check: Option<&rpg_core::State>,
 ) -> Result<GameApp, String> {
     let map = Map::new(rules.content.place(&rules.scenario.state), MODEL)?;
     let mut ground = Ground::new(place.model(), place.materials(), place.nodes())?;
@@ -538,6 +730,9 @@ pub(crate) fn app(
     app.add_plugin(CharacterPlugin);
     let scenery = place.fill(app.world_mut())?;
     let home = crate::home::Home::new(app.world_mut(), art, &map, &mut ground)?;
+    if let Some(target_state) = drawn_check {
+        crate::moment::check_drawn(target_state, &rules.content, &map, &ground)?;
+    }
     ground.lay(app.world_mut());
 
     let water_level = place.water_level();
@@ -651,11 +846,12 @@ fn run(app: &mut GameApp, game: Game) {
 /// Opens a window, and gives what the frames took once it is closed.
 pub(crate) fn open(mut app: GameApp, size: Size, seconds: Option<f32>, turns: f32) -> Result<(), String> {
     let timing = Rc::new(RefCell::new(Timing::default()));
+    let wall_elapsed = Rc::new(RefCell::new(0.0_f64));
 
     if let Some(game) = app.world_mut().get_mut::<Game>() {
         game.timing = Rc::clone(&timing);
         game.hands.turns = turns;
-        game.cover = Cover::Placing;
+        game.cover = if game.paused { Cover::Waiting } else { Cover::Placing };
         // Without one there is still the keyboard.
         game.pads = Gilrs::new().map_err(|error| eprintln!("no controllers: {error}")).ok();
     }
@@ -668,7 +864,9 @@ pub(crate) fn open(mut app: GameApp, size: Size, seconds: Option<f32>, turns: f3
         });
     });
     app.add_fn(Stage::Update, "time", move |world| {
-        let elapsed = world.get::<Time>().map_or(0.0, |time| time.elapsed);
+        let unscaled = world.get::<Time>().map_or(0.0, |time| f64::from(time.unscaled_delta));
+        let mut wall = wall_elapsed.borrow_mut();
+        *wall += unscaled;
         let stats = world.get::<RenderStats>().copied().unwrap_or_default();
         with(world, |game, _| {
             game.timing.borrow_mut().add(&stats, game.cover != Cover::Off);
@@ -678,7 +876,7 @@ pub(crate) fn open(mut app: GameApp, size: Size, seconds: Option<f32>, turns: f3
             }
         });
 
-        if seconds.is_some_and(|seconds| elapsed > f64::from(seconds)) {
+        if seconds.is_some_and(|seconds| *wall > f64::from(seconds)) {
             world.insert(CloseWindow);
         }
     });
@@ -1755,5 +1953,124 @@ pub(crate) mod tests {
             }
         }
         results
+    }
+
+    #[test]
+    fn pause_keeps_state_hash_unchanged_while_waiting_and_flying_and_period_steps_one_tick() {
+        let mut app = game("quest2-parcel", Who::Hands);
+        // Step a few ticks normally so the game is active.
+        steps(&mut app, 10);
+        let before_pause_tick = at(&mut app).rules.scenario.state.tick;
+        assert_eq!(before_pause_tick, 10);
+
+        // Press P to pause.
+        at(&mut app).hands.press(KeyCode::KeyP, true);
+        app.step_fixed();
+        at(&mut app).hands.press(KeyCode::KeyP, false);
+        assert!(at(&mut app).paused, "P must pause the game");
+        let paused_tick = at(&mut app).rules.scenario.state.tick;
+        let paused_hash = at(&mut app).rules.scenario.state.hash();
+
+        // Enter free camera (C) and fly forward + up for 120 frames (2 simulated seconds) while paused.
+        at(&mut app).hands.press(KeyCode::KeyC, true);
+        app.update(TICK);
+        at(&mut app).hands.press(KeyCode::KeyC, false);
+        assert!(at(&mut app).camera.is_free, "C must toggle free camera while paused");
+        let eye_start = at(&mut app).camera.eye;
+
+        at(&mut app).hands.press(KeyCode::KeyW, true);
+        at(&mut app).hands.press(KeyCode::KeyR, true);
+        for _ in 0..120 {
+            app.update(TICK);
+        }
+        at(&mut app).hands.press(KeyCode::KeyW, false);
+        at(&mut app).hands.press(KeyCode::KeyR, false);
+
+        assert!(
+            at(&mut app).camera.eye.distance(eye_start) > 1.0,
+            "camera must fly freely while paused (moved {:.3} m)",
+            at(&mut app).camera.eye.distance(eye_start)
+        );
+        assert_eq!(
+            at(&mut app).rules.scenario.state.tick,
+            paused_tick,
+            "tick must not advance while paused"
+        );
+        assert_eq!(
+            at(&mut app).rules.scenario.state.hash(),
+            paused_hash,
+            "state hash must never change while waiting or flying paused"
+        );
+
+        // Press `.` while paused: advances exactly ONE simulation tick, then stays paused.
+        at(&mut app).hands.press(KeyCode::Period, true);
+        app.update(TICK);
+        at(&mut app).hands.press(KeyCode::Period, false);
+        app.update(TICK);
+        assert_eq!(at(&mut app).rules.scenario.state.tick, paused_tick + 1, "`.` must step one tick");
+        let stepped_hash = at(&mut app).rules.scenario.state.hash();
+        for _ in 0..30 {
+            app.update(TICK);
+        }
+        assert_eq!(at(&mut app).rules.scenario.state.tick, paused_tick + 1, "must stay paused after `.`");
+        assert_eq!(at(&mut app).rules.scenario.state.hash(), stepped_hash);
+
+        // Press P again to resume.
+        at(&mut app).hands.press(KeyCode::KeyP, true);
+        app.update(TICK);
+        at(&mut app).hands.press(KeyCode::KeyP, false);
+        assert!(!at(&mut app).paused, "P again must resume");
+        app.update(TICK);
+        assert_eq!(at(&mut app).rules.scenario.state.tick, paused_tick + 2);
+    }
+
+    #[test]
+    fn rolling_snapshots_keep_one_minute_and_find_three_seconds_before() {
+        let mut app = game("quest2-parcel", Who::Hands);
+        // Run 65 seconds (3900 ticks) of simulation.
+        steps(&mut app, 65 * TICKS_PER_SECOND);
+        let g = at(&mut app);
+        let now_tick = g.rules.scenario.state.tick;
+        assert_eq!(now_tick, 3900);
+        let before = g.snapshots.before(now_tick).expect("3 s snapshot exists");
+        assert_eq!(before.state.tick, 3720, "before snapshot should sit 180 ticks (3 s) early");
+        assert!(before.history.actions.is_empty(), "snapshot history must be cleared");
+        assert!(before.history.events.is_empty(), "snapshot events must be cleared");
+    }
+
+    #[test]
+    fn undrawn_place_is_refused_with_nearest_spot() {
+        let lib = library();
+        let scenario = lib.scenario("quest1-spring").expect("quest1-spring");
+        let map = Map::new(lib.content.place(&scenario.state), MODEL).expect("map");
+        // Ground covers only a small 10x10 m patch at origin, so the spring is undrawn.
+        let small_ground = {
+            let corner = |index: usize, bit: usize| if index >> bit & 1 == 1 { 0.5_f32 } else { -0.5 };
+            let corners = (0..8).flat_map(|index| [0, 1, 2].map(|bit| corner(index, bit)));
+            let sides: [[u16; 4]; 6] = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]];
+            let triangles = sides.iter().flat_map(|[a, b, c, d]| [a, b, c, a, c, d]);
+            let mut bytes: Vec<u8> = corners.flat_map(f32::to_le_bytes).collect();
+            bytes.extend(triangles.flat_map(|index| index.to_le_bytes()));
+            let file = r#"{
+                "asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}],
+                "nodes": [{"name": "landing_ground_0", "mesh": 0, "translation": [0, -0.0005, 0], "scale": [10, 0.001, 10]}],
+                "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1}]}],
+                "accessors": [
+                    {"bufferView": 0, "componentType": 5126, "count": 8, "type": "VEC3", "min": [-0.5, -0.5, -0.5], "max": [0.5, 0.5, 0.5]},
+                    {"bufferView": 1, "componentType": 5123, "count": 36, "type": "SCALAR"}
+                ],
+                "bufferViews": [
+                    {"buffer": 0, "byteOffset": 0, "byteLength": 96},
+                    {"buffer": 0, "byteOffset": 96, "byteLength": 72}
+                ],
+                "buffers": [{"uri": "box.bin", "byteLength": 168}]
+            }"#;
+            let model = Asset::from_slice_with(file.as_bytes(), |_| Ok::<_, String>(bytes.clone())).expect("model");
+            let empty = std::collections::BTreeMap::new();
+            Ground::new(&model, &empty, &empty).expect("ground")
+        };
+        let err = crate::moment::check_drawn(&scenario.state, &lib.content, &map, &small_ground)
+            .expect_err("spring must be refused as undrawn");
+        assert!(err.contains("undrawn"), "{err}");
     }
 }
