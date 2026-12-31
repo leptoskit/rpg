@@ -18,6 +18,10 @@ SPARE = [-1.9, -1.9, 0.2, -0.3]
 FRAME = SPARE
 # How much narrower his ribs are, and how much thinner each upper arm and shoulder cap.
 RIBS, UPPER_ARM, SHOULDER_CAP = 0.07, 0.12, 0.10
+# His arm hangs lower than it is bound, and the top of a spare shoulder then
+# ends in a corner. The cap is rounded out again by this much, most at this
+# many degrees above level from the joint, and not at all this far round from there.
+SHOULDER_ROUND = (0.008, 45.0, 45.0)
 HEAD_SCALE = 1.0
 BLINK = 0
 BEARD = False
@@ -30,9 +34,10 @@ ENAMEL_SPECULAR = 0.15
 NAIL_EDGE = (0.269, 0.159, 0.093)
 NECK = (1.388, 0.097, 1.467, 0.080)
 JOIN_BAND = (1.26, 1.58)
-# Skin that the wrapper hides in every pose so far: half width, low and high.
-# As Dad: the roll and the wrapper hide him from the waist to below the knee.
-COVERED = {"walk": (0.30, 0.585, 0.972)}
+# Skin that his cloth hides in every pose so far: half width, low and high.
+# The wrapper and the roll hide him from the waist to below the knee, as they
+# do Dad, and the panels of his chest from the roll to under his arms.
+COVERED = {"walk": (0.30, 0.585, 1.12)}
 # Near, he has what Mum has. The cloth takes the difference.
 L0_BUDGET = 92000
 CLIPS = {"walk": ("Stand",)}
@@ -62,6 +67,10 @@ BODY_FINISH = (0.62, 0.55)
 BODY_GRAIN = 0.55
 # How far each wrist is from the midline in the bind pose, in metres. reach() measures it.
 WRIST = 0.56
+# Where his left shoulder turns in the bind pose, and how far round it the
+# cap of the shoulder keeps every point it has. It is his outline from every side.
+SHOULDER = (0.172, 0.028, 1.375)
+SHOULDER_KEPT = 0.085
 PORE_SPACING = 0.00084
 SPECULAR = 0.49
 OCCLUSION_STRENGTH = {
@@ -309,8 +318,18 @@ def physique(vertices, joints):
         # The cap of the shoulder, outside the joint, where a man fills out last.
         reach = out - shoulder
         cap = smooth(0.095, 0.060, np.linalg.norm(reach, axis=1))
-        cap *= smooth(0.0, 0.02, reach[:, 0] * np.sign(shoulder[0]))
+        # Eased in across the top of the shoulder, or it leaves a step there.
+        cap *= smooth(-0.03, 0.05, reach[:, 0] * np.sign(shoulder[0]))
         out -= (SHOULDER_CAP * cap)[:, None] * reach
+        most, lift, wide = SHOULDER_ROUND
+        reach = out - shoulder
+        far = np.maximum(np.linalg.norm(reach, axis=1), 1e-6)
+        way = reach / far[:, None]
+        top = np.radians(lift)
+        over = way @ (np.sign(shoulder[0]) * np.cos(top), np.sin(top), 0.0)
+        lobe = smooth(np.cos(np.radians(wide)), np.cos(np.radians(wide / 3)), over)
+        lobe *= smooth(0.03, 0.045, far) * smooth(0.11, 0.08, far)
+        out += (most * lobe)[:, None] * way
         span = joints[s + "_wrist"] - elbow
         reach = out - elbow
         along = reach @ span / (span @ span)
@@ -345,14 +364,17 @@ def reach(body, joints):
 
 
 def preserve_face(points, landmarks):
-    """Take the reduction from the scalp under his hair, the neck and the limbs.
+    """Take the reduction from the scalp under his hair, the neck, the trunk and the limbs.
 
-    The face, both ears and both hands are accepted as they are.
+    The face, both ears and both hands are accepted as they are, and the
+    caps of his shoulders are what his outline turns on.
     """
     _, y, z = (points - landmarks[36:48].mean(0)).T
     chin = landmarks[8, 2] - landmarks[36:48, 2].mean()
     face = (y < 0.150) & (chin - 0.030 < z) & (z < 0.085)
-    return face | (abs(points[:, 0]) > 0.50)
+    hands = abs(points[:, 0]) > WRIST - 0.01
+    off = np.column_stack((abs(points[:, 0]), points[:, 1:])) - SHOULDER
+    return face | hands | (np.linalg.norm(off, axis=1) < SHOULDER_KEPT)
 
 
 def correct_shapes(H, delta):
