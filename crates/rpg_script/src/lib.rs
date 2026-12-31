@@ -20,6 +20,7 @@
 mod edit;
 mod library;
 mod lines;
+mod past;
 mod play;
 mod prologue;
 mod script;
@@ -28,6 +29,7 @@ mod stage;
 pub use edit::{Edit, Refusal, Saved, lock, set, unlock};
 pub use library::{Library, NON_CONTENT, read_text};
 pub use lines::{Author, Entry, LINES, Lines};
+pub use past::{Change, Comparison, Earlier, Words, compare, earlier};
 pub use play::{BEGINNING, Empty, Played, find_boredom, play, style};
 pub use prologue::Prologue;
 pub use script::{Fork, Line, Part, Quest, Scene, Script, Way, warning};

@@ -5,10 +5,13 @@
 //! durable story anchor (`at`: quest, scene, line and ticks after the line
 //! began), plus an optional camera in map metres and a one-line short form.
 //!
+//! A [`mark::Mark`] is a moment with a kind of fault and a few words.
+//!
 //! This crate reads no files and knows no renderer. Callers pass in the
 //! in-memory content map and a scenario loader.
 
 mod index;
+pub mod mark;
 mod resolve;
 mod short;
 

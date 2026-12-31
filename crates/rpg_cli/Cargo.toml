@@ -12,9 +12,19 @@ publish.workspace = true
 name = "rpg"
 path = "src/main.rs"
 
+# What the tests put in the place of `gh`. Only as a program of its own does Cargo
+# say where it is.
+[[bin]]
+name = "fake-gh"
+path = "tests/fake_gh/gh.rs"
+test = false
+doc = false
+
 [dependencies]
 clap.workspace = true
+png = "0.18"
 rpg_core.workspace = true
+rpg_mark.workspace = true
 rpg_moment.workspace = true
 rpg_script.workspace = true
 serde_json.workspace = true
