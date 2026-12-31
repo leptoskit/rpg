@@ -55,6 +55,11 @@ const SWEEP: f32 = CLEAR * 0.75;
 /// is kept out of the way by moving the camera rather than dithering in the shader.
 const LENS_CLEAR: f32 = 0.65;
 
+/// Thin posts (`HARD`) and hung nets (`NETS`) within 1 m of the lens covering more than a fifth of the frame
+/// trigger sliding sideways or pulling in so neither fills the view.
+const FOREGROUND_RANGE: f32 = 1.0;
+const FOREGROUND_MAX: f32 = 0.20;
+
 /// Distance ahead of the lens over which dense lower-third grass (`BRUSH`) triggers lifting or steering clear.
 const LOWER_BRUSH_RANGE: f32 = 1.15;
 
@@ -139,6 +144,10 @@ pub(crate) struct Camera {
     exchange: Option<Exchange>,
     /// Gentle vertical lift used to clear waist-high grass blades in front of the lens.
     lift: f32,
+    /// Lateral dodge in camera-local X used to slide off a near post or hung net covering > 1/5 of the frame.
+    slide: f32,
+    /// Whether the camera just cut (teleported or snapped) and the renderer should reset temporal history.
+    cut: bool,
     /// What it turns about, a little behind where he is.
     pivot: Vec3,
     /// How fast it goes after him, in metres a second.
@@ -174,6 +183,8 @@ impl Camera {
             settled: 0,
             exchange: None,
             lift: 0.0,
+            slide: 0.0,
+            cut: true,
             pivot: subject.at + Vec3::Y * PIVOT,
             pace: Vec3::ZERO,
             distance: BEHIND,
@@ -210,6 +221,11 @@ impl Camera {
         self.since < 0.1
     }
 
+    /// Returns whether the camera just cut and clears the flag.
+    pub(crate) fn take_cut(&mut self) -> bool {
+        std::mem::take(&mut self.cut)
+    }
+
     /// How far behind him it is. It comes close when his back is to something.
     pub(crate) fn distance(&self) -> f32 {
         self.distance
@@ -235,6 +251,9 @@ impl Camera {
 
         // He was put somewhere else, or the trailing pivot crossed a trunk or wall.
         if self.pivot.distance(pivot) > 1.0 || ground.swept_blocked(pivot, self.pivot, SWEEP * 0.6).is_some() {
+            if self.pivot.distance(pivot) > 1.0 {
+                self.cut = true;
+            }
             (self.pivot, self.pace) = (pivot, Vec3::ZERO);
         }
 
@@ -268,23 +287,27 @@ impl Camera {
         let left_eye_probe = from + rotation * (line(-1.0) * left_now.min(BEHIND));
         let right_grassy = ground.lower_brush_near(right_eye_probe, rotation, LOWER_BRUSH_RANGE)
             && !ground.lower_brush_near(left_eye_probe, rotation, LOWER_BRUSH_RANGE);
-        let right_ok = right_now > ENOUGH && !right_wall_soon && !right_grassy;
-        let left_ok = left_now > ENOUGH && left_soon > ENOUGH;
+        let right_crowded = ground.foreground_exceeds(right_eye_probe, rotation, FOREGROUND_RANGE, FOREGROUND_MAX);
+        let left_crowded = ground.foreground_exceeds(left_eye_probe, rotation, FOREGROUND_RANGE, FOREGROUND_MAX);
+        let right_ok = right_now > ENOUGH && !right_wall_soon && !right_grassy && (!right_crowded || left_crowded);
+        let left_ok = left_now > ENOUGH && left_soon > ENOUGH && !left_crowded;
         self.room_for = if right_ok { self.room_for + seconds } else { 0.0 };
 
         // During a conversation or handover the shoulder is locked once at the start of the exchange.
-        // While walking, switch shoulders early when a trunk or wall is about to close off the right shoulder.
+        // While walking, switch shoulders early when a trunk, post, net or wall crowds the right shoulder.
         if let Some(ex) = self.exchange {
             self.side = ex.side;
-        } else if self.side > 0.0 && self.room_for == 0.0 && (left_ok || left_now > right_now + 0.5) {
+        } else if self.side > 0.0
+            && self.room_for == 0.0
+            && (left_ok || (!left_crowded && right_crowded) || left_now > right_now + 0.5)
+        {
             self.side = -1.0;
         } else if self.side < 0.0 && (self.room_for > PATIENCE || !left_ok && self.room_for > 0.0) {
             self.side = 1.0;
         }
 
-        let partner_blocked = subject
-            .partner
-            .is_some_and(|head| ground.blocked(self.eye, head - Vec3::Y * FACE).is_some());
+        let partner_blocked =
+            subject.partner.is_some_and(|head| ground.blocked(self.eye, head - Vec3::Y * FACE).is_some());
         let current_room = room(self.aside);
         let aside_rate = if self.exchange.is_some() && partner_blocked {
             11.0
@@ -332,7 +355,7 @@ impl Camera {
             |room: f32, is_post: bool| if is_post && may_pass && room < back - 0.7 { room.max(PAST) } else { room };
         let near = free_for(free, is_post).min(free_for(soon, passes(ground, ahead_near, rotation, self.aside, soon)));
         let allow_passing_post = is_post && may_pass;
-        let (target, want_lift) =
+        let (target, want_lift, want_slide) =
             self.clear_view(ground, others, from, near.min(back), allow_passing_post, subject);
         self.in_for = if target < self.distance - 0.02 { 0.0 } else { self.in_for + seconds };
         // Out again only once whatever it was has gone by, or it would go in and out along a row of posts.
@@ -353,13 +376,28 @@ impl Camera {
             && is_narrow
             && !is_in_somebody
             && !ground.touches_hard(eye, SWEEP)
+            && !ground.foreground_exceeds(eye, rotation, FOREGROUND_RANGE, FOREGROUND_MAX)
             && distance > free + 0.7;
         self.distance = if is_past_it { distance } else { distance.min(free) };
 
         let lift_rate = if want_lift > self.lift { 10.0 } else { 2.5 };
         self.lift = ease(self.lift, want_lift, lift_rate);
 
-        let base_eye = from + rotation * line(self.aside) * self.distance;
+        let slide_rate = if want_slide.abs() > self.slide.abs() { 11.0 } else { 4.0 };
+        self.slide = ease(self.slide, want_slide, slide_rate);
+
+        let mut base_eye = from + rotation * line(self.aside) * self.distance;
+        if self.slide.abs() > 1.0e-3 {
+            let right_axis = rotation * Vec3::X;
+            let shift = right_axis * self.slide;
+            let safe = ground
+                .swept_blocked(base_eye, base_eye + shift, SWEEP)
+                .map_or(self.slide.abs(), |d| (d - 0.02).max(0.0));
+            let slid = base_eye + right_axis * (self.slide.signum() * safe);
+            if ground.blocked(pivot, slid).is_none() && !ground.touches_hard(slid, SWEEP) {
+                base_eye = slid;
+            }
+        }
         let lift = if self.lift > 1.0e-3 {
             ground.swept_blocked(base_eye, base_eye + Vec3::Y * self.lift, SWEEP).unwrap_or(self.lift)
         } else {
@@ -430,8 +468,8 @@ impl Camera {
         }
     }
 
-    /// Nearer (or gently lifted over waist-high grass) if a net, person, fence rail or brush would sit within
-    /// `LENS_CLEAR` (0.6 m) of the lens. Moving the camera avoids shader dithering and keeps shadows consistent.
+    /// Nearer, slid sideways, or gently lifted over waist-high grass if a post, net, person, fence rail or brush
+    /// would crowd the lens (`LENS_CLEAR` or > 1/5 of the frame within `FOREGROUND_RANGE`).
     fn clear_view(
         &self,
         ground: &Ground,
@@ -440,10 +478,11 @@ impl Camera {
         back: f32,
         allow_passing_post: bool,
         subject: Subject,
-    ) -> (f32, f32) {
+    ) -> (f32, f32, f32) {
         const STEP: f32 = 0.14;
         const NEAREST: f32 = 0.75;
         let rotation = self.rotation();
+        let right_axis = rotation * Vec3::X;
 
         let boy_face = subject.at + Vec3::Y * EAR;
         let boy_forehead = subject.at + Vec3::Y * FOREHEAD;
@@ -451,9 +490,21 @@ impl Camera {
             ground.brush_near_lens(eye, rotation, LENS_CLEAR)
                 || ground.lower_brush_near(eye, rotation, LOWER_BRUSH_RANGE)
         };
-        let blocked_at = |dist: f32, lift: f32| {
-            let offset = line(self.aside) * dist;
+        let blocked_at = |dist: f32, lift: f32, slide: f32| {
+            let offset = line(self.aside) * dist + Vec3::new(slide, 0.0, 0.0);
             let eye = from + rotation * offset + Vec3::Y * lift;
+            if slide.abs() > 1.0e-3 {
+                let unslid = from + rotation * (line(self.aside) * dist) + Vec3::Y * lift;
+                if ground.swept_blocked(unslid, eye, SWEEP).is_some()
+                    || ground.blocked(from, eye).is_some()
+                    || ground.touches_hard(eye, SWEEP)
+                {
+                    return true;
+                }
+            }
+            if ground.foreground_exceeds(eye, rotation, FOREGROUND_RANGE, FOREGROUND_MAX) {
+                return true;
+            }
             if is_filled(ground, others, from + Vec3::Y * lift, rotation, offset) {
                 return true;
             }
@@ -477,51 +528,113 @@ impl Camera {
             }
         };
 
-        // First try keeping the current distance if only waist-high grass (`BRUSH`) enters the lens foreground.
-        if !blocked_at(back, 0.0) {
-            return (back, 0.0);
+        // First try keeping the current distance if clear.
+        if !blocked_at(back, 0.0, 0.0) {
+            return (back, 0.0, 0.0);
         }
         let eye_back = from + rotation * (line(self.aside) * back);
-        if has_brush(eye_back) && !ground.touches_hard(eye_back, SWEEP) {
-            for lift in [0.18_f32, 0.36, 0.52, MAX_LIFT] {
-                if ground.swept_blocked(eye_back, eye_back + Vec3::Y * lift, SWEEP).is_none()
-                    && !blocked_at(back, lift)
-                {
-                    return (back, lift);
+        let crowded_back = ground.foreground_exceeds(eye_back, rotation, FOREGROUND_RANGE, FOREGROUND_MAX);
+
+        // If a thin post or hung net crowds the frame at `back`, try sliding sideways first so we keep comfortable distance.
+        if crowded_back {
+            let slides = if self.aside >= 0.0 {
+                [-0.45_f32, -0.85, -1.25, 0.45, 0.85]
+            } else {
+                [0.45_f32, 0.85, 1.25, -0.45, -0.85]
+            };
+            for slide in slides {
+                if !blocked_at(back, 0.0, slide) {
+                    return (back, 0.0, slide);
                 }
             }
         }
 
+        if has_brush(eye_back) && !crowded_back && !ground.touches_hard(eye_back, SWEEP) {
+            for lift in [0.18_f32, 0.36, 0.52, MAX_LIFT] {
+                if ground.swept_blocked(eye_back, eye_back + Vec3::Y * lift, SWEEP).is_none()
+                    && !blocked_at(back, lift, 0.0)
+                {
+                    return (back, lift, 0.0);
+                }
+            }
+        }
+
+        // Pull in along the view ray until clear of the post/net/rail.
         let mut near = back;
-        while near > NEAREST && blocked_at(near, 0.0) {
+        while near > NEAREST && blocked_at(near, 0.0, 0.0) {
             near = (near - STEP).max(NEAREST);
             if near <= NEAREST {
                 break;
             }
         }
-        if !blocked_at(near, 0.0) {
-            return (near, 0.0);
+        if !blocked_at(near, 0.0, 0.0) {
+            return (near, 0.0, 0.0);
         }
+
+        // Combine pulling in with sliding sideways when a post or net crowds the frame (e.g. a hung net beside a post).
+        if crowded_back {
+            let slides = if self.aside >= 0.0 {
+                [-0.45_f32, -0.85, 0.45, 0.85, -1.20, 1.20]
+            } else {
+                [0.45_f32, 0.85, -0.45, -0.85, 1.20, -1.20]
+            };
+            let mut try_d = back;
+            while try_d >= NEAREST {
+                for slide in slides {
+                    if !blocked_at(try_d, 0.0, slide) {
+                        return (try_d, 0.0, slide);
+                    }
+                }
+                if try_d <= NEAREST {
+                    break;
+                }
+                try_d = (try_d - 0.30).max(NEAREST);
+            }
+        }
+
         // Try combining stepped-in distance with a gentle lift over waist-high grass.
         for lift in [0.24_f32, 0.48, MAX_LIFT] {
             let mut try_d = back;
             while try_d > NEAREST {
                 let eye = from + rotation * (line(self.aside) * try_d);
-                if ground.swept_blocked(eye, eye + Vec3::Y * lift, SWEEP).is_none() && !blocked_at(try_d, lift) {
-                    return (try_d, lift);
+                if ground.swept_blocked(eye, eye + Vec3::Y * lift, SWEEP).is_none() && !blocked_at(try_d, lift, 0.0) {
+                    return (try_d, lift, 0.0);
                 }
                 try_d -= STEP;
             }
         }
         // If waist-high grass still reaches the lower edge at every step, stay raised over the tips rather than sinking into them.
         if has_brush(eye_back)
+            && !crowded_back
             && ground.swept_blocked(eye_back, eye_back + Vec3::Y * MAX_LIFT, SWEEP).is_none()
             && !ground.touches_hard(eye_back + Vec3::Y * MAX_LIFT, SWEEP)
         {
-            return (back, MAX_LIFT);
+            return (back, MAX_LIFT, 0.0);
+        }
+        // Last resort when a post or net still crowds every standard distance: pick the least-covered clearable point.
+        if crowded_back {
+            let mut best = (back, 0.0_f32, 0.0_f32);
+            let mut best_cov = ground.foreground_coverage(eye_back, rotation, FOREGROUND_RANGE);
+            for dist in [back, 1.75_f32.min(back), 1.25_f32.min(back), NEAREST] {
+                for slide in [0.0_f32, -0.5, 0.5, -0.95, 0.95] {
+                    let unslid = from + rotation * (line(self.aside) * dist);
+                    let eye = unslid + right_axis * slide;
+                    if (slide.abs() <= 1.0e-3 || ground.swept_blocked(unslid, eye, SWEEP).is_none())
+                        && ground.blocked(from, eye).is_none()
+                        && !ground.touches_hard(eye, SWEEP)
+                    {
+                        let cov = ground.foreground_coverage(eye, rotation, FOREGROUND_RANGE);
+                        if cov + 0.01 < best_cov {
+                            best_cov = cov;
+                            best = (dist, 0.0, slide);
+                        }
+                    }
+                }
+            }
+            return best;
         }
         // It is obstructed all the way to him; stay clear of `HARD` at least.
-        (back, 0.0)
+        (back, 0.0, 0.0)
     }
 
     /// How far back, and how wide, to have all of a head in the picture.
@@ -619,6 +732,7 @@ impl Camera {
         if ground.touches_hard(eye, SWEEP)
             || ground.blocked(pivot, eye).is_some()
             || ground.near_lens(eye, rotation, LENS_CLEAR, SWEEP)
+            || ground.foreground_coverage(eye, rotation, FOREGROUND_RANGE) > FOREGROUND_MAX
             || is_filled(ground, others, pivot, rotation, back)
         {
             return false;
@@ -658,8 +772,7 @@ impl Camera {
         let default_hands = (subject.at + Vec3::Y * 0.95).lerp(partner - Vec3::Y * CHEST, 0.5);
         let hands = subject.hands.unwrap_or(default_hands);
 
-        let mut best =
-            Exchange { yaw: base, side: self.side, distance: BEHIND, anchor: subject.at, partner, hold: 18 };
+        let mut best = Exchange { yaw: base, side: self.side, distance: BEHIND, anchor: subject.at, partner, hold: 18 };
         let mut best_cost = f32::INFINITY;
 
         // 24 angles around the circle (15° steps), finding open sightlines between shelter posts
@@ -698,6 +811,7 @@ impl Camera {
                         cost += 200.0;
                     }
                     if ground.near_lens(eye, rotation, LENS_CLEAR, SWEEP)
+                        || ground.foreground_coverage(eye, rotation, FOREGROUND_RANGE) > FOREGROUND_MAX
                         || is_filled(ground, others, pivot, rotation, back)
                     {
                         cost += 35.0;
@@ -750,9 +864,9 @@ impl Camera {
                     if !partner_in_frame {
                         cost += 26.0;
                     }
-                    let separated = screen_x(partner).zip(screen_x(subject.at + Vec3::Y)).is_some_and(|(px, bx)| {
-                        (px - bx) * side > 0.34
-                    });
+                    let separated = screen_x(partner)
+                        .zip(screen_x(subject.at + Vec3::Y))
+                        .is_some_and(|(px, bx)| (px - bx) * side > 0.34);
                     if !separated {
                         cost += 18.0;
                     }
@@ -836,6 +950,12 @@ impl Camera {
             let brush_soon = if subject.near.is_some() { 1.0 } else { 3.5 };
             let close_lens = if ground.near_lens_cone(eye, rotation, LENS_CLEAR, SWEEP) { 9.0 } else { 0.0 }
                 + if ground.near_lens_cone(eye_soon, rotation, LENS_CLEAR, SWEEP) { 5.0 } else { 0.0 }
+                + if ground.foreground_coverage(eye, rotation, FOREGROUND_RANGE) > FOREGROUND_MAX { 14.0 } else { 0.0 }
+                + if ground.foreground_coverage(eye_soon, rotation, FOREGROUND_RANGE) > FOREGROUND_MAX {
+                    8.0
+                } else {
+                    0.0
+                }
                 + if ground.lower_brush_near(eye, rotation, LOWER_BRUSH_RANGE) { brush_here } else { 0.0 }
                 + if ground.lower_brush_near(eye_soon, rotation, LOWER_BRUSH_RANGE) { brush_soon } else { 0.0 };
             let unseen = subject.partner.is_some_and(|head| !sees(head))
@@ -854,9 +974,9 @@ impl Camera {
                     if ground.blocked(eye_at, pivot + Vec3::Y * (FOREHEAD - PIVOT)).is_some() { 2.8 } else { 0.0 };
                 let his = hidden(pivot, pivot + Vec3::Y * (EAR + FACE - PIVOT), 1.4) + forehead_blocked;
                 let theirs = subject.near.map_or(0.0, |head| hidden(pivot, head, HIDDEN));
-                let hands = subject.hands.map_or(0.0, |at| {
-                    if ground.blocked(eye_at, at).is_some() { HIDDEN * 2.0 } else { 0.0 }
-                });
+                let hands = subject
+                    .hands
+                    .map_or(0.0, |at| if ground.blocked(eye_at, at).is_some() { HIDDEN * 2.0 } else { 0.0 });
                 his + theirs + hands
             };
             let tight = (BEHIND - here).max(0.0) * TIGHT;
@@ -872,6 +992,9 @@ impl Camera {
     /// Stands at `eye` and looks at `at`, whatever is between them.
     pub(crate) fn look_from(&mut self, eye: Vec3, at: Vec3) {
         let way = at - eye;
+        if self.eye.distance(eye) > 0.25 {
+            self.cut = true;
+        }
         self.eye = eye;
         self.yaw = yaw_of(way);
         self.pitch = way.y.atan2(way.with_y(0.0).length());
@@ -992,17 +1115,7 @@ mod tests {
     const STEP: f32 = 1.0 / 60.0;
 
     fn at(at: Vec3, facing: Vec3) -> Subject {
-        Subject {
-            at,
-            facing,
-            leads: true,
-            partner: None,
-            near: None,
-            work: None,
-            hands: None,
-            low: None,
-            high: None,
-        }
+        Subject { at, facing, leads: true, partner: None, near: None, work: None, hands: None, low: None, high: None }
     }
 
     #[test]

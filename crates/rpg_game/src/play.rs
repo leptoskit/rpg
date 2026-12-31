@@ -12,7 +12,7 @@ use gilrs::Gilrs;
 use leptoskit_game::glam::Vec3;
 use leptoskit_game::leptoskit_3d::{AntiAliasing, ContactShadows, LocalExposure, ShadowConfig};
 use leptoskit_game::{
-    Camera3d, CharacterPlugin, CloseWindow, Entity, GameApp, GameWindow, Gaze, Interpolation, Pointer,
+    Camera3d, CameraCut, CharacterPlugin, CloseWindow, Entity, GameApp, GameWindow, Gaze, Interpolation, Pointer,
     Render3dSettings, RenderStats, Stage, Time, Transform3d, World,
 };
 use rpg_core::{HERO, TICKS_PER_SECOND};
@@ -189,7 +189,10 @@ impl Game {
         while let Some(does) = self.hands.take(|does| does.is_for_the_game().then_some(does)) {
             match does {
                 Does::Panel => self.has_panel = !self.has_panel,
-                Does::Free => self.camera.is_free = !self.camera.is_free,
+                Does::Free => {
+                    self.camera.is_free = !self.camera.is_free;
+                    world.insert(CameraCut);
+                }
                 Does::TurnSlower => self.hands.turns = (self.hands.turns / QUICKER).max(0.2),
                 Does::TurnQuicker => self.hands.turns = (self.hands.turns * QUICKER).min(5.0),
                 _ => world.insert(CloseWindow),
@@ -302,6 +305,9 @@ impl Game {
         let mut place = Transform3d::from_translation(self.camera.eye);
         place.rotation = self.camera.rotation();
         put(world, self.eye, place);
+        if self.camera.take_cut() {
+            world.insert(CameraCut);
+        }
 
         if let Some(lens) = world.get_component::<Camera3d>(self.eye) {
             let lens = Camera3d { fov_y: self.fov(), ..*lens };
@@ -593,9 +599,8 @@ pub(crate) fn app(
     game.crabs = Some(crate::crabs::Crabs::new(app.world_mut(), art, &game.rules, &game.ground, water_level)?);
     game.has_panel = has_panel;
     game.not_drawn = place.not_drawn();
-    game.not_drawn.push(
-        "The spring is not built yet; outside the Landing and Home the ground ends in open sea.".to_owned(),
-    );
+    game.not_drawn
+        .push("The spring is not built yet; outside the Landing and Home the ground ends in open sea.".to_owned());
     game.not_drawn.push(format!(
         "He can move stones, mangoes, the paint bowl and parts of {}. Only the slip beside Mum keeps prints.",
         MOVES.join(", ")
@@ -1173,11 +1178,9 @@ pub(crate) mod tests {
             .iter()
             .filter(|obs| !obs.water)
             .filter_map(|obs| match obs.shape {
-                Shape::Circle { centre, radius } if radius >= 0.25 => Some((
-                    obs.name.clone(),
-                    map.point(rpg_core::Vec3::new(centre[0], centre[1], 0.0)),
-                    radius,
-                )),
+                Shape::Circle { centre, radius } if radius >= 0.25 => {
+                    Some((obs.name.clone(), map.point(rpg_core::Vec3::new(centre[0], centre[1], 0.0)), radius))
+                }
                 _ => None,
             })
             .collect();
@@ -1403,11 +1406,8 @@ pub(crate) mod tests {
 
                     let dad_sits = crate::people::sits(&rules);
                     if let Some(dad) = rules.scenario.state.cast.get(DAD) {
-                        let aim = if dad_sits {
-                            seat.translation
-                        } else {
-                            stand(&map, &ground, dad.at, dad_at.y, TICK)
-                        };
+                        let aim =
+                            if dad_sits { seat.translation } else { stand(&map, &ground, dad.at, dad_at.y, TICK) };
                         dad_at = if dad_at.is_finite() { dad_at.move_towards(aim, 2.0 * TICK) } else { aim };
                     }
                     if let Some(mum) = rules.scenario.state.cast.get(MUM) {
@@ -1418,15 +1418,16 @@ pub(crate) mod tests {
 
                     let head_of = |who: &str| -> Option<Vec3> {
                         match who {
-                            DAD if dad_at.is_finite() => {
-                                Some(dad_at + Vec3::Y * if dad_sits { 1.4 } else { 1.85 })
-                            }
+                            DAD if dad_at.is_finite() => Some(dad_at + Vec3::Y * if dad_sits { 1.4 } else { 1.85 }),
                             MUM if mum_at.is_finite() => Some(mum_at + Vec3::Y * 1.67),
                             _ => None,
                         }
                     };
-                    let near_range =
-                        if rules.view.scene.is_some() || rules.scenario.state.scene.is_some() { FAR_TO_SEE } else { 7.5 };
+                    let near_range = if rules.view.scene.is_some() || rules.scenario.state.scene.is_some() {
+                        FAR_TO_SEE
+                    } else {
+                        7.5
+                    };
                     let near = [DAD, MUM]
                         .into_iter()
                         .filter_map(head_of)
@@ -1455,8 +1456,7 @@ pub(crate) mod tests {
 
                     let facing = map.direction(hero.facing).with_y(0.0).normalize_or(camera.ahead());
                     let others: Vec<Vec3> = [dad_at, mum_at].into_iter().filter(|v| v.is_finite()).collect();
-                    let exchange_hands =
-                        partner.map(|head| (feet + Vec3::Y * 0.95).lerp(head - Vec3::Y * 0.55, 0.5));
+                    let exchange_hands = partner.map(|head| (feet + Vec3::Y * 0.95).lerp(head - Vec3::Y * 0.55, 0.5));
                     let subject = Subject {
                         at: feet,
                         facing,
@@ -1541,9 +1541,7 @@ pub(crate) mod tests {
 
                     // 2. Speaker face must never stay hidden for more than 0.5 s (30 ticks), even calling across the shelter.
                     let speaker_face = scene.and_then(|s| s.who.as_deref()).and_then(|who| match who {
-                        DAD | MUM => head_of(who)
-                            .filter(|h| h.distance(feet) < FAR_TO_SEE)
-                            .map(|h| h - Vec3::Y * 0.12),
+                        DAD | MUM => head_of(who).filter(|h| h.distance(feet) < FAR_TO_SEE).map(|h| h - Vec3::Y * 0.12),
                         HERO if partner.is_some() => Some(feet + Vec3::Y * 1.15),
                         _ => None,
                     });
@@ -1649,5 +1647,113 @@ pub(crate) mod tests {
             full_max_hands_hidden <= 30,
             "full quest2-palm exchange hands hidden for {full_max_hands_hidden} ticks (> 30 = 0.5 s)"
         );
+
+        // Also check the walk spots beside the shelter post (`13_net_000`) and hung rack net
+        // (`10_shelter_180`, `16_net_180`) where raw shoulder views had > 20% foreground coverage within 1 m.
+        assert_walk_spots_clear_of_post_and_net(&ground);
+    }
+
+    #[test]
+    #[ignore = "needs sealed Landing terms-14, Home, GPU (optional RPG_OUT for stills)"]
+    fn camera_moves_off_shelter_post_and_hung_net() {
+        let art =
+            std::env::var_os("RPG_ART").map_or_else(rpg_look::nearest_art, |folder| Ok(folder.into())).expect("art");
+        let place = Place::read(crate::LANDING, Some(&art)).expect("place");
+        let lib = library();
+        let scenario = lib.scenario("quest2-parcel").expect("parcel");
+        let map = Map::new(lib.content.place(&scenario.state), MODEL).expect("map");
+        let mut ground = Ground::new(place.model(), place.materials(), place.nodes()).expect("ground");
+        let mut scratch = World::new();
+        let _home = crate::home::Home::new(&mut scratch, &art, &map, &mut ground).expect("home");
+        let settled = assert_walk_spots_clear_of_post_and_net(&ground);
+
+        if let Some(out) = std::env::var_os("RPG_OUT") {
+            use leptoskit_game::GameRenderer3d;
+            let out = Path::new(&out);
+            std::fs::create_dir_all(out).expect("mkdir");
+            let rules = Rules::new(lib.content, scenario, Who::Hands);
+            let mut game_app = app(
+                rules,
+                &place,
+                &art,
+                false,
+                Finish { edges: AntiAliasing::OverTime, visibility: None, has_contact_shadows: true },
+            )
+            .expect("app");
+            for _ in 0..10 {
+                game_app.step_fixed();
+            }
+            let eye_e = game_app.world().get::<Game>().expect("g").eye_entity();
+            let mut renderer = GameRenderer3d::new().expect("GPU");
+            let (w, h) = (1920_u32, 1080_u32);
+            for (name, eye, rot) in settled {
+                put(
+                    game_app.world_mut(),
+                    eye_e,
+                    Transform3d { translation: eye, rotation: rot, ..Transform3d::IDENTITY },
+                );
+                game_app.world_mut().insert(CameraCut);
+                let mut rgba = Vec::new();
+                for _ in 0..10 {
+                    rgba = renderer.render_frame(game_app.world_mut(), None, w, h).expect("render");
+                }
+                let file = out.join(format!("engine_camera_{name}.png"));
+                image::RgbaImage::from_raw(w, h, rgba).expect("rgba").save(&file).expect("save");
+                println!("wrote {}", file.display());
+            }
+        }
+    }
+
+    fn assert_walk_spots_clear_of_post_and_net(
+        ground: &Ground,
+    ) -> Vec<(&'static str, Vec3, leptoskit_game::glam::Quat)> {
+        // Exact walk views from Landing study (`13_net_000`, `10_shelter_180`, `16_net_180`):
+        // (name, boy_xz, facing, raw_study_eye)
+        let spots = [
+            ("13_net_000", (-1.91_f32, -8.65_f32), Vec3::NEG_Z, Vec3::new(-1.31, 1.138, -5.957)),
+            ("10_shelter_180", (-1.83_f32, -7.59_f32), Vec3::Z, Vec3::new(-2.43, 1.154, -10.293)),
+            ("16_net_180", (-1.91_f32, -8.65_f32), Vec3::Z, Vec3::new(-2.51, 1.138, -11.343)),
+        ];
+        let mut results = Vec::new();
+        for (name, (bx, bz), facing, raw_eye) in spots {
+            let y = ground.floor(Vec3::new(bx, 0.0, bz)).unwrap_or(0.0);
+            let boy = Vec3::new(bx, y, bz);
+            let raw_rot =
+                leptoskit_game::glam::Quat::from_euler(leptoskit_game::glam::EulerRot::YXZ, yaw_of(facing), -0.07, 0.0);
+            let raw_cov = ground.foreground_coverage(raw_eye, raw_rot, 1.0);
+            assert!(raw_cov > 0.20, "{name}: expected raw study view to have >20% coverage, got {raw_cov:.2}");
+
+            // Test BOTH `leads = false` (player aiming fixed angle) and `leads = true` (walking/following).
+            for leads in [false, true] {
+                let subject = Subject {
+                    at: boy,
+                    facing,
+                    leads,
+                    partner: None,
+                    near: None,
+                    work: None,
+                    hands: None,
+                    low: None,
+                    high: None,
+                };
+                let mut cam = Camera::new(subject);
+                for _ in 0..90 {
+                    cam.follow(subject, ground, &[], TICK);
+                }
+                let cov = ground.foreground_coverage(cam.eye, cam.rotation(), 1.0);
+                println!("{name} (leads={leads}): raw_cov={raw_cov:.2} -> settled_cov={cov:.2} at {:?}", cam.eye);
+                assert!(!ground.touches_hard(cam.eye, 0.08), "{name} (leads={leads}): camera touches HARD");
+                assert!(
+                    cov <= 0.20,
+                    "{name} (leads={leads}): post/net still covers {:.0}% (> 20%) within 1 m at {:?}",
+                    cov * 100.0,
+                    cam.eye
+                );
+                if leads {
+                    results.push((name, cam.eye, cam.rotation()));
+                }
+            }
+        }
+        results
     }
 }

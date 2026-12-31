@@ -114,6 +114,10 @@ impl Catalog {
         for grip in &mut catalog.grips.boy.fish {
             grip.seat(0.002, 0.028, 0.08);
         }
+        // Seat the shy-leaf clod slightly deeper into the cupped palm hollow without altering the clip.
+        for grip in &mut catalog.grips.boy.shy_leaf {
+            grip.seat(0.006, 0.006, 0.0);
+        }
         Ok(catalog)
     }
 }
@@ -595,8 +599,8 @@ impl Objects {
         //    or buried at `etebom_step`.
         let carried = state.cast.get(HERO).and_then(|hero| hero.carrying.iter().find(|c| c.item == "shy_leaf"));
         let planted = carried.is_none() && state.flags.contains("shy_leaf_planted");
-        self.boy_holds_shy = carried.is_some()
-            && people.boy.as_ref().is_none_or(|boy| boy.holds.as_deref() == Some("shy_leaf"));
+        self.boy_holds_shy =
+            carried.is_some() && people.boy.as_ref().is_none_or(|boy| boy.holds.as_deref() == Some("shy_leaf"));
 
         show(world, self.shy_leaf, self.boy_holds_shy || planted);
         if self.boy_holds_shy
@@ -803,10 +807,10 @@ impl Objects {
             }
         }
 
-        // 3. Shy leaf clod centered between Boy's two cupped palms (`kneel_scoop` / `carry_cupped`).
+        // 3. Shy leaf clod nestled into Boy's two cupped palms (`kneel_scoop` / `carry_cupped`).
         if self.boy_holds_shy
             && let Some(boy) = people.drawn(HERO)
-            && let Some(at) = held_between(&self.grips.boy.shy_leaf, world, boy)
+            && let Some(at) = held_cupped(&self.grips.boy.shy_leaf, world, boy)
         {
             put(world, self.shy_leaf, at);
         }
@@ -820,17 +824,16 @@ impl Objects {
     }
 }
 
-/// Compensates for `fish`'s authored node translation inside `parcel_lod0.glb` when attached
-/// to a hand grip by its own origin.
-fn held_between(grips: &[Grip; 2], world: &World, person: Entity) -> Option<Transform3d> {
+/// Places a cupped load between two palms, keeping it resting toward the lower palm when one arm
+/// dips during a walking stride so the lower palm never drops away beneath it.
+fn held_cupped(grips: &[Grip; 2], world: &World, person: Entity) -> Option<Transform3d> {
     let a = grips[0].held(world, person)?;
     let b = grips[1].held(world, person)?;
+    let mid = a.translation.lerp(b.translation, 0.5);
+    let low = a.translation.y.min(b.translation.y);
+    let translation = mid.with_y(low + (mid.y - low) * 0.20);
     let q = if a.rotation.dot(b.rotation) < 0.0 { -b.rotation } else { b.rotation };
-    Some(Transform3d {
-        translation: a.translation.lerp(b.translation, 0.5),
-        rotation: a.rotation.slerp(q, 0.5),
-        ..Transform3d::IDENTITY
-    })
+    Some(Transform3d { translation, rotation: a.rotation.slerp(q, 0.5), ..Transform3d::IDENTITY })
 }
 
 fn unoffset_fish(at: Transform3d) -> Transform3d {
@@ -964,11 +967,23 @@ mod tests {
         let place = rpg_look::Place::read(crate::LANDING, Some(&art)).expect("place");
         let lib = library();
 
-        // 1. Verify full kneel_down -> kneel_scoop (clod passes at 2.45s) -> kneel_up -> carry_cupped sequence.
+        // 1. Verify full kneel_down -> kneel_scoop (clod passes at 2.45s) -> kneel_up -> carry_cupped sequence
+        //    on dry modelled ground, asserting knees, feet, and the plant 0.45 m ahead all rest above water.
         {
-            let mut scenario = lib.scenario("quest1-spring").expect("spring");
-            scenario.state.cast.get_mut(HERO).expect("hero").at = rpg_core::Vec3::new(148.2, 153.6, 0.0);
-            let rules = Rules::new(lib.content.clone(), scenario, Who::Hands);
+            let mut content = lib.content.clone();
+            let water_level = place.water_level().unwrap_or(-0.82);
+            let mut scenario = lib.scenario("quest2-parcel").expect("parcel");
+            let plant_v = rpg_core::Vec3::new(46.2, 97.4, 0.0);
+            if let Some(patch) = content.places.get_mut("village").and_then(|v| v.patches.get_mut("leaf_patch")) {
+                patch.leaves = vec![plant_v];
+            }
+            {
+                let hero = scenario.state.cast.get_mut(HERO).expect("hero");
+                hero.at = rpg_core::Vec3::new(46.8, 98.1, 0.0);
+                hero.facing = rpg_core::Vec3::new(-0.6, -0.7, 0.0);
+                hero.carrying.clear();
+            }
+            let rules = Rules::new(content, scenario, Who::Hands);
             let mut game_app = play::app(
                 rules,
                 &place,
@@ -1002,7 +1017,8 @@ mod tests {
                     let w = game_app.world();
                     let g = w.get::<Game>().expect("g");
                     let boy_e = g.people.drawn(HERO).expect("boy");
-                    let motion = w.get_component::<Character>(boy_e).and_then(Character::motion).unwrap_or("").to_owned();
+                    let motion =
+                        w.get_component::<Character>(boy_e).and_then(Character::motion).unwrap_or("").to_owned();
                     let shy_vis = w.get_component::<Mesh3d>(g.quest.as_ref().expect("q").shy_leaf).expect("m").visible;
                     (motion, shy_vis)
                 };
@@ -1015,6 +1031,33 @@ mod tests {
                 if motion == "kneel_scoop" {
                     scoop_ticks += 1;
                     if !scoop_rendered && shy_vis && scoop_ticks >= 185 {
+                        // Verify ground height under both knees, both feet, and the plant 0.45 m ahead is above water.
+                        {
+                            let w = game_app.world();
+                            let g = w.get::<Game>().expect("g");
+                            let boy_e = g.people.drawn(HERO).expect("boy");
+                            let boy_tf = *w.get_component::<Transform3d>(boy_e).expect("boy tf");
+                            let ch = w.get_component::<Character>(boy_e).expect("boy char");
+                            for joint in ["calf_l", "calf_r", "foot_l", "foot_r"] {
+                                let b = ch.bone(joint).unwrap_or_else(|| panic!("missing bone {joint}"));
+                                let world_pt = boy_tf.translation + boy_tf.rotation * b.translation;
+                                let h_ground = g
+                                    .ground_floor(world_pt)
+                                    .unwrap_or_else(|| panic!("no modelled ground under {joint} at {world_pt:?}"));
+                                assert!(
+                                    h_ground > water_level + 0.05,
+                                    "{joint} over water: ground={h_ground:.3} <= water={water_level:.3}"
+                                );
+                            }
+                            let boy_fwd = crate::boy::ahead(g.people.boy.as_ref().expect("boy").yaw);
+                            let plant_pt = boy_tf.translation + boy_fwd * 0.45;
+                            let plant_h = g.ground_floor(plant_pt).expect("ground under plant 0.45 m ahead");
+                            assert!(
+                                plant_h > water_level + 0.05,
+                                "plant 0.45 m ahead over water: ground={plant_h:.3} <= water={water_level:.3}"
+                            );
+                            println!("kneel dry-ground check OK: plant_h={plant_h:.3} > water={water_level:.3}");
+                        }
                         // ~3.08 s into kneel_scoop (clod lifted in both palms before kneel_up).
                         let (eye_e, clod_at, boy_fwd) = {
                             let w = game_app.world();
@@ -1028,7 +1071,11 @@ mod tests {
                         };
                         let side = boy_fwd.cross(Vec3::Y).normalize_or(Vec3::X);
                         let from = clod_at + boy_fwd * 0.72 + side * 0.52 + Vec3::Y * 0.25;
-                        put(game_app.world_mut(), eye_e, Transform3d::from_translation(from).looking_at(clod_at, Vec3::Y));
+                        put(
+                            game_app.world_mut(),
+                            eye_e,
+                            Transform3d::from_translation(from).looking_at(clod_at, Vec3::Y),
+                        );
                         if let Some(cam) = game_app.world().get_component::<Camera3d>(eye_e).cloned() {
                             put(game_app.world_mut(), eye_e, Camera3d { fov_y: 34.0_f32.to_radians(), ..cam });
                         }
@@ -1096,9 +1143,28 @@ mod tests {
             let (eye_e, clod_at, boy_fwd) = {
                 let w = game_app.world();
                 let g = w.get::<Game>().expect("g");
-                let clod = w.get_component::<Transform3d>(g.quest.as_ref().expect("q").shy_leaf).expect("tf").translation;
+                let boy_e = g.people.drawn(HERO).expect("boy");
+                let boy_tf = *w.get_component::<Transform3d>(boy_e).expect("boy tf");
+                let ch = w.get_component::<Character>(boy_e).expect("boy char");
+                let q = g.quest.as_ref().expect("q");
+                let clod_tf = *w.get_component::<Transform3d>(q.shy_leaf).expect("tf");
+                let hl = ch.bone("hand_l").expect("hand_l").translation;
+                let hr = ch.bone("hand_r").expect("hand_r").translation;
+                let ml = ch.bone("middle_02_l").expect("middle_02_l").translation;
+                let mr = ch.bone("middle_02_r").expect("middle_02_r").translation;
+                let inv = boy_tf.rotation.inverse();
+                let clod_local = inv * (clod_tf.translation - boy_tf.translation);
+                let a_local =
+                    inv * (q.grips.boy.shy_leaf[0].held(w, boy_e).expect("a").translation - boy_tf.translation);
+                let b_local =
+                    inv * (q.grips.boy.shy_leaf[1].held(w, boy_e).expect("b").translation - boy_tf.translation);
+                println!(
+                    "{name}: motion={:?} phase={:.3} hand_l={hl:.4} hand_r={hr:.4} mid_l={ml:.4} mid_r={mr:.4} a={a_local:.4} b={b_local:.4} clod={clod_local:.4}",
+                    ch.motion(),
+                    ch.phase()
+                );
                 let boy = g.people.boy.as_ref().expect("boy");
-                (g.eye_entity(), clod, crate::boy::ahead(boy.yaw))
+                (g.eye_entity(), clod_tf.translation, crate::boy::ahead(boy.yaw))
             };
             let side = boy_fwd.cross(Vec3::Y).normalize_or(Vec3::X);
             let from = clod_at + boy_fwd * 0.80 + side * 0.48 + Vec3::Y * 0.22;
@@ -1116,16 +1182,39 @@ mod tests {
         snap(&mut game_app, &mut renderer, "engine_boy_carry_cupped_clod.png");
 
         // Walk forward 32 ticks (~0.53 s, mid-stride) while keeping shy_leaf cupped in both palms.
-        for _ in 0..32 {
+        for step in 1..=48 {
             game_app.step_fixed();
+            if step % 8 == 0 {
+                let w = game_app.world();
+                let g = w.get::<Game>().expect("g");
+                let boy_e = g.people.drawn(HERO).expect("boy");
+                let boy_tf = *w.get_component::<Transform3d>(boy_e).expect("boy tf");
+                let ch = w.get_component::<Character>(boy_e).expect("boy char");
+                let q = g.quest.as_ref().expect("q");
+                let clod_tf = *w.get_component::<Transform3d>(q.shy_leaf).expect("tf");
+                let hl = ch.bone("hand_l").expect("hand_l").translation;
+                let hr = ch.bone("hand_r").expect("hand_r").translation;
+                let ml = ch.bone("middle_02_l").expect("middle_02_l").translation;
+                let mr = ch.bone("middle_02_r").expect("middle_02_r").translation;
+                let clod_local = boy_tf.rotation.inverse() * (clod_tf.translation - boy_tf.translation);
+                println!(
+                    "walk+{step:02}: motion={:?} phase={:.3} dy_hand={:.4} dy_mid={:.4} hand_l={hl:.4} hand_r={hr:.4} mid_l={ml:.4} mid_r={mr:.4} clod={clod_local:.4}",
+                    ch.motion(),
+                    ch.phase(),
+                    hl.y - hr.y,
+                    ml.y - mr.y,
+                );
+            }
+            if step == 32 {
+                {
+                    let w = game_app.world();
+                    let g = w.get::<Game>().expect("g");
+                    let boy_e = g.people.drawn(HERO).expect("boy");
+                    let motion = w.get_component::<Character>(boy_e).and_then(Character::motion);
+                    assert_eq!(motion, Some("walk"), "expected walking mid-stride, got {motion:?}");
+                }
+                snap(&mut game_app, &mut renderer, "engine_boy_carry_cupped_walk.png");
+            }
         }
-        {
-            let w = game_app.world();
-            let g = w.get::<Game>().expect("g");
-            let boy_e = g.people.drawn(HERO).expect("boy");
-            let motion = w.get_component::<Character>(boy_e).and_then(Character::motion);
-            assert_eq!(motion, Some("walk"), "expected walking mid-stride, got {motion:?}");
-        }
-        snap(&mut game_app, &mut renderer, "engine_boy_carry_cupped_walk.png");
     }
 }
