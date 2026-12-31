@@ -40,7 +40,7 @@ A clip stores each bone's turn inside its parent, so it fits any body with the s
 13. **Shorten a step.** `stride` draws a walk together along the way it goes, so a foot that stood still still does. `heels` lowers how far the heels lift and the feet roll, and the hips bob less. Contacts are read before that, from the recording as it is.
 14. **Turn a little.** No free recording has someone who stands and turns 45° or 90°: they all go half round, or turn as they walk. So head, back and arms come from a half turn and shrink with the angle, `share`, over a shorter time, `pace`. The steps are made by hand, in `steps`. They start in the feet of `stop` and end in the same feet, turned.
 15. **Hand something over.** The two people of a handover were recorded together, but only down to the hips. So the legs stand as in `stop`, or sit as in `sit`, and `own = "arms"` takes only how trunk, head and arms move. A hold `on = "air"` brings the thing to one point in the air, so that the hands of a child and of a grown-up meet.
-16. **Lay an arm over a walk.** A `[[layer]]` holds the bones of one arm, or only of its fingers. The arm is brought to where it carries, against the chest, and keeps a quarter of its swing.
+16. **Lay an arm over a walk.** A `[[layer]]` holds the bones of one arm, or only of its fingers. The arm is brought to where it carries, against the chest, and keeps a quarter of its swing. Two arms that carry one thing sway together, at a fixed distance.
 17. **Breathe.** Markers hardly show a breath. `breaths` lifts chest and shoulders by hand, at a natural pace for the age.
 18. **Keep the arms out of the body.** The check uses rods for trunk and thighs, not the clothes, because the skin under clothes is cut away and the clothes move by themselves.
 19. **Kneel.** `kneel` in `clips.toml` has the times: when the heels come up, when each knee lands, when the feet turn over, when he sits. `kneel.py` makes the path of hips, knees and feet from them, and runs it backwards for getting up. While both knees are down the hips can only move as far as the thighs let them.
@@ -210,7 +210,7 @@ For the shy leaves in the first quest. The boy goes down on both knees, sits bac
 
 A flat foot slides 0.3 mm at the most, and a knee on the ground does not move at all. The lowest skin of legs and feet is on the ground to within 0.1 mm in every frame. The clips join to within 0.2°, and to `stop` within 0.5°.
 
-**The order.** `kneel_down` starts and `kneel_up` ends in the pose of `stop`. The others start in the last pose of `kneel_down`, and `kneel_idle` and `kneel_reach` end there too. `kneel_scoop` ends with both palms under the clod in front of his belly. From there on, lay `carry_cupped` over `kneel_idle`, `kneel_up`, any walk or any idle. It stays at least 13 mm clear of his body over all of those but `idle_scratch_leg`. Fade it out before he bends or reaches: there it would go up to 8 cm into the thighs. From the end of `kneel_scoop` to the layer the arms turn by up to 19°, so give that fade a quarter of a second.
+**The order.** `kneel_down` starts and `kneel_up` ends in the pose of `stop`. The others start in the last pose of `kneel_down`, and `kneel_idle` and `kneel_reach` end there too. `kneel_scoop` ends with both palms under the clod in front of his belly. From there on, lay `carry_cupped` over `kneel_idle`, `kneel_up`, any walk or any idle. It stays at least 21 mm clear of his body over all of those but `idle_scratch_leg`. Fade it out before he bends or reaches: there it would go up to 8 cm into the thighs. From the end of `kneel_scoop` to the layer the arms turn by up to 21°, so give that fade a quarter of a second.
 
 **Where the plant is.** He goes forward as he kneels, because no foot steps back. All of these are metres ahead of where his hips are while he stands:
 
@@ -233,7 +233,7 @@ So stand him with the middle of the plant 0.45 m ahead. At 0.35 m his knees woul
 | `kneel_reach` | the bend of the back and head, 0.6 of it, and its timing | the bow from the hips, the right arm, the left hand on the thigh, a touch held 0.5 s longer |
 | `kneel_scoop` | the bend of the back and head, 0.35 of it | the bow from the hips, both arms and hands |
 | `kneel_up` | the back, head and arms, 0.8 of the bend | hips, legs and feet |
-| `carry_cupped` | the sway of the arms, 0.15 of it | all else |
+| `carry_cupped` | the sway of the arms, 0.15 of it, as one movement of both hands | all else |
 
 **Why both knees at once.** One knee after the other opens the wrapper to the front. So he sinks between his feet, with his knees as far apart as his hips, 11 cm.
 
