@@ -69,6 +69,28 @@ def fruit(size):
     return made
 
 
+def basket(wide, tall):
+    """A basket of split cane, as those of the village: `place/palm.py` has the shape."""
+    shape = [(0.0, 0.87), (0.15, 0.92), (0.3, 0.955), (0.63, 1.0), (1.0, 0.95)]
+    rings = [(0.0, 0.0), *((w, h) for h, w in shape)]
+    rings += [(w - 0.06, max(h, 0.05)) for h, w in reversed(shape)] + [(0.0, 0.05)]
+    sides, points, faces = 48, [], []
+    for n, (away, high) in enumerate(rings):
+        for k in range(sides):
+            a = 2 * math.pi * k / sides
+            r = away * wide / 2 + (0.007 if k % 2 else 0.002) * (away > 0)
+            points.append((r * math.cos(a), r * math.sin(a), high * tall))
+            if n:
+                m, k2 = (n - 1) * sides, (k + 1) % sides
+                faces.append((m + k, m + k2, n * sides + k2, n * sides + k))
+    mesh = bpy.data.meshes.new("Basket")
+    mesh.from_pydata(points, [], faces)
+    made = bpy.data.objects.new("Basket", mesh)
+    mesh.materials.append(paint("cane", (0.36, 0.22, 0.10)))
+    bpy.context.scene.collection.objects.link(made)
+    return made
+
+
 def put(thing, path, seconds):
     """Move the thing to where it is at this time. glTF has +Y up, Blender +Z."""
     times = path["times"]
@@ -159,7 +181,10 @@ def main():
             chosen = range(0, frames + 1, args.every)
 
         path = things.get(name)
-        thing = fruit(path["size"]) if path else None
+        thing = None
+        if path:
+            small = "size" in path
+            thing = fruit(path["size"]) if small else basket(path["wide"], path["tall"])
 
         # The camera rides at the clip's mean speed, so any surge is the walker's own.
         a, b = show(scene, arm, span, 0), show(scene, arm, span, 1)

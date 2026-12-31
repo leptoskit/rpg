@@ -1,12 +1,13 @@
-"""One arm to lay over any other clip: what it carries stays put while the rest walks.
+"""Arms to lay over any other clip: what they carry stays put while the rest walks.
 
-A layer holds the bones of one arm, or only its fingers, and nothing else. The
+A layer holds the bones of one arm or both, or only fingers, and nothing else. The
 game plays it at the phase of the clip below it, so an arm that sways with the
 steps of a walk hardly moves over someone who stands.
 """
 
 import numpy as np
 from hands import in_air, solve
+from loads import Load
 from measure import gaps
 from retarget import Y, about_y, assemble, curl, mean_turn, mix, palm_of, yaw
 from skeleton import FINGERS, frame, unit
@@ -83,6 +84,47 @@ def layer(body, spec, clip):
         "step": clip["step"],
         "labels": [],
         "only": bones(side, whole),
+    }
+
+
+def borne(body, spec, clip, carry):
+    """The arms of `clip` brought to the basket they carry.
+
+    One held in front hangs on the chest, so nothing in these arms moves. To one
+    on the head they reach from under it, and follow every step.
+    """
+    turn, at = body.world(clip["local"], clip["hips"])
+    turns = {
+        name: turn[:, i] for name, i in body.index.items() if "_twist_" not in name
+    }
+    count, times = len(turn), np.arange(len(turn)) * clip["step"]
+    still = all(key["on"] == "front" for key in spec["load"]["keys"])
+    if still:
+        turns, times = {k: mean_turn(v)[None] for k, v in turns.items()}, times[:1]
+        hips = clip["hips"].mean(0, keepdims=True)
+        turn, at = body.world(body.local(assemble(body, turns)), hips)
+    load = Load(body, turn, at, times, spec["load"], carry)
+    for s in spec["hand"]:
+        share = np.ones(len(times))
+        wide, fore = (spec.get(k, 0.0) for k in ("elbow", "fore"))
+        short = solve(body, turns, at, s, *load.hand(s), share, wide, fore)
+        if short.max() > 0.002:
+            print(f"  hand_{s} ends {short.max() * 1000:.0f} mm short of the basket")
+    new = assemble(body, {k: v for k, v in turns.items() if k[:-5] not in FINGERS})
+    bend = {s: np.zeros(len(new)) for s in "lr"}
+    for s in spec["hand"]:
+        load.fingers(bend, s, 1.0)
+    curl(body, new, bend)
+    local = np.repeat(body.local(new), count if still else 1, 0)
+    local[-1] = local[0]
+    return {
+        "name": spec["name"],
+        "local": local,
+        "hips": clip["hips"],
+        "step": clip["step"],
+        "labels": [],
+        "only": [b for s in spec["hand"] for b in bones(s, True)],
+        "load": load,
     }
 
 

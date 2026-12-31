@@ -81,6 +81,7 @@ def animation(writer, body, clip, node):
         channel("pelvis", "translation", every, writer.add(place, "<f4"))
     if "load" in clip:
         extras["load"] = clip["load"].attached()
+        extras |= clip["load"].path()
     return {
         "name": clip["name"],
         "channels": channels,
