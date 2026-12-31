@@ -12,7 +12,7 @@ The game follows one family from 1612 to the modern age. **We are building gener
 | `crates/rpg_world` | Places as data: terrain, props, spawn points, navigation, lighting moods | Data in files, so tools and agents can edit a level without compiling |
 | `crates/rpg_client` | The game people play, on web and desktop | Draws the simulation and sends it actions. Holds no rules. |
 | `crates/rpg_cli` | `rpg`: load a scenario, step, act, inspect, take a screenshot, replay | Every command has JSON output. Anything the studio can do, the CLI can do. |
-| `crates/rpg_studio` | The visual scenario builder and debugger, on LeptosKit | Uses the same scenario files and control protocol as the CLI |
+| `crates/rpg_studio` | The visual scenario builder and debugger, on LeptosKit. [tools.md](tools.md) designs it | Uses the same scenario files and control protocol as the CLI |
 | `crates/rpg_assets` | Fetch, check, convert, pack and credit assets, and voice lines | Every asset has a source, a licence and a hash, or it does not ship |
 
 The simulation, the CLI and the studio share one **scenario** format: a place, a time, a cast, quest state and a seed. "Step in at any point" means loading a scenario, and a saved game is one too. The family's record has to outlast any one scenario, version or era, so it needs [a life of its own](story/generations.md#what-a-save-must-be) in the save. None of it exists yet.
