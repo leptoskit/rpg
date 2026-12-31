@@ -9,7 +9,7 @@ use leptoskit_game::GameRenderer3d;
 use crate::Size;
 use crate::files::Files;
 use crate::label::{Pen, plate};
-use crate::look::{Camera, Look, is_named};
+use crate::look::{Camera, Lift, Look, is_named};
 use crate::stage::{self, Placed, Switches};
 use crate::water;
 
@@ -182,7 +182,11 @@ fn compose(look: &Look, files: &Files, camera: &str, panels: &[Panel]) -> Result
 /// Marks a picture as the engine's.
 fn stamp(image: &mut RgbaImage, look: &Look, camera: &str) -> Result<(), String> {
     let size = (image.height() as f32 / 45.0).max(12.0);
-    let local = if stage::is_exposed_locally(look) { "local exposure" } else { "no local exposure" };
+    let local = match &look.file.local_exposure {
+        Some(Lift::Own(_)) => "its own local exposure",
+        _ if stage::is_exposed_locally(look) => "local exposure",
+        _ => "no local exposure",
+    };
     Pen::new(size)?.stamp(image, &format!("ENGINE   ·   {camera}   ·   {local}"));
     Ok(())
 }

@@ -8,7 +8,10 @@ use std::path::{Path, PathBuf};
 
 use indexmap::IndexMap;
 use leptoskit_game::glam::{Vec2, Vec3};
-use serde::Deserialize;
+use leptoskit_game::leptoskit_3d::MAX_LIFT_POINTS;
+use serde::de::value::MapAccessDeserializer;
+use serde::de::{MapAccess, Visitor};
+use serde::{Deserialize, Deserializer};
 
 /// A scene, checked and ready to draw.
 #[derive(Debug)]
@@ -38,8 +41,9 @@ pub(crate) struct LookFile {
     pub(crate) view_transform: String,
     pub(crate) look: String,
     /// Whether shade is lifted and bright parts are held back, each by its surroundings, as in the Cycles pictures of our
-    /// places. Without a word on it, that is so under a sky, and not in the studio.
-    pub(crate) local_exposure: Option<bool>,
+    /// places. Without a word on it, that is so under a sky, and not in the studio. A scene that the usual curve does
+    /// not suit gives its own.
+    pub(crate) local_exposure: Option<Lift>,
     pub(crate) water: Option<Water>,
     /// What a reader must know to judge the pictures. Printed as written.
     #[serde(default)]
@@ -53,6 +57,50 @@ pub(crate) struct LookFile {
     /// Trunks within reach of the walk, measured from the finished mesh.
     #[serde(default)]
     pub(crate) trunks: Vec<Trunk>,
+}
+
+/// `local_exposure` in `look.json`: `true`, `false`, or the scene's own curve and limits.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Lift {
+    /// On with the engine's usual curve, or off.
+    Usual(bool),
+    Own(OwnLift),
+}
+
+/// A scene's own local exposure. The usual one was fitted to open ground, and holds bright parts back by an eighth of
+/// a stop. A forest floor has a patch of sun sixteen times as bright as the shade round it.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub(crate) struct OwnLift {
+    /// From the darkest surroundings to the brightest: how many stops they are above middle grey, and how many stops
+    /// things are lifted by there.
+    pub(crate) curve: Vec<[f32; 2]>,
+    /// The most stops by which anything is changed: how far down, and how far up.
+    pub(crate) limits: [f32; 2],
+}
+
+impl<'de> Deserialize<'de> for Lift {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Either;
+
+        impl<'de> Visitor<'de> for Either {
+            type Value = Lift;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("true, false, or a curve and its limits")
+            }
+
+            fn visit_bool<E>(self, on: bool) -> Result<Lift, E> {
+                Ok(Lift::Usual(on))
+            }
+
+            // Read through the map as it stands, so that a field nobody reads is still named.
+            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Lift, A::Error> {
+                OwnLift::deserialize(MapAccessDeserializer::new(map)).map(Lift::Own)
+            }
+        }
+
+        deserializer.deserialize_any(Either)
+    }
 }
 
 /// How the game's camera treats a material in a place model.
@@ -345,8 +393,43 @@ impl LookFile {
             }
         }
 
+        if let Some(Lift::Own(own)) = &self.local_exposure {
+            own.check()?;
+        }
+
         self.sky.draw.as_ref().map_or(Ok(()), Air::check)?;
         self.water.as_ref().and_then(|water| water.draw.as_ref()).map_or(Ok(()), Surface::check)
+    }
+}
+
+impl OwnLift {
+    /// The engine would put these in order and within its limits, and say nothing.
+    fn check(&self) -> Result<(), String> {
+        let [down, up] = self.limits;
+        let points = format!("must have from 2 to {MAX_LIFT_POINTS} points");
+
+        for (field, good, rule) in [
+            ("curve", (2..=MAX_LIFT_POINTS).contains(&self.curve.len()), points.as_str()),
+            (
+                "curve",
+                self.curve.windows(2).all(|pair| pair[0][0] < pair[1][0]),
+                "must run from the darkest to the brightest",
+            ),
+            (
+                "curve",
+                self.curve.iter().all(|[stops, _]| stops.abs() <= 20.0),
+                "must stay within 20 stops of middle grey",
+            ),
+            ("curve", self.curve.iter().all(|[_, lift]| lift.abs() <= 8.0), "must lift by 8 stops at most"),
+            ("limits", (-8.0..=0.0).contains(&down), "must start from -8 to 0"),
+            ("limits", (0.0..=8.0).contains(&up), "must end from 0 to 8"),
+        ] {
+            if !good {
+                return Err(format!("local_exposure.{field}: {rule}"));
+            }
+        }
+
+        Ok(())
     }
 }
 
@@ -483,6 +566,37 @@ mod tests {
         ] {
             assert!(LANDING.contains(was), "{was}");
             let error = parse(&LANDING.replacen(was, is, 1)).expect_err(says);
+            assert!(error.contains(says), "`{error}` does not say `{says}`");
+        }
+    }
+
+    #[test]
+    fn local_exposure_is_on_off_or_the_scenes_own() {
+        let with = |value: &str| parse(&LANDING.replacen(r#""fog": 3"#, &format!(r#""local_exposure": {value}"#), 1));
+        assert_eq!(parse(LANDING).expect("it is whole").file.local_exposure, None);
+        assert_eq!(with("false").expect("it is whole").file.local_exposure, Some(Lift::Usual(false)));
+
+        let own = r#"{ "curve": [[-2.75, 1.5], [-0.6, 0], [4, -1.5]], "limits": [-1.5, 1.5], "halo": 1 }"#;
+        let look = with(own).expect("it is whole");
+        assert_eq!(look.unknown, ["sky.strength", "water.clip", "local_exposure.halo"]);
+        let lift = OwnLift { curve: vec![[-2.75, 1.5], [-0.6, 0.0], [4.0, -1.5]], limits: [-1.5, 1.5] };
+        assert_eq!(look.file.local_exposure, Some(Lift::Own(lift)));
+
+        for (value, says) in [
+            (r#""on""#, "local_exposure: invalid type"),
+            (r#"{ "curve": [[0, 0], [1, 0]] }"#, "local_exposure: missing field `limits`"),
+            (r#"{ "curve": [[0, 0]], "limits": [-1, 1] }"#, "local_exposure.curve: must have from 2 to 8 points"),
+            (
+                r#"{ "curve": [[1, 0], [0, 0]], "limits": [-1, 1] }"#,
+                "local_exposure.curve: must run from the darkest to the brightest",
+            ),
+            (
+                r#"{ "curve": [[0, 0], [1, -9]], "limits": [-1, 1] }"#,
+                "local_exposure.curve: must lift by 8 stops at most",
+            ),
+            (r#"{ "curve": [[0, 0], [1, 0]], "limits": [1, 1] }"#, "local_exposure.limits: must start from -8 to 0"),
+        ] {
+            let error = with(value).expect_err(says);
             assert!(error.contains(says), "`{error}` does not say `{says}`");
         }
     }

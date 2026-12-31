@@ -7,6 +7,10 @@ from pathlib import Path
 
 import numpy as np
 
+# The engine's `LocalExposure::natural()`: how many stops the surroundings are above middle grey, and how many
+# stops things are lifted by there. `limits` is the most that anything is changed by, down and up.
+NATURAL = {"curve": [[-2.75, 1.5], [-1, 0.45], [-0.6, 0], [1.5, -0.125], [3, 0]], "limits": [-0.375, 1.5]}
+
 
 def mean(values, radius):
     """Square box with reflected borders and a cost independent of radius."""
@@ -29,16 +33,22 @@ def illumination(log_y):
     return mean(weight, radius) * log_y + mean((1 - weight) * centre, radius)
 
 
-def correction(rgb):
+def chosen(settings):
+    """The scene's own curve and limits, where its `look.json` gives them, and the engine's usual ones where not."""
+    own = settings.get("local_exposure")
+    return own if isinstance(own, dict) else NATURAL
+
+
+def correction(rgb, lift=NATURAL):
     """Gain in stops for camera-exposed, scene-linear Rec.709 primaries."""
     luminance = rgb @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
     log_y = np.log2(np.maximum(luminance, 1e-6) / 0.18)
     base = illumination(log_y)
-    lift = np.interp(base, [-2.75, -1, -0.60, 1.5, 3], [1.5, 0.45, 0, -0.125, 0])
+    stops, lifts = np.array(lift["curve"], dtype=float).T
     # Retain the detail layer, with an extra eighth of its contrast. Let
-    # that boost fall away over the same shoulder as the highlight pull.
-    detail = (log_y - base) * 0.125 * np.clip((3 - base) / 1.5, 0, 1)
-    return np.clip(lift + detail, -0.375, 1.5)
+    # that boost fall away over the curve's last stretch, as the engine does.
+    detail = (log_y - base) * 0.125 * np.clip((stops[-1] - base) / (stops[-1] - stops[-2]), 0, 1)
+    return np.clip(np.interp(base, stops, lifts) + detail, *lift["limits"])
 
 
 def compare(source, look, out):
@@ -58,7 +68,7 @@ def compare(source, look, out):
     pixels = np.empty((height, width, 4), dtype=np.float32)
     image.pixels.foreach_get(pixels.ravel())
     rgb = pixels[..., :3]
-    stops = correction(rgb * 2 ** settings["exposure_ev"])
+    stops = correction(rgb * 2 ** settings["exposure_ev"], chosen(settings))
     out = out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     image.save_render(str(out / f"{source.stem}_before.png"), scene=scene)

@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use leptoskit_game::glam::{Quat, Vec3};
 use leptoskit_game::leptoskit_3d::{
-    self, AntiAliasing, Asset, AssetId, Backdrop, ContactShadows, Gpu, Light, LocalExposure, NodeId, Op, Play,
-    PostProcessConfig, Renderer, SceneLimits, ShadowConfig, Sky, ToneMapper,
+    self, AntiAliasing, Asset, AssetId, Backdrop, ContactShadows, Gpu, LiftCurve, Light, LocalExposure, NodeId, Op,
+    Play, PostProcessConfig, Renderer, SceneLimits, ShadowConfig, Sky, ToneMapper,
 };
 use leptoskit_game::{
     Animation3d, Camera3d, DirectionalLight3d, Entity, GlobalTransform, Mesh3d, PointLight3d, Render3dSettings,
@@ -18,7 +18,7 @@ use leptoskit_game::{
 };
 
 use crate::files::Files;
-use crate::look::{Camera, Hold, Look};
+use crate::look::{Camera, Hold, Lift, Look};
 use crate::nodes;
 
 /// Luminance of the light the engine's built-in studio puts on level ground, in
@@ -223,7 +223,7 @@ pub(crate) fn contacts(look: &Look, switches: Switches) -> (Option<ContactShadow
 
 pub(crate) fn settings(look: &Look, switches: Switches) -> Result<Render3dSettings, String> {
     let anti_aliasing = if switches.over_time { AntiAliasing::OverTime } else { AntiAliasing::Samples };
-    let local_exposure = (switches.local_exposure && is_exposed_locally(look)).then(LocalExposure::natural);
+    let local_exposure = local_exposure(look).filter(|_| switches.local_exposure);
     let post_process = PostProcessConfig {
         hdr: true,
         tonemap: curve(look)?,
@@ -244,9 +244,20 @@ pub(crate) fn settings(look: &Look, switches: Switches) -> Result<Render3dSettin
     })
 }
 
+/// The local exposure that the scene's pictures have, if any: the engine's usual, or with the scene's own curve.
+pub(crate) fn local_exposure(look: &Look) -> Option<LocalExposure> {
+    let usual = LocalExposure::natural();
+
+    match &look.file.local_exposure {
+        Some(Lift::Own(own)) => Some(LocalExposure { lift: LiftCurve::new(&own.curve), limits: own.limits, ..usual }),
+        Some(Lift::Usual(on)) => on.then_some(usual),
+        None => look.file.sky.draw.is_some().then_some(usual),
+    }
+}
+
 /// Whether the scene's pictures have local exposure.
 pub(crate) fn is_exposed_locally(look: &Look) -> bool {
-    look.file.local_exposure.unwrap_or(look.file.sky.draw.is_some())
+    local_exposure(look).is_some()
 }
 
 /// Blender's name for the contrast that the engine has a fit of.
@@ -332,14 +343,22 @@ pub(crate) fn conversions(look: &Look) -> Vec<String> {
         format!("Curve: the engine's own {}. Blender's is a separate fit.", file.view_transform)
     });
 
-    lines.push(
-        if is_exposed_locally(look) {
-            "Local exposure: on. Shade is lifted by up to 1.5 stops, as `local_exposure.py` does with a Cycles picture."
-        } else {
-            "Local exposure: off. Compare it only with a Cycles picture that has none."
+    lines.push(match (local_exposure(look), &file.local_exposure) {
+        (Some(LocalExposure { lift, limits: [down, up], .. }), Some(Lift::Own(_))) => {
+            let lifts = || lift.points().iter().map(|point| point[1]);
+            format!(
+                "Local exposure: on, with the scene's own curve. Shade is lifted by up to {} stops and bright parts are \
+                 held back by up to {} stops, as `local_exposure.py` does with a Cycles picture and this look.json.",
+                lifts().fold(0.0, f32::max).min(up),
+                -lifts().fold(0.0, f32::min).max(down)
+            )
         }
-        .to_owned(),
-    );
+        (Some(_), _) => {
+            "Local exposure: on. Shade is lifted by up to 1.5 stops, as `local_exposure.py` does with a Cycles picture."
+                .to_owned()
+        }
+        (None, _) => "Local exposure: off. Compare it only with a Cycles picture that has none.".to_owned(),
+    });
 
     if let Some((level, surface)) = look.surface() {
         lines.push(format!(
@@ -505,6 +524,35 @@ pub(crate) mod tests {
             assert_eq!(post(&look, switches).contact_shadows, None);
             assert!(contacts(&look, switches).1.contains(why));
         }
+    }
+
+    #[test]
+    fn a_scene_draws_with_its_own_local_exposure() {
+        let lift = |value: &str| {
+            let text = outdoors().replacen(r#""exposure_ev": 0"#, &format!(r#""exposure_ev": 0{value}"#), 1);
+            let look = Look::parse(Path::new("."), &text).expect("test scene");
+            settings(&look, Switches::ALL).expect("valid light").post_process.local_exposure
+        };
+        let usual = LocalExposure::natural();
+        assert_eq!(lift(""), Some(usual));
+        assert_eq!(lift(r#", "local_exposure": false"#), None);
+
+        let own = lift(r#", "local_exposure": { "curve": [[-2.75, 1.5], [1, 0], [4, -1.5]], "limits": [-1.5, 1.5] }"#)
+            .expect("it has its own");
+        assert_eq!(own.lift.points(), [[-2.75, 1.5], [1.0, 0.0], [4.0, -1.5]]);
+        assert_eq!(own, LocalExposure { lift: own.lift, limits: [-1.5, 1.5], ..usual });
+    }
+
+    #[test]
+    fn the_note_says_how_far_a_scenes_own_curve_goes() {
+        let own = r#""exposure_ev": 0, "local_exposure": { "curve": [[-2.75, 0.75], [1, 0], [4, -2]], "limits": [-1.5, 1.5] }"#;
+        let look =
+            Look::parse(Path::new("."), &outdoors().replacen(r#""exposure_ev": 0"#, own, 1)).expect("test scene");
+        let notes = conversions(&look).join("\n");
+        assert!(
+            notes.contains("lifted by up to 0.75 stops and bright parts are held back by up to 1.5 stops"),
+            "{notes}"
+        );
     }
 
     /// [`LIGHT`] under a sky of its own, with next to no haze.

@@ -34,9 +34,18 @@ UNDER_LEAVES = {"zenith": [0.60, 0.80, 0.62], "horizon": [0.10, 0.20, 0.13], "cl
 # Who stands where, for each of the game's cameras. The other views have nobody in them.
 STANDS = {"arrive": "stand_arrive", "stone": "stand_stone"}
 GAME = ("arrive", "kneel", "stone")
-# He looks down at ground the sun is on, and his eye closes to it. The bench has one exposure for a scene, so
-# this view is drawn that many stops darker than the others.
-EXPOSURE = {"kneel": -1.2}
+# The sun on the leaves' bank is sixteen times the shade round it, and the engine's usual local exposure holds
+# bright parts back by an eighth of a stop: it was fitted to open ground. This is the Spring's own. Its bright
+# half is the engine thread's: where the surroundings are a stop over middle grey and more they are held back,
+# by up to a stop and a half, so he can kneel at the leaves in the sun with the place's one exposure.
+# Its dark half lifts shade half as far as the usual curve does. Measured in the drawing's camera against the
+# drawing, with no lift the wall of leaves is 0.74 of the drawing's, the shaded path 0.68 and the shaded trunk
+# 0.40. With the usual lift they are 2.2, 1.2 and 0.93, and the place has lost its dark. With half: 1.3, 0.91
+# and 0.61.
+LIFT = {
+    "curve": [[-2.75, 0.75], [-1, 0.22], [-0.6, 0], [1, 0], [2.5, -1.2], [4, -1.5]],
+    "limits": [-1.5, 1.5],
+}
 
 
 def captions(stage, kneeling):
@@ -101,7 +110,7 @@ def config(art, stones, ev, model=MODEL, bed="spring_ground"):
         "sun.sun_to_sky_ratio and sky.draw's zenith, horizon, cloud and ground are a roof of leaves, not a sky. "
         "Remove when light probes are on."
     )
-    look.update(model=model, exposure_ev=ev, local_exposure=False)
+    look.update(model=model, exposure_ev=ev, local_exposure=LIFT)
     look["cameras"] = {
         name: {"eye": game(view["eye"]), "target": game(view["target"]), "fov_degrees": view["fov_degrees"]}
         for name, view in layout.cameras(stones).items()
@@ -127,11 +136,9 @@ def config(art, stones, ev, model=MODEL, bed="spring_ground"):
 def shoot(out, art, bench, look, views, size, things=()):
     """Draw each view. `things` are other models that stand in the place in every one of them."""
     boy = art / "people-skin/boy/boy_L0.glb"
-    exposure = look["exposure_ev"]
     for name in views:
         hold = {"clip": "Stand", "seconds": 0.5}
         look["figures"] = [*things]
-        look["exposure_ev"] = exposure + EXPOSURE.get(name, 0)
         if name in STANDS:
             look["figures"].append({"model": str(boy), "at": STANDS[name], "hold": hold})
         (out / "look.json").write_text(json.dumps(look, indent=2) + "\n")

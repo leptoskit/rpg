@@ -147,6 +147,17 @@ Under a sky, shade is lifted and bright parts are held back, each by how bright 
 
 For a Cycles picture without it, turn it off here too: `--local-exposure off` for one run, or `"local_exposure": false` in `look.json` for good. In the studio it is off unless you ask for it.
 
+The usual curve was fitted to open ground: it lifts shade by up to a stop and a half, and holds bright parts back by an eighth of a stop. A place that it does not suit gives its own in `look.json`. Under a forest roof a patch of sun is sixteen times as bright as the shade round it, so the Spring has:
+
+```json
+"local_exposure": {
+  "curve": [[-2.75, 0.75], [-1, 0.22], [-0.6, 0], [1, 0], [2.5, -1.2], [4, -1.5]],
+  "limits": [-1.5, 1.5]
+}
+```
+
+Each point of `curve` is how many stops the surroundings are above middle grey, and how many stops things are lifted by there, from the darkest to the brightest: two to eight points, in straight lines between them and level beyond the ends. `limits` is the most that anything is changed by, down and up. `local_exposure.py` reads the same field. `--local-exposure on` keeps the scene's curve, and `off` draws without any.
+
 ## What the engine cannot draw
 
 The bench never fakes it. It prints a list, and puts the list under the sheet. Anything else a reader must know to judge the pictures goes in `notes`, a list in `look.json` that is printed as written, above the list. [`stage.rs`](src/stage.rs) is the only file that decides what to ask the engine for. When the engine learns something, ask for it there and delete its line from `not_drawn`.

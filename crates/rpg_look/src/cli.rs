@@ -7,7 +7,7 @@ use std::str::FromStr;
 
 use clap::{Args, Parser, Subcommand};
 
-use crate::look::Look;
+use crate::look::{Lift, Look};
 use crate::{open, shot, time};
 
 /// Draw a scene with the game's own renderer, beside the picture it has to match.
@@ -93,7 +93,7 @@ struct Scene {
     /// Where scenes are. By default, the nearest `out/art` here or above.
     #[arg(long, value_name = "FOLDER")]
     art: Option<PathBuf>,
-    /// Turn local exposure on or off, whatever look.json says.
+    /// Turn local exposure on or off, whatever look.json says. On keeps a curve that look.json gives.
     #[arg(long, value_enum, value_name = "ON|OFF")]
     local_exposure: Option<Toggle>,
     /// Shade surfaces near one another. Requires HDR and smoothing over time.
@@ -112,8 +112,9 @@ impl Scene {
     fn read(&self) -> Result<Look, String> {
         let mut look = read(&self.scene, self.art.as_deref())?;
 
-        if let Some(local) = self.local_exposure {
-            look.file.local_exposure = Some(local == Toggle::On);
+        match (self.local_exposure, &look.file.local_exposure) {
+            (None, _) | (Some(Toggle::On), Some(Lift::Own(_))) => {}
+            (Some(local), _) => look.file.local_exposure = Some(Lift::Usual(local == Toggle::On)),
         }
         look.contact_shadows = self.contact_shadows == Toggle::On;
 

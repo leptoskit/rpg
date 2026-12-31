@@ -195,7 +195,7 @@ def main():
         figures = json.loads((out / "figures.json").read_text())
         views.shoot(out, art, args.bench, settings, every if asked == ["all"] else asked, args.size, figures)
     if args.sheet:
-        kneeling = "framed for 0.8 m, no clip yet; 1.2 stops darker"
+        kneeling = "framed for 0.8 m, no clip yet"
         views.sheet(out, art, stones, f"DETAILED, LEVEL {args.level}", kneeling, "engine_spring_detail_sheet.jpg")
 
 
