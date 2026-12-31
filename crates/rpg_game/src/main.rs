@@ -132,8 +132,8 @@ struct Start {
     #[arg(long, value_name = "METRES")]
     visibility: Option<f32>,
     /// Load a SHA-256-verified v2 light-probe file (`.probes`) and enable adaptive + local exposure
-    /// (`Adaptation::natural` + `LocalExposure::natural`). Off by default; pass `--probes` alone
-    /// (or `RPG_PROBES=1`) for `out/engine/probes/landing-terms-12-home-03/places.probes`.
+    /// (`Adaptation::natural` + the place's `look.json` curve or `LocalExposure::natural`). Off by
+    /// default; pass `--probes` alone (or `RPG_PROBES=1`) for `out/engine/probes/landing-terms-12-home-03/places.probes`.
     #[arg(long, value_name = "FILE", num_args = 0..=1, default_missing_value = "default")]
     probes: Option<PathBuf>,
 }
@@ -256,7 +256,7 @@ impl Start {
             std::env::var_os("RPG_PROBES").filter(|value| !value.is_empty() && value != "0").map(PathBuf::from)
         });
         if let Some(spec) = probes {
-            probes::attach(&mut app, &spec, &art)?;
+            probes::attach(&mut app, &place, &spec, &art)?;
         }
         Ok(app)
     }
