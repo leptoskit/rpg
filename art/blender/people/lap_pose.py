@@ -258,6 +258,11 @@ def main():
         "--save-placed", type=Path, help="Keep the first physics pass for fitting"
     )
     parser.add_argument("--profile", default="dad", help="Whose body the cloth is on")
+    parser.add_argument(
+        "--fitted",
+        action="store_true",
+        help="Lay the slack beside the thighs in broad folds on this wearer's body",
+    )
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
     os.environ["PEOPLE_SOURCES"] = str(
         args.actor.resolve().parent.parent / "people-study/downloads"
@@ -279,6 +284,15 @@ def main():
             for b in BONES
         ]
     )
+    person = seat = None
+    if args.fitted or not args.placed:
+        import importlib
+
+        # bases reads PEOPLE_SOURCES when sitting first imports the model.
+        import sitting
+
+        person = collider(arm, importlib.import_module(args.profile))
+        seat = sitting.block()
     if args.placed:
         with np.load(args.placed) as old:
             if (
@@ -288,13 +302,6 @@ def main():
                 raise ValueError("Initial drape belongs to another pose")
             placed = old["positions"][0]
     else:
-        import importlib
-
-        # bases reads PEOPLE_SOURCES when sitting first imports the model.
-        import sitting
-
-        person = collider(arm, importlib.import_module(args.profile))
-        sitting.block()
         start, u, v = pattern(68)
         # Put more of the original cut over the fronts of both thighs.
         # Catch the two layers inside the same fold beneath the belt.
@@ -330,7 +337,13 @@ def main():
     skin_pose = {
         b.name: b.matrix @ b.bone.matrix_local.inverted() for b in arm.pose.bones
     }
-    result = resting_lap.drape(skin, skin_pose, placed, (44, 75))
+    result = resting_lap.drape(
+        skin,
+        skin_pose,
+        placed,
+        (44, 75),
+        fitted=(person, seat) if args.fitted else None,
+    )
     np.savez(args.output, positions=result[None], matrices=actual[None], bones=BONES)
 
 
