@@ -5,36 +5,60 @@ joints were measured from the drawing, seen from above and from the front. Lengt
 """
 
 import numpy as np
-from curves import spline
+from curves import line, spline, spline_each
+from kit import fbm, smoothstep
 
 HALF = 1.80  # Half the front edge, from the middle to the point outside the eye.
 
 # --- The shell -----------------------------------------------------------
 
-# The front face: its columns run from the middle out, and its rows from the brow down to the breastplate.
-COLUMN = [0, 0.20, 0.34, 0.46, 0.80, 1.2, 1.5, 1.7, HALF]
-ROW = [0, 0.12, 0.30, 0.42, 0.50, 0.70, 0.86, 1]
-FORWARD = [
-    [1.80, 1.80, 1.73, 1.56, 1.59, 1.62, 1.55, 1.42, 1.32],  # the brow
-    [1.66, 1.65, 1.52, 1.16, 1.02, 1.06, 1.16, 1.27, 1.25],  # the roof of the eye's hollow
-    [1.50, 1.50, 1.38, 1.05, 0.92, 0.96, 1.10, 1.24, 1.23],  # its floor
-    [1.50, 1.51, 1.47, 1.45, 1.53, 1.54, 1.45, 1.31, 1.22],  # the rim below it
-    [1.53, 1.54, 1.50, 1.47, 1.52, 1.51, 1.42, 1.27, 1.16],
-    [1.50, 1.50, 1.48, 1.45, 1.42, 1.35, 1.23, 1.10, 1.00],
-    [1.36, 1.36, 1.34, 1.31, 1.25, 1.12, 0.98, 0.84, 0.76],
-    [0.95, 0.95, 0.95, 0.94, 0.90, 0.82, 0.70, 0.60, 0.55],
-]
-HEIGHT = [
-    [3.66, 3.70, 3.82, 3.94, 4.01, 3.98, 4.00, 4.09, 4.17],
-    [3.50, 3.53, 3.68, 3.86, 3.93, 3.90, 3.92, 4.02, 4.07],
-    [3.33, 3.34, 3.38, 3.46, 3.40, 3.42, 3.60, 3.88, 3.94],
-    [3.23, 3.23, 3.28, 3.38, 3.30, 3.30, 3.50, 3.78, 3.86],
-    [3.09, 3.09, 3.11, 3.16, 3.14, 3.16, 3.30, 3.48, 3.54],
-    [2.50, 2.50, 2.50, 2.51, 2.53, 2.58, 2.66, 2.73, 2.75],
-    [2.02, 2.02, 2.02, 2.02, 2.04, 2.09, 2.16, 2.26, 2.31],
-    [1.70, 1.70, 1.70, 1.70, 1.72, 1.77, 1.84, 1.91, 1.93],
-]
-NARROW = [1, 1, 1, 1, 1, 0.98, 0.87, 0.76]
+# The face. Its columns run from the middle out. Between the eyes the shell comes down as a narrow nose. Outside that,
+# each eye lies in a dish with a rim all round it: the brow above, a raised lip below, and a corner where they meet.
+COLUMN = [0, 0.18, 0.32, 0.44, 0.58, 0.75, 1.00, 1.25, 1.48, 1.64, 1.74, HALF]
+# A line across the face is how far forward it stands at each column, and then how high.
+BROW = (
+    # The brow steps back where the eye's stalk stands up in front of it.
+    [1.72, 1.71, 1.63, 1.50, 1.44, 1.54, 1.61, 1.61, 1.56, 1.47, 1.38, 1.32],
+    [3.70, 3.72, 3.82, 3.92, 3.98, 4.00, 3.98, 3.98, 4.00, 4.06, 4.12, 4.17],
+)
+LIP = (
+    [1.47, 1.47, 1.46, 1.46, 1.47, 1.50, 1.52, 1.50, 1.45, 1.38, 1.31, 1.27],
+    [3.54, 3.50, 3.45, 3.42, 3.10, 3.00, 3.08, 3.24, 3.47, 3.70, 3.92, 4.04],
+)
+# How deep the dish is. It is deepest under the stalk, and closes at the outer corner.
+DISH = [0, 0, 0.05, 0.20, 0.40, 0.42, 0.40, 0.36, 0.28, 0.18, 0.08, 0]
+CHEEK = (
+    [1.50, 1.50, 1.49, 1.47, 1.46, 1.46, 1.44, 1.38, 1.28, 1.17, 1.08, 1.02],
+    [2.62, 2.62, 2.62, 2.63, 2.62, 2.60, 2.62, 2.68, 2.78, 2.86, 2.92, 2.95],
+)
+JOWL = (
+    [1.36, 1.36, 1.35, 1.33, 1.31, 1.27, 1.19, 1.08, 0.96, 0.86, 0.79, 0.76],
+    [2.04, 2.04, 2.04, 2.04, 2.05, 2.06, 2.10, 2.16, 2.23, 2.29, 2.33, 2.35],
+)
+CHIN = (
+    [0.95, 0.95, 0.95, 0.95, 0.94, 0.92, 0.86, 0.77, 0.67, 0.60, 0.56, 0.55],
+    [1.70, 1.70, 1.70, 1.70, 1.71, 1.72, 1.75, 1.80, 1.86, 1.90, 1.92, 1.93],
+)
+# Where each line lies down the face, from the brow (0) to the breastplate (1). The lip is at LIP_AT.
+ROW = [0, 0.05, 0.19, 0.37, 0.48, 0.52, 0.72, 0.88, 1]
+LIP_AT = ROW[4]
+NARROW = [1, 1, 1, 1, 1, 1, 0.98, 0.87, 0.76]
+
+
+def _face():
+    """Every line of the face: the dish is hung between the brow and the lip, and the lip stands proud of the cheek."""
+    brow, lip, deep = np.array(BROW), np.array(LIP), np.array(DISH)
+    lines = [brow]
+    for down, sunk in ((0.10, 0.55), (0.42, 1.0), (0.80, 0.80)):
+        line = brow + (lip - brow) * down
+        line[0] -= sunk * deep
+        lines.append(line)
+    lines += [lip, lip - [[0.06], [0.08]], np.array(CHEEK), np.array(JOWL), np.array(CHIN)]
+    lines = np.array(lines)
+    return lines[:, 0], lines[:, 1]
+
+
+FORWARD, HEIGHT = _face()
 
 # The side edge from the point outside the eye to the back corner, and the line the wall under it tucks in to.
 SIDE = [
@@ -64,18 +88,8 @@ def front(u, v):
     x = (2 * u - 1) * HALF
     out = np.empty((len(u), 3))
     for k, table in ((1, FORWARD), (2, HEIGHT)):
-        columns = spline(COLUMN, np.transpose(table), np.abs(x))  # (N, rows)
-        out[:, k] = _rows(columns, v)
+        out[:, k] = spline_each(ROW, spline(COLUMN, np.transpose(table), np.abs(x)), v)
     out[:, 0] = x * spline(ROW, NARROW, v)
-    return out
-
-
-def _rows(columns, v):
-    """Each point has a column of its own. Read it at that point's `v`."""
-    out = np.empty(len(v))
-    for value in np.unique(v):
-        at = v == value
-        out[at] = spline(ROW, columns[at].T, np.array([value]))[0]
     return out
 
 
@@ -100,6 +114,43 @@ def _fill(u, v, near, far, right, left):
     return (1 - v) * near(u[:, 0]) + v * far(u[:, 0]) + (1 - u) * right(v[:, 0]) + u * left(v[:, 0]) - corners
 
 
+# The grooves between the regions of the back, as (out from the middle, forward): a cup behind the stomach, the lines
+# that run forward and back from its two ends, which make an H with it, and the edge of the stomach, forward to the
+# eyes.
+GROOVES = (
+    (1.0, [(0, -0.10), (0.22, -0.06), (0.40, 0.06), (0.50, 0.22)]),
+    (0.6, [(0.50, 0.22), (0.56, 0.42), (0.66, 0.60)]),
+    (0.7, [(0.50, 0.22), (0.56, 0.0), (0.52, -0.30), (0.44, -0.52)]),
+    (0.45, [(0.50, 0.22), (0.40, 0.62), (0.22, 0.95), (0.14, 1.30)]),
+)
+# The regions that stand up between them: where, how wide and how long, and how high beside the others.
+LOBES = (
+    ((0, 0.42), (0.36, 0.34), 0.75),  # over the stomach
+    ((0, 1.00), (0.14, 0.42), 0.5),  # the ridge that runs forward from it, between the eyes
+    ((0, -0.50), (0.36, 0.36), 0.65),  # over the heart
+    ((1.15, -0.30), (0.52, 0.80), 0.85),  # over the gills
+    ((1.10, 0.95), (0.48, 0.38), 0.6),  # over the liver
+)
+# How high the tallest region stands, and how deep the deepest groove is cut.
+LOBE, VALLEY = 0.07, 0.07
+
+
+def back(p):
+    """Where a point of the back lies among its marks. Nothing on a shell is ruled: each mark strays by a millimetre."""
+    flat = p * [1, 1, 0]
+    stray = np.stack([fbm(flat, 1.7, 3, 41), fbm(flat, 1.7, 3, 42)], 1)
+    return np.stack([np.abs(p[:, 0]), p[:, 1]], 1) + 0.10 * stray
+
+
+def relief(at):
+    """The regions and the grooves at places from `back`, each from 0 to about 1."""
+    lobes = sum(
+        high * np.exp(-(((at[:, 0] - x) / wide) ** 2) - ((at[:, 1] - f) / long) ** 2)
+        for (x, f), (wide, long), high in LOBES
+    )
+    return lobes, np.max([k * line(at, points, 0.11) for k, points in GROOVES], 0)
+
+
 def top(u, v):
     """The shell from above. `v` runs from the brow to the back."""
 
@@ -120,11 +171,8 @@ def top(u, v):
     a, b = np.abs(2 * u - 1), np.abs(2 * v - 1)
     p[:, 2] += (front(u, np.zeros_like(u))[:, 2] - SIDE[0][2]) * (1 - v) ** 5
     p[:, 2] += 0.62 * (1 - a**2.2) * (1 - b**2.2)
-    # The stomach and the gills swell under the shell, with a waist between them.
-    x, f = np.abs(p[:, 0]), p[:, 1]
-    swell = lambda cx, cf, rx, rf: np.exp(-(((x - cx) / rx) ** 2) - ((f - cf) / rf) ** 2)
-    lift = 0.055 * swell(0, 0.65, 0.75, 0.6) + 0.06 * swell(1.15, -0.45, 0.6, 0.8) + 0.03 * swell(0, -0.75, 0.4, 0.4)
-    p[:, 2] += (lift - 0.045 * swell(0.62, -0.15, 0.16, 0.6)) * (1 - a**6) * (1 - b**6)
+    lobes, valleys = relief(back(p))
+    p[:, 2] += (LOBE * lobes - VALLEY * valleys) * (1 - a**6) * (1 - b**6)
     return p
 
 
@@ -174,12 +222,32 @@ def belly(u, v):
     return p
 
 
+# The plates over the mouth: where the upper one ends, lapped over the lower, and how wide they are down their length.
+LAP = 0.30
+MOUTH = ([0, 0.18, 0.55, 0.85, 1], [0.50, 0.62, 0.54, 0.32, 0.10])
+# The part of the face they cover, by the rows of `front`.
+MOUTH_ROWS = (0.505, 0.95)
+
+
+def _round(t, wide):
+    """A quarter round over the first `wide` of an edge, then level."""
+    return np.sqrt(np.clip(1 - np.clip(1 - t / wide, 0, 1) ** 2, 0, 1))
+
+
 def jaw(u, v):
-    """One of the two plates that close its mouth, on its left. The other is its mirror."""
-    x = 0.012 + (0.56 - 0.13 * v**2) * u
-    p = front(0.5 + x / (2 * HALF), 0.455 + 0.40 * v)
-    dome = (1 - np.abs(2 * u - 1) ** 4) * (1 - np.abs(2 * v - 1) ** 6)
-    p[:, 1] += 0.105 * dome - 0.03
+    """The plates that close its mouth, on its left: a short one over a long one, down to the socket of the claw.
+
+    Each is a real plate with a thick, rounded edge, and the long one tucks under the short one. The other side is
+    this one's mirror, and the two meet down the middle.
+    """
+    x = 0.02 + spline(*MOUTH, v) * u
+    top, bottom = MOUTH_ROWS
+    p = front(0.5 + x / (2 * HALF), top + (bottom - top) * v)
+    lower = smoothstep(LAP, LAP + 0.03, v)
+    belly = 0.085 + 0.045 * np.sin(np.pi * np.clip((v - LAP) / (1 - LAP), 0, 1))
+    swell = 0.15 + 0.05 * np.sin(np.pi * np.clip(v / LAP, 0, 1)) * np.sin(np.pi * u)
+    proud = (swell * (1 - lower) + belly * lower) * _round(v, 0.07) * _round(1 - v, 0.12)
+    p[:, 1] += proud * _round(u, 0.18) * _round(1 - u, 0.14) - 0.03
     return p
 
 
@@ -300,20 +368,21 @@ LEGS = {
     "p5": ((2.05, 0.80, 1.90, 1.65), 0.76),
 }
 # The shell was measured first, and then found to ride this much higher above the ground.
-RIDE = 0.6
+RIDE = 0.9
 # Hip, knee, ankle, claw and tip, as (out, forward, up). The tip stands on the ground.
 STAND = {
-    "p2": [(1.46, 0.28, 2.12), (3.24, 1.38, 3.02), (3.95, 2.03, 2.52), (4.35, 2.85, 0.90), (4.02, 3.52, -RIDE)],
-    "p3": [(1.56, -0.25, 2.12), (3.72, 0.70, 3.65), (4.68, 0.75, 3.15), (5.50, 0.55, 1.05), (5.25, 0.00, -RIDE)],
-    "p4": [(1.50, -0.80, 2.12), (3.87, -0.30, 3.65), (4.52, -0.85, 3.10), (5.20, -1.68, 1.05), (4.88, -2.52, -RIDE)],
-    "p5": [(1.18, -1.28, 2.14), (3.12, -1.66, 3.05), (3.45, -2.30, 2.65), (3.50, -3.18, 0.95), (2.62, -4.02, -RIDE)],
+    "p2": [(1.46, 0.28, 2.12), (3.10, 1.75, 3.00), (3.72, 2.48, 2.45), (4.05, 3.40, 0.80), (3.75, 4.15, -RIDE)],
+    "p3": [(1.56, -0.25, 2.12), (3.72, 0.85, 3.55), (4.68, 1.00, 3.05), (5.48, 0.90, 0.95), (5.25, 0.45, -RIDE)],
+    "p4": [(1.50, -0.80, 2.12), (3.87, -0.30, 3.55), (4.52, -0.85, 3.00), (5.20, -1.68, 0.95), (4.88, -2.52, -RIDE)],
+    "p5": [(1.18, -1.28, 2.14), (3.12, -1.66, 2.95), (3.45, -2.30, 2.55), (3.50, -3.18, 0.85), (2.62, -4.02, -RIDE)],
 }
 # Shoulder, elbow, wrist and tip of each claw. Its own right one is the big one.
 CLAWS = {
-    "right": ([(1.02, 1.00, 2.15), (2.50, 1.90, 2.62), (3.18, 2.75, 2.42), (0.20, 3.65, 0.10)], 1.0, 1.0),
-    "left": ([(1.02, 1.00, 2.15), (2.12, 1.92, 2.48), (2.35, 2.68, 2.12), (0.80, 3.55, 0.15)], 0.67, 0.56),
+    "right": ([(1.02, 1.00, 2.15), (2.50, 1.90, 2.50), (3.18, 2.75, 2.20), (0.20, 3.65, -0.35)], 1.0, 1.0),
+    "left": ([(1.02, 1.00, 2.15), (2.12, 1.92, 2.38), (2.35, 2.68, 1.95), (0.80, 3.55, -0.20)], 0.67, 0.56),
 }
-EYES = ((0.41, 1.44, 3.56), (0.48, 0.22, 1.66))
+# Where each eye's stalk is rooted, in the inner end of its dish, and the way it stands.
+EYES = ((0.50, 1.40, 3.58), (0.42, 0.40, 1.62))
 
 
 def reach(points, lengths, rounds=40):

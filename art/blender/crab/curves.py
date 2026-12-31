@@ -29,6 +29,28 @@ def spline(knots, values, t):
     )
 
 
+def spline_each(knots, values, t):
+    """As `spline`, where every point has a row of `values` (N, K) of its own, and is read at its own `t` (N,)."""
+    knots, values, t = np.asarray(knots, float), np.asarray(values, float), np.asarray(t, float)
+    slope = np.diff(values, axis=1) / np.diff(knots)
+    m = np.empty_like(values)
+    m[:, 0], m[:, -1] = slope[:, 0], slope[:, -1]
+    a, b = slope[:, :-1], slope[:, 1:]
+    flat = a * b <= 0
+    m[:, 1:-1] = np.where(flat, 0, 2 * a * b / np.where(flat, 1, a + b))
+    i = np.clip(np.searchsorted(knots, t, side="right") - 1, 0, len(knots) - 2)
+    n = np.arange(len(t))
+    h = knots[i + 1] - knots[i]
+    s = (t - knots[i]) / h
+    s2, s3 = s * s, s * s * s
+    return (
+        (2 * s3 - 3 * s2 + 1) * values[n, i]
+        + (s3 - 2 * s2 + s) * h * m[n, i]
+        + (3 * s2 - 2 * s3) * values[n, i + 1]
+        + (s3 - s2) * h * m[n, i + 1]
+    )
+
+
 def cells(p, size, seed=0, wrap=None):
     """Distance to the nearest scattered point and to the next, in cells, and a number for each cell.
 

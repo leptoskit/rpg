@@ -169,6 +169,8 @@ class MeshData:
         loops, loop_uvs = quads[keep], uvs[keep]
         used, loops = np.unique(loops, return_inverse=True)
         positions, colors, roughness = positions[used], colors[used], roughness[used]
+        # Which of the points that were added are in the mesh, in its order.
+        self.kept = used
 
         mesh = bpy.data.meshes.new(name)
         mesh.vertices.add(len(positions))

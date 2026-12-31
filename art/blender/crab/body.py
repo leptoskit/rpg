@@ -1,4 +1,4 @@
-"""Put the crab together: one light mesh, and the dense parts its maps are baked from."""
+"""Put the crab together: one light mesh with a joint for each part, and the dense parts its maps are baked from."""
 
 import dataclasses
 
@@ -39,10 +39,10 @@ PARTS = {
     "eye": part(an.EYE, skin.eye, (722, 674, 852, 824), **TUBE),
     "coxa": part(an.COXA, skin.coxa, (858, 740, 938, 824), **TUBE),
     "tooth": part(an.TOOTH, skin.tooth, (858, 690, 898, 730), closed=True, pole1=True, flip=True),
-    "merus": part(an.MERUS, skin.leg(2.75, 2.1, 1), (4, 90, 194, 358), **TUBE),
-    "carpus": part(an.CARPUS, skin.leg(1.0, 1.5, 2), (200, 46, 316, 152), **TUBE),
-    "propodus": part(an.PROPODUS, skin.leg(1.9, 1.5, 3), (200, 158, 316, 358), **TUBE),
-    "dactyl": part(an.DACTYL, skin.leg(1.6, 0.75, 4, tip=1.0), (322, 188, 392, 358), **TUBE),
+    "merus": part(an.MERUS, skin.leg(2.75, 2.1, 1, low=(0, 0.12)), (4, 90, 194, 358), **TUBE),
+    "carpus": part(an.CARPUS, skin.leg(1.0, 1.5, 2, low=(0.12, 0.3)), (200, 46, 316, 152), **TUBE),
+    "propodus": part(an.PROPODUS, skin.leg(1.9, 1.5, 3, low=(0.3, 0.85)), (200, 158, 316, 358), **TUBE),
+    "dactyl": part(an.DACTYL, skin.leg(1.6, 0.75, 4, tip=1.0, low=(0.85, 1.0)), (322, 188, 392, 358), **TUBE),
     "palm": part(an.PALM, skin.palm, (450, 320, 838, 648), **TUBE),
     "finger": part(an.FINGER, skin.finger, (844, 440, 994, 648), **TUBE),
     "wrist": part(an.WRIST, skin.wrist, (450, 186, 698, 314), **TUBE),
@@ -52,29 +52,71 @@ PARTS = {
 BRISTLES = (326, 50, 440, 180)
 SHELL = ("top", "front", "side", "belly")
 
-# Where the front face is cut into columns, and the sheets into rows. Neighbours share the cuts of their edge.
-_X = np.array([0, 0.18, 0.30, 0.40, 0.52, 0.80, 1.08, 1.34, 1.56, 1.72, 1.80]) / an.HALF
+# Where the front face is cut into columns, and the sheets into rows. Neighbours share the cuts of their edge, and
+# the cuts lie along the marks: the lines of the face, and the grooves of the back.
+_X = np.array(an.COLUMN) / an.HALF
 ACROSS = np.concatenate([-_X[:0:-1], _X]) / 2 + 0.5
-DOWN = np.array([0, 0.025, 0.12, 0.26, 0.43, 0.62, 0.80, 0.93, 1])
+DOWN = np.array([0, 0.03, 0.10, 0.20, 0.30, 0.39, 0.45, 0.50, 0.56, 0.62, 0.72, 0.84, 0.93, 1])
+FACE = [0, 0.05, 0.19, 0.37, 0.44, an.LIP_AT, 0.52, 0.72, 0.88, 1]
 ROUND = np.unique(np.concatenate([DOWN, 1 + ACROSS, 2 + 1 - DOWN[::-1]]).round(9)) / 3
+LEG = [0, 0.10, 0.35, 0.65, 0.89, 0.955, 1]
 LOW = {
     "top": (ACROSS, DOWN),
-    "front": (ACROSS, [0, 0.05, 0.13, 0.29, 0.375, 0.42, 0.50, 0.70, 0.86, 1]),
-    "side": (ROUND, [0, 0.05, 0.13, 0.42, 0.70, 1]),
-    "belly": (ACROSS[::4], [0, 0.35, 0.7, 1]),
-    "jaw": (4, [0, 0.12, 0.45, 0.85, 1]),
-    "eye": (10, [0, 0.12, 0.33, 0.43, 0.54, 0.70, 0.86, 0.95, 1]),
+    "front": (ACROSS, FACE),
+    "side": (ROUND, [0, 0.05, 0.19, an.LIP_AT, 0.72, 1]),
+    "belly": (ACROSS[[0, 3, 6, 9, 11, 13, 16, 19, 22]], [0, 0.35, 0.7, 1]),
+    "jaw": ([0, 0.07, 0.18, 0.40, 0.65, 0.86, 1], [0, 0.035, 0.07, 0.17, an.LAP, an.LAP + 0.03, 0.50, 0.72, 0.88, 1]),
+    "eye": (8, [0, 0.12, 0.33, 0.43, 0.54, 0.70, 0.86, 0.95, 1]),
     "coxa": (6, [0, 0.10, 0.45, 0.92, 1]),
     "tooth": (5, [0.02, 1]),
-    "merus": (8, [0, 0.03, 0.10, 0.35, 0.65, 0.89, 0.955, 1]),
+    "merus": (8, LEG),
     "carpus": (8, [0, 0.06, 0.25, 0.92, 1]),
-    "propodus": (8, [0, 0.03, 0.11, 0.33, 0.62, 0.87, 0.95, 1]),
+    "propodus": (8, [0, 0.11, 0.33, 0.62, 0.87, 0.95, 1]),
     "dactyl": (6, [0, 0.05, 0.25, 0.50, 0.76, 1]),
-    "palm": (18, [0, 0.014, 0.05, 0.12, 0.21, 0.31, 0.42, 0.51, 0.56, 0.63, 0.76, 0.90, 1]),
+    "palm": (16, [0, 0.014, 0.05, 0.12, 0.21, 0.31, 0.42, 0.51, 0.56, 0.63, 0.76, 0.90, 1]),
     "finger": (10, [0, 0.04, 0.12, 0.32, 0.55, 0.76, 0.92, 1]),
     "wrist": (10, [0, 0.03, 0.12, 0.35, 0.65, 0.90, 1]),
     "arm": (10, [0, 0.03, 0.12, 0.50, 0.92, 1]),
 }
+# The small claw is half the size, and needs fewer sides.
+SMALL = {"palm": (12, LOW["palm"][1])}
+# From four metres it is some fifty pixels across at 1440p: the same parts on the same joints, each cut as few times
+# as will hold its outline.
+_FAR = ACROSS[[0, 4, 7, 11, 15, 18, 22]]
+_BACK = DOWN[[0, 2, 5, 8, 11, 13]]
+FAR = {
+    "top": (_FAR, _BACK),
+    "front": (_FAR, [0, 0.19, an.LIP_AT, 0.72, 1]),
+    "side": (np.unique(np.concatenate([_BACK, 1 + _FAR, 2 + 1 - _BACK[::-1]]).round(9)) / 3, [0, 0.19, 1]),
+    "belly": (ACROSS[[0, 11, 22]], [0, 1]),
+    "jaw": ([0, 0.5, 1], [0, an.LAP, 1]),
+    "eye": (4, [0, 0.43, 0.70, 1]),
+    "merus": (5, [0, 0.35, 0.89, 1]),
+    "carpus": (4, [0, 0.5, 1]),
+    "propodus": (4, [0, 0.33, 1]),
+    "dactyl": (3, [0, 0.25, 1]),
+    "palm": (6, [0, 0.21, 0.51, 0.63, 1]),
+    "finger": (4, [0, 0.32, 1]),
+    "wrist": (5, [0, 0.5, 1]),
+    "arm": (4, [0, 0.5, 1]),
+}
+LENGTH = {
+    "finger": an.FINGER_LENGTH,
+    "palm": an.PALM_LENGTH,
+    "eye": an.EYE_LENGTH,
+    "merus": 2.75,
+    "carpus": 1.0,
+    "propodus": 1.9,
+    "dactyl": 1.6,
+    "coxa": 0.75,
+    "wrist": 1.15,
+    "arm": 1.75,
+}
+SEGMENTS = ("merus", "carpus", "propodus", "dactyl")
+# The way the broad side of a leg faces, and of an arm.
+LEG_UP = 0.65 * UP + 0.76 * BACK
+ARM_UP = UP - 0.4 * BACK
+EYE_UP = np.array([1, 0.2, 0])
 
 
 def world(p):
@@ -87,38 +129,43 @@ def mirror(patch):
 
 
 class Crab:
-    """Adds each part to one mesh, and remembers which joint carries it."""
+    """Adds each part to one mesh, and remembers which joint carries it.
 
-    def __init__(self):
+    `joints` gives each joint's parent, and where it starts and ends at rest, as (left, forward, up) in centimetres.
+    A part that the level has no cuts for is left out.
+    """
+
+    def __init__(self, cuts):
+        self.cuts = cuts
         self.mesh = kit.MeshData()
         self.bones = []
         self.hair = Batch()
+        self.hair_bones = []
+        self.joints = {"body": (None, np.array([0, 0, 2.0]), np.array([0, 1.0, 2.0]))}
+
+    def joint(self, name, parent, a, b, right):
+        side = [-1, 1, 1] if right else [1, 1, 1]
+        self.joints[name] = (parent, a * side, b * side)
 
     def add(self, name, place, bone, *, right=False, tint=(1, 1, 1), cuts=None):
+        cuts = cuts or self.cuts.get(name)
+        if cuts is None:
+            return
         before = self.mesh.count
         patch = PARTS[name]
         kit.add_low(
             self.mesh,
             mirror(patch) if right else patch,
-            *(cuts or LOW[name]),
+            *cuts,
             lambda p: world(place(p) * ([-1, 1, 1] if right else [1, 1, 1])),
             np.asarray(tint),
         )
         self.bones += [bone] * (self.mesh.count - before)
 
-    def limb(self, name, a, b, up, bone, *, wide=1.0, right=False, tint=(1, 1, 1), cuts=None, long=None):
+    def limb(self, name, a, b, up, bone, *, wide=1.0, right=False, tint=(1, 1, 1), cuts=None):
         """Lay a part from joint to joint."""
         axes = an.frame(a, b, up)
-        length = {"finger": an.FINGER_LENGTH, "palm": an.PALM_LENGTH, "eye": an.EYE_LENGTH}.get(name) or {
-            "merus": 2.75,
-            "carpus": 1.0,
-            "propodus": 1.9,
-            "dactyl": 1.6,
-            "coxa": 0.75,
-            "wrist": 1.15,
-            "arm": 1.75,
-        }[name]
-        stretch = (long or np.linalg.norm(b - a)) / length
+        stretch = np.linalg.norm(b - a) / LENGTH[name]
         self.add(
             name,
             lambda p: a * CM + (p * [stretch, wide, wide]) @ axes,
@@ -129,7 +176,7 @@ class Crab:
         )
         return axes
 
-    def comb(self, a, b, axes, sign, root, high, right):
+    def comb(self, a, b, axes, sign, root, high, bone, right):
         """A strip of bristles along one narrow edge of a part."""
         way = axes[1] * sign
         p = np.array(
@@ -138,10 +185,12 @@ class Crab:
         left, bottom, east, top = (k / SIZE for k in BRISTLES)
         uv = np.array([[[left, bottom], [east, bottom]], [[left, top], [east, top]]])
         self.hair.grid(world(p * CM) * ([-1, 1, 1] if right else [1, 1, 1]), (1, 1, 1), uv)
+        self.hair_bones += [bone] * 4
 
 
-def assemble(stand=an.STAND, claws=an.CLAWS):
-    crab = Crab()
+def assemble(cuts=LOW, stand=an.STAND, claws=an.CLAWS):
+    crab = Crab(cuts)
+    near = cuts is LOW
     rng = np.random.default_rng(4)
     for name in SHELL:
         crab.add(name, lambda p: p, "body")
@@ -149,28 +198,31 @@ def assemble(stand=an.STAND, claws=an.CLAWS):
         s = "r" if right else "l"
         crab.add("jaw", lambda p: p, "body", right=right)
         base, way = (np.array(k) for k in an.EYES)
-        way = way / np.linalg.norm(way)
-        crab.limb("eye", base, base + way * an.EYE_LENGTH, np.array([1, 0.2, 0]), f"eye_{s}", right=right)
+        tip = base + way / np.linalg.norm(way) * an.EYE_LENGTH
+        crab.joint(f"eye_{s}", "body", base, tip, right)
+        crab.limb("eye", base, tip, EYE_UP, f"eye_{s}", right=right)
         for leg, (lengths, wide) in an.LEGS.items():
-            pose = stand[leg]
-            joints = an.reach(pose[s] if isinstance(pose, dict) else pose, lengths)
+            joints = an.reach(stand[leg], lengths)
             hip = joints[0]
             out = (joints[1] - hip) * [1, 1, 0.3]
             out /= np.linalg.norm(out)
-            up = 0.65 * UP + 0.76 * BACK
-            crab.limb("coxa", hip - out * 0.55, hip + out * 0.2, UP, f"{leg}_{s}_hip", wide=wide, right=right)
-            for i, bone in enumerate(("merus", "carpus", "propodus", "dactyl")):
+            if near:
+                crab.limb("coxa", hip - out * 0.55, hip + out * 0.2, UP, "body", wide=wide, right=right)
+            parent = "body"
+            for i, part_ in enumerate(SEGMENTS):
+                bone = f"{leg}_{s}_{part_}"
                 a, b = joints[i], joints[i + 1]
+                crab.joint(bone, parent, a, b, right)
+                parent = bone
                 along = (b - a) / np.linalg.norm(b - a)
                 shade = rng.uniform(0.80, 1.0) * np.array([1, rng.uniform(0.96, 1), rng.uniform(0.92, 1)])
                 # Each part starts inside the one before it.
-                axes = crab.limb(
-                    bone, a - along * 0.09 * wide, b, up, f"{leg}_{s}_{bone}", wide=wide, right=right, tint=shade
-                )
-                for sign, roots, high in COMBS.get(bone, ()):
-                    crab.comb(a + along * 0.2, b - along * 0.15, axes, sign, np.array(roots) * wide, high * wide, right)
+                axes = crab.limb(part_, a - along * 0.09 * wide, b, LEG_UP, bone, wide=wide, right=right, tint=shade)
+                for sign, roots, high in COMBS.get(part_, ()) if near else ():
+                    edge = a + along * 0.2, b - along * 0.15
+                    crab.comb(*edge, axes, sign, np.array(roots) * wide, high * wide, bone, right)
         points, wide, _ = claws["right" if right else "left"]
-        claw(crab, [np.array(p, float) for p in points], wide, s, right)
+        claw(crab, [np.array(p, float) for p in points], wide, s, right, near)
     return crab
 
 
@@ -180,45 +232,51 @@ COMBS = {
     "propodus": ((-1, (0.24, 0.18), 0.30), (1, (0.24, 0.18), 0.14)),
     "dactyl": ((-1, (0.09, 0.02), 0.17), (1, (0.17, 0.02), 0.11)),
 }
+# Where the finger that moves is pinned to the palm, and where it ends: along the palm, then up its broad side.
+PIN, FINGERTIP = (1.72, 0.50), (3.72, 0.02)
 
 
-def claw(crab, points, size, s, right):
+def claw(crab, points, size, s, right, near):
     shoulder, elbow, wrist, tip = points
+    arm, hand, palm, finger = (f"claw_{s}_{k}" for k in ("arm", "wrist", "palm", "finger"))
     out = (elbow - shoulder) / np.linalg.norm(elbow - shoulder)
     broad = size if right else 0.62
     thick = max(broad, 0.72)
-    crab.limb("coxa", shoulder - out * 0.45, shoulder + out * 0.25, UP, f"claw_{s}_arm", wide=1.1 * thick, right=right)
-    axes = an.frame(shoulder, elbow, UP - 0.4 * BACK)
-    crab.limb("arm", shoulder, elbow, UP - 0.4 * BACK, f"claw_{s}_arm", wide=thick * 1.05, right=right)
+    small = None if right or not near else SMALL
+    if near:
+        crab.limb("coxa", shoulder - out * 0.45, shoulder + out * 0.25, UP, "body", wide=1.1 * thick, right=right)
+    crab.joint(arm, "body", shoulder, elbow, right)
+    axes = crab.limb("arm", shoulder, elbow, ARM_UP, arm, wide=thick * 1.05, right=right)
     # The front edge of the arm is a saw.
-    for t in np.linspace(0.30, 0.90, 6):
+    for t in np.linspace(0.30, 0.90, 6) if near else ():
         a = shoulder + (elbow - shoulder) * t
-        teeth(crab, a + axes[1] * 0.42 * thick, axes[1] + 0.3 * out, 0.12 * thick, f"claw_{s}_arm", right)
+        teeth(crab, a + axes[1] * 0.42 * thick, axes[1] + 0.3 * out, 0.12 * thick, arm, right)
     bend = (wrist - elbow) / np.linalg.norm(wrist - elbow)
-    crab.limb(
-        "wrist", elbow - bend * 0.12 * size, wrist + bend * 0.06 * size, UP, f"claw_{s}_wrist", wide=broad, right=right
-    )
+    crab.joint(hand, arm, elbow, wrist, right)
+    crab.limb("wrist", elbow - bend * 0.12 * size, wrist + bend * 0.06 * size, UP, hand, wide=broad, right=right)
     # The palm begins inside the wrist.
     start = wrist - bend * 0.12 * size - (tip - wrist) * 0.03
-    axes = crab.limb("palm", start, tip, UP, f"claw_{s}_palm", wide=broad, right=right)
+    crab.joint(palm, hand, wrist, tip, right)
+    axes = crab.limb("palm", start, tip, UP, palm, wide=broad, right=right, cuts=small and small["palm"])
     scale = np.linalg.norm(tip - wrist) / an.PALM_LENGTH
 
     def on_palm(a, b):
         return wrist + np.array([a * scale, b * broad, 0]) @ axes
 
     # The upper finger turns on a pin at the top of the palm.
-    pin, end = on_palm(1.72, 0.50), on_palm(3.72, 0.02)
-    blade = crab.limb("finger", pin, end, axes[1], f"claw_{s}_finger", wide=broad, right=right)
+    pin, end = on_palm(*PIN), on_palm(*FINGERTIP)
+    crab.joint(finger, palm, pin, end, right)
+    blade = crab.limb("finger", pin, end, axes[1], finger, wide=broad, right=right)
     long = np.linalg.norm(end - pin)
-    for i, high in enumerate((0.13, 0.22, 0.13, 0.19, 0.11, 0.09)):
+    for i, high in enumerate((0.13, 0.22, 0.13, 0.19, 0.11, 0.09)) if near else ():
         t = i / 5
         a, b = on_palm(2.32 + 0.98 * t, -0.13 - 0.06 * t), on_palm(2.32 + 0.98 * t, 1)
-        teeth(crab, a, b - a, high * broad, f"claw_{s}_palm", right)
+        teeth(crab, a, b - a, high * broad, palm, right)
         # The finger's own teeth fall between those below it.
         x = 0.30 + 0.52 * t
         half = np.interp(x, [0, 0.17, 0.33, 0.5, 0.67, 0.83, 1], [0.40, 0.40, 0.36, 0.30, 0.22, 0.12, 0.02])
         a = pin + np.array([x * long, (0.30 * 4 * x * (1 - x) - half * 0.90) * broad, 0]) @ blade
-        teeth(crab, a, -blade[1], high * 0.85 * broad, f"claw_{s}_finger", right)
+        teeth(crab, a, -blade[1], high * 0.85 * broad, finger, right)
 
 
 def teeth(crab, a, way, high, bone, right):
@@ -238,21 +296,32 @@ def weld(obj):
     return obj
 
 
-def build(material, hair):
-    """The crab, and its bristles if they have a material."""
-    crab = assemble()
-    parts = [weld(crab.mesh.build("ghost_crab"))]
-    parts[0].data.materials.append(material)
-    if hair:
+def build(material, hair, cuts=LOW):
+    """The crab as one mesh, with its bristles if they have a material, and the joints that carry it.
+
+    Each point's joint is its number in `joints`, kept on the mesh as `joint`.
+    """
+    crab = assemble(cuts)
+    names = list(crab.joints)
+    obj = crab.mesh.build("ghost_crab")
+    obj.data.color_attributes[0].name = "tint"
+    carried = np.array([names.index(bone) for bone in crab.bones], np.int32)[crab.mesh.kept]
+    obj.data.attributes.new("joint", "INT", "POINT").data.foreach_set("value", carried)
+    weld(obj)
+    obj.data.materials.append(material)
+    if hair and crab.hair.v:
         hair.use_backface_culling = False
-        parts.append(crab.hair.make("bristles", hair))
-    for obj in parts:
+        comb = crab.hair.make("bristles", hair)
+        carried = np.array([names.index(bone) for bone in crab.hair_bones], np.int32)
+        comb.data.attributes.new("joint", "INT", "POINT").data.foreach_set("value", carried)
+        with bpy.context.temp_override(active_object=obj, selected_editable_objects=[obj, comb]):
+            bpy.ops.object.join()
+    for slot in obj.data.materials:
         # The glTF reader looks for the tint by this name.
-        obj.data.color_attributes[0].name = "tint"
-        for node in obj.data.materials[0].node_tree.nodes:
+        for node in slot.node_tree.nodes:
             if node.type == "VERTEX_COLOR":
                 node.layer_name = "tint"
-    return parts[0], parts[-1] if hair else None
+    return obj, crab.joints
 
 
 def fill(maps):

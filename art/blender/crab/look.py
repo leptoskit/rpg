@@ -36,12 +36,19 @@ AWAY = 0.62
 SUN = (1.0, 0.86, 0.68)
 
 
-def clay():
+def clay(normal=None):
+    """Grey all over, so that only the shape shows. With `normal`, the relief of its map is part of the shape."""
     mat = bpy.data.materials.new("clay")
     mat.use_nodes = True
-    shader = mat.node_tree.nodes["Principled BSDF"]
+    tree = mat.node_tree
+    shader = tree.nodes["Principled BSDF"]
     shader.inputs["Base Color"].default_value = (0.42, 0.40, 0.37, 1)
     shader.inputs["Roughness"].default_value = 0.6
+    if normal:
+        picture, bump = tree.nodes.new("ShaderNodeTexImage"), tree.nodes.new("ShaderNodeNormalMap")
+        picture.image = normal
+        tree.links.new(picture.outputs["Color"], bump.inputs["Color"])
+        tree.links.new(bump.outputs["Normal"], shader.inputs["Normal"])
     return mat
 
 
@@ -133,6 +140,7 @@ def main():
     p.add_argument("--bake", action="store_true", help="make the maps again")
     p.add_argument("--sheet", action="store_true", help="only lay out the pictures that are there")
     p.add_argument("--draft", action="store_true", help="bake quickly, and roughly")
+    p.add_argument("--far", action="store_true", help="the version for four metres and beyond")
     args = p.parse_args(sys.argv[sys.argv.index("--") + 1 :])
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -141,15 +149,17 @@ def main():
     if not args.clay and (args.bake or not (out / "crab_color.png").exists()):
         kit.reset().cycles.device = "CPU"
         body.bake(out, args.draft)
+    level = body.FAR if args.far else body.LOW
     for view in args.views:
         bpy.ops.wm.read_factory_settings(use_empty=True)
         bpy.context.scene.world = bpy.data.worlds.new("World")
         if args.clay:
-            obj, _ = body.build(clay(), None)
+            # Once the maps are baked, the clay wears their relief, as the game will light it.
+            relief = kit.load_maps("crab", str(out))["normal"] if (out / "crab_normal.png").exists() else None
+            obj, _ = body.build(clay(relief), None, level)
         else:
             maps = kit.load_maps("crab", str(out))
-            obj, comb = body.build(kit.pbr_material("crab", maps), kit.pbr_material("bristles", maps, cutout=True))
-            print("BRISTLES", kit.triangles(comb), "triangles", flush=True)
+            obj, _ = body.build(kit.pbr_material("crab", maps), kit.pbr_material("bristles", maps, cutout=True), level)
         print("CRAB", kit.triangles(obj), "triangles", [round(k, 4) for k in obj.dimensions], flush=True)
         shoot(out, args.art.resolve() / LANDING, view, args)
 

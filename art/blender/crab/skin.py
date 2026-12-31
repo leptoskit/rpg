@@ -3,14 +3,35 @@
 Each function takes places on a part, in centimetres, and gives height in centimetres, linear colour and roughness.
 """
 
+import anatomy as an
 import numpy as np
-from curves import cells, grain, line, pearls, unrolled
+from curves import cells, grain, line, pearls, spline, unrolled
 from kit import fbm, mix, smoothstep, srgb
 
 OLIVE, SAND, ASH = srgb("6d6343"), srgb("86774f"), srgb("5f5a41")
 GOLD, CREAM, WHITE = srgb("b39055"), srgb("c0b194"), srgb("dbd3c2")
 TAN, BARK, MUD = srgb("a3855a"), srgb("4a3a26"), srgb("43362a")
 DARK = srgb("30261a")
+GRIT = srgb("7d6a50")
+
+
+def damp(p, low, seed):
+    """Wet sand on the parts nearest the mud: how much of a grain stands at each place, and how wet the shell is.
+
+    `low` runs from 0, where it is dry, to 1, where it has been in the mud. Grains are a third of a millimetre.
+    """
+    patchy = np.clip(low + 0.45 * fbm(p, 2.5, 3, seed + 1) * (low > 0), 0, 1)
+    d, _, name = cells(p, 0.05, seed)
+    stuck = smoothstep(0.34, 0.20, d) * (name < 0.75 * smoothstep(0.25, 0.9, patchy))
+    return stuck, smoothstep(0.15, 0.6, patchy), name
+
+
+def wet(h, rgb, rough, p, low, seed):
+    """Lay the sand and the sheen over a painted part. The colour under it is left as dark as it was."""
+    stuck, sheen, name = damp(p, np.broadcast_to(low, (len(p),)), seed)
+    grit = GRIT * (0.62 + 0.75 * name)[:, None]
+    rough = (rough - 0.17 * sheen) * (1 - stuck) + 0.72 * stuck
+    return h + 0.011 * stuck, mix(rgb * (1 - 0.10 * sheen)[:, None], grit, 0.92 * stuck), rough
 
 
 def specks(p, seed):
@@ -38,92 +59,106 @@ def shell(p, seed=3):
 
 
 def top(u, v, p):
+    """The back: regions with grooves between them, greyer and darker behind, and a fine gold H in the middle."""
     h, rgb, rough = shell(p)
-    # Nothing on a shell is ruled: every mark strays by a millimetre.
-    stray = np.stack([fbm(p, 1.7, 3, 41), fbm(p, 1.7, 3, 42)], 1)
-    side = np.stack([np.abs(p[:, 0]), p[:, 1]], 1) + 0.12 * stray
-
-    def swell(x, f, rx, rf):
-        return np.exp(-(((side[:, 0] - x) / rx) ** 2) - ((side[:, 1] - f) / rf) ** 2)
-
-    # A cup under the stomach, the waists beside the heart, and the lines from them to the edge.
-    folds = (
-        (1.0, [(0, -0.42), (0.18, -0.40), (0.36, -0.27), (0.46, -0.05)]),
-        (0.8, [(0.46, -0.05), (0.50, 0.25), (0.44, 0.60), (0.52, 1.00)]),
-        (0.8, [(0.36, -0.27), (0.42, -0.55), (0.36, -0.85), (0.52, -1.20)]),
-        (0.6, [(0.50, 0.12), (0.80, 0.26), (1.20, 0.18), (1.60, 0.34)]),
-        (0.4, [(0, 1.7), (0, 0.75)]),
-    )
-    valley = np.max([k * line(side, at, 0.17) for k, at in folds], 0)
-    crease = np.max([k * line(side, at, 0.05) for k, at in folds], 0) * np.clip(0.8 + 1.2 * fbm(p, 5, 2, 43), 0, 1)
-    # Lobes stand between them, lumpy where the muscles hold on inside.
-    lobes = swell(0.25, 0.25, 0.22, 0.34) + 0.8 * swell(0, -0.72, 0.30, 0.26) + 0.6 * swell(0.95, -0.35, 0.36, 0.50)
-    lumps = pearls(p, 0.20, 45, 0.5) * np.clip(swell(0.62, -0.25, 0.20, 0.55) + swell(0.55, 0.75, 0.20, 0.30), 0, 1)
-    # The lower lip of the cup is worn to gold.
-    lip = line(side, [(0, -0.50), (0.20, -0.48), (0.40, -0.35), (0.53, -0.12)], 0.05)
-    lip *= np.clip(0.7 + 1.4 * fbm(p, 5, 2, 44), 0, 1)
-    # A fine raised line follows the edge, then turns in over the gills.
-    keel = line(side, [(1.95, -0.20), (1.72, -0.70), (1.38, -1.14), (0.95, -1.58)], 0.022)
+    at = an.back(p)
+    lobes, valleys = an.relief(at)
+    broken = np.clip(0.8 + 1.2 * fbm(p, 5, 2, 43), 0, 1)
+    # The shape has the valleys. A crease runs along the bottom of each.
+    crease = np.max([k * line(at, points, 0.04) for k, points in an.GROOVES], 0) * broken
+    # Lumps stand where the muscles hold on inside.
+    held = np.exp(-((at[:, 0] / 0.30) ** 2) - ((at[:, 1] - 0.42) / 0.30) ** 2)
+    held += np.exp(-(((at[:, 0] - 0.30) / 0.22) ** 2) - ((at[:, 1] + 0.45) / 0.30) ** 2)
+    lumps = pearls(p, 0.20, 45, 0.5) * np.clip(held, 0, 1)
+    # The lips of the cup and of the two lines that cross its ends are worn to gold: a fine H.
+    cup, upper, lower = (an.GROOVES[k][1] for k in (0, 1, 2))
+    gold = line(at, [(x, f - 0.065) for x, f in cup], 0.040)
+    for points in (upper, lower):
+        gold = np.maximum(gold, 0.85 * line(at, [(x + 0.065, f) for x, f in points], 0.036))
+    gold = gold * np.clip(0.85 + 1.2 * fbm(p, 5, 2, 44), 0, 1)
+    # A fine raised line follows each side, then turns in over the gills.
+    keel = line(at, [(1.95, -0.20), (1.72, -0.70), (1.38, -1.14), (0.95, -1.58)], 0.022)
+    keel = np.maximum(keel, 0.7 * line(at, [(1.66, 1.20), (1.56, 0.45), (1.50, -0.40), (1.30, -1.00)], 0.020))
     edge = np.min([u, 1 - u, 1.2 * v], 0)
     rim = np.exp(-((edge / 0.0075) ** 2))
-    knobs = pearls(p, 0.085, 31) * smoothstep(1.15, 1.70, side[:, 0]) * (p[:, 1] > -0.7)
-    h += 0.045 * lobes - 0.050 * valley - 0.022 * crease + 0.020 * lip + 0.020 * lumps
-    h += 0.016 * keel + 0.022 * rim + 0.014 * knobs
-    rgb = mix(rgb, srgb("5b5640"), 0.45 * np.clip(swell(0, -0.75, 0.55, 0.65), 0, 1))
-    rgb = mix(rgb, srgb("a4946f"), 0.40 * np.clip(lobes, 0, 1))
-    rgb = mix(rgb, BARK, np.clip(0.22 * valley + 0.50 * crease, 0, 1))
+    # Beads stand in a row along the front edge.
+    row = np.stack([p[:, 0], np.full(len(p), 0.04)], 1)
+    beads = pearls(row, 0.085, 33, 0.46) * smoothstep(0.004, 0.014, v) * smoothstep(0.046, 0.030, v)
+    knobs = pearls(p, 0.085, 31) * smoothstep(1.15, 1.70, at[:, 0]) * (p[:, 1] > -0.7)
+    h += 0.018 * gold + 0.018 * lumps - 0.028 * crease
+    h += 0.016 * keel + 0.022 * rim + 0.014 * knobs + 0.024 * beads
+    # Olive all over, and greyer and darker towards the back.
+    rgb = rgb * [0.80, 0.82, 0.72]
+    behind = smoothstep(0.55, -1.15, p[:, 1] + 0.25 * fbm(p, 1.3, 3, 46))
+    rgb = mix(rgb, srgb("45453a") * (1 + 0.5 * fbm(p, 6, 3, 47))[:, None], 0.70 * behind)
+    rgb = mix(rgb, srgb("968c66"), 0.26 * np.clip(lobes, 0, 1) * (1 - 0.6 * behind))
+    rgb = mix(rgb, BARK, np.clip(0.18 * valleys + 0.30 * crease, 0, 1))
     # Tan along the front, above the eyes.
-    rgb = mix(rgb, TAN, 0.45 * smoothstep(0.22, 0.02, v + 0.05 * stray[:, 0]))
-    rgb = mix(rgb, GOLD, np.clip(0.60 * lip + 0.55 * keel + 0.85 * rim + 0.35 * lumps, 0, 1))
+    rgb = mix(rgb, TAN, 0.45 * smoothstep(0.22, 0.02, v + 0.05 * fbm(p, 1.7, 3, 41)))
+    rgb = mix(rgb, GOLD, np.clip(0.55 * keel + 0.85 * rim + 0.35 * lumps + 0.5 * beads, 0, 1))
+    rgb = mix(rgb, srgb("c2a56c"), np.clip(gold, 0, 1))
     return h, mix(rgb, CREAM, 0.50 * knobs), rough - 0.08 * rim
 
 
 def front(u, v, p):
-    """The face: two smooth hollows for the eyes, a rim of gold, and creases round the mouth."""
+    """The face: a smooth dish for each eye with a pale rim all round it, grained cheeks, and the frame of the mouth."""
     h, rgb, rough = shell(p, 8)
     rgb = np.clip(1.35 * rgb, 0, 1)
     x, z = np.abs(p[:, 0]), p[:, 2]
     side = np.stack([x, z], 1)
-    hollow = (
-        smoothstep(0.03, 0.10, v) * smoothstep(0.42, 0.34, v) * smoothstep(0.42, 0.56, x) * smoothstep(1.78, 1.6, x)
+    lip_at = an.LIP_AT
+    outside = smoothstep(0.34, 0.46, x)
+    dish = (
+        smoothstep(0.015, 0.06, v) * smoothstep(lip_at - 0.012, lip_at - 0.05, v) * outside * smoothstep(1.79, 1.72, x)
     )
-    h *= 1 - 0.8 * hollow
-    rgb = mix(rgb, srgb("a1966f") * (1 + 0.6 * fbm(p, 4, 4, 4))[:, None], 0.85 * hollow)
-    rough -= 0.12 * hollow
-    out = smoothstep(0.40, 0.55, x)
-    rim = np.maximum(np.exp(-(((v - 0.42) / 0.014) ** 2)) * out, np.exp(-((v / 0.018) ** 2)))
-    # A second, fainter line hangs under the eye from the mouth to the corner.
-    brow = line(side, [(0.60, 3.20), (0.95, 2.95), (1.35, 3.00), (1.74, 3.41)], 0.020)
-    pale = np.clip(0.9 * rim + 0.55 * brow, 0, 1)
-    # Creases that frame the mouth, and the seams of the breastplate under it.
-    crease = np.max(
+    h *= 1 - 0.9 * dish
+    glaze = srgb("6f6a47") * (1 + 0.5 * fbm(p, 4, 4, 4))[:, None]
+    rgb = mix(rgb, glaze, 0.88 * dish)
+    rough -= 0.15 * dish
+    # The rim: the brow above, and a lip below that is cut into fine teeth.
+    brow = np.exp(-((v / 0.016) ** 2))
+    lip = np.exp(-(((v - lip_at) / 0.013) ** 2)) * outside
+    teeth = pearls(np.stack([x, np.full(len(p), 0.03)], 1), 0.06, 12, 0.5) * lip
+    pale = np.clip(0.9 * np.maximum(brow, lip), 0, 1)
+    # Under the nose a dark bar runs from one eye to the other.
+    bar = smoothstep(0.46, 0.36, x) * smoothstep(lip_at - 0.13, lip_at - 0.08, v) * smoothstep(lip_at + 0.05, lip_at, v)
+    # The cheeks are set with grains, largest near the mouth.
+    cheek = smoothstep(lip_at + 0.03, lip_at + 0.08, v) * smoothstep(0.98, 0.90, v)
+    grains = pearls(p, 0.075, 17, 0.42) * cheek * smoothstep(1.7, 0.7, x)
+    # The plates of the mouth lie in a frame, with a groove all round them.
+    top, bottom = an.MOUTH_ROWS
+    down = (v - top) / (bottom - top)
+    wide = 0.02 + spline(*an.MOUTH, np.clip(down, 0, 1))
+    inside = (down > -0.04) & (down < 1.05)
+    frame = np.exp(-(((x - wide - 0.035) / 0.032) ** 2)) * inside
+    covered = smoothstep(wide + 0.01, wide - 0.04, x) * inside
+    # The seams of the breastplate run from the mouth out to the sockets of the claws.
+    seams = np.max(
         [
-            line(side, [(0.60, 3.32), (0.55, 2.98), (0.54, 2.50), (0.40, 2.08), (0.18, 2.00)], 0.020),
-            0.7 * line(side, [(0.70, 3.20), (0.66, 2.84), (0.65, 2.38), (0.52, 1.97)], 0.014),
-            line(side, [(0.0, 3.33), (0.30, 3.32), (0.42, 3.41)], 0.030),
-            0.8 * line(side, [(0.95, 2.27), (0.80, 2.11), (0.72, 1.84)], 0.020),
-            0.8 * line(side, [(0.40, 2.08), (0.30, 1.84), (0, 1.81)], 0.018),
+            line(side, [(0.62, 2.60), (0.86, 2.36), (1.02, 2.14), (1.02, 1.86)], 0.022),
+            0.8 * line(side, [(0.50, 2.34), (0.72, 2.12), (0.80, 1.84)], 0.018),
+            0.7 * line(side, [(0.30, 2.02), (0.46, 1.88), (0.50, 1.74)], 0.016),
         ],
         0,
     )
-    # Damp brown lies along every crease.
-    wash = line(side, [(0.62, 3.32), (0.57, 2.98), (0.56, 2.50), (0.42, 2.06), (0, 1.95)], 0.10)
-    rgb = mix(rgb, BARK, 0.55 * wash * np.clip(0.8 + fbm(p, 6, 3, 9), 0, 1))
-    crown = smoothstep(0.50, 0.40, x) * smoothstep(0.12, 0.24, v) * smoothstep(0.46, 0.40, v)
-    pit = np.clip(crease + 0.5 * crown, 0, 1)
-    h += 0.018 * rim + 0.010 * brow - 0.032 * crease
-    rgb = mix(rgb, CREAM, 0.45 * smoothstep(2.15, 1.87, z))
+    # Damp brown lies in every crease.
+    wash = np.clip(np.exp(-(((x - wide - 0.03) / 0.11) ** 2)) * inside + 0.7 * seams, 0, 1)
+    rgb = mix(rgb, BARK, 0.5 * wash * np.clip(0.8 + fbm(p, 6, 3, 9), 0, 1))
+    pit = np.clip(frame + seams + 0.9 * bar + covered, 0, 1)
+    h += 0.018 * pale + 0.016 * teeth + 0.016 * grains - 0.030 * np.clip(frame + seams, 0, 1) - 0.012 * bar
+    rgb = mix(rgb, CREAM, 0.40 * smoothstep(2.15, 1.87, z))
+    rgb = mix(rgb, srgb("b0a37f"), 0.55 * grains)
     rgb = mix(mix(rgb, GOLD, pale), DARK, 0.88 * pit)
-    return h, rgb, rough - 0.05 * pale
+    return wet(h, rgb, rough - 0.05 * pale, p, smoothstep(0.80, 1.0, v), 71)
 
 
 def side(u, v, p):
-    """The wall over the gills: smoother and paler lower down."""
+    """The wall over the gills: smoother and paler lower down, where the wet sand sticks."""
     h, rgb, rough = shell(p, 14)
     low = smoothstep(0.25, 0.75, v)
     rim = np.exp(-((v / 0.03) ** 2))
     rgb = mix(mix(rgb, SAND, 0.5 * low), CREAM, 0.45 * smoothstep(0.65, 1, v))
-    return h * (1 - 0.5 * low) + 0.018 * rim, mix(rgb, GOLD, 0.8 * rim), rough - 0.05 * low
+    return wet(h * (1 - 0.5 * low) + 0.018 * rim, mix(rgb, GOLD, 0.8 * rim), rough - 0.05 * low, p, 0.9 * low, 72)
 
 
 def belly(u, v, p):
@@ -132,30 +167,36 @@ def belly(u, v, p):
     seams = np.max([line(side, [(0.30, f), (1.2, f + 0.12)], 0.02) for f in (0.55, 0.15, -0.25, -0.65)], 0)
     flap = line(side, [(0.0, 0.45), (0.16, 0.38), (0.26, 0), (0.32, -0.6), (0.36, -1.3)], 0.022)
     cut = np.maximum(seams, flap)
-    return 0.3 * h - 0.022 * cut, mix(mix(rgb, CREAM, 0 * cut + 0.75), BARK, 0.75 * cut), rough - 0.06
+    rgb = mix(mix(rgb, CREAM, 0 * cut + 0.75), BARK, 0.75 * cut)
+    return wet(0.3 * h - 0.022 * cut, rgb, rough - 0.06, p, 1.0, 73)
 
 
 def jaw(u, v, p):
-    """A plate over the mouth: grey and grained, with folds along its inner edge and a slanting seam low down."""
+    """The plates over the mouth: pale and grained, a fringed fold down each, and a seam where one laps the other."""
     patch, fine = fbm(p, 3, 4, 51), fbm(p, 16, 3, 52)
     beads = grain(p, 0.045, 53)
-    seam = np.exp(-(((v - 0.66 + 0.22 * u + 0.03 * patch) / 0.016) ** 2))
-    folds = np.exp(-(((u - 0.20 - 0.10 * np.sin(np.pi * v)) / 0.022) ** 2))
-    folds += 0.8 * np.exp(-(((u - 0.38 - 0.12 * np.sin(np.pi * v)) / 0.020) ** 2)) * smoothstep(0.75, 0.55, v)
-    inner = smoothstep(0.16, 0.03, u + 0.06 * fine)
-    outer = smoothstep(0.88, 1.0, u) + smoothstep(0.94, 1, v) + smoothstep(0.05, 0, v)
-    rgb = mix(srgb("6f664e"), srgb("968b72"), smoothstep(-0.2, 0.25, patch + 0.5 * fine))
-    rgb = rgb * (1 + 0.3 * fine + 0.2 * (beads - 0.6))[:, None]
-    rgb = mix(rgb, BARK, np.clip(0.45 * smoothstep(0.6, 0.1, u) + 0.5 * seam + 0.75 * folds, 0, 1))
-    rgb = mix(rgb, DARK, np.clip(0.95 * inner + 0.75 * outer, 0, 1))
-    return -0.014 * seam - 0.020 * folds + 0.005 * beads - 0.02 * inner, rgb, 0.42 + 0.15 * fine
+    lap = np.exp(-(((v - an.LAP - 0.012) / 0.012) ** 2))
+    bend = 0.10 * np.sin(np.pi * v)
+    folds = np.exp(-(((u - 0.22 - bend) / 0.030) ** 2)) + 0.7 * np.exp(-(((u - 0.40 - bend) / 0.026) ** 2))
+    folds *= smoothstep(0.04, 0.12, v) * smoothstep(0.92, 0.70, v)
+    inner = smoothstep(0.10, 0.02, u + 0.03 * fine)
+    outer = smoothstep(0.90, 1.0, u) + smoothstep(0.95, 1, v) + smoothstep(0.03, 0, v)
+    rgb = mix(srgb("8f8770"), srgb("b9b09a"), smoothstep(-0.2, 0.25, patch + 0.5 * fine))
+    rgb = rgb * (1 + 0.25 * fine + 0.2 * (beads - 0.6))[:, None]
+    rgb = mix(rgb, srgb("7a6c50"), 0.5 * smoothstep(0.75, 1.0, v))
+    rgb = mix(rgb, BARK, np.clip(0.55 * lap + 0.80 * folds, 0, 1))
+    rgb = mix(rgb, DARK, np.clip(0.95 * inner + 0.6 * outer, 0, 1))
+    return -0.012 * lap - 0.022 * folds + 0.005 * beads, rgb, 0.40 + 0.15 * fine
 
 
 # --- The limbs -----------------------------------------------------------
 
 
-def leg(length, round_, seed, *, tip=0.0):
-    """A walking leg: brown nets over a dusty olive, two ribs down each face, and pale saws on its narrow edges."""
+def leg(length, round_, seed, *, tip=0.0, low=(0.0, 0.0)):
+    """A walking leg: brown nets over a dusty olive, two ribs down each face, and pale saws on its narrow edges.
+
+    `low` is how much of the mud it has been in, at its near end and at its far end.
+    """
 
     def paint(u, v, p):
         q = p + [seed * 3.1, 0, 0]
@@ -186,7 +227,8 @@ def leg(length, round_, seed, *, tip=0.0):
             h += 0.012 * np.cos(4 * np.pi * u) ** 8 * smoothstep(0.1, 0.25, v)
             rgb = mix(rgb, srgb("8f6c3f"), 0.55 * smoothstep(0.35, 0.8, v))
             rgb = mix(rgb, srgb("3f2917"), smoothstep(0.86, 0.98, v))
-        return h, rgb, 0.46 + 0.20 * fine + 0.14 * patch - 0.06 * lip - 0.08 * scale
+        rough = 0.46 + 0.20 * fine + 0.14 * patch - 0.06 * lip - 0.08 * scale
+        return wet(h, rgb, rough, q, low[0] + (low[1] - low[0]) * v, 74 + seed)
 
     return paint
 
@@ -217,7 +259,9 @@ def palm(u, v, p):
     rgb = mix(rgb, srgb("b08a62"), 0.55 * smoothstep(3.0, 3.6, a))
     h = hand * 0.021 * big + 0.004 * small + 0.05 * saw + 0.014 * patch
     h += 0.012 * tip * np.cos(6 * np.pi * u) ** 6
-    return h, rgb, 0.32 + 0.14 * fine + 0.08 * patch - 0.08 * tip
+    # It rests its lower edge and its tip on the mud.
+    low = 0.85 * smoothstep(-0.55, -0.95, turn) + 0.5 * smoothstep(2.9, 3.6, a)
+    return wet(h, rgb, 0.32 + 0.14 * fine + 0.08 * patch - 0.08 * tip, p, low, 79)
 
 
 def finger(u, v, p):
@@ -229,7 +273,7 @@ def finger(u, v, p):
     rgb = mix(rgb, srgb("b98c60"), 0.6 * smoothstep(0.75, 0.99, v))
     crack = np.exp(-(((v - 0.07) / 0.02) ** 2))
     h = 0.024 * big + 0.012 * np.cos(6 * np.pi * u) ** 6 * smoothstep(0.2, 0.5, v) - 0.015 * crack
-    return h, mix(rgb, TAN, 0.7 * crack), 0.31 + 0.08 * fine
+    return wet(h, mix(rgb, TAN, 0.7 * crack), 0.31 + 0.08 * fine, p, 0.55 * smoothstep(0.55, 0.95, v), 80)
 
 
 def tooth(u, v, p):
