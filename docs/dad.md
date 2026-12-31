@@ -269,6 +269,13 @@ restore the 154 × 85 cm thread lengths below the tie before undoing
 the skinning transform. Measuring this fifth cut in bind space would
 include the inverse thigh rotation in the error.
 
+A slighter wearer of the same cut has more slack beside the thighs. For
+Efiong, `lap_pose` takes `--profile efiong --fitted`. It then lays the slack
+in broad folds against that wearer's own body, seated on the block. The
+setting is off for Dad, whose files don't change. Efiong's settled lap still
+cuts through itself at 480 crossings of its grid. The cloth doesn't collide
+with itself yet, and the folds beside his thighs are jagged from close by.
+
 The sash test casts from the skinned torso in the bind pose, both embedded
 clips and every full-body action in the shared library. It removes a
 triangle only if all three corners stay at least 30 mm inside the cloth

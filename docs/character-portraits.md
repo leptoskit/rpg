@@ -479,6 +479,25 @@ at his left hip and reduce the overlap towards his feet. Turn the top
 under the gathers, pin the first 43 mm and taper to zero by 83 mm. Use
 10 mm spacing and 0.045 bending stiffness.
 
+**A wrapper tied on one shoulder, like Efiong's,** starts from Dad's cut and
+changes only what his drawing asks for. [His cloth](../art/blender/people/efiong_wrap.py)
+keeps Dad's lap wrap at his own length, 78 cm from the roll. Above the roll the
+same indigo goes round his chest in two panels, with a corner of each in the
+knot on his right shoulder. A faded length lies under them, over his left.
+
+- **Lay the chest cloth, then fold it.** Place each panel on rings round his
+  trunk, and draw the folds in from the knot. Five broad swags of uneven depth
+  read as heavy cloth. Many even pleats read as a fitted top.
+- **Rest the knot on him.** A knot that floats shows skin behind it from the
+  back. Close the cloth behind the knot and let its weight sit on the shoulder.
+- **Roll the edge at the armhole.** A cut edge one triangle thick reads as paper.
+- **Dye by vertex colour.** One tile of plain weave repeats over the whole
+  cloth. Broad, slow changes of depth in the dye hide the repeat.
+- **Shape the shoulder before dressing it.** A sleeveless cloth shows the
+  deltoid and the armpit. A slight wearer needs them more than a broad one.
+- **Take body skin from a body.** Shift Dad's body maps to the new tone. Don't
+  tile the pores of a face over a chest.
+
 ## Dressed exports
 
 Build the neutral portrait and its projection first. Use the same art
@@ -597,6 +616,60 @@ projection. Where the camera grazes the jaw, replace the stretched
 texels with the outer cheek tone and fine relief in rest space. Keep
 small changes in skin colour below the contrast of the broad patches
 on the arms. Check the result under low side light as well as in shade.
+
+### Layered cloth at a distance
+
+Efiong wears three cloths that lie on one another. What holds at the near
+level fails at the others, where each has a tenth of its crossings.
+
+- **Give every level the same reduction past the near one.** Near, his face,
+  hands and shoulder caps are kept whole. Further off only the caps are, and
+  the loose hairs are drawn with the twists.
+- **Draw all his cloth at once.** Past the near level the faded length joins
+  the wrapper's mesh and uses the indigo's material. It reads one cream texel
+  of the weave and takes its blue from vertex colour. Cut away the rows that
+  the indigo hides, and keep one row tucked under at each end.
+- **Cloths that lie together share bones.** Each cloth takes its weights from
+  the skin nearest to it, then smooths them over its own edges. Two coarse
+  cloths smooth differently, so one slides through the other as he moves. Where
+  the indigo lies on the faded length, give the length the indigo's weights.
+- **Leave more room with distance.** A flat face between four crossings cuts
+  under what the cloth lies over. Stand each cloth 3 mm off his skin, and off
+  the cloth under it, for each level past the near one.
+- **Test all over each face.** A coarse cloth has few points of its own. Cast
+  from points 4 mm apart on the cloth beneath, as well as from his skin.
+- **Lift a face by its own weights at the place.** Weights by distance lift
+  the nearest corner of a long thin face several times over.
+- **Look at the hem as numbers.** Where a cut has too few crossings to fold its
+  gathers, Dad's cutter takes them up in height. Whole warps then hang 2 cm
+  high and low by turns, the hem has teeth, and the wrapper is 17% short round
+  it. `efiong_wrap.hung` levels the warps at every level. At levels 1 and 2 it
+  lets the wrapper out again to the near level's width.
+
+Run [the three proofs](../art/blender/people/efiong_proof.py) on every level.
+Each prints what it found. Nothing here fails a build, so read the numbers.
+
+```sh
+proof() {
+  timeout 3000 blender -b -t 4 --factory-startup --python-exit-code 1 \
+    -P art/blender/people/efiong_proof.py -- "$@"
+}
+work=out/art/efiong-real/levels
+for level in 0 1 2 3; do
+  proof under "$work/efiong_L$level.glb" out/motion/ready/adult_4.glb
+done
+for level in 1 2 3; do
+  proof through "$work/dressed/efiong_L$level.glb" "$work/efiong_clips.glb"
+done
+proof covered "$work/efiong_clips.glb" "$work/proof" "$work/dressed/"efiong_L?.glb
+```
+
+`under` counts the cloth of his chest that lies under his skin in each clip he
+keeps. `through` counts the faded length standing through the indigo.
+`covered` casts level lines at him from 36 sides in 14 poses, 6 mm apart. It
+records what each line meets first, and sets every level against the nearest.
+His skin is cut away where his wrapper always hides it. A line that meets the
+inside of his skin has got past his cloth.
 
 ## Short coils in the game
 
