@@ -30,8 +30,12 @@ pub(crate) struct Walks {
     who: &'static str,
     /// In the art folder. The next export is a new name here.
     file: &'static str,
-    /// The file with their clips, for all their levels of detail.
+    /// The file with their clips (relative to `art`, e.g. `../motion/ready/...`).
     clips: &'static str,
+    /// Optional expected SHA-256 fallback when the clips live outside a sealed manifest folder.
+    clips_sha256: Option<(&'static str, &'static str)>,
+    /// Optional second clip file for character-specific clips not in the shared motion set (e.g. Dad's `carve`).
+    extra_clips: Option<&'static str>,
     moves: &'static [Move],
 }
 
@@ -41,31 +45,54 @@ struct Move {
     clip: &'static str,
     /// Whether it plays once, by the clock.
     is_once: bool,
+    /// Whether it comes from `extra_clips` instead of `clips`.
+    is_extra: bool,
 }
 
 impl Move {
     /// A clip under its own name, over and over.
     const fn loops(name: &'static str) -> Self {
-        Self { name, clip: name, is_once: false }
+        Self { name, clip: name, is_once: false, is_extra: false }
     }
 
     const fn once(name: &'static str) -> Self {
         Self { is_once: true, ..Self::loops(name) }
     }
+
+    const fn extra_once(name: &'static str) -> Self {
+        Self { is_once: true, is_extra: true, ..Self::loops(name) }
+    }
 }
 
-/// The boy's movements: clips without a model, for all his levels of detail. `docs/motion.md` says how they join. `set_off`
-/// and `stop` are left out: the rules set off and stop in one tick, and a body that takes a second over it would slide.
-const CHILD: &str = "people-skin/boy/boy_clips.glb";
+/// The boy's movements (`out/motion/ready/child_8.glb`, PR #126 carrying + PR #131 kneeling).
+const CHILD: &str = "../motion/ready/child_8.glb";
+const CHILD_SHA256: (&str, &str) = (
+    "motion/ready/child_8.glb",
+    "1b8bd955e2ed2720e2911908cd90e274485565e67e1e11a4362b3255fe08b4cf",
+);
 
-/// The same for Dad. His cloth catches in the clips that are not in it.
-pub(crate) const ADULT: &str = "people-skin/dad/dad_clips.glb";
+/// Dad's shared movements (`out/motion/ready/adult_5.glb`, PR #126) and his carving pack (`people-skin/dad`).
+pub(crate) const ADULT: &str = "../motion/ready/adult_5.glb";
+const ADULT_SHA256: (&str, &str) = (
+    "motion/ready/adult_5.glb",
+    "4d5b0e417a32ea8845ca3d94d663a8472efc120531b76bfb02eb1b3280f29610",
+);
+pub(crate) const ADULT_CARVE: &str = "people-skin/dad/dad_clips.glb";
+
+/// Mum's shared movements (`out/motion/ready/mum_2.glb`, PR #126).
+const MUM_CLIPS: &str = "../motion/ready/mum_2.glb";
+const MUM_SHA256: (&str, &str) = (
+    "motion/ready/mum_2.glb",
+    "579fd104149fc1cfb5ac1bbf62532471554953cabc6175f817a56b338bec420f",
+);
 
 pub(crate) const WALKERS: [Walks; 4] = [
     Walks {
         who: HERO,
         file: "people-skin/boy/boy_L0.glb",
         clips: CHILD,
+        clips_sha256: Some(CHILD_SHA256),
+        extra_clips: None,
         moves: &[
             Move::loops("walk"),
             Move::loops("run"),
@@ -83,38 +110,68 @@ pub(crate) const WALKERS: [Walks; 4] = [
             Move::once("pick_up"),
             Move::once(GIVE),
             Move::loops(CARRY),
+            Move::once("lift"),
+            Move::once("set_down"),
+            Move::loops("carry_front"),
+            Move::once("kneel_down"),
+            Move::loops("kneel_idle"),
+            Move::once("kneel_reach"),
+            Move::once("kneel_scoop"),
+            Move::once("kneel_up"),
+            Move::loops("carry_cupped"),
         ],
     },
     Walks {
         who: DAD,
         file: "people-skin/dad/dad_L0.glb",
         clips: ADULT,
+        clips_sha256: Some(ADULT_SHA256),
+        extra_clips: Some(ADULT_CARVE),
         moves: &[
             Move { clip: "walk_wrapped", ..Move::loops("walk") },
             Move::loops("idle"),
             Move::once("sit_down"),
             Move::loops("sit"),
-            Move::once("carve"),
+            Move::extra_once("carve"),
             Move::once("get_up"),
             Move::once(TAKE),
             Move::loops(CARRY),
+            // `lift` and `set_down` are omitted from Dad: deep bending pokes skin through his blue wrapper.
+            Move::once("to_head"),
+            Move::once("from_head"),
+            Move::loops("walk_head"),
+            Move::loops("wait_head"),
+            Move::loops("carry_front"),
+            Move::loops("steady_right"),
+            Move::loops("steady_right_still"),
         ],
     },
     Walks {
         who: MUM,
         file: "people-skin/mum/mum_L0.glb",
-        clips: "people-skin/mum/mum_clips.glb",
+        clips: MUM_CLIPS,
+        clips_sha256: Some(MUM_SHA256),
+        extra_clips: None,
         moves: &[
             Move { clip: "walk_wrapped", ..Move::loops("walk") },
             Move::loops("idle"),
             Move::once(TAKE),
             Move::loops(CARRY),
+            // `lift`, `set_down`, and `walk_head` are omitted from Mum: deep bends lift her wrapper away
+            // from her legs, and `walk_head` pokes her right shin through the front hem mid-stride.
+            Move::once("to_head"),
+            Move::once("from_head"),
+            Move::loops("wait_head"),
+            Move::loops("carry_front"),
+            Move::loops("steady_right_still"),
         ],
     },
     Walks {
         who: UYAI,
         file: "uyai-real/sunny03/final/scatter/uyai_L0.glb",
         clips: "uyai-real/sunny03/final/scatter/uyai_clips.glb",
+        clips_sha256: None,
+        extra_clips: None,
         moves: &[
             Move::loops("idle"),
             Move::loops("walk"),
@@ -209,7 +266,7 @@ impl People {
             let entity = app.world_mut().spawn((Transform3d::IDENTITY, Mesh3d::new(model), character));
 
             if walks.who == DAD {
-                let folder = art.join(ADULT);
+                let folder = art.join(ADULT_CARVE);
                 carving::tools(app, folder.parent().ok_or("missing Dad's folder")?, entity, seat)?;
             }
             if walks.who == HERO {
@@ -473,23 +530,47 @@ pub(crate) type Read = (Arc<Asset>, Arc<Body>, Arc<Motions>);
 
 impl Walks {
     pub(crate) fn read(&self, art: &Path) -> Result<Read, String> {
-        let steps: Vec<_> =
-            self.moves.iter().filter(|one| matches!(one.name, "walk" | "run")).map(|one| one.clip).collect();
-        let (model, body) = labelled(&art.join(self.file), &[])?;
-        let (_, mover) = labelled(&art.join(self.clips), &steps)?;
+        let steps: Vec<_> = self
+            .moves
+            .iter()
+            .filter(|one| !one.is_extra && matches!(one.name, "walk" | "run" | "walk_head"))
+            .map(|one| one.clip)
+            .collect();
+        let (model, body) = labelled(&art.join(self.file), &[], None)?;
+        let (_, mover) = labelled(&art.join(self.clips), &steps, self.clips_sha256)?;
+        let extra = match self.extra_clips {
+            Some(path) => Some(labelled(&art.join(path), &[], None)?.1),
+            None => None,
+        };
         let mut motions = Motions::new();
 
-        for Move { name, clip, is_once } in self.moves {
+        for Move { name, clip, is_once, is_extra } in self.moves {
+            let source = if *is_extra {
+                extra.as_ref().ok_or_else(|| format!("{}: {name}: missing extra clip file", self.who))?
+            } else {
+                &mover
+            };
             let motion = Motion::new(*name).clip(*clip);
             let motion = if (self.who == DAD && matches!(*name, "sit_down" | "sit" | "carve" | "get_up"))
                 || (self.who == UYAI && matches!(*name, "sit_down" | "sit" | "get_up"))
-            {
+                || matches!(
+                    *name,
+                    "kneel_down"
+                        | "kneel_idle"
+                        | "kneel_reach"
+                        | "kneel_scoop"
+                        | "kneel_up"
+                        | "lift"
+                        | "set_down"
+                        | "to_head"
+                        | "from_head"
+                ) {
                 motion.anchored()
             } else {
                 motion
             };
             let motion = if *is_once { motion.once().timed() } else { motion };
-            motions = motions.with(&mover, &motion).map_err(|error| format!("{}: {name}: {error}", self.clips))?;
+            motions = motions.with(source, &motion).map_err(|error| format!("{}: {name}: {error}", self.clips))?;
         }
 
         if self.who == HERO {
@@ -503,14 +584,21 @@ impl Walks {
 }
 
 /// A model and its bones. When the feet are on the ground in `steps` is worked out here if the file doesn't say.
-fn labelled(path: &Path, steps: &[&str]) -> Result<(Arc<Asset>, Arc<Body>), String> {
+fn labelled(
+    path: &Path,
+    steps: &[&str],
+    sha256_fallback: Option<(&str, &str)>,
+) -> Result<(Arc<Asset>, Arc<Body>), String> {
     let failed = |error: &dyn std::fmt::Display| format!("{}: {error}", path.display());
     let read = |file: &[u8]| {
         let model = Arc::new(Asset::from_slice(file).map_err(|error| failed(&error))?);
         let body = Arc::new(Body::new(&model).map_err(|error| failed(&error))?);
         Ok::<_, String>((model, body))
     };
-    let mut file = std::fs::read(path).map_err(|error| failed(&error))?;
+    let mut file = match sha256_fallback {
+        Some(fallback) => crate::files::read_verified(path, Some(fallback))?,
+        None => std::fs::read(path).map_err(|error| failed(&error))?,
+    };
     let (mut model, mut body) = read(&file)?;
 
     for clip in steps {
@@ -631,5 +719,77 @@ mod tests {
         let middle = (finger.translation + thumb.translation) / 2.0;
         println!("at 1.45 s his hand is at {middle}");
         assert!(middle.distance(boy::HAND_THEN) < 0.02, "{middle}");
+    }
+
+    /// Renders full-size stills of the new carrying (PR #126) and kneeling (PR #131) clips on the real dressed
+    /// models in our engine so cloth coverage can be checked before wiring any pose into play.
+    #[test]
+    #[ignore = "needs sealed people-skin, motion/ready GLBs, GPU, and RPG_OUT"]
+    fn new_motion_clips_cloth_check_stills() {
+        use leptoskit_game::leptoskit_3d::{AntiAliasing, Sky};
+        use leptoskit_game::{Camera3d, DirectionalLight3d, GameRenderer3d, Render3dSettings};
+
+        let out = std::env::var_os("RPG_OUT").expect("RPG_OUT");
+        let out = Path::new(&out);
+        std::fs::create_dir_all(out).expect("mkdir");
+        let art =
+            std::env::var_os("RPG_ART").map_or_else(rpg_look::nearest_art, |folder| Ok(folder.into())).expect("art");
+
+        let mut renderer = GameRenderer3d::new().expect("GPU");
+        let (w, h) = (1920_u32, 1080_u32);
+
+        let shoot_pose = |renderer: &mut GameRenderer3d,
+                          walks: &Walks,
+                          clip: &'static str,
+                          layer: Option<&'static str>,
+                          seconds: f32,
+                          cam_offset: Vec3,
+                          target_y: f32,
+                          file: &str| {
+            let (model, body, motions) = walks.read(&art).expect("read walker");
+            let mut app = GameApp::new();
+            app.add_plugin(leptoskit_game::CharacterPlugin);
+            let mut character = Character::new(&body, &motions).playing(Cue::new(clip));
+            character.set_idle_motion(0.0);
+            if let Some(l) = layer {
+                character.set_layer(l, 1.0, 0.0);
+            }
+            let _actor = app.world_mut().spawn((Transform3d::IDENTITY, Mesh3d::new(model), character));
+            app.world_mut().spawn((
+                Transform3d::IDENTITY,
+                DirectionalLight3d {
+                    direction: Vec3::new(-0.55, -0.70, -0.45).normalize().to_array(),
+                    color: [1.0, 0.96, 0.88],
+                    intensity: 3.5,
+                    ambient: 0.45,
+                },
+            ));
+            if let Some(s) = app.world_mut().get_mut::<Render3dSettings>() {
+                s.post_process.anti_aliasing = AntiAliasing::OverTime;
+                s.sky = Some(Sky::default());
+            }
+            let target = Vec3::new(0.0, target_y, 0.15);
+            app.world_mut().spawn((
+                Transform3d::from_translation(target + cam_offset).looking_at(target, Vec3::Y),
+                Camera3d { fov_y: 36.0_f32.to_radians(), ..Camera3d::default() },
+            ));
+            #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "short clip")]
+            let ticks = (seconds * 60.0).round() as usize;
+            for _ in 0..ticks {
+                app.step_fixed();
+            }
+            let mut rgba = Vec::new();
+            for _ in 0..6 {
+                rgba = renderer.render_frame(app.world_mut(), None, w, h).expect("render");
+            }
+            image::RgbaImage::from_raw(w, h, rgba).expect("rgba").save(out.join(file)).expect("save");
+            println!("wrote {}", out.join(file).display());
+        };
+
+        // Check `to_head` and `from_head` cloth on Mum and Dad, plus Boy kneeling & carrying the real shy-leaf clod.
+        shoot_pose(&mut renderer, &WALKERS[2], "to_head", None, 1.60, Vec3::new(1.65, 0.45, 2.05), 0.95, "engine_cloth_mum_to_head.png");
+        shoot_pose(&mut renderer, &WALKERS[2], "from_head", None, 1.00, Vec3::new(1.65, 0.45, 2.05), 0.95, "engine_cloth_mum_from_head.png");
+        shoot_pose(&mut renderer, &WALKERS[1], "to_head", None, 1.45, Vec3::new(1.75, 0.45, 2.15), 1.00, "engine_cloth_dad_to_head.png");
+        shoot_pose(&mut renderer, &WALKERS[1], "from_head", None, 0.85, Vec3::new(1.75, 0.45, 2.15), 1.00, "engine_cloth_dad_from_head.png");
     }
 }

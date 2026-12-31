@@ -197,7 +197,7 @@ mod tests {
             Mesh3d::new(model),
             Character::new(&body, &motions).playing("idle"),
         ));
-        let folder = art.join(crate::people::ADULT);
+        let folder = art.join(crate::people::ADULT_CARVE);
         tools(&mut app, folder.parent().expect("folder"), dad, Transform3d::IDENTITY).expect("tools");
         let mut positions = std::collections::HashMap::<Entity, Transform3d>::new();
         let mut last = 0.0;

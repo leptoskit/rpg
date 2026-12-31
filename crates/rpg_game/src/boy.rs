@@ -43,6 +43,12 @@ const CLOSES: f32 = 1.45;
 const REACHES: f32 = 0.9;
 pub(crate) const HAND_THEN: Vec3 = Vec3::new(-0.243, 0.041, 0.26);
 
+/// Kneeling scoop timing (`passes` in `docs/motion.md`) and standing offset ahead of the plant (`0.45 m`).
+const SCOOP_PASSES: f32 = 2.45;
+const KNEEL_AHEAD: f32 = 0.45;
+const CARRY_CUPPED: &str = "carry_cupped";
+const SHY_LEAF: &str = "shy_leaf";
+
 /// How high his hips are, and how much room he needs around them, in metres.
 pub(crate) const HIPS: f32 = 0.55;
 const ELBOW_ROOM: f32 = 0.24;
@@ -78,6 +84,7 @@ struct Seat {
 enum Then {
     Sits(Seat),
     PicksUp(String),
+    KneelScoop,
     Gives(Gift),
 }
 
@@ -98,6 +105,11 @@ enum Act {
         what: String,
         for_seconds: f32,
     },
+    KneelsDown,
+    KneelScoops {
+        for_seconds: f32,
+    },
+    KneelsUp,
     Gives {
         gift: Gift,
         for_seconds: f32,
@@ -135,10 +147,12 @@ impl Boy {
     /// to the seat.
     pub(crate) fn faces(&self) -> Option<Vec3> {
         match self.act {
-            Act::Free | Act::GetsUp(_) => None,
+            Act::Free | Act::GetsUp(_) | Act::KneelsUp => None,
             Act::StepsUp { yaw, .. } => Some(ahead(yaw)),
             Act::SitsDown(seat) | Act::Sits(seat) => Some(ahead(seat.yaw)),
-            Act::PicksUp { .. } | Act::Gives { .. } => Some(ahead(self.yaw)),
+            Act::PicksUp { .. } | Act::KneelsDown | Act::KneelScoops { .. } | Act::Gives { .. } => {
+                Some(ahead(self.yaw))
+            }
         }
     }
 
@@ -170,7 +184,10 @@ impl Boy {
     ) {
         let state = &rules.scenario.state;
         let Some(hero) = state.cast.get(HERO) else { return };
-        let held = state.in_hand(HERO).or_else(|| crate::home::holds_bowl(state).then_some(crate::home::BOWL));
+        let held = state
+            .in_hand(HERO)
+            .or_else(|| crate::home::holds_bowl(state).then_some(crate::home::BOWL))
+            .or_else(|| hero.carrying.iter().any(|carried| carried.item == SHY_LEAF).then_some(SHY_LEAF));
         let ruled = stand(map, ground, hero.at, self.at.y, seconds);
         let facing = yaw_of(map.direction(hero.facing));
         let before = self.at;
@@ -198,7 +215,20 @@ impl Boy {
             let to = holder(what).filter(|who| *who != HERO)?;
             Some(Gift { what: what.clone(), to: to.clone(), at: map.point(state.cast.get(to)?.at) })
         });
-        self.take_hold(held, given, things, ground, is_going);
+        let patch_at = rules
+            .content
+            .place(state)
+            .patches
+            .get("leaf_patch")
+            .and_then(|patch| {
+                patch
+                    .leaves
+                    .iter()
+                    .copied()
+                    .min_by(|a, b| a.distance(hero.at).total_cmp(&b.distance(hero.at)))
+            })
+            .map(|leaf| map.point(leaf));
+        self.take_hold(held, given, things, ground, is_going, patch_at);
         self.change(world, seat, is_going, seconds);
         self.go((world, ground), ruled, facing, is_going, seconds);
         self.rise(world, ground, ruled, seconds);
@@ -232,7 +262,15 @@ impl Boy {
     }
 
     /// Notices what the rules have put in his hand, or taken out of it.
-    fn take_hold(&mut self, has: Option<&str>, given: Option<Gift>, things: &Things, ground: &Ground, is_going: bool) {
+    fn take_hold(
+        &mut self,
+        has: Option<&str>,
+        given: Option<Gift>,
+        things: &Things,
+        ground: &Ground,
+        is_going: bool,
+        patch_at: Option<Vec3>,
+    ) {
         if self.has.as_deref() == has {
             return;
         }
@@ -245,6 +283,24 @@ impl Boy {
         if let Some(gift) = given.filter(|gift| is_free && self.holds.as_ref() == Some(&gift.what)) {
             let (to, yaw) = gift.place(self.at, ground);
             self.act = Act::StepsUp { to, yaw, then: Then::Gives(gift), left: STEP_UP };
+            return;
+        }
+
+        // Lifting a shy leaf uses the authored kneeling scoop (`kneel_down` -> `kneel_scoop` -> `kneel_up`).
+        if is_free
+            && has == Some(SHY_LEAF)
+            && let Some(plant) = patch_at
+            && plant.with_y(0.0).distance(self.at.with_y(0.0)) < 3.5
+        {
+            let dir = (plant - self.at).with_y(0.0).normalize_or(ahead(self.yaw));
+            let yaw = yaw_of(dir);
+            let to = (plant - dir * KNEEL_AHEAD).with_y(self.at.y);
+            self.act = if has_room(to, ground) {
+                Act::StepsUp { to, yaw, then: Then::KneelScoop, left: STEP_UP }
+            } else {
+                Act::KneelsDown
+            };
+            self.holds = None;
             return;
         }
 
@@ -310,6 +366,7 @@ impl Boy {
                     then if !is_there && left > 0.0 => Act::StepsUp { to, yaw, then, left: left - seconds },
                     Then::Sits(seat) => Act::SitsDown(seat),
                     Then::PicksUp(what) => Act::PicksUp { what, for_seconds: 0.0 },
+                    Then::KneelScoop => Act::KneelsDown,
                     Then::Gives(gift) => Act::Gives { gift, for_seconds: 0.0 },
                 }
             }
@@ -326,6 +383,23 @@ impl Boy {
 
                 Act::PicksUp { what, for_seconds }
             }
+            Act::KneelsDown if is_going => {
+                self.holds.clone_from(&self.has);
+                Act::KneelsUp
+            }
+            Act::KneelsDown if is_done("kneel_down") => Act::KneelScoops { for_seconds: 0.0 },
+            Act::KneelScoops { .. } if is_going || is_done("kneel_scoop") => {
+                self.holds.clone_from(&self.has);
+                Act::KneelsUp
+            }
+            Act::KneelScoops { for_seconds } => {
+                let for_seconds = for_seconds + seconds;
+                if for_seconds >= SCOOP_PASSES {
+                    self.holds.clone_from(&self.has);
+                }
+                Act::KneelScoops { for_seconds }
+            }
+            Act::KneelsUp if is_done("kneel_up") => Act::Free,
             Act::Gives { gift, .. } if is_going || is_done(GIVE) => self.leave(Then::Gives(gift)),
             Act::Gives { gift, for_seconds } => {
                 let for_seconds = for_seconds + seconds;
@@ -410,7 +484,9 @@ impl Boy {
             }
             Act::SitsDown(seat) | Act::GetsUp(seat) => (self.at + stride(), seat.yaw),
             Act::Sits(seat) => (seat.at, seat.yaw),
-            Act::PicksUp { .. } | Act::Gives { .. } => (self.at, self.yaw),
+            Act::PicksUp { .. } | Act::KneelsDown | Act::KneelScoops { .. } | Act::KneelsUp | Act::Gives { .. } => {
+                (self.at, self.yaw)
+            }
         };
         self.at = at.with_y(height);
         self.yaw += turn_between(self.yaw, yaw) * (1.0 - (-TURNS * seconds).exp());
@@ -454,12 +530,18 @@ impl Boy {
             Act::Sits(_) => Cue::new("sit").over(BLEND),
             Act::GetsUp(_) => Cue::new("get_up").speed(GETS_UP.0).from(GETS_UP.1).over(0.15),
             Act::PicksUp { .. } => Cue::new("pick_up").over(BLEND),
+            Act::KneelsDown => Cue::new("kneel_down").over(BLEND),
+            Act::KneelScoops { .. } => Cue::new("kneel_scoop").over(0.15),
+            Act::KneelsUp => Cue::new("kneel_up").over(0.25),
             Act::Gives { .. } => Cue::new(GIVE).over(BLEND),
         };
         // An arm that carries would go into his thighs when he bends or sits.
         let is_upright = matches!(self.act, Act::Free | Act::StepsUp { then: Then::Gives(_), .. });
-        let carries = is_upright && self.holds.is_some();
-        character.set_layer(CARRY, f32::from(u8::from(carries)), LIFTS);
+        let holds_shy = self.holds.as_deref() == Some(SHY_LEAF);
+        let carries_one = is_upright && self.holds.is_some() && !holds_shy;
+        let carries_cupped = holds_shy && (is_upright || matches!(self.act, Act::KneelsUp));
+        character.set_layer(CARRY, f32::from(u8::from(carries_one)), LIFTS);
+        character.set_layer(CARRY_CUPPED, f32::from(u8::from(carries_cupped)), 0.25);
 
         if !matches!(self.act, Act::Free) || !is_still {
             self.rest.left = WAITS.0;

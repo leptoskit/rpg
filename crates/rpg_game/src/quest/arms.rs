@@ -15,7 +15,6 @@ pub(super) const MEAL: &str = "support_parcel";
 pub(super) const OFFER: &str = "offer_parcel";
 pub(super) const FISH: &str = "hold_fish";
 pub(super) const FISH_SEATED: &str = "offer_fish_seated";
-pub(super) const SHY_LEAF: &str = "support_shy_leaf";
 
 pub(crate) fn layers(
     art: &Path,
@@ -31,7 +30,6 @@ pub(crate) fn layers(
             (MEAL, &grips.boy.parcel, Vec3::new(0., 0.81, 0.245)),
             (OFFER, &grips.boy.parcel, Vec3::new(0., 0.84, 0.42)),
             (FISH, &grips.boy.fish, Vec3::new(-0.14, 0.85, 0.27)),
-            (SHY_LEAF, &grips.boy.shy_leaf, Vec3::new(0., 0.83, 0.265)),
         ],
         DAD => vec![
             (MEAL, &grips.dad.parcel, Vec3::new(-0.16, 1.09, 0.36)),
