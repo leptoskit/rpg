@@ -1,8 +1,11 @@
 """Read a C3D take of skin markers as the joints of a skeleton.
 
-The names are those of the Biomech 57 set. A still take has every marker. The
-others lack the inner side of knees, ankles and elbows, which come from there.
+The names are those of the Biomech 57 set, or the ones `OTHER` brings to them.
+A still take has every marker. The others lack some at knees, ankles, elbows and
+wrists, which come from there.
 """
+
+import re
 
 import ezc3d
 import numpy as np
@@ -17,6 +20,48 @@ CARRIED = {
     "HME": ("HGT", "UA", "HLE"),
 }
 
+# The names of the throwing set, after the letter for the side.
+OTHER = {
+    "FHD": "AH",
+    "BHD": "PH",
+    "SHO": "CAJ",
+    "ELL": "HLE",
+    "ELM": "HME",
+    "WRL": "RSP",
+    "WRM": "USP",
+    "3MC": "HM2",
+    "ASI": "IAS",
+    "PSI": "IPS",
+    "HEL": "FCC",
+    "FM2": "FM1",
+}
+SPINE = {"C7": "CV7", "T8": "TV7", "STRN": "SJN", "XIPH": "SXS"}
+PLATES = {
+    "FLE": "TH",
+    "FME": "TH",
+    "FAL": "SK",
+    "TAM": "SK",
+    "HLE": "UP",
+    "HME": "UP",
+    "RSP": "FR",
+    "USP": "FR",
+}  # four markers on a plate that moves as one with the bone
+
+
+def renamed(name):
+    if name in SPINE:
+        return SPINE[name]
+    plate = re.fullmatch(r"([LR])(TH|SK|UP|FR)I?([1-4])", name)
+    if plate:
+        return "".join(plate.groups())
+    return name[0] + OTHER.get(name[1:], name[1:])
+
+
+def filled(path):
+    along = np.arange(len(path))
+    known = np.isfinite(path).all(1)
+    return np.stack([np.interp(along, along[known], v[known]) for v in path.T], 1)
+
 
 def points(path):
     """Every marker of a take in metres, +Y up, and seconds a frame."""
@@ -27,6 +72,17 @@ def points(path):
     if about["UNITS"]["value"][0] == "mm":
         xyz = xyz / 1000
     step = 1 / about["RATE"]["value"][0]
+    if "XIPH" in names:
+        # What is thrown, two on the hips and those with no name are not used.
+        idle = {"Ball", "LILC", "RILC"}
+        use = [i for i, n in enumerate(names) if n not in idle and n[0] != "*"]
+        names = [renamed(names[i]) for i in use]
+        xyz = xyz[use]
+        gone = ~np.isfinite(xyz).all(2)
+        if gone.mean(1).max() > 0.05:
+            raise ValueError(f"{path} has gaps")
+        for i in np.flatnonzero(gone.any(1)):
+            xyz[i] = filled(xyz[i])
     if np.isnan(xyz).any():
         raise ValueError(f"{path} has gaps")
     xyz = gaussian_filter1d(xyz, 0.012 / step, axis=1)
@@ -57,7 +113,10 @@ def floor(paths):
 
 def carried(still, moved, name):
     """Where a marker of the still take would be in another, from those around it."""
-    around = [name[0] + k for k in CARRIED[name[1:]]]
+    if name[0] + "TH1" in moved:
+        around = [f"{name[0]}{PLATES[name[1:]]}{k}" for k in range(1, 5)]
+    else:
+        around = [name[0] + k for k in CARRIED[name[1:]]]
     a = np.stack([still[k].mean(0) for k in around])
     b = np.stack([moved[k] for k in around], 1)
     middle = b.mean(1, keepdims=True)
@@ -88,7 +147,7 @@ class Markers:
         m = {k: v @ level.T for k, v in m.items()}
         fixed, _ = points(still)
         for s in "LR":
-            for name in CARRIED:
+            for name in PLATES if "LTH1" in m else CARRIED:
                 if s + name not in m:
                     m[s + name] = carried(fixed, m, s + name)
         heels = (np.median(m[k][:, 1]) for k in ("LFCC", "RFCC"))
@@ -163,9 +222,8 @@ class Markers:
             foot = axes(z=ball - m_["FCC"], x=(m_["FM5"] - m_["FM1"]) * sign)
             at[long + "ToeBase"] = m_["FM1"] * 0.6 + m_["FM5"] * 0.4
             turn[long + "Foot"] = foot
-            turn[long + "ToeBase"] = axes(
-                z=m_["DP1"] - m_["FM1"], x=(m_["FM5"] - m_["FM1"]) * sign
-            )
+            toes = m_["DP1"] - m_["FM1"] if "DP1" in m_ else ball - m_["FCC"]
+            turn[long + "ToeBase"] = axes(z=toes, x=(m_["FM5"] - m_["FM1"]) * sign)
         self.names = list(turn)
         self.at = np.stack([at[n] for n in self.names], 1)
         self.turn = np.stack([turn[n] for n in self.names], 1)

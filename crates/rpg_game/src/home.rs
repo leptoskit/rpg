@@ -8,7 +8,7 @@ use std::sync::Arc;
 use leptoskit_game::glam::{Quat, Vec3};
 use leptoskit_game::leptoskit_3d::Asset;
 use leptoskit_game::{Character, Entity, Mesh3d, Part3d, Parts3d, Transform3d, World};
-use rpg_core::HERO;
+use rpg_core::{HERO, Pose};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -34,8 +34,13 @@ pub(crate) const PREVIEW: [&str; 7] = [
 struct Placement {
     origin_xy: [f64; 2],
     height_above_landing_m: f64,
+    anchors: BTreeMap<String, [f32; 3]>,
     thing_nodes: BTreeMap<String, String>,
     wall_materials: BTreeMap<String, Maps>,
+    #[serde(default)]
+    materials: BTreeMap<String, rpg_look::MaterialKind>,
+    #[serde(default)]
+    nodes: BTreeMap<String, rpg_look::MaterialKind>,
 }
 
 #[derive(Deserialize)]
@@ -48,6 +53,7 @@ struct Maps {
 pub(crate) struct Home {
     entity: Entity,
     place: Transform3d,
+    roof_edge: Vec3,
     bowl: String,
     base: Vec3,
     brush: Vec3,
@@ -72,17 +78,46 @@ impl Home {
         let bowl = placement.thing_nodes.get(BOWL).ok_or("no paint bowl in placement.json")?.clone();
         let base = model.parts().find(|part| part.name == bowl).ok_or("missing white bowl")?.rest.translation;
         let brush = model.parts().find(|part| part.name == "brush").ok_or("missing brush")?.rest.translation;
-        ground.add_home(&model, place)?;
+        ground.add_home(&model, place, &placement.materials, &placement.nodes)?;
         let mut parts = Parts3d::default();
         for node in walls.values().filter(|node| *node != WALL) {
             *parts.part(node) = Part3d::HIDDEN;
         }
+        let roof_edge = Vec3::from(*placement.anchors.get("roof_edge").ok_or("no roof_edge in placement.json")?);
         let entity = world.spawn((place, Mesh3d::new(Arc::new(model)), parts));
-        Ok(Self { entity, place, bowl, base, brush, walls })
+        Ok(Self { entity, place, roof_edge, bowl, base, brush, walls })
+    }
+
+    pub(crate) fn roof_edge_local(&self) -> Vec3 {
+        self.roof_edge
     }
 
     pub(crate) fn elevation(&self) -> f32 {
         self.place.translation.y
+    }
+
+    pub(crate) fn entity(&self) -> Entity {
+        self.entity
+    }
+
+    pub(crate) fn place(&self) -> Transform3d {
+        self.place
+    }
+
+    pub(crate) fn asset(&self, world: &World) -> Option<Arc<Asset>> {
+        world.get_component::<Mesh3d>(self.entity).map(|mesh| Arc::clone(&mesh.asset))
+    }
+
+    pub(crate) fn model_path(art: &Path) -> std::path::PathBuf {
+        art.join(HOME).join("home_lod0.glb")
+    }
+
+    /// Nodes whose state or transform is driven directly on level 0.
+    pub(crate) fn pinned(&self) -> std::collections::BTreeSet<String> {
+        let mut pinned: std::collections::BTreeSet<String> = self.walls.values().cloned().collect();
+        pinned.insert(self.bowl.clone());
+        pinned.insert("brush".to_owned());
+        pinned
     }
 
     pub(crate) fn shift(&self, world: &mut World, rules: &Rules, people: &People) {
@@ -147,11 +182,8 @@ impl Home {
 pub(crate) fn working_at(rules: &Rules) -> Option<rpg_core::Vec3> {
     let state = &rules.scenario.state;
     let mum = state.cast.get(MUM)?;
-    let target = mum.order.as_ref().and_then(|order| order.look.as_deref());
-    if mum.going.is_some()
-        || state.in_hand(MUM).is_some()
-        || !matches!(target, Some("painted_wall" | "mark_that_wanders" | "bare_wall" | "wall_clay"))
-    {
+    let painting = mum.order.as_ref().is_some_and(|order| order.pose == Some(Pose::Paint));
+    if mum.going.is_some() || state.in_hand(MUM).is_some() || !painting {
         return None;
     }
     let wall = rules.content.place(state).things.get(WALL)?.at;
@@ -242,7 +274,6 @@ mod tests {
     use super::*;
     use crate::files::tests::library;
     use crate::rules::Who;
-    use rpg_look::read_model;
 
     #[test]
     fn no_boy_means_nobody_is_carrying_the_bowl() {
@@ -260,8 +291,8 @@ mod tests {
         let scenario = lib.scenario("quest2-wall").expect("wall");
         let map = Map::new(lib.content.place(&scenario.state), "landing").expect("map");
         let mut rules = Rules::new(lib.content, scenario, Who::Hands);
-        let landing = read_model(&art.join(crate::LANDING).join("landing_lod0.glb")).expect("Landing");
-        let mut ground = Ground::new(&landing).expect("ground");
+        let place = rpg_look::Place::read(crate::LANDING, Some(&art)).expect("Landing");
+        let mut ground = Ground::new(place.model(), place.materials(), place.nodes()).expect("ground");
         let mut world = World::new();
         let home = Home::new(&mut world, &art, &map, &mut ground).expect("Home");
         let height = |x, y| ground.height(map.point(rpg_core::Vec3::new(x, y, 0.0))).expect("floor");

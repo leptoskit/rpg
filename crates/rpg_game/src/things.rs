@@ -106,13 +106,50 @@ impl Things {
                 *parts.part(name) = Part3d::HIDDEN;
             }
         }
-        world.insert_component(scenery, parts.clone());
-        Ok(Self { loose, scenery: Some(scenery), parts: parts.0 })
+        world.insert_component(scenery, parts);
+        Ok(Self { loose, scenery: Some(scenery), parts: BTreeMap::new() })
+    }
+
+    /// Nodes on the Landing that must stay on level 0 (hidden preview stand-ins and parts moved by rules).
+    pub(crate) fn pinned_nodes(content: &Content, state: &State) -> std::collections::BTreeSet<String> {
+        let mut pinned: std::collections::BTreeSet<String> =
+            crate::home::PREVIEW.iter().map(|name| (*name).to_owned()).collect();
+        let things = &content.place(state).things;
+        for id in MOVES {
+            let Some(thing) = things.get(id) else { continue };
+            let own = || thing.node.clone();
+            pinned.extend(thing.shows.values().flatten().filter_map(|shown| shown.node.clone().or_else(own)));
+            if let Some(node) = own() {
+                pinned.insert(node);
+            }
+        }
+        pinned
     }
 
     /// Where a thing with a model lies, or was before he took it.
     pub(crate) fn lies(&self, id: &str) -> Option<Vec3> {
         self.loose.iter().find(|loose| loose.id == id).map(|loose| loose.at).filter(|at| at.is_finite())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_prop(world: &mut World, id: &str, at: Vec3) -> Self {
+        let entity = world.spawn((Transform3d::from_translation(at),));
+        Self {
+            loose: vec![Loose {
+                id: id.to_owned(),
+                entity,
+                low: 0.05,
+                grip: 0.05,
+                above: 0.05,
+                turned: Quat::IDENTITY,
+                at,
+                from: at,
+                gone: 1.0,
+                takes: 1.0,
+            }],
+            scenery: None,
+            parts: BTreeMap::new(),
+        }
     }
 
     /// Puts everything that nobody holds where the rules have it.
@@ -206,10 +243,13 @@ impl Things {
             }
         }
 
-        if world.get_component::<Parts3d>(scenery).is_some_and(|parts| parts.0 != self.parts)
-            && let Some(parts) = world.get_component_mut::<Parts3d>(scenery)
-        {
-            parts.0.clone_from(&self.parts);
+        let changed = world
+            .get_component::<Parts3d>(scenery)
+            .is_some_and(|parts| self.parts.iter().any(|(name, part)| parts.0.get(name) != Some(part)));
+        if changed && let Some(parts) = world.get_component_mut::<Parts3d>(scenery) {
+            for (name, part) in &self.parts {
+                *parts.part(name) = *part;
+            }
         }
     }
 }

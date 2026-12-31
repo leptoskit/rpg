@@ -7,6 +7,8 @@ mod commands;
 mod files;
 mod map;
 mod models;
+mod moment;
+mod script;
 mod words;
 
 use std::io::Write;
@@ -15,6 +17,8 @@ use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand};
 use rpg_core::{Action, Condition};
+
+use crate::script::ScriptCommand;
 
 const AFTER_HELP: &str = "\
 Exit codes: 0 yes or done, 1 no (an assertion failed, an action was refused, a
@@ -48,7 +52,8 @@ enum Command {
     /// List the scenarios that come with the game.
     List,
     /// Check the content, and every scenario or the ones you name. With no
-    /// names, also play the story, and look for a stretch with nothing to do.
+    /// names, also play the story, look for a stretch with nothing to do, and
+    /// compare the lines with the prologue and with the ones that are locked.
     Check {
         /// Scenario names, or files.
         scenarios: Vec<String>,
@@ -165,8 +170,18 @@ enum Command {
         #[arg(long, value_name = "FILE")]
         out: Option<PathBuf>,
     },
+    /// Read the quests as a script, and change a line of one.
+    Script {
+        #[command(subcommand)]
+        command: ScriptCommand,
+    },
     /// Measure how fast the simulation runs on this machine.
     Bench,
+    /// Make, inspect, or resolve an addressable moment of the game.
+    Moment {
+        #[command(subcommand)]
+        command: moment::MomentCommand,
+    },
 }
 
 /// How long to let pass.

@@ -1,15 +1,16 @@
 //! A scene for the game to happen in.
 
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use leptoskit_game::glam::{Mat4, Vec2};
-use leptoskit_game::leptoskit_3d::Asset;
 use leptoskit_game::leptoskit_3d::water::Water;
+use leptoskit_game::leptoskit_3d::{Asset, LocalExposure};
 use leptoskit_game::{Camera3d, Entity, Transform3d, World};
 
 use crate::files::Files;
-use crate::look::Look;
+use crate::look::{Look, MaterialKind, Trunk};
 use crate::stage::{self, Placed, Switches};
 use crate::{cli, nodes, water};
 
@@ -56,10 +57,22 @@ impl Place {
         self.look.surface().map(|surface| water::as_asked(Water::default(), surface, bed)).transpose()
     }
 
+    /// The water's surface height, if the scene has water.
+    #[must_use]
+    pub fn water_level(&self) -> Option<f32> {
+        self.look.surface().map(|(level, _)| level)
+    }
+
     /// The place itself, without the figures in it.
     #[must_use]
     pub fn model(&self) -> &Arc<Asset> {
         &self.models[0].asset
+    }
+
+    /// Where the place's model file stands on disk.
+    #[must_use]
+    pub fn model_path(&self) -> PathBuf {
+        self.look.model()
     }
 
     /// Where the node called `name` is.
@@ -84,6 +97,33 @@ impl Place {
     #[must_use]
     pub fn not_drawn(&self) -> Vec<String> {
         stage::not_drawn(&self.look)
+    }
+
+    /// Material classes declared in `look.json`, keyed by glTF material name.
+    #[must_use]
+    pub fn materials(&self) -> &BTreeMap<String, MaterialKind> {
+        &self.look.file.materials
+    }
+
+    /// Per-node camera class overrides declared in `look.json`, keyed by exact glTF node name.
+    #[must_use]
+    pub fn nodes(&self) -> &BTreeMap<String, MaterialKind> {
+        &self.look.file.nodes
+    }
+
+    /// Measured trunk positions and root radii declared in `look.json`.
+    #[must_use]
+    pub fn trunks(&self) -> &[Trunk] {
+        &self.look.file.trunks
+    }
+
+    /// Local exposure configured for the place in `look.json`, if any.
+    ///
+    /// # Errors
+    ///
+    /// What `look.json` asks for that the engine doesn't have.
+    pub fn local_exposure(&self) -> Result<Option<LocalExposure>, String> {
+        Ok(stage::settings(&self.look, Switches::ALL)?.post_process.local_exposure)
     }
 }
 

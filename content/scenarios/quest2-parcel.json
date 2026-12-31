@@ -18,6 +18,7 @@
         "look": "painted_wall",
         "order": {
           "look": "painted_wall",
+          "pose": "paint",
           "doing": "painting, white to the elbow",
           "why": "To finish one wall, exactly as she sees it, before the rains take it."
         }

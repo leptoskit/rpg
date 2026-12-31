@@ -3,6 +3,7 @@
 import numpy as np
 from measure import RODS
 from retarget import X, Y, Z, assemble, curl, mix, palm_of
+from scipy.interpolate import PchipInterpolator
 from scipy.ndimage import gaussian_filter1d
 from scipy.spatial.transform import Rotation
 from skeleton import FINGERS, SIDES, frame, smooth, unit
@@ -60,6 +61,30 @@ def grips(holds, times, usual):
                 out[s][after] = np.maximum(out[s][after], goal[after])
         out[s] = gaussian_filter1d(out[s], 1.0)
     return out
+
+
+def loosened(body, turns, bend, plan, times):
+    """Let a hand hang at rest, and now and then close a little and open again.
+
+    `plan` has the stirs of each hand. `much` is how far the fingers close, as a
+    share of how they hang, the little finger first. `turn` is the degrees the
+    hand rolls inward meanwhile.
+    """
+    for s, stirs in plan.items():
+        shape, roll = np.ones((len(times), len(FINGERS))), np.zeros(len(times))
+        for stir in stirs:
+            long = stir["end"] - stir["start"]
+            for n in range(len(FINGERS)):
+                late = stir["start"] + 0.08 * (len(FINGERS) - 1 - n)
+                part = np.clip((times - late) / long, 0, 1)
+                shape[:, n] += stir["much"] * np.sin(np.pi * part) ** 2
+            part = np.clip((times - stir["start"]) / long, 0, 1)
+            roll += np.radians(stir.get("turn", 0.0)) * np.sin(np.pi * part) ** 2
+        bend["loose_" + s] = shape
+        name, inward = "hand_" + s, 1 if s == "l" else -1
+        along = turns[name] @ body.rot(name).T @ palm_of(body, s)[0]
+        about = Rotation.from_rotvec(along * (inward * roll)[:, None])
+        turns[name] = about.as_matrix() @ turns[name]
 
 
 def palm_point(body, side):
@@ -191,7 +216,42 @@ def in_air(body, turn, side, hold):
     lead, palm, _ = palm_of(body, side)
     away = palm_point(body, side) + palm * hold["thick"] / 2 + lead * LEAD
     hand = turn[:, body.index["hand_" + side]] @ body.rot("hand_" + side).T
-    return np.array(hold["at"]) - hand @ away
+    if "tilt" in hold:
+        hand = lies(body, side, hold)[None]
+    aside = hold.get("apart", 0.0) / 2 * (1 if side == "l" else -1)
+    return np.array(hold["at"]) + [aside, 0, 0] - hand @ away
+
+
+def lies(body, side, spec):
+    """How a hand that bears something is turned: `inward`, `rise` and `tilt` in degrees.
+
+    At `tilt` 0 the palm faces up, and at 90 to the middle of the body.
+    """
+    inner = np.array([-1.0 if side == "l" else 1.0, 0, 0])
+    a, b, c = (np.radians(spec.get(k, 0.0)) for k in ("inward", "rise", "tilt"))
+    level = np.array([0, 0, 1.0]) * np.cos(a) + inner * np.sin(a)
+    fingers = level * np.cos(b) + Y * np.sin(b)
+    palm = Y * np.cos(c) + inner * np.sin(c)
+    lead, rest, _ = palm_of(body, side)
+    return frame(unit(fingers), palm) @ frame(lead, rest).T
+
+
+def cupped(body, side, hold, times):
+    """Where wrist and hand go when two hands come under a thing and bear it together.
+
+    Each of `keys` is a time, where the thing is as in `in_air`, how far `apart`
+    the palms are, and how they are turned as in `lies`.
+    """
+    keys = hold["keys"]
+    when = [key["at"] for key in keys]
+    names = ("apart", "inward", "rise", "tilt")
+    rows = np.array([[*key["place"], *(key[k] for k in names)] for key in keys], float)
+    rows = PchipInterpolator(when, rows)(np.clip(times, when[0], when[-1]))
+    hand = np.array([lies(body, side, dict(zip(names[1:], r[4:]))) for r in rows])
+    lead, _, _ = palm_of(body, side)
+    aside = X * (1 if side == "l" else -1) * rows[:, 3:4] / 2
+    wrist = rows[:, :3] + aside - hand @ (palm_point(body, side) + lead * LEAD)
+    return wrist, hand @ body.rot("hand_" + side)
 
 
 def offered(body, turns, side, degrees):
@@ -200,6 +260,30 @@ def offered(body, turns, side, degrees):
     swing = Rotation.from_rotvec(-(chest @ X) * np.radians(degrees)[:, None])
     for bone in ("upperarm", "lowerarm", "hand"):
         turns[f"{bone}_{side}"] = swing.as_matrix() @ turns[f"{bone}_{side}"]
+
+
+def on_ground(body, world, at, side, hold, times):
+    """A flat hand that carries weight on one spot, from the first to the last second of `loaded`.
+
+    Before that it draws in over the ground as recorded.
+    """
+    i = body.index["hand_" + side]
+    lead, palm, _ = palm_of(body, side)
+    first, last = (np.abs(times - t).argmin() for t in hold["loaded"])
+    fingers = world[first : last + 1, i] @ body.rot("hand_" + side).T @ lead
+    ahead = unit(fingers.mean(0) * [1, 0, 1])
+    turn = frame(ahead, -Y) @ frame(lead, palm).T @ body.rot("hand_" + side)
+    points, bones, weights, _ = body.parts["Body"]
+    hand = [f"{f}_0{k}_{side}" for f in FINGERS if f != "thumb" for k in (1, 2, 3)]
+    hand = [body.index[n] for n in ["hand_" + side, *hand]]
+    flat = np.isin(bones[np.arange(len(bones)), weights.argmax(1)], hand)
+    deep = ((points[flat] - body.at("hand_" + side)) @ palm).max()
+    path = gaussian_filter1d(at[:, i], 2, axis=0) * [1, 0, 1]
+    spot = path[first : last + 1].mean(0)
+    near = smooth(times / max(times[first], 1e-6))[:, None]
+    path = path + (spot - path[first]) * near
+    path[first:] = spot
+    return path + (deep + 0.001) * Y, np.repeat(turn[None], len(times), 0)
 
 
 def swung(turn, old, new):
@@ -264,7 +348,7 @@ def tips(body, side):
     return np.flatnonzero(np.isin(lead, ends))
 
 
-def touch(body, turns, hips, holds, times, bends):
+def touch(body, turns, hips, holds, times, bends, load=None):
     """Bring every hand to what it holds. `hips` is the path of the pelvis."""
     turn = assemble(body, turns)
     _, before = body.world(body.local(turn), hips)
@@ -275,6 +359,10 @@ def touch(body, turns, hips, holds, times, bends):
                 continue  # a hand that holds something small only closes
             if hold["on"] == "arm":
                 offered(body, turns, "r" if s == "l" else "l", share * hold["meets"])
+            if hold["on"] == "ground":
+                # The thumb lies beside a flat hand.
+                thumb = bends.get("thumb_" + s, bends[s])
+                bends["thumb_" + s] = thumb + (-0.5 - thumb) * share
             turn = assemble(body, turns)
             curl(body, turn, bends)
             world, at = body.world(body.local(turn), hips)
@@ -294,10 +382,20 @@ def touch(body, turns, hips, holds, times, bends):
                     -1 if s == "l" else 1
                 )
                 way = hand
+            elif hold["on"] == "ground":
+                goal, way = on_ground(body, world, at, s, hold, times)
             elif hold["on"] == "thing":
                 goal, way = around(body, captured, before, s, hold)
             elif hold["on"] == "air":
                 goal, way = in_air(body, world, s, hold) + hips[0] * [1, 0, 1], hand
+                if "tilt" in hold:
+                    way = lies(body, s, hold)[None] @ body.rot("hand_" + s)
+                    way = np.repeat(way, len(hand), 0)
+            elif hold["on"] == "cup":
+                goal, way = cupped(body, s, hold, times)
+                goal = goal + hips[0] * [1, 0, 1]
+            elif hold["on"] == "load":
+                goal, way = load.hand(s)
             else:
                 raise ValueError(f"A hand cannot rest on {hold['on']}")
             wide, fore = (share[:, None] * hold.get(k, 0.0) for k in ("elbow", "fore"))
@@ -315,9 +413,10 @@ def touch(body, turns, hips, holds, times, bends):
                 to = to + np.maximum(under, 0)[:, None] * Y * (share > 0)[:, None]
             to_hand = mix(hand, way, share)
             short = solve(body, turns, at, s, to, to_hand, share, wide, fore)
-            worst = (short * share).max()
-            if worst > 0.01:
+            missed = short * (share > 0.95)
+            if missed.max() > 0.01:
+                far, when = missed.max() * 1000, times[missed.argmax()]
                 print(
-                    f"  hand_{s} ends {worst * 1000:.0f} mm short of the {hold['on']}"
+                    f"  hand_{s} is {far:.0f} mm short of the {hold['on']} at {when:.2f} s"
                 )
     return turns

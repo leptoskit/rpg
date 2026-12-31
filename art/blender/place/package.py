@@ -91,8 +91,8 @@ def separate(source, dest, store_image, colours=None):
             if ratio != 1:
                 rgba = pbr.get("baseColorFactor", [1, 1, 1, 1])
                 pbr["baseColorFactor"] = [*(c * ratio for c in rgba[:3]), rgba[3]]
-        if mat.get("alphaMode") == "MASK":
-            # gltfpack cannot see cutout alpha through the KTX2 container.
+        if mat.get("alphaMode") in ("MASK", "BLEND"):
+            # gltfpack cannot see alpha through the KTX2 container, and would make this solid.
             pbr.setdefault("baseColorFactor", [1, 1, 1, 1])[3] = 0.999
         orm = pbr.get("metallicRoughnessTexture")
         if orm:

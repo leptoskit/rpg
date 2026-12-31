@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 
 use image::RgbaImage;
-use leptoskit_game::{GameApp, GameSession, propagate_transforms};
+use leptoskit_game::{CameraCut, GameApp, GameSession, propagate_transforms};
 use leptoskit_native::components::View;
 use rpg_core::{Content, Scenario};
 use rpg_look::{Pen, Size};
@@ -26,17 +26,16 @@ pub(crate) fn film(
 ) -> Result<(), String> {
     #[expect(clippy::cast_precision_loss, reason = "pictures are small")]
     let (aspect, high) = (size.width as f32 / size.height as f32, size.height as f32);
-    let pens = Pens {
-        small: Pen::new((high / 48.0).max(9.0))?,
-        middle: Pen::new((high / 36.0).max(10.0))?,
-        large: Pen::new((high / 27.0).max(12.0))?,
-    };
+    let pens = Pens::for_height(high)?;
     #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a film is a few minutes")]
     let frames = |seconds: f32| (seconds * f32::from(FPS)).round() as u32;
 
     for _ in 0..frames(from) {
         app.update(1.0 / f32::from(FPS));
         propagate_transforms(app.world_mut());
+    }
+    if from > 0.0 {
+        app.world_mut().insert(CameraCut);
     }
 
     let mut session = GameSession::new(app, size.width, size.height);
@@ -74,7 +73,7 @@ pub(crate) fn film(
 }
 
 /// One for what is underneath, one for what is beside things, and one for what is said.
-struct Pens {
+pub(crate) struct Pens {
     small: Pen,
     middle: Pen,
     large: Pen,
@@ -87,7 +86,15 @@ struct Pens {
     reason = "inside a picture"
 )]
 impl Pens {
-    fn write(&self, picture: &mut RgbaImage, words: &Words) {
+    pub(crate) fn for_height(high: f32) -> Result<Self, String> {
+        Ok(Self {
+            small: Pen::new((high / 48.0).max(9.0))?,
+            middle: Pen::new((high / 36.0).max(10.0))?,
+            large: Pen::new((high / 27.0).max(12.0))?,
+        })
+    }
+
+    pub(crate) fn write(&self, picture: &mut RgbaImage, words: &Words) {
         let (width, height) = picture.dimensions();
         let Self { small, middle, large } = self;
         let pad = small.line() / 2;

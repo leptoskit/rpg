@@ -31,9 +31,118 @@ BANK_SCAN = "brown_mud"
 BANK_RELIEF = "brown_mud_03"
 # Mean sRGB of the dry, compacted dust before wear and water.
 CLAY_TINT = [0.623, 0.476, 0.396]
+# What each material is to the game's camera. Ground is the land itself, which the camera stays above. Solid
+# stops it. Brush hides nothing from far off, but may not cross the lens. A net is looked through from far off
+# as well, and the lens is kept out of its meshes. Debris lies underfoot or moves, and the camera takes no
+# notice of it.
+CAMERA = {
+    "ground": (
+        "creek shelf",
+        "deep green",
+        "inland clay",
+        "landing_ground",
+    ),
+    "solid": (
+        "blackened dugout",
+        "branch bark",
+        "bush mango bark",
+        "dried palm",
+        "earth courses",
+        "hewn wood",
+        "oil palm trunk",
+        "palm bark",
+        "palm stacks",
+        "stripped poles",
+        "tidal bark",
+        "veranda",
+        "waterlogged stakes",
+        "working timber",
+    ),
+    "brush": (
+        "backlit leaves",
+        "creek crowns",
+        "creek leaves",
+        "gable leaves",
+        "tree profiles",
+        "wax leaf",
+    ),
+    "net": ("tied meshes",),
+    "debris": (
+        "clods",
+        "mango skin",
+        "new fibres",
+        "oil fruit",
+        "palm cord",
+        "petioles",
+        "spear wood",
+        "spent leaves",
+        "split cane",
+        "twisted raffia",
+    ),
+}
 
 
-def write(out):
+# Nodes that are not what their material is, by their names before Blender's `.001`. The roof's loose ends
+# are dried palm like the thatch above them, and the stems of the sprays and the forks over the creek are bark
+# no thicker than a finger. The basket on the verge is hewn wood, and stands where the camera crosses the path.
+EXCEPTIONS = {
+    "brush": (
+        "eave fringe",
+        "gable spray stems",
+        "overhanging forks",
+        "palm undersides",
+        "palm verge",
+        "rear spray stems",
+    ),
+    "debris": ("verge_basket_path",),
+}
+
+
+def classes(materials):
+    """Every material's own name with what it is to a camera. One that nobody has classed stops the build."""
+    kinds = {name: kind for kind, names in CAMERA.items() for name in names}
+    found = {}
+    for material in materials:
+        name = material["name"]
+        # Each ground tile has a material of its own, for its normals.
+        plain = "landing_ground" if name.startswith("landing_ground_") else name.removesuffix(" PBR")
+        if plain not in kinds:
+            raise ValueError(f"Say what {name!r} is to a camera in handover.CAMERA: {', '.join(CAMERA)}")
+        found[name] = kinds[plain]
+    return found
+
+
+def family(name):
+    """A node's name without the number Blender gives a second object of that name."""
+    stem, dot, number = name.rpartition(".")
+    return stem if dot and number.isdigit() else name
+
+
+def exceptions(document):
+    """Each node that is not what its material is, by its own name. A rule that names no node, or says
+    what the material says already, stops the build: it would be a rule about a model that has changed."""
+    kinds = {name: kind for kind, names in EXCEPTIONS.items() for name in names}
+    by_material = classes(document["materials"])
+    found, idle = {}, set(kinds)
+    for node in document["nodes"]:
+        kind = kinds.get(family(node["name"]))
+        if kind is None or "mesh" not in node:
+            continue
+        own = {
+            by_material[document["materials"][part["material"]]["name"]]
+            for part in document["meshes"][node["mesh"]]["primitives"]
+        }
+        if own == {kind}:
+            raise ValueError(f"{node['name']!r} is {kind} by its material already. Drop it from handover.EXCEPTIONS")
+        found[node["name"]] = kind
+        idle.discard(family(node["name"]))
+    if idle:
+        raise ValueError(f"No node is named {sorted(idle)}. Mend handover.EXCEPTIONS")
+    return dict(sorted(found.items()))
+
+
+def write(out, trunks):
+    """Write the guide beside the finished level 0. `trunks` is what `trunks.measure` found in that model."""
     model = "landing_lod0.glb"
     with (out / model).open("rb") as f:
         f.seek(12)
@@ -108,5 +217,13 @@ def write(out):
             "Camera haze and environment lighting",
         ],
         "terrain": "ground.json",
+        # Trunks within reach of the walk. `at` is the foot of the trunk, straight below its middle at
+        # chest height. `radius` is measured there. `roots` is as far from `at` as any root stands below
+        # a metre, stilt roots and roots hanging from the limbs included: an obstacle that wide holds them all.
+        "trunks": trunks,
+        # What the camera may pass through, for every material in the model by its name there.
+        "materials": classes(doc["materials"]),
+        # The nodes that are something else than their material, each by its name there.
+        "nodes": exceptions(doc),
     }
     (out / "look.json").write_text(json.dumps(data, indent=2) + "\n")

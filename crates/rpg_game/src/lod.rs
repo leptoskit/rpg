@@ -1,0 +1,606 @@
+//! Distance-based level-of-detail switching for static place models (Landing and Home).
+//!
+//! Switch thresholds live in the content file (`[detail]` in `content/places/*.toml`),
+//! using one screen-size rule with optional overrides for merged batches or moving parts.
+//! Levels 1–3 share the same external `.ktx2` textures as level 0 through the engine's
+//! content-addressed image cache, and only nodes that actually simplify are loaded into
+//! the coarser assets.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use leptoskit_game::glam::{Mat4, Vec3};
+use leptoskit_game::leptoskit_3d::Asset;
+use leptoskit_game::{Entity, Mesh3d, Part3d, Parts3d, Transform3d, World};
+use rpg_core::{Detail, DetailException};
+use serde_json::{Value, json};
+
+/// How many levels of detail a place model may carry (`lod0` .. `lod3`).
+const LEVELS: usize = 4;
+
+/// How one node decides its desired level of detail.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Rule {
+    /// Switch when `size / (2 * distance * tan(fov_y / 2))` falls below these shares.
+    Screen { size: f32, thresholds: [f32; 3] },
+    /// Switch when nearest-point distance passes these metres.
+    Distances([f32; 3]),
+}
+
+/// One switchable node of a static place model.
+struct Node {
+    name: String,
+    min: Vec3,
+    max: Vec3,
+    rule: Rule,
+    /// For each desired level `0..=3`, the finest level `0..=3` that holds its geometry.
+    levels: [u8; LEVELS],
+    /// Desired level last chosen (for hysteresis).
+    desired: u8,
+    /// Entity level (`0..=3`) currently displaying this node.
+    active: u8,
+}
+
+struct RawLod {
+    bytes: Vec<u8>,
+    doc: Value,
+    bin_start: usize,
+    bin_end: usize,
+    tris: BTreeMap<String, usize>,
+}
+
+/// Screen-size LOD selector for a standalone prop asset (`lod0` .. `lodN`) using `[detail]` in `village.toml`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PropDetail {
+    rule: Rule,
+    max_level: u8,
+    hysteresis: f32,
+}
+
+impl PropDetail {
+    pub(crate) fn for_node(detail: &Detail, node: &str, diameter: f32) -> Self {
+        let default_screen = detail.screen.unwrap_or([0.075, 0.04, 0.02]).map(as_f32);
+        let exception = matching_exception(detail, node);
+        let max_level = exception.and_then(|e| e.max_level).unwrap_or(3).min(3);
+        let rule = build_rule(diameter, default_screen, exception);
+        Self { rule, max_level, hysteresis: as_f32(detail.hysteresis) }
+    }
+
+    pub(crate) fn choose(self, distance: f32, fov_y: f32, current: u8) -> u8 {
+        let view_scale = 2.0 * (fov_y * 0.5).tan().max(1e-4);
+        choose_level(self.rule, distance, view_scale, current, self.hysteresis).min(self.max_level)
+    }
+}
+
+/// One static place model's four LOD entities and switchable nodes.
+pub(crate) struct LevelSet {
+    entities: [Option<Entity>; LEVELS],
+    nodes: Vec<Node>,
+    hysteresis: f32,
+}
+
+impl LevelSet {
+    /// Loads `_lod1.glb`..`_lod3.glb` beside `lod0_path` when present, prunes unchanged
+    /// and pinned nodes from those coarser assets, and spawns them hidden at `place`.
+    pub(crate) fn new(
+        world: &mut World,
+        lod0_entity: Entity,
+        lod0_asset: &Asset,
+        lod0_path: &Path,
+        place: Transform3d,
+        detail: &Detail,
+        pinned: &BTreeSet<String>,
+    ) -> Result<Option<Self>, String> {
+        let Some(default_screen) = detail.screen else {
+            return Ok(None);
+        };
+        let default_screen = default_screen.map(as_f32);
+        let hysteresis = as_f32(detail.hysteresis);
+
+        let lod_paths = sibling_lods(lod0_path);
+        if lod_paths.iter().all(Option::is_none) {
+            return Ok(None);
+        }
+
+        let bounds = world_bounds(lod0_asset, place.to_matrix());
+        let lod0_tris = asset_triangle_counts(lod0_asset);
+
+        // Read GLB JSON for each available coarser level first so we know which nodes
+        // strictly simplify before decoding any mesh buffers.
+        let mut raw_lods: [Option<RawLod>; 3] = [None, None, None];
+        for (idx, path) in lod_paths.iter().enumerate() {
+            let Some(path) = path else { continue };
+            let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let (doc, bin_start, bin_end) = parse_glb(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+            let tris = glb_triangle_counts(&doc);
+            raw_lods[idx] = Some(RawLod { bytes, doc, bin_start, bin_end, tris });
+        }
+
+        let mut keep_per_level: [BTreeSet<String>; 3] = Default::default();
+        let mut nodes = Vec::new();
+
+        for (name, (min, max)) in bounds {
+            if pinned.contains(&name) {
+                continue;
+            }
+            let Some(&base_tris) = lod0_tris.get(&name) else {
+                continue;
+            };
+            if base_tris == 0 {
+                continue;
+            }
+
+            let exception = matching_exception(detail, &name);
+            let max_level = exception.and_then(|e| e.max_level).unwrap_or(3).min(3);
+            if max_level == 0 {
+                continue;
+            }
+
+            let mut levels = [0_u8; LEVELS];
+            let mut best_tris = base_tris;
+            let mut best_level = 0_u8;
+
+            for lvl in 1..=3_usize {
+                if lvl <= usize::from(max_level)
+                    && let Some(raw) = &raw_lods[lvl - 1]
+                    && let Some(&count) = raw.tris.get(&name)
+                    && count > 0
+                    && count < best_tris
+                {
+                    best_tris = count;
+                    best_level = u8::try_from(lvl).expect("level fits in u8");
+                    keep_per_level[lvl - 1].insert(name.clone());
+                }
+                levels[lvl] = best_level;
+            }
+
+            if best_level == 0 {
+                continue;
+            }
+
+            let rule = build_rule((max - min).length(), default_screen, exception);
+            nodes.push(Node { name, min, max, rule, levels, desired: 0, active: 0 });
+        }
+
+        if nodes.is_empty() {
+            return Ok(None);
+        }
+
+        let folder = lod0_path.parent().unwrap_or_else(|| Path::new("."));
+        let mut entities = [Some(lod0_entity), None, None, None];
+
+        for (idx, raw) in raw_lods.into_iter().enumerate() {
+            let keep = &keep_per_level[idx];
+            if keep.is_empty() {
+                continue;
+            }
+            let Some(RawLod { bytes, mut doc, bin_start, bin_end, .. }) = raw else {
+                continue;
+            };
+            let asset = load_pruned(&bytes, &mut doc, bin_start, bin_end, keep, folder)?;
+            let parts = asset.node_names().fold(Parts3d::default(), |parts, name| parts.with(name, Part3d::HIDDEN));
+            let entity = world.spawn((place, Mesh3d::new(Arc::new(asset)), parts));
+            entities[idx + 1] = Some(entity);
+        }
+
+        Ok(Some(Self { entities, nodes, hysteresis }))
+    }
+
+    /// Updates node visibility across the four LOD entities for the given camera eye and
+    /// vertical field of view (radians). Only writes `Parts3d` on levels that actually changed.
+    pub(crate) fn update(&mut self, world: &mut World, eye: Vec3, fov_y: f32) {
+        let view_scale = 2.0 * (fov_y * 0.5).tan().max(1e-4);
+        let mut changes: [Vec<(usize, bool)>; LEVELS] = Default::default();
+
+        for (node_idx, node) in self.nodes.iter_mut().enumerate() {
+            let distance = eye.clamp(node.min, node.max).distance(eye);
+            let next_desired = choose_level(node.rule, distance, view_scale, node.desired, self.hysteresis);
+            node.desired = next_desired;
+            let next_active = node.levels[usize::from(next_desired)];
+
+            if next_active != node.active {
+                changes[usize::from(node.active)].push((node_idx, false));
+                changes[usize::from(next_active)].push((node_idx, true));
+                node.active = next_active;
+            }
+        }
+
+        for (lvl, level_changes) in changes.into_iter().enumerate() {
+            if level_changes.is_empty() {
+                continue;
+            }
+            let Some(entity) = self.entities[lvl] else {
+                continue;
+            };
+            if world.get_component::<Parts3d>(entity).is_none() {
+                world.insert_component(entity, Parts3d::default());
+            }
+            if let Some(parts) = world.get_component_mut::<Parts3d>(entity) {
+                for (node_idx, visible) in level_changes {
+                    parts.part(&self.nodes[node_idx].name).visible = visible;
+                }
+            }
+        }
+    }
+
+    /// Current active level counts `[lod0, lod1, lod2, lod3]` among managed nodes.
+    #[cfg(test)]
+    pub(crate) fn counts(&self) -> [usize; LEVELS] {
+        let mut counts = [0; LEVELS];
+        for node in &self.nodes {
+            counts[usize::from(node.active)] += 1;
+        }
+        counts
+    }
+}
+
+/// Finds `_lod1.glb`, `_lod2.glb` and `_lod3.glb` alongside a `_lod0.glb` file.
+fn sibling_lods(lod0: &Path) -> [Option<PathBuf>; 3] {
+    let Some(file) = lod0.file_name().and_then(|name| name.to_str()) else {
+        return [None, None, None];
+    };
+    let Some(stem) = file.strip_suffix("_lod0.glb") else {
+        return [None, None, None];
+    };
+    let folder = lod0.parent().unwrap_or_else(|| Path::new("."));
+    [1, 2, 3].map(|lvl| {
+        let path = folder.join(format!("{stem}_lod{lvl}.glb"));
+        path.is_file().then_some(path)
+    })
+}
+
+/// Matches the most specific exception in `detail` (exact name wins over prefix, longer prefix wins).
+fn matching_exception<'a>(detail: &'a Detail, node: &str) -> Option<&'a DetailException> {
+    let mut best: Option<(&DetailException, bool, usize)> = None;
+
+    for exception in &detail.exceptions {
+        let pattern = exception.nodes.as_str();
+        let (matched, exact, len) = match pattern.strip_suffix('*') {
+            Some(prefix) => (node.starts_with(prefix), false, prefix.len()),
+            None => (node == pattern, true, pattern.len()),
+        };
+        if !matched {
+            continue;
+        }
+        let better = match best {
+            None => true,
+            Some((_, prev_exact, prev_len)) => (exact, len) > (prev_exact, prev_len),
+        };
+        if better {
+            best = Some((exception, exact, len));
+        }
+    }
+
+    best.map(|(exception, _, _)| exception)
+}
+
+fn build_rule(diameter: f32, default_screen: [f32; 3], exception: Option<&DetailException>) -> Rule {
+    if let Some(distances) = exception.and_then(|e| e.distances) {
+        return Rule::Distances(distances.map(as_f32));
+    }
+    let size = exception.and_then(|e| e.size).map_or(diameter, as_f32);
+    let thresholds = exception.and_then(|e| e.screen).map_or(default_screen, |s| s.map(as_f32));
+    Rule::Screen { size, thresholds }
+}
+
+/// Computes desired LOD `0..=3` with hysteresis relative to `current`.
+fn choose_level(rule: Rule, distance: f32, view_scale: f32, current: u8, hysteresis: f32) -> u8 {
+    let keep = 1.0 + hysteresis;
+
+    match rule {
+        Rule::Screen { size, thresholds } => {
+            if distance <= 1e-4 {
+                return 0;
+            }
+            let screen = size / (distance * view_scale);
+            let mut level = current;
+
+            while level < 3 && screen < thresholds[usize::from(level)] {
+                level += 1;
+            }
+            while level > 0 && screen > thresholds[usize::from(level - 1)] * keep {
+                level -= 1;
+            }
+            level
+        }
+        Rule::Distances(distances) => {
+            let mut level = current;
+
+            while level < 3 && distance > distances[usize::from(level)] {
+                level += 1;
+            }
+            while level > 0 && distance < distances[usize::from(level - 1)] / keep {
+                level -= 1;
+            }
+            level
+        }
+    }
+}
+
+/// Per-node world-space AABBs from the rest-pose triangles of `asset` transformed by `matrix`.
+fn world_bounds(asset: &Asset, matrix: Mat4) -> BTreeMap<String, (Vec3, Vec3)> {
+    let mut bounds: BTreeMap<String, (Vec3, Vec3)> = BTreeMap::new();
+
+    for piece in asset.pieces() {
+        let entry = bounds
+            .entry(piece.node().to_owned())
+            .or_insert((Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)));
+        for tri in piece.triangles() {
+            for corner in tri {
+                let point = matrix.transform_point3(corner);
+                entry.0 = entry.0.min(point);
+                entry.1 = entry.1.max(point);
+            }
+        }
+    }
+
+    bounds.retain(|_, (min, max)| min.is_finite() && max.is_finite());
+    bounds
+}
+
+fn asset_triangle_counts(asset: &Asset) -> BTreeMap<String, usize> {
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    for piece in asset.pieces() {
+        *counts.entry(piece.node().to_owned()).or_default() += piece.triangles().len();
+    }
+    counts
+}
+
+/// Splits a GLB into its JSON document and BIN chunk byte slice range.
+fn parse_glb(bytes: &[u8]) -> Result<(Value, usize, usize), String> {
+    let json_len = match bytes.get(..20) {
+        Some([b'g', b'l', b'T', b'F', _, _, _, _, _, _, _, _, a, b, c, d, b'J', b'S', b'O', b'N']) => {
+            u32::from_le_bytes([*a, *b, *c, *d]) as usize
+        }
+        _ => return Err("needs a binary glTF".into()),
+    };
+    let json_end = 20 + json_len;
+    let doc: Value =
+        serde_json::from_slice(bytes.get(20..json_end).ok_or("short JSON chunk")?).map_err(|e| e.to_string())?;
+    let bin_header = json_end.next_multiple_of(4);
+    let bin_len = match bytes.get(bin_header..bin_header + 8) {
+        Some([a, b, c, d, b'B', b'I', b'N', 0]) => u32::from_le_bytes([*a, *b, *c, *d]) as usize,
+        _ => return Err("missing BIN chunk".into()),
+    };
+    let bin_start = bin_header + 8;
+    let bin_end = bin_start + bin_len;
+    if bin_end > bytes.len() {
+        return Err("short BIN chunk".into());
+    }
+    Ok((doc, bin_start, bin_end))
+}
+
+fn glb_triangle_counts(doc: &Value) -> BTreeMap<String, usize> {
+    let Some(nodes) = doc["nodes"].as_array() else { return BTreeMap::new() };
+    let Some(meshes) = doc["meshes"].as_array() else { return BTreeMap::new() };
+    let Some(accessors) = doc["accessors"].as_array() else { return BTreeMap::new() };
+
+    let mut counts = BTreeMap::new();
+    for node in nodes {
+        let (Some(name), Some(mesh_idx)) = (node["name"].as_str(), node["mesh"].as_u64()) else {
+            continue;
+        };
+        let Some(primitives) =
+            meshes.get(usize::try_from(mesh_idx).unwrap_or(usize::MAX)).and_then(|m| m["primitives"].as_array())
+        else {
+            continue;
+        };
+        let mut tris = 0_usize;
+        for primitive in primitives {
+            let accessor = primitive["indices"].as_u64().or_else(|| primitive["attributes"]["POSITION"].as_u64());
+            if let Some(count) = accessor
+                .and_then(|idx| accessors.get(usize::try_from(idx).unwrap_or(usize::MAX)))
+                .and_then(|acc| acc["count"].as_u64())
+            {
+                tris += usize::try_from(count).unwrap_or(0) / 3;
+            }
+        }
+        counts.insert(name.to_owned(), tris);
+    }
+    counts
+}
+
+/// Prunes unkept nodes and unreferenced meshes from a static GLB document before loading it.
+fn load_pruned(
+    bytes: &[u8],
+    doc: &mut Value,
+    bin_start: usize,
+    bin_end: usize,
+    keep: &BTreeSet<String>,
+    folder: &Path,
+) -> Result<Asset, String> {
+    let is_flat_static = doc["skins"].as_array().is_none_or(Vec::is_empty)
+        && doc["animations"].as_array().is_none_or(Vec::is_empty)
+        && doc["nodes"]
+            .as_array()
+            .is_some_and(|nodes| nodes.iter().all(|n| n["children"].as_array().is_none_or(Vec::is_empty)));
+
+    if is_flat_static
+        && let (Some(old_nodes), Some(old_meshes)) =
+            (doc["nodes"].as_array().cloned(), doc["meshes"].as_array().cloned())
+    {
+        let mut new_nodes = Vec::with_capacity(keep.len());
+        let mut new_meshes = Vec::new();
+        let mut mesh_remap: BTreeMap<usize, usize> = BTreeMap::new();
+
+        for mut node in old_nodes {
+            let Some(name) = node["name"].as_str() else { continue };
+            if !keep.contains(name) {
+                continue;
+            }
+            if let Some(old_mesh) = node["mesh"].as_u64().and_then(|idx| usize::try_from(idx).ok()) {
+                let mapped = *mesh_remap.entry(old_mesh).or_insert_with(|| {
+                    let next = new_meshes.len();
+                    if let Some(mesh) = old_meshes.get(old_mesh) {
+                        new_meshes.push(mesh.clone());
+                    }
+                    next
+                });
+                node["mesh"] = json!(mapped);
+            }
+            new_nodes.push(node);
+        }
+
+        let scene_indices: Vec<Value> = (0..new_nodes.len()).map(|i| json!(i)).collect();
+        doc["nodes"] = Value::Array(new_nodes);
+        doc["meshes"] = Value::Array(new_meshes);
+        if let Some(scene) = doc["scenes"].as_array_mut().and_then(|scenes| scenes.first_mut()) {
+            scene["nodes"] = Value::Array(scene_indices);
+        }
+    }
+
+    doc["buffers"][0]["uri"] = json!("lod.bin");
+    let json_bytes = serde_json::to_vec(doc).map_err(|e| e.to_string())?;
+    let bin = &bytes[bin_start..bin_end];
+    Asset::from_slice_with(&json_bytes, |name| {
+        if name == "lod.bin" {
+            return Ok(bin.to_vec());
+        }
+        let path = folder.join(name);
+        fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
+    })
+    .map_err(|e| format!("LOD: {e}"))
+}
+
+#[expect(clippy::cast_possible_truncation, reason = "screen fractions and metres fit cleanly in f32")]
+const fn as_f32(value: f64) -> f32 {
+    value as f32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn detail_sample() -> Detail {
+        Detail {
+            screen: Some([0.30, 0.15, 0.07]),
+            hysteresis: 0.10,
+            exceptions: vec![
+                DetailException {
+                    nodes: "mangrove.*".into(),
+                    size: Some(3.5),
+                    screen: None,
+                    distances: None,
+                    max_level: None,
+                },
+                DetailException {
+                    nodes: "mangrove.049".into(),
+                    size: None,
+                    screen: None,
+                    distances: Some([18.0, 32.0, 60.0]),
+                    max_level: None,
+                },
+                DetailException {
+                    nodes: "tussocks*".into(),
+                    size: Some(3.0),
+                    screen: None,
+                    distances: None,
+                    max_level: Some(2),
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn exact_exception_beats_prefix_exception() {
+        let detail = detail_sample();
+        assert_eq!(matching_exception(&detail, "mangrove.049").and_then(|e| e.distances), Some([18.0, 32.0, 60.0]));
+        assert_eq!(matching_exception(&detail, "mangrove.003").and_then(|e| e.size), Some(3.5));
+        assert_eq!(matching_exception(&detail, "tussocks.001").and_then(|e| e.max_level), Some(2));
+        assert!(matching_exception(&detail, "basket_net").is_none());
+    }
+
+    #[test]
+    fn screen_rule_and_hysteresis_prevent_flicker() {
+        let rule = Rule::Screen { size: 1.0, thresholds: [0.25, 0.12, 0.06] };
+        let view = 1.0; // screen = 1 / distance
+
+        // Dropping coarser as we move away:
+        assert_eq!(choose_level(rule, 3.5, view, 0, 0.12), 0); // screen = 0.286
+        assert_eq!(choose_level(rule, 4.1, view, 0, 0.12), 1); // screen = 0.244 < 0.25
+        // Stepping slightly closer inside hysteresis band stays at LOD1:
+        assert_eq!(choose_level(rule, 3.8, view, 1, 0.12), 1); // screen = 0.263 <= 0.28
+        // Stepping clearly closer returns to LOD0:
+        assert_eq!(choose_level(rule, 3.4, view, 1, 0.12), 0); // screen = 0.294 > 0.28
+        // Jumping straight to far distance reaches LOD3 immediately:
+        assert_eq!(choose_level(rule, 20.0, view, 0, 0.12), 3); // screen = 0.05 < 0.06
+        // Inside AABB (distance 0) always snaps to LOD0:
+        assert_eq!(choose_level(rule, 0.0, view, 3, 0.12), 0);
+    }
+
+    #[test]
+    fn distance_rule_respects_hysteresis() {
+        let rule = Rule::Distances([10.0, 20.0, 40.0]);
+        assert_eq!(choose_level(rule, 9.5, 1.0, 0, 0.10), 0);
+        assert_eq!(choose_level(rule, 10.5, 1.0, 0, 0.10), 1);
+        assert_eq!(choose_level(rule, 9.5, 1.0, 1, 0.10), 1); // 9.5 >= 10 / 1.1 = 9.09
+        assert_eq!(choose_level(rule, 9.0, 1.0, 1, 0.10), 0); // 9.0 < 9.09
+        assert_eq!(choose_level(rule, 45.0, 1.0, 0, 0.10), 3);
+    }
+
+    #[test]
+    #[ignore = "needs the sealed Landing and Home"]
+    fn landing_and_home_switch_levels_across_distances() {
+        use crate::files::tests::library;
+        use crate::ground::Ground;
+        use crate::home::Home;
+        use crate::map::Map;
+        use rpg_look::Place;
+
+        let art =
+            std::env::var_os("RPG_ART").map_or_else(rpg_look::nearest_art, |folder| Ok(folder.into())).expect("art");
+        let place = Place::read(crate::LANDING, Some(&art)).expect("place");
+        let lib = library();
+        let scenario = lib.scenario("quest2-parcel").expect("parcel");
+        let village = lib.content.place(&scenario.state);
+        let map = Map::new(village, "landing").expect("map");
+        let mut ground = Ground::new(place.model(), place.materials(), place.nodes()).expect("ground");
+        let mut world = World::new();
+        let scenery = place.fill(&mut world).expect("scenery");
+        let home = Home::new(&mut world, &art, &map, &mut ground).expect("home");
+
+        let pinned_landing: BTreeSet<String> = crate::home::PREVIEW.iter().map(|s| (*s).to_owned()).collect();
+        let mut landing_lods = LevelSet::new(
+            &mut world,
+            scenery,
+            place.model(),
+            &place.model_path(),
+            Transform3d::IDENTITY,
+            &village.detail,
+            &pinned_landing,
+        )
+        .expect("landing lods")
+        .expect("landing has lods");
+
+        let home_asset = home.asset(&world).expect("home asset");
+        let mut home_lods = LevelSet::new(
+            &mut world,
+            home.entity(),
+            &home_asset,
+            &Home::model_path(&art),
+            home.place(),
+            &village.detail,
+            &home.pinned(),
+        )
+        .expect("home lods")
+        .expect("home has lods");
+
+        let fov = 40.2_f32.to_radians();
+        // At the log: Home is ~56 m away so most of Home drops to LOD2/LOD3; Landing has all 4 levels active.
+        let log_eye = Vec3::new(-5.13, 1.14, -21.01);
+        landing_lods.update(&mut world, log_eye, fov);
+        home_lods.update(&mut world, log_eye, fov);
+        let lc = landing_lods.counts();
+        let hc = home_lods.counts();
+        assert!(lc[0] > 0 && lc[1] + lc[2] + lc[3] > 0, "landing at log: {lc:?}");
+        assert!(hc[2] + hc[3] > hc[0], "home from log should simplify: {hc:?}");
+
+        // At Home's yard: nearby Home parts return to LOD0.
+        let yard_eye = map.point(rpg_core::Vec3::new(63.8, 114.5, 2.5));
+        home_lods.update(&mut world, yard_eye, fov);
+        let hc_yard = home_lods.counts();
+        assert!(hc_yard[0] > hc[0], "home up close should return to LOD0: log={hc:?}, yard={hc_yard:?}");
+    }
+}

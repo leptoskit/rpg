@@ -134,6 +134,27 @@ None of these was run. Learned controllers and active ragdolls must wait. [ARDY]
 6. **Two people:** pass a parcel, a hand on a shoulder, a hug. Side-on, with a gap before and after touching.
 7. **Fight, slowly:** a broom handle and a short stick. No blades, no contact.
 
+### Moves that no free recording has
+
+As of 30 December 2026. Until someone is filmed, these are made by hand or left out. Set up as above.
+
+| Move | Now | How to film it |
+| --- | --- | --- |
+| Roll forward, roll to the side | none | On a mat, from the guard and back into it. Three each, camera sideways, second phone from the front |
+| Fall backward, fall to the side | none | On a thick mat, with someone who has learned to fall. Start from the guard, lie still 2 seconds |
+| Hit: light, heavy | our jolt on recorded steps | A partner pushes a pad against chest, shoulder and belly, first gently, then so that a step is needed. No blow to the head |
+| Draw a bow | none | A real light bow, or a stick and a rubber band. Draw, hold 2 seconds, let go forward and never empty. Second phone from behind |
+| Throw a spear | a ball is thrown | A broom handle into an empty field, standing, then with three steps |
+| Load on the head | our path for the basket on recorded walks | Sheet above, number 2 |
+| Basket on the hip | none | A basket with 5 kg. Walk 6 m, stop, change sides |
+| Turn 45° and 90° on the spot | our steps | Stand 2 seconds, turn to a mark on the wall, stand 2 seconds. Both ways |
+| Set something down with one hand, walking up to it | none | A fruit, on the ground and on a stool |
+| Throw low and sideways | none | A flat stone along the ground, as over water |
+| A woman sits, gets up, hands something over | from people the set does not describe, or a man | Number 4, with a woman |
+| Kneel on both knees, sit back on the heels, get up | our legs under a recorded trunk | From standing, both knees at once and then one after the other. Touch the ground, lift something with both hands. Camera sideways |
+| Children: sit, crouch, scratch | from grown-ups | We film adults only. A small adult, then our own changes |
+| Push, hand flat on a wall, cupped carry, pull a rope, step up | only in RoboMoCap, unused until its people's consent is clear | A door or a tree, a wall, both hands full of beans, a rope tied to a sack, a step of 30 cm |
+
 ## Not verified
 
 - We read slides, papers and articles, and watched no talk. We found no Rockstar source on GTA VI's movement.

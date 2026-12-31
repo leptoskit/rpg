@@ -152,6 +152,8 @@ pub struct Place {
     pub tide: BTreeMap<TimeOfDay, String>,
     /// Whole places that have been modelled, and where each stands.
     pub models: BTreeMap<String, Model>,
+    /// When a place's nodes switch to simpler levels of detail.
+    pub detail: Detail,
     /// Named points, landmarks included.
     pub spots: BTreeMap<String, Spot>,
     /// Lines of spots.
@@ -173,6 +175,47 @@ pub struct Model {
     /// Which way its far side is: degrees from north, through east. In glTF that
     /// is its local -Z.
     pub bearing: f64,
+}
+
+/// When a place's nodes switch to simpler levels of detail, for whoever draws
+/// the game. The simulation never reads it.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Detail {
+    /// Share of the picture's height a node's size covers when it drops to
+    /// levels 1, 2 and 3.
+    #[serde(default)]
+    pub screen: Option<[f64; 3]>,
+    /// Extra share above a threshold before switching back to a finer level, so
+    /// walking past a line does not flicker.
+    #[serde(default)]
+    pub hysteresis: f64,
+    /// Nodes that need another rule, such as merged batches whose bounds are
+    /// wider than one plant or frond.
+    #[serde(default, rename = "exception")]
+    pub exceptions: Vec<DetailException>,
+}
+
+/// One override to [`Detail`]'s screen-size rule.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DetailException {
+    /// Exact node name, or a prefix ending with `*`.
+    pub nodes: String,
+    /// Feature size to project instead of the node's bounding-box diameter, in
+    /// metres.
+    #[serde(default)]
+    pub size: Option<f64>,
+    /// Share of the picture's height for levels 1, 2 and 3 instead of the
+    /// place's default.
+    #[serde(default)]
+    pub screen: Option<[f64; 3]>,
+    /// Explicit distances for levels 1, 2 and 3, in metres.
+    #[serde(default)]
+    pub distances: Option<[f64; 3]>,
+    /// Highest level of detail this node may drop to (0 keeps it at level 0).
+    #[serde(default)]
+    pub max_level: Option<u8>,
 }
 
 /// A named point.
@@ -319,16 +362,21 @@ impl Obstacle {
         self.seats.is_empty() || !(is_going_there() || self.shape.is_between(person.at, person.at, ON))
     }
 
-    /// A post, as a body that never moves. People go round one, and slide along anything wider.
-    pub(crate) fn post(&self) -> Option<Body> {
-        const WIDEST: f64 = 0.5;
-
+    /// Any circular obstacle as a body that never moves, so people steer round trunks of any width.
+    pub(crate) fn circle(&self) -> Option<Body> {
         match self.shape {
-            Shape::Circle { centre: [east, north], radius } if radius <= WIDEST => {
+            Shape::Circle { centre: [east, north], radius } => {
                 Some(Body { at: Vec3::new(east, north, 0.0), radius, is_going: false })
             }
             _ => None,
         }
+    }
+
+    /// A slender post (`<= 0.5 m`), used by the automatic player to decide when a straight line still counts as clear.
+    pub(crate) fn post(&self) -> Option<Body> {
+        const WIDEST: f64 = 0.5;
+
+        self.circle().filter(|body| body.radius <= WIDEST)
     }
 }
 
@@ -526,6 +574,8 @@ impl Content {
             report.check(id, self.check_spot(&model.origin));
         }
 
+        check_detail(&place.detail, report);
+
         for (id, thing) in &place.things {
             for how in thing.shows.keys() {
                 report.check(id, self.check_how(id, how));
@@ -697,7 +747,8 @@ impl Content {
     /// its route.
     pub(crate) fn check_order(&self, order: &crate::Order) -> Result<(), String> {
         order.look.as_ref().map_or(Ok(()), |what| self.check_findable(what))?;
-        order.follow.as_ref().map_or(Ok(()), |whom| self.check_person(whom))
+        order.follow.as_ref().map_or(Ok(()), |whom| self.check_person(whom))?;
+        order.carries.as_ref().map_or(Ok(()), |what| self.check_holdable(what))
     }
 
     /// Whether something can ever be like this.
@@ -926,4 +977,68 @@ impl Content {
 
 fn exists(yes: bool, problem: impl FnOnce() -> String) -> Result<(), String> {
     if yes { Ok(()) } else { Err(problem()) }
+}
+
+fn check_detail(detail: &Detail, report: &mut Report<'_>) {
+    let valid_screen =
+        |[a, b, c]: [f64; 3]| a.is_finite() && b.is_finite() && c.is_finite() && a > b && b > c && c > 0.0;
+    let valid_distances =
+        |[a, b, c]: [f64; 3]| a.is_finite() && b.is_finite() && c.is_finite() && a > 0.0 && a < b && b < c;
+
+    if let Some(screen) = detail.screen
+        && !valid_screen(screen)
+    {
+        report.add("detail", "`screen` needs three decreasing numbers above 0");
+    }
+
+    if !(detail.hysteresis.is_finite() && (0.0..=0.5).contains(&detail.hysteresis)) {
+        report.add("detail", "`hysteresis` must be between 0 and 0.5");
+    }
+
+    for exception in &detail.exceptions {
+        let pattern = exception.nodes.as_str();
+        let trimmed = pattern.strip_suffix('*').unwrap_or(pattern);
+
+        if trimmed.is_empty() || trimmed.contains('*') {
+            report.add("detail.exception", format!("`nodes` pattern \"{pattern}\" must be a name or `prefix*`"));
+        }
+
+        let at = format!("detail.exception \"{pattern}\"");
+
+        if exception.size.is_none()
+            && exception.screen.is_none()
+            && exception.distances.is_none()
+            && exception.max_level.is_none()
+        {
+            report.add(&at, "needs at least one of `size`, `screen`, `distances` or `max_level`");
+        }
+
+        if exception.distances.is_some() && (exception.size.is_some() || exception.screen.is_some()) {
+            report.add(&at, "`distances` cannot be combined with `size` or `screen`");
+        }
+
+        if let Some(size) = exception.size
+            && !(size.is_finite() && size > 0.0)
+        {
+            report.add(&at, "`size` must be above 0");
+        }
+
+        if let Some(screen) = exception.screen
+            && !valid_screen(screen)
+        {
+            report.add(&at, "`screen` needs three decreasing numbers above 0");
+        }
+
+        if let Some(distances) = exception.distances
+            && !valid_distances(distances)
+        {
+            report.add(&at, "`distances` needs three increasing numbers above 0");
+        }
+
+        if let Some(max_level) = exception.max_level
+            && max_level > 3
+        {
+            report.add(&at, "`max_level` must be from 0 to 3");
+        }
+    }
 }

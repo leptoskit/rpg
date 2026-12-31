@@ -3,6 +3,7 @@
 //! A scene is a folder with that file in it. Another scene, or another camera,
 //! is another file or another entry, and no code.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use indexmap::IndexMap;
@@ -46,6 +47,44 @@ pub(crate) struct LookFile {
     /// What the Cycles picture has and the model does not.
     #[serde(default)]
     pub(crate) not_in_export: Vec<String>,
+    /// What each material in the model is to the game's camera, keyed by glTF material name.
+    #[serde(default)]
+    pub(crate) materials: BTreeMap<String, MaterialKind>,
+    /// Nodes whose camera class differs from their material's, keyed by exact glTF node name.
+    #[serde(default)]
+    pub(crate) nodes: BTreeMap<String, MaterialKind>,
+    /// Trunks within reach of the walk, measured from the finished mesh.
+    #[serde(default)]
+    pub(crate) trunks: Vec<Trunk>,
+}
+
+/// How the game's camera treats a material or node in a place model.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MaterialKind {
+    /// The land itself: walkable tiles and the banks beyond. Camera stays above it.
+    Ground,
+    /// Stops camera rays and swept-sphere clearance.
+    Solid,
+    /// Ignored by distant sight rays, cleared near the lens.
+    Brush,
+    /// Ignored by the camera.
+    Debris,
+    /// Looked through from afar, cleared near the lens via net-cell tests.
+    Net,
+}
+
+/// One measured trunk record from `look.json`: its node name, foot position, chest radius, and low root reach.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Trunk {
+    /// The glTF node name of the tree.
+    pub node: String,
+    /// Foot of the trunk in glTF coordinates (+Y up), directly below its chest-height centre.
+    pub at: [f32; 3],
+    /// Trunk radius at chest height, in metres.
+    pub radius: f32,
+    /// Furthest horizontal reach of stilt or buttress roots below 1 m, in metres.
+    pub roots: f32,
 }
 
 /// Another model, put at a node of the scene's.
@@ -412,6 +451,74 @@ mod tests {
         assert_eq!(look.camera("wide").expect("it is there").eye, [0.0, 1.34, 0.0]);
         assert_eq!(look.unknown, ["sky.strength", "water.clip", "fog"]);
         assert_eq!(look.camera("roof").expect_err("it is not"), "no camera `roof`; look.json has wide");
+    }
+
+    #[test]
+    fn materials_and_trunks_are_read_without_unknown_warnings() {
+        let with_meta = LANDING.replacen(
+            r#""fog": 3"#,
+            r#""materials": {
+                "landing_ground_0_0_normal": "ground",
+                "palm bark PBR": "solid",
+                "backlit leaves PBR": "brush",
+                "tied meshes PBR": "net",
+                "spent leaves PBR": "debris"
+            },
+            "nodes": {
+                "eave fringe": "brush",
+                "verge_basket_path": "debris"
+            },
+            "trunks": [{ "node": "mangrove", "at": [1.0, 0.0, -2.0], "radius": 0.45, "roots": 1.35 }]"#,
+            1,
+        );
+        let look = parse(&with_meta).expect("valid materials, nodes and trunks");
+        assert_eq!(look.unknown, ["sky.strength", "water.clip"]);
+        assert_eq!(look.file.materials.get("landing_ground_0_0_normal"), Some(&MaterialKind::Ground));
+        assert_eq!(look.file.materials.get("palm bark PBR"), Some(&MaterialKind::Solid));
+        assert_eq!(look.file.materials.get("backlit leaves PBR"), Some(&MaterialKind::Brush));
+        assert_eq!(look.file.materials.get("tied meshes PBR"), Some(&MaterialKind::Net));
+        assert_eq!(look.file.materials.get("spent leaves PBR"), Some(&MaterialKind::Debris));
+        assert_eq!(look.file.nodes.get("eave fringe"), Some(&MaterialKind::Brush));
+        assert_eq!(look.file.nodes.get("verge_basket_path"), Some(&MaterialKind::Debris));
+        assert_eq!(look.file.trunks.len(), 1);
+        assert_eq!(look.file.trunks[0].roots, 1.35);
+
+        let broken = with_meta.replacen(r#""debris""#, r#""mist""#, 1);
+        let error = parse(&broken).expect_err("unknown material kind must fail");
+        assert!(error.contains("materials"), "{error}");
+
+        let broken_node = with_meta.replacen(r#""verge_basket_path": "debris""#, r#""verge_basket_path": "mist""#, 1);
+        let node_err = parse(&broken_node).expect_err("unknown node kind must fail");
+        assert!(node_err.contains("nodes"), "{node_err}");
+    }
+
+    #[test]
+    #[ignore = "needs sealed Landing terms-14 and terms-13 packs in out/art"]
+    fn real_terms_14_and_terms_13_look_json_load_cleanly() {
+        let art = std::env::var_os("RPG_ART").map_or_else(crate::nearest_art, |folder| Ok(folder.into())).expect("art");
+
+        let t14 = Look::read(&art.join("landing-real/terms-14/shared")).expect("terms-14 look.json");
+        assert_eq!(t14.file.materials.len(), 114);
+        assert_eq!(t14.file.materials.get("landing_ground_normal"), Some(&MaterialKind::Ground));
+        assert_eq!(t14.file.materials.get("inland clay PBR"), Some(&MaterialKind::Ground));
+        assert_eq!(t14.file.materials.get("tied meshes PBR"), Some(&MaterialKind::Net));
+        assert_eq!(t14.file.materials.get("hewn wood PBR"), Some(&MaterialKind::Solid));
+        assert_eq!(t14.file.nodes.len(), 38);
+        assert_eq!(t14.file.nodes.get("eave fringe"), Some(&MaterialKind::Brush));
+        assert_eq!(t14.file.nodes.get("verge_basket_path"), Some(&MaterialKind::Debris));
+        assert!(!t14.file.nodes.contains_key("basket_net"), "basket_net stays solid via its material");
+        assert!(!t14.file.trunks.is_empty());
+        assert!(
+            !t14.unknown.iter().any(|k| k == "materials" || k == "nodes" || k == "trunks"),
+            "unexpected unknown fields in terms-14: {:?}",
+            t14.unknown
+        );
+
+        // Older terms-13 (without `nodes` or `ground`) must keep loading cleanly.
+        let t13 = Look::read(&art.join("landing-real/terms-13/shared")).expect("terms-13 look.json");
+        assert!(!t13.file.materials.is_empty());
+        assert!(t13.file.nodes.is_empty());
+        assert!(!t13.file.trunks.is_empty());
     }
 
     #[test]

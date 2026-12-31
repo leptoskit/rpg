@@ -22,16 +22,7 @@ FIRST = {
     "target": [-5.8278923, 0.8598003, -17.0875],
     "fov_degrees": 40.16735,
 }
-SPOTS = [
-    ("log", -5.0000777, 18.25217),
-    ("shelter", -1.83, 7.6),
-    ("net", -1.91, 8.65),
-    ("water", 1.23, 9.14),
-    ("mooring", -0.44, 23.34),
-    ("approach", -1.64, -3.0),
-    ("bend", float(track.trail(-21)), -21),
-    ("spring", float(track.trail(-29)), -29),
-]
+SPOTS = track.SPOTS
 
 
 def grade(source):

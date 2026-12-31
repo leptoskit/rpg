@@ -308,15 +308,17 @@ class Grove:
         self.level = level
         self.cache = {}
 
-    def put(self, species, name, base, seed=41, scale=1, turn=0, distance=0):
+    def put(self, species, name, base, seed=41, scale=1, turn=0, distance=0, *, bark=None):
+        """`bark` is what this species wears, if not the grove's. A species may say where its `fruit` hangs."""
         level = min(3, self.level + distance)
         key = species, seed, level
+        hang = getattr(species, "fruit", FRUIT)
         if key not in self.cache:
             parts = species(level, seed)
             templates = []
-            for index, (batch, mat) in enumerate(zip(parts, (self.bark, self.green, self.fruit))):
+            for index, (batch, mat) in enumerate(zip(parts, (bark or self.bark, self.green, self.fruit))):
                 label = f"{species.__name__}_{seed}_{level}_{index}"
-                o = batch.make(label, mat, FRUIT if index == 2 else None)
+                o = batch.make(label, mat, hang if index == 2 else None)
                 templates.append(o.data)
                 bpy.data.objects.remove(o, do_unlink=True)
             self.cache[key] = templates
@@ -326,9 +328,7 @@ class Grove:
             o.rotation_euler.z = turn
             o.scale = (scale,) * 3
             if i == 2:
-                o.location = base + scale * (
-                    unit(turn) * FRUIT[0] + unit(turn + math.pi / 2) * FRUIT[1] + UP * FRUIT[2]
-                )
+                o.location = base + scale * (unit(turn) * hang[0] + unit(turn + math.pi / 2) * hang[1] + UP * hang[2])
             if i == 1:
                 if "wind" not in data.uv_layers:
                     wind(o)

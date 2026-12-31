@@ -264,8 +264,15 @@ impl State {
                 let is_up = person.at.z > 0.0 || aim.rise > 0.0;
                 let is_in_the_way = |wall: &&Obstacle| !is_up && wall.is_in_the_way_of(person);
                 let walls: Vec<&Obstacle> = place.obstacles.iter().filter(is_in_the_way).collect();
-                let posts = walls.iter().filter_map(|wall| wall.post());
-                let shapes = walls.iter().filter(|wall| wall.post().is_none()).map(|wall| &wall.shape);
+                let circles = walls.iter().filter_map(|wall| wall.circle());
+                let shapes = walls.iter().filter(|wall| wall.circle().is_none()).map(|wall| &wall.shape);
+                let flank_shapes = walls
+                    .iter()
+                    .filter(|wall| {
+                        wall.circle().is_none()
+                            && !aim.goal.is_some_and(|(goal, _)| wall.shape.is_between(goal, goal, 0.0))
+                    })
+                    .map(|wall| &wall.shape);
 
                 let body = bodies[index];
                 let others = bodies
@@ -273,9 +280,15 @@ impl State {
                     .enumerate()
                     .filter(|(other, _)| *other != index)
                     .map(|(_, other)| *other)
-                    .chain(posts);
-                let step =
-                    body.step(aim.direction, reach, aim.goal, others, |to| settle(to, shapes.clone(), place.size));
+                    .chain(circles);
+                let step = body.step(
+                    aim.direction,
+                    reach,
+                    aim.goal,
+                    others,
+                    |to| settle(to, shapes.clone(), place.size),
+                    |at| settle(at, flank_shapes.clone(), place.size) == at,
+                );
 
                 if let Step::Taken(to) | Step::Round(to) = step {
                     person.at = Vec3 { z: to.z + rise, ..to };

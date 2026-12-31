@@ -7,8 +7,7 @@
 use std::collections::BTreeMap;
 
 use rpg_core::{Model, Place, Vec3};
-
-use crate::files::{self, Library};
+use rpg_script::{Library, read_text};
 
 /// The page with the table, from the content folder.
 const PAGE: &str = "../docs/places.md";
@@ -36,7 +35,7 @@ pub(crate) fn check(library: &Library) -> Vec<String> {
     }
 
     // Without the table nobody can tell, and that is not the same as being right.
-    let nodes = match files::read_text(&library.folder.join(PAGE)).and_then(|page| read_table(&page)) {
+    let nodes = match read_text(&library.folder.join(PAGE)).and_then(|page| read_table(&page)) {
         Ok(nodes) => nodes,
         Err(problem) => return vec![problem],
     };

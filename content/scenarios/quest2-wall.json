@@ -14,6 +14,7 @@
         "look": "painted_wall",
         "order": {
           "look": "painted_wall",
+          "pose": "paint",
           "doing": "painting, white to the elbow",
           "why": "To finish one wall, exactly as she sees it, before the rains take it."
         }
@@ -23,6 +24,7 @@
         "look": "mum",
         "order": {
           "look": "mum",
+          "pose": "sit",
           "doing": "sitting against the wall with a painted nose",
           "why": "It is the best place to watch from."
         }
@@ -32,6 +34,7 @@
         "look": "gift",
         "order": {
           "look": "gift",
+          "pose": "carve",
           "doing": "carving something long, with his thumb along the wood",
           "why": "It was promised for yesterday."
         }

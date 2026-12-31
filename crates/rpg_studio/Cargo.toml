@@ -1,0 +1,50 @@
+[package]
+name = "rpg_studio"
+description = "rpg-studio: read the quests as a script in a browser, change a line, and lock it"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+license = "Apache-2.0"
+repository = "https://github.com/leptoskit/rpg"
+publish = false
+workspace = "../rpg_look"
+
+# The library is the page, which `leptoskit build` compiles for the browser, and
+# the server that the program runs.
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "rpg-studio"
+path = "src/main.rs"
+
+[dependencies]
+rpg_script = { path = "../rpg_script" }
+
+leptoskit.workspace = true
+leptoskit_canvist.workspace = true
+
+serde = { version = "1.0.230", features = ["derive"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+gloo-net = { version = "0.7", default-features = false, features = ["http", "json"] }
+wasm-bindgen.workspace = true
+wasm-bindgen-futures = "0.4"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+leptoskit_axum.workspace = true
+
+clap.workspace = true
+getrandom = "0.4"
+subtle = "2.6"
+
+[dev-dependencies]
+leptoskit_testing.workspace = true
+serde_json = "1.0.157"
+
+[features]
+# The page itself, mounted as soon as the browser has loaded it.
+csr = ["leptoskit/web", "leptoskit/csr", "leptoskit_canvist/web"]
+
+[lints]
+workspace = true

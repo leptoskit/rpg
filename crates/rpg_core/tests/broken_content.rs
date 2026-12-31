@@ -86,6 +86,19 @@ fn a_mistake_names_the_file_the_id_and_the_problem() {
         ),
         (
             SECOND,
+            r#"carries = "parcel""#,
+            r#"carries = "parsel""#,
+            r#"quests/q2_the_goat_on_the_roof.toml: q2_the_palm: nothing in items.toml is called "parsel""#,
+        ),
+        (SECOND, r#"pose = "sit""#, r#"pose = "dance""#, "unknown variant `dance`"),
+        (
+            SECOND,
+            r#"{ give = "parcel" }"#,
+            r#"{ give = "parcel", carries = "parcel" }"#,
+            "quests/q2_the_goat_on_the_roof.toml: q2_the_parcel: `carries` and `pose` are for `order`",
+        ),
+        (
+            SECOND,
             r#"id = "name_umo", words = "Umo""#,
             r#"look = ["the_sea"]"#,
             "quests/q2_the_goat_on_the_roof.toml: q2_fourth_name: the options have to be all things to look at, or all words",
@@ -188,6 +201,24 @@ fn a_mistake_names_the_file_the_id_and_the_problem() {
         ),
         (
             VILLAGE,
+            "screen = [0.075, 0.04, 0.02]",
+            "screen = [0.04, 0.075, 0.02]",
+            "places/village.toml: detail: `screen` needs three decreasing numbers above 0",
+        ),
+        (
+            VILLAGE,
+            "hysteresis = 0.12",
+            "hysteresis = 0.8",
+            "places/village.toml: detail: `hysteresis` must be between 0 and 0.5",
+        ),
+        (
+            VILLAGE,
+            "nodes = \"mangrove*\"\nsize = 2.8",
+            "nodes = \"mangrove*\"\nsize = 2.8\ndistances = [10, 20, 40]",
+            "places/village.toml: detail.exception \"mangrove*\": `distances` cannot be combined with `size` or `screen`",
+        ),
+        (
+            VILLAGE,
             "shows.slack = ",
             "shows.slakc = ",
             r#"places/village.toml: long_rope: "long_rope" is never "slakc""#,
@@ -270,6 +301,16 @@ fn a_broken_scenario_is_refused() {
         (r#""time_of_day": "afternoon""#, r#""time_of_day": "teatime""#, "x.json: unknown variant `teatime`"),
         (r#""open", "taken","#, r#""open","#, "x.json: leaf_patch: has 5 leaves here, but the map has 6"),
         (r#""seed": 1612"#, r#""seed": 1612, "weather": "rain""#, "x.json: unknown field `weather`"),
+        (
+            r#""doing": "carrying nets up the spring path""#,
+            r#""carries": "bogus_item", "doing": "carrying nets up the spring path""#,
+            r#"x.json: efiong: nothing in items.toml is called "bogus_item""#,
+        ),
+        (
+            r#""doing": "carrying nets up the spring path""#,
+            r#""pose": "floating", "doing": "carrying nets up the spring path""#,
+            "unknown variant `floating`",
+        ),
     ];
 
     for (right, wrong, expected) in cases {

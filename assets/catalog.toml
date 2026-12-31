@@ -1875,6 +1875,57 @@ use = "base"
 priority = "village-slice"
 
 [[asset]]
+id = "polyhaven-bark-willow-02"
+name = "Bark Willow 02"
+author = "Charlotte Baglioni (Poly Haven)"
+source_url = "https://polyhaven.com/a/bark_willow_02"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Bark Willow 02\" by Charlotte Baglioni (Poly Haven), CC0 1.0, https://polyhaven.com/a/bark_willow_02"
+format = ["JPEG"]
+notes = "Used on the bush mangoes at the Landing, whose old bark also lifts in long grey plates. The four maps and their SHA-256 digests are in assets/landing-scans.json."
+category = "surface"
+style = "Grey plates lifting off tan wood."
+restyle = "light"
+use = "base"
+priority = "village-slice"
+
+[[asset]]
+id = "polyhaven-japanese-zelkova-bark"
+name = "Japanese Zelkova Bark"
+author = "Charlotte Baglioni (Poly Haven)"
+source_url = "https://polyhaven.com/a/japanese_zelkova_bark"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Japanese Zelkova Bark\" by Charlotte Baglioni (Poly Haven), CC0 1.0, https://polyhaven.com/a/japanese_zelkova_bark"
+format = ["JPEG"]
+notes = "Used on the mangroves at the Landing: smooth grey-brown bark with pale flakes, close to the lichen-spotted bark of Rhizophora racemosa. The four maps and their SHA-256 digests are in assets/landing-scans.json."
+category = "surface"
+style = "Smooth grey-brown bark with small pale flakes."
+restyle = "light"
+use = "base"
+priority = "village-slice"
+
+[[asset]]
+id = "polyhaven-palm-bark"
+name = "Palm Bark"
+author = "Charlotte Baglioni (Poly Haven)"
+source_url = "https://polyhaven.com/a/palm_bark"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Palm Bark\" by Charlotte Baglioni (Poly Haven), CC0 1.0, https://polyhaven.com/a/palm_bark"
+format = ["JPEG"]
+notes = "Used on the oil palms beside the walk at the Landing: a palm trunk ringed with the ragged scars its leaves left. The four maps and their SHA-256 digests are in assets/landing-scans.json."
+category = "surface"
+style = "Grey-brown trunk ringed with ragged leaf scars."
+restyle = "light"
+use = "base"
+priority = "village-slice"
+
+[[asset]]
 id = "polyhaven-brown-mud-02"
 name = "Brown Mud 02"
 author = "Rob Tuytel (Poly Haven)"
@@ -1884,7 +1935,7 @@ licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
 licence_evidence = "asset-page"
 credit = "\"Brown Mud 02\" by Rob Tuytel (Poly Haven), CC0 1.0, https://polyhaven.com/a/brown_mud_02"
 format = ["JPEG"]
-notes = "Used in the Landing. The four maps and their SHA-256 digests are in assets/landing-scans.json."
+notes = "Used in the Landing. The four maps and their SHA-256 digests are in assets/landing-scans.json. The crab's burrows (art/blender/crab) are cut from the Landing's silt, which is made from it."
 category = "surface"
 style = "Wet clods and ruts at the edge of the creek."
 restyle = "light"
@@ -1990,6 +2041,23 @@ notes = "Used in the Landing. The four maps and their SHA-256 digests are in ass
 category = "surface"
 style = "Fissured bark on shelter poles and roots."
 restyle = "light"
+use = "base"
+priority = "village-slice"
+
+[[asset]]
+id = "polyhaven-rock-face-03"
+name = "Rock Face 03"
+author = "Dario Barresi and Rico Cilliers (Poly Haven)"
+source_url = "https://polyhaven.com/a/rock_face_03"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Rock Face 03\" by Dario Barresi (photography) and Rico Cilliers (processing) (Poly Haven), CC0 1.0, https://polyhaven.com/a/rock_face_03"
+format = ["JPEG"]
+notes = "Used in the stepping stones. The two maps and their SHA-256 digests are in assets/shore-scans.json."
+category = "surface"
+style = "Weathered rock with cracks and flakes."
+restyle = "heavy"
 use = "base"
 priority = "village-slice"
 
@@ -2770,11 +2838,31 @@ format = ["BVH", "C3D"]
 category = "combat-animation"
 style = "Real motion capture of punches, kicks, blocks, stances and turns. Heavier and more grounded than the game clips."
 restyle = "light"
-use = "base"
+use = "ship"
 priority = "later"
 rigged = true
 animated = true
-notes = "Different skeleton: retarget in Blender. Karate-style technique, so use the weight and footwork rather than the poses."
+notes = "One man, 30 frames a second. The base of the fighting set: guard, steps, three punches, blocks, dodges, ducks and getting up from the ground. No roll, no fall and nobody who is hit. What we use is pinned in art/motion/sources.toml."
+
+[[asset]]
+id = "ozkaya-overarm-throws"
+name = "Three-dimensional motion capture data during repetitive overarm throwing practice"
+author = "Gizem Ozkaya, Hae Ryun Jung, In Sub Jeong, Min Ra Choi, Min Young Shin, Xue Lin, Woo Seong Heo, Mi Sun Kim, Eonho Kim and Ki-Kwang Lee"
+source_url = "https://doi.org/10.6084/m9.figshare.5943112.v1"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "source-record"
+credit = "\"Three-dimensional motion capture data during repetitive overarm throwing practice\" by Ozkaya and others, CC0 1.0, https://doi.org/10.1038/sdata.2018.272. Cropped, cleaned and retargeted."
+format = ["C3D", "CSV"]
+category = "combat-animation"
+restyle = "none"
+use = "ship"
+priority = "later"
+size_mb = 357
+size_note = "the C3D files of subject 6, one RAR; two of them are used"
+rigged = false
+animated = true
+notes = "People who throw a ball as hard as they can, right hand, 66 markers and the ball at 200 frames a second. The base of the spear throw. What we use is pinned in art/motion/sources.toml."
 
 [[asset]]
 id = "mesh2motion-animal-clips"

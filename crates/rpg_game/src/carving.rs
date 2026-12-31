@@ -22,16 +22,19 @@ pub(crate) fn seat(place: &Place) -> Result<Transform3d, String> {
 }
 
 /// Keep the seat until the very last frame of getting up, even when the rules have set off already.
-pub(crate) fn sit(character: &mut Character, wanted: bool) -> bool {
+/// When `carve` drops while seated, finish the stroke and release the tools onto the log before sitting free.
+pub(crate) fn sit(character: &mut Character, wanted: bool, carve: bool) -> bool {
     let done = character.is_finished();
     let cue = match character.motion() {
-        Some("sit_down") if done => Cue::new(if wanted { "carve" } else { "get_up" }),
-        Some("carve") if done => Cue::new("get_up"),
-        Some("carve") if wanted && (END - EPSILON..END + EPSILON).contains(&time(character)) => {
+        Some("sit_down") if done => Cue::new(if wanted { if carve { "carve" } else { "sit" } } else { "get_up" }),
+        Some("carve") if done => Cue::new(if wanted { "sit" } else { "get_up" }),
+        Some("carve") if wanted && carve && (END - EPSILON..END + EPSILON).contains(&time(character)) => {
             Cue::new("carve").again().from(START / LENGTH)
         }
+        Some("sit") if !wanted => Cue::new("get_up"),
+        Some("sit") if carve => Cue::new("carve"),
         Some("get_up") if done => return false,
-        Some("sit_down" | "carve" | "get_up") => return true,
+        Some("sit_down" | "carve" | "sit" | "get_up") => return true,
         _ if wanted => Cue::new("sit_down"),
         _ => return false,
     };
@@ -194,7 +197,7 @@ mod tests {
             Mesh3d::new(model),
             Character::new(&body, &motions).playing("idle"),
         ));
-        let folder = art.join(crate::people::ADULT);
+        let folder = art.join(crate::people::ADULT_CARVE);
         tools(&mut app, folder.parent().expect("folder"), dad, Transform3d::IDENTITY).expect("tools");
         let mut positions = std::collections::HashMap::<Entity, Transform3d>::new();
         let mut last = 0.0;
@@ -202,7 +205,7 @@ mod tests {
         let mut motions = Vec::new();
         for _ in 0..1500 {
             let actor = app.world_mut().get_component_mut::<Character>(dad).expect("one actor");
-            if !sit(actor, loops < 1) {
+            if !sit(actor, loops < 1, true) {
                 break;
             }
             let motion = actor.motion().expect("playing");

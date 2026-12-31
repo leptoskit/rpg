@@ -129,6 +129,28 @@ fn is_zero(number: &u32) -> bool {
     *number == 0
 }
 
+/// What somebody's body does once they reach where an order sends them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Pose {
+    /// Carving wood.
+    Carve,
+    /// Eating.
+    Eat,
+    /// Painting a wall.
+    Paint,
+    /// Sitting down where they are.
+    Sit,
+    /// Leaning back against a wall.
+    Lean,
+    /// Holding up a hand to show it.
+    LookHand,
+    /// Pointing at what they are looking at.
+    Point,
+    /// Pulling at something that won't budge.
+    Pull,
+}
+
 /// What somebody has been told to do, and why. It stands until the next order.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -145,6 +167,12 @@ pub struct Order {
     /// Somebody to stay close to after that.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub follow: Option<String>,
+    /// What is in their hands for this order, if anything: an item or loose thing id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub carries: Option<String>,
+    /// What their body does once they are there, if not just standing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pose: Option<Pose>,
     /// What they would say they are doing.
     pub doing: String,
     /// What they would say if you asked why.

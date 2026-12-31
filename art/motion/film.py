@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 import bpy
-from mathutils import Quaternion, Vector
+from mathutils import Matrix, Quaternion, Vector
 
 
 def options():
@@ -67,6 +67,46 @@ def fruit(size):
     made.data.materials.append(paint("fruit", (0.55, 0.42, 0.10)))
     bpy.ops.object.shade_smooth()
     return made
+
+
+def basket(wide, tall):
+    """A basket of split cane, as those of the village: `place/palm.py` has the shape."""
+    shape = [(0.0, 0.87), (0.15, 0.92), (0.3, 0.955), (0.63, 1.0), (1.0, 0.95)]
+    rings = [(0.0, 0.0), *((w, h) for h, w in shape)]
+    rings += [(w - 0.06, max(h, 0.05)) for h, w in reversed(shape)] + [(0.0, 0.05)]
+    sides, points, faces = 48, [], []
+    for n, (away, high) in enumerate(rings):
+        for k in range(sides):
+            a = 2 * math.pi * k / sides
+            r = away * wide / 2 + (0.007 if k % 2 else 0.002) * (away > 0)
+            points.append((r * math.cos(a), r * math.sin(a), high * tall))
+            if n:
+                m, k2 = (n - 1) * sides, (k + 1) % sides
+                faces.append((m + k, m + k2, n * sides + k2, n * sides + k))
+    mesh = bpy.data.meshes.new("Basket")
+    mesh.from_pydata(points, [], faces)
+    made = bpy.data.objects.new("Basket", mesh)
+    mesh.materials.append(paint("cane", (0.36, 0.22, 0.10)))
+    bpy.context.scene.collection.objects.link(made)
+    return made
+
+
+def spear(long, thick):
+    """A pole with a point, for looking only. The game has its own."""
+    bpy.ops.mesh.primitive_cylinder_add(radius=thick / 2, depth=long, vertices=16)
+    pole = bpy.context.object
+    pole.data.materials.append(paint("shaft", (0.42, 0.30, 0.17)))
+    # Blender's +Z is up, and the point runs along glTF's +Z.
+    pole.data.transform(Matrix.Rotation(math.pi / 2, 4, "X"))
+    bpy.ops.mesh.primitive_cone_add(radius1=thick * 0.6, depth=0.2, vertices=16)
+    point = bpy.context.object
+    point.data.materials.append(paint("iron", (0.12, 0.12, 0.13)))
+    ahead = Matrix.Translation((0, -long / 2 - 0.1, 0))
+    point.data.transform(ahead @ Matrix.Rotation(math.pi / 2, 4, "X"))
+    pole.select_set(True)
+    bpy.context.view_layer.objects.active = pole
+    bpy.ops.object.join()
+    return pole
 
 
 def put(thing, path, seconds):
@@ -159,7 +199,14 @@ def main():
             chosen = range(0, frames + 1, args.every)
 
         path = things.get(name)
-        thing = fruit(path["size"]) if path else None
+        thing = None
+        if path:
+            if "size" in path:
+                thing = fruit(path["size"])
+            elif "long" in path:
+                thing = spear(path["long"], path["thick"])
+            else:
+                thing = basket(path["wide"], path["tall"])
 
         # The camera rides at the clip's mean speed, so any surge is the walker's own.
         a, b = show(scene, arm, span, 0), show(scene, arm, span, 1)

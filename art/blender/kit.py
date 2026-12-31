@@ -169,6 +169,8 @@ class MeshData:
         loops, loop_uvs = quads[keep], uvs[keep]
         used, loops = np.unique(loops, return_inverse=True)
         positions, colors, roughness = positions[used], colors[used], roughness[used]
+        # Which of the points that were added are in the mesh, in its order.
+        self.kept = used
 
         mesh = bpy.data.meshes.new(name)
         mesh.vertices.add(len(positions))
@@ -392,12 +394,13 @@ def save_maps(name, maps, folder, ao_in_color=0.35):
 
     A little occlusion goes into the base colour as well, because occlusion
     textures only dim indirect light and the thatch needs depth in the sun.
+    An "alpha" map, (size, size), goes into the colour's alpha.
     """
     ao = maps["ao"][:, :, :1]
     color = maps["color"] * (1 - ao_in_color * (1 - ao))
     orm = np.concatenate([ao, maps["rough"][:, :, 1:3]], axis=2)
     return {
-        "color": _save(name + "_color", color, folder, True),
+        "color": _save(name + "_color", color, folder, True, maps.get("alpha")),
         "normal": _save(name + "_normal", maps["normal"], folder, False),
         "orm": _save(name + "_orm", orm, folder, False),
     }

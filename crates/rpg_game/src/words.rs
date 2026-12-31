@@ -68,6 +68,18 @@ pub(crate) fn words(game: &Game, aspect: f32) -> Vec<Words> {
 fn label(game: &Game) -> Vec<String> {
     let mut lines = vec!["ENGINE, the game".to_owned()];
 
+    for line in &game.moment_status {
+        lines.extend(wrap(line));
+    }
+
+    if game.paused {
+        lines.push("PAUSED  (P play · . one tick · C fly · M save moment)".to_owned());
+    }
+
+    if let Some((notice, _)) = &game.notice {
+        lines.extend(wrap(notice));
+    }
+
     if game.has_panel {
         lines.extend(wrap(&format!("Not drawn: {}, and all below.", undrawn(game).join(", "))));
         lines.extend(game.not_drawn.iter().flat_map(|line| wrap(line)));
@@ -233,8 +245,10 @@ fn panel(game: &Game) -> Vec<String> {
 
 /// Whether the picture has it. The wet clay has a map of its own for each print.
 fn is_drawn(thing: &str, shown: &Shown) -> bool {
-    thing == "wall_clay"
-        || shown.mark.is_none() && !shown.wet && (MOVES.contains(&thing) || shown.hidden && shown.node.is_none())
+    matches!(
+        thing,
+        "wall_clay" | "brown_hen" | "grey_hen" | "stepping_stones" | "shed_pod" | "bend_pod" | "home_pod" | "tide_twig"
+    ) || shown.mark.is_none() && !shown.wet && (MOVES.contains(&thing) || shown.hidden && shown.node.is_none())
 }
 
 /// Breaks a line between words.

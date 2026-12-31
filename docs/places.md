@@ -141,6 +141,44 @@ Sizes are approximate level 0 dimensions in metres, rounded from the meshes. Bas
 
 Each canoe includes its seats and repairs. Move its `mooring_*` anchor, any tether still attached and the water cutout with the hull. The bank or creek bed beneath each hull is continuous.
 
+### Trunks at the Landing
+
+`look.json` lists every trunk within reach of the walk under `trunks`, measured from the finished model, so the game need not keep its own copy.
+
+| Field | Meaning |
+| --- | --- |
+| `node` | The node of the trunk's wood in the model. |
+| `at` | The foot of the trunk in glTF metres: the clay straight below the middle of the trunk at chest height, 1.3 m up. |
+| `radius` | The trunk's radius at chest height. |
+| `roots` | How far from `at` anything of the tree stands below one metre, stilt roots and roots that hang from the limbs included. |
+
+A circle of radius `roots` about `at` holds the whole cage of a mangrove, so the boy cannot be caught in it. The bush mangoes and the palms have no cage, and their `roots` is the flare at the foot. The nine mangroves on the shoulder are red mangrove, *Rhizophora racemosa*, and the four fruit trees are bush mango, *Irvingia gabonensis*.
+
+### What the camera may pass through
+
+`look.json` names every material of the model under `materials`, with what it is to the game's camera. Under `nodes` it names the few nodes that are not what their material says. Both lists are kept in [handover.py](../art/blender/landing_real/handover.py). The build stops at a material that has no class, at an entry of `nodes` that names no node, and at one that changes nothing.
+
+| Class | What it holds | What the camera does |
+| --- | --- | --- |
+| `ground` | The clay he walks on and the banks beyond it: every tile of `landing_ground`, and `inland clay`, `creek shelf` and `deep green`. | Stays above it. |
+| `solid` | Trunks, limbs, roots, posts, walls, roofs and hulls. | Stops at it. |
+| `brush` | Leaves, grass and the flat crowns far off. | Sees through it from a distance, and keeps its lens out of it. |
+| `net` | The fishing nets: on the two racks, on the spear and stowed in the canoe. They wear `tied meshes`. | Sees through it from a distance, and keeps its lens out of its meshes. |
+| `debris` | Litter, fruit, cords and tools. | Takes no notice of it. |
+
+A material has one class. A node listed in `nodes` has the class written there, whatever it wears. Each node is listed by its own name, so the copies that Blender numbers (`eave fringe.001`) each have a line.
+
+| Node | It wears | In `nodes` | Why |
+| --- | --- | --- | --- |
+| `eave fringe` and its 31 copies, `palm verge`, `palm undersides` | `dried palm`, solid with the thatch | `brush` | The loose ends of the thatch, which hang below the roof and give way. |
+| `gable spray stems`, `rear spray stems` | `tidal bark` | `brush` | The stalks of the leaf sprays by the shelter, no thicker than a finger. |
+| `overhanging forks` | `branch bark` | `brush` | The thin ends of the branch over the path. |
+| `verge_basket_path` | `hewn wood` | `debris` | A basket at the side of the path. |
+
+With the two lists the game needs no rule about a name. `basket_net` is the cane basket that stands by the net. It is `hewn wood` and solid, and no list says otherwise.
+
+A tree's thin shoots are still solid. They are in its skin and wear its bark, and they cannot have a node of their own: the model stands at its limit of 1,272 placements.
+
 ## The creek's water
 
 A tidal creek is slow and brown, and nearly all of what you see on it is sky. Look down and it is `#5C5A3C`, clear for about a hand's depth and then nothing. Look across and it is a mirror that is never quite still: long, low swells a metre or two apart and a centimetre high, sliding one way with the tide, and small cat's paws where the one wind touches it. It never has waves, foam or a sharp glitter. The tide shows at the edge and not in the middle: a dark wet band as wide as a stride where the water was a minute ago, a line of leaves and husks at the top of it, and water standing in every footprint below. Things tell you which way it runs: a leaf goes past, a moored canoe swings on its rope, a stake in the water trails a small V. At golden hour the sun lays one broken path from the far bank to your feet, and the mangroves' reflections are darker than the mangroves. Rain takes the mirror away: rings first, then a grey skin. One thing the engine must do: never draw water inside a hull. A canoe's floor sits lower than the creek, so the surface needs a mask in the shape of each hull at the waterline (`bail` in `places.py` cuts one for the pictures). The current Cycles reference cuts the water around each dugout in `landing_real/boats.py`. Its ripple field, the pools and trapped bubbles are stills. The engine supplies moving water.

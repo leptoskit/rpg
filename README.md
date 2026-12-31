@@ -8,6 +8,7 @@ You are an eight-year-old boy in a village on the Nigerian coast. You run errand
 
 - [The brief](docs/brief.md): what the game is and what it must do
 - [The plan](docs/plan.md): architecture, milestones and targets
+- [The tools](docs/tools.md): editing the script and voices, marking what is wrong, players' reports and small updates
 - [The art direction](docs/art-direction.md): how the game should look, and how a picture is judged
 - [The look targets](docs/look-targets.md): the pictures we are trying to match
 - [The Shed and the Landing](docs/places.md): the first two quests' sets, their named places, sources and the creek

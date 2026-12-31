@@ -7,6 +7,7 @@ trunk follows how far the performer leaves their own way of standing.
 
 import numpy as np
 from scipy.ndimage import gaussian_filter1d, uniform_filter1d
+from scipy.optimize import least_squares
 from scipy.spatial.transform import Rotation
 from skeleton import FINGERS, SIDES, frame, smooth, unit
 
@@ -409,45 +410,127 @@ def rest_hands(body, turns, free, kept=0.35):
     return turns
 
 
+# How a hand hangs when nobody thinks of it, in degrees for each joint: every
+# finger a little more closed than the one before, the tips hardly at all.
+LOOSE = {
+    "thumb": [4, 14, 18],
+    "index": [13, 25, 10],
+    "middle": [19, 30, 12],
+    "ring": [25, 34, 14],
+    "pinky": [30, 34, 15],
+}
+THUMB_IN = 16  # degrees the thumb of a loose hand lies back toward the first finger
+
+
+# How far the joints of each finger bend in a tight fist, in degrees.
+FIST = [92, 108, 70]
+
+
+def aside_of(body, side):
+    """How far each finger points aside in the bind pose, about the palm."""
+    along, palm, _ = palm_of(body, side)
+    fan = {}
+    for finger in FINGERS:
+        way = body.at(f"{finger}_03_{side}") - body.at(f"{finger}_01_{side}")
+        fan[finger] = np.arctan2(way @ np.cross(palm, along), way @ along)
+    return fan
+
+
+def thumb_across(body, side, gather):
+    """The bends of the thumb's three joints that lay it over the closed fingers.
+
+    Solved on the bind pose, so it fits the length of each person's own thumb:
+    its last joint rests on the index finger and its tip on the middle one.
+    """
+    along, palm, _ = palm_of(body, side)
+    fan, axis = aside_of(body, side), np.cross(along, palm)
+
+    def middle(finger):
+        """The middle of a finger's second bone, once it is folded."""
+        hinge = Rotation.from_rotvec(palm * fan[finger]).apply(axis)
+        first, second = np.radians(FIST[:2])
+        a, b, c = (body.at(f"{finger}_0{k}_{side}") for k in (1, 2, 3))
+        in_line = Rotation.from_rotvec(palm * (fan["middle"] - fan[finger]) * gather)
+        low = Rotation.from_rotvec(hinge * first) * in_line
+        high = low * Rotation.from_rotvec(hinge * second)
+        return a + low.apply(b - a) + high.apply(c - b) / 2
+
+    root, knuckle, last = (body.at(f"thumb_0{k}_{side}") for k in (1, 2, 3))
+    tip = last + unit(last - knuckle) * 0.8 * np.linalg.norm(last - knuckle)
+    size = np.linalg.norm(last - knuckle)
+    over = [middle(finger) + palm * 0.48 * size for finger in ("index", "middle")]
+    hinge = unit(np.cross(last - root, palm))
+
+    def bends(x):
+        return x[:3], hinge * x[3], hinge * x[4]
+
+    def far(x):
+        one, two, three = (Rotation.from_rotvec(v) for v in bends(x))
+        at_two = root + one.apply(knuckle - root)
+        at_three = at_two + (one * two).apply(last - knuckle)
+        at_tip = at_three + (one * two * three).apply(tip - last)
+        miss = np.concatenate([at_three - over[0], at_tip - over[1]]) / size
+        # Thumbs hardly bend backwards, and their first joint turns least.
+        back = np.minimum(x[3:], 0) * 2
+        return np.concatenate([miss, back, 0.1 * x])
+
+    return bends(least_squares(far, [0.1, 0.1, 0.1, 0.4, 0.4]).x)
+
+
 def curl(body, turn, amounts, gather=0.9):
     """Fingers bent toward the palm and drawn together.
 
-    `amounts` is 0 for the bind pose and 1 for a fist, for each hand and frame.
+    `amounts` is 0 for the bind pose, 1 for a closed hand and 2 for a tight
+    fist with the thumb across it, for each hand and frame.
+    `thumb_l` and `thumb_r` can give the thumbs their own. Below 0 they open.
+    `loose_l` and `loose_r` are for a hand at rest instead: 1 for `LOOSE`, more
+    for a hand that closes a little further, with one column for each finger.
     """
-    most = np.radians([74, 88, 52])
+    most, tight = np.radians([74, 88, 52]), np.radians(FIST)
     for s in SIDES:
-        amount = amounts[s]
+        amount, thumb = amounts[s], amounts.get("thumb_" + s, amounts[s])
+        loose = amounts.get("loose_" + s)
         hand = body.index["hand_" + s]
         along, palm, across = palm_of(body, s)
-        axis = np.cross(along, palm)
-
-        # How far each finger points aside, about the palm.
-        fan = {}
-        for finger in FINGERS:
-            way = body.at(f"{finger}_03_{s}") - body.at(f"{finger}_01_{s}")
-            fan[finger] = np.arctan2(way @ np.cross(palm, along), way @ along)
+        axis, fan = np.cross(along, palm), aside_of(body, s)
+        fist, over = np.clip(amount - 1, 0, 1), np.clip(thumb - 1, 0, 1)
+        laid = thumb_across(body, s, gather) if over.any() else None
 
         for n, finger in enumerate(FINGERS):
             above = hand
             for k in range(1, 4):
                 i = body.index[f"{finger}_0{k}_{s}"]
                 # The little finger closes most, as in any relaxed hand.
-                angle = most[k - 1] * amount * (0.82 + 0.09 * n)
+                angle = most[k - 1] * np.minimum(amount, 1) * (0.82 + 0.09 * n)
                 about = axis
+                if fist.any():
+                    # In a fist each finger folds about its own hinge.
+                    angle += (tight[k - 1] - angle) * fist
+                    own = Rotation.from_rotvec(palm * fan[finger]).apply(axis)
+                    about = axis + (own - axis) * fist[:, None]
                 if finger == "thumb":
-                    angle = np.radians([52, 48, 60])[k - 1] * amount
+                    angle = np.radians([52, 48, 60])[k - 1] * np.minimum(thumb, 1)
                     about = unit(
                         np.cross(
                             body.at("thumb_03_" + s) - body.at("thumb_01_" + s),
                             palm - 0.8 * across,
                         )
                     )
-                bend = Rotation.from_rotvec(about * angle[:, None]).as_matrix()
+                if loose is not None:
+                    angle = np.radians(LOOSE[finger][k - 1]) * loose[:, n]
+                bend = about * angle[:, None]
+                if finger == "thumb" and laid is not None:
+                    bend += (laid[k - 1] - bend) * over[:, None]
+                bend = Rotation.from_rotvec(bend).as_matrix()
                 if k == 1:
                     aside = (fan["middle"] - fan[finger]) * gather
                     if finger == "thumb":
-                        aside *= 0.4
+                        near = 0.4 if loose is None else 0.8
+                        aside = aside * near * (1 - over[:, None])
                     bend = bend @ Rotation.from_rotvec(palm * aside).as_matrix()
+                    if finger == "thumb" and loose is not None:
+                        back = Rotation.from_rotvec(-axis * np.radians(THUMB_IN))
+                        bend = back.as_matrix() @ bend
                 rest = body.rest[above].T @ bend @ body.rest[i]
                 turn[:, i] = turn[:, above] @ rest
                 above = i
