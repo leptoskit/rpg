@@ -22,6 +22,16 @@ RIBS, UPPER_ARM, SHOULDER_CAP = 0.07, 0.12, 0.10
 # ends in a corner. The cap is rounded out again by this much, most at this
 # many degrees above level from the joint, and not at all this far round from there.
 SHOULDER_ROUND = (0.008, 45.0, 45.0)
+# Thinned, his arm runs straight from the point of his shoulder to his elbow,
+# and the point shows as a corner from the front and from behind. The belly
+# of his deltoid, down the outside of the arm: how far it stands out, where
+# along the arm from the joint it starts and is whole, and where it is still
+# whole and is gone. With it his shoulder in `idle` is 56 to 60 mm from the
+# joint all the way round, where there was a hollow of 49 mm under the point.
+DELTOID = (0.007, (-0.03, 0.0), (0.07, 0.17))
+# Round the arm it is whole within the first of these angles of the arm's
+# outside, and gone at the second.
+DELTOID_ROUND = (30.0, 100.0)
 HEAD_SCALE = 1.0
 BLINK = 0
 BEARD = False
@@ -330,6 +340,19 @@ def physique(vertices, joints):
         lobe = smooth(np.cos(np.radians(wide)), np.cos(np.radians(wide / 3)), over)
         lobe *= smooth(0.03, 0.045, far) * smooth(0.11, 0.08, far)
         out += (most * lobe)[:, None] * way
+        most, starts, ends = DELTOID
+        reach = out - shoulder
+        along = reach @ axis
+        radial = reach - np.outer(along, axis)
+        far = np.maximum(np.linalg.norm(radial, axis=1), 1e-6)
+        way = radial / far[:, None]
+        # The side of the arm that faces up and out as it is bound.
+        outside = np.array((0.0, 1.0, 0.0)) - axis[1] * axis
+        outside /= np.linalg.norm(outside)
+        whole, gone = (np.cos(np.radians(a)) for a in DELTOID_ROUND)
+        belly = smooth(*starts, along) * smooth(*ends[::-1], along)
+        belly *= smooth(gone, whole, way @ outside) * smooth(0.10, 0.075, far)
+        out += (most * belly)[:, None] * way
         span = joints[s + "_wrist"] - elbow
         reach = out - elbow
         along = reach @ span / (span @ span)

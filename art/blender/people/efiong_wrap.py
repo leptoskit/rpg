@@ -56,6 +56,10 @@ STOLE_PRESSED = (1.24, 1.34)
 STOLE_GRID = ((56, 16), (32, 6), (18, 4), (10, 3))
 # The knot sits on the ridge of his right shoulder, this far from his middle.
 KNOT = 0.12
+# Its weight rests on him: how far above its seat the middle of it is, and how
+# much it leans to the slope of his shoulder, which falls away to the outside.
+# Level and higher, there was 3 to 4 cm of air under its outer side.
+KNOT_RESTS = (0.002, 0.2)
 # The top edge of each panel is its selvedge. Distances along it, and how many
 # degrees off upright it runs from each: down across him from the knot, then
 # nearly level round under his left arm.
@@ -154,7 +158,7 @@ FOLD_SHORT = (0.35, 0.35)
 # on itself).
 ARM = ("upperarm_r", "upperarm_twist_01_r")
 ARM_TWISTS = -33.0
-CAPE_ROUND = ((15.0, 115.0), (20.0, 85.0))
+CAPE_ROUND = ((15.0, 115.0), (20.0, 105.0))
 CAPE_ALONG = (-0.045, 0.16, 0.25, 0.33, 0.27)
 CAPE_LONGEST = 0.6
 CAPE_ROOM = (0.008, 0.018)
@@ -1415,10 +1419,12 @@ def knot(material, level, seat):
         (
             0.013 * (np.sin(t) + 2 * np.sin(2 * t)),
             0.013 * (np.cos(t) - 2 * np.cos(2 * t)),
-            0.010 + 0.013 * np.sin(3 * t),
+            0.013 * np.sin(3 * t),
         ),
         1,
     )
+    lift, lean = KNOT_RESTS
+    centre[:, 2] += lift + lean * (centre[:, 0] - seat[0])
     sides = (20, 10, 6, 4)[level]
     piece = boy_cloth.tube("Knot", centre, 0.0165, 0.014, material, 0.51, sides)
     piece.modifiers.clear()
