@@ -442,7 +442,7 @@ fn labelled(path: &Path, steps: &[&str]) -> Result<(Arc<Asset>, Arc<Body>), Stri
 }
 
 /// Whether Dad is on his seat, and not on his way from it.
-fn sits(rules: &Rules) -> bool {
+pub(crate) fn sits(rules: &Rules) -> bool {
     let seat = rules.content.place(&rules.scenario.state).spots.get(SEAT);
     let dad = rules.scenario.state.cast.get(DAD);
     seat.zip(dad).is_some_and(|(seat, dad)| dad.going.is_none() && dad.at.distance(seat.at) <= ON_SEAT)
