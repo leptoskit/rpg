@@ -8,7 +8,7 @@
 //! sealed meshes, morph keys, clips and recorded hand grips.
 
 pub(crate) mod arms;
-mod shapes;
+pub(crate) mod shapes;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -286,7 +286,7 @@ impl Objects {
         world: &mut World,
         art: &Path,
         map: &Map,
-        ground: &Ground,
+        ground: &mut Ground,
         water_level: Option<f32>,
     ) -> Result<Self, String> {
         let folder = art.join(DIRECTORY);
@@ -340,16 +340,14 @@ impl Objects {
         ));
         show(world, shy_leaf, false);
 
-        // 4. Hollow silk-cotton root on the path home.
+        // 4. Hollow silk-cotton root on the path home (its trunk and buttresses also block the camera).
         let root_asset = shapes::read(&folder, "hollow_root_lod0.glb")?;
         let root_pos =
             map.point(rpg_core::Vec3::new(root_spec.east_north[0], root_spec.east_north[1], root_spec.landing_height));
         let root_rot = east_heading_rotation(map, root_spec.yaw_from_east_rad);
-        let hollow_root = world.spawn((
-            Transform3d { translation: root_pos, rotation: root_rot, ..Transform3d::IDENTITY },
-            Mesh3d::new(root_asset),
-            shapes::pose("hollow_root", 0.0),
-        ));
+        let root_place = Transform3d { translation: root_pos, rotation: root_rot, ..Transform3d::IDENTITY };
+        ground.add_solid(&root_asset, root_place)?;
+        let hollow_root = world.spawn((root_place, Mesh3d::new(root_asset), shapes::pose("hollow_root", 0.0)));
 
         // 5. Fallen leaf boat / goat's bitten half leaf.
         let boat_asset = shapes::read(&folder, "fallen_leaf_lod0.glb")?;
@@ -390,13 +388,29 @@ impl Objects {
         }
     }
 
+    /// Whether the parcel handover animation between Boy and Dad is currently in progress.
+    pub(crate) fn is_handing_over(&self) -> bool {
+        self.handover.is_some()
+    }
+
+    /// World position of the parcel or offered fish during an exchange, so the camera keeps the hands clear of posts.
+    pub(crate) fn exchange_point(&self, world: &World) -> Option<Vec3> {
+        if self.handover.is_some() || self.owner.is_some() {
+            return world.get_component::<Transform3d>(self.parcel).map(|tf| tf.translation);
+        }
+        if matches!(self.fish_state, FishState::DadOffers | FishState::BoyHolds) {
+            return world.get_component::<Transform3d>(self.fish).map(|tf| tf.translation);
+        }
+        None
+    }
+
     /// Whether Dad is currently offering the last missed piece of smoked fish to the boy.
     pub(crate) fn dad_offers_fish(state: &State) -> bool {
         state
             .cast
             .get(DAD)
             .and_then(|dad| dad.order.as_ref())
-            .is_some_and(|order| order.doing.contains("one piece of fish"))
+            .is_some_and(|order| order.carries.as_deref() == Some("missed_fish"))
     }
 
     pub(crate) fn follow(
@@ -420,21 +434,20 @@ impl Objects {
         let boy_has_fish = state.cast.get(HERO).is_some_and(|h| h.carrying.iter().any(|c| c.item == "missed_fish"));
         let dad_offers_fish = Self::dad_offers_fish(state);
         let q2 = state.quests.get("q2").map(String::as_str);
-        let mum_holds = state.scene.as_ref().is_some_and(|scene| scene.scene == "q2_the_parcel")
-            || state
-                .cast
-                .get(MUM)
-                .and_then(|mum| mum.order.as_ref())
-                .is_some_and(|order| order.doing.contains("leaf parcel"));
-        let dad_at_home = state
+        let mum_holds = state
+            .cast
+            .get(MUM)
+            .and_then(|mum| mum.order.as_ref())
+            .is_some_and(|order| order.carries.as_deref() == Some("parcel"));
+        let dad_carries_meal = state
             .cast
             .get(DAD)
             .and_then(|dad| dad.order.as_ref())
-            .is_some_and(|order| order.doing.contains("pulling at a goat") || order.doing.contains("wall ends"));
+            .is_some_and(|order| matches!(order.carries.as_deref(), Some("parcel" | "missed_fish")));
 
         let owner = if boy_has_parcel {
             Some(Carrier::Boy)
-        } else if matches!(q2, Some("word" | "log" | "listen")) || (q2 == Some("back") && !dad_at_home) {
+        } else if matches!(q2, Some("word" | "log" | "listen")) || (q2 == Some("back") && dad_carries_meal) {
             Some(Carrier::Father)
         } else if mum_holds {
             Some(Carrier::Mother)

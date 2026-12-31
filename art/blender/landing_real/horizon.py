@@ -18,9 +18,8 @@ import trees
 from bank import broken_clay, footing_crumbs
 from kit import smoothstep, srgb
 from place import litter, materials, plants
-from place.geometry import Batch, colour, link, unit
+from place.geometry import Batch, link, unit
 from place.plants import UP
-from props import shape
 from square_real import compounds
 from track import trail
 from woodland import atlas, cards
@@ -615,85 +614,6 @@ def rack():
             obj.location = Vector(foot(0.39, -1.89)) - obj.rotation_euler.to_matrix() @ Vector((-2.47, 10.11, 0)) * 0.91
 
 
-def mango(grove, level, green):
-    base = foot(-6.7, -5.13)
-    stem, leaves = Batch(), Batch()
-    rng = np.random.default_rng(311)
-    fork = base + [0.16, -0.27, 1.95]
-    # A continuous fluted bole swells before dividing. Carry the grain
-    # into the crotch and bury the termination between the six collars.
-    stem.tube(
-        [
-            base - 0.2 * UP,
-            base + [0.07, 0.04, 0.57],
-            fork - UP * 0.61,
-            fork - UP * 0.30,
-            fork - UP * 0.11,
-            fork + UP * 0.075,
-            fork + UP * 0.19,
-        ],
-        [0.46, 0.29, 0.251, 0.284, 0.31, 0.205, 0.047],
-        [0.64, 0.57, 0.43],
-        16,
-        rough=0.083,
-        caps=False,
-    )
-    for i in range(7):
-        axis = unit(i * 2.4)
-        stem.tube(
-            [base + 0.72 * UP, base + axis * 0.35 + 0.16 * UP, base + axis * 0.93 - UP * 0.14],
-            [0.108, 0.135, 0.027],
-            [0.51, 0.46, 0.35],
-            7,
-            rough=0.11,
-        )
-    fruit = shape.surface(True, True)
-    colour(fruit, "tint", [srgb("7e9530" if v.co.z < 0.032 else "503915") for v in fruit.vertices])
-    fruit.materials.append(materials.material("mango skin", rough=0.41))
-    sprays = Batch()
-    for i in range(6):
-        axis = unit(i * 2.4 + 0.11)
-        tip = fork + axis * rng.uniform(1.85, 3.44) + UP * (0.85 if i in (0, 3) else rng.uniform(1.22, 3.1))
-        elbow = fork + 0.47 * (tip - fork) + unit(i * 2.4 + 1.37) * 0.38
-        # Rounded collars run down into the sapwood at different heights.
-        heel = fork - UP * (0.60 + 0.09 * math.sin(i * 1.38))
-        shoulder = fork + axis * 0.105 - UP * (0.31 + 0.061 * math.sin(i * 1.38))
-        neck = fork + 0.21 * (elbow - fork) - 0.088 * UP
-        mid = fork + 0.46 * (elbow - fork) + unit(i * 2.4 + 1.81) * 0.064
-        stem.tube(
-            [heel, shoulder, neck, mid, elbow, tip],
-            [0.125, 0.166, 0.19, 0.147, 0.104, 0.036],
-            [0.64, 0.57, 0.43],
-            11,
-            rough=0.079,
-            caps=False,
-        )
-        plants.crown(stem, leaves, tip, 1.64, np.random.default_rng(27 + i), min(3, level + 1), forest=True, mango=True)
-        # Low, fruit-bearing shoots droop from the lateral limbs.
-        for j in range(6):
-            a = i * 2.4 + j * 1.41
-            start = elbow + (tip - elbow) * rng.uniform(0.13, 0.96)
-            knee = start + unit(a) * rng.uniform(0.27, 0.57) + 0.27 * UP
-            end = knee + unit(a + 0.35) * rng.uniform(0.32, 0.68) - UP * rng.uniform(0.24, 0.81)
-            stem.tube([start, knee, end], [0.036, 0.024, 0.005], [0.58, 0.55, 0.47], 5)
-            for k in range(5 - level):
-                bud = end + (knee - end) * k / 5
-                # Spur leaves vary in age, size and elevation.
-                lateral = bud + unit(a + 1.45 * (-1) ** k) * 0.29 + 0.044 * UP
-                stem.tube([bud, lateral], [0.006, 0.003], [0.48, 0.4, 0.32], 3, caps=False)
-                trees.spray(
-                    sprays, lateral, a + 1.4, 1.26, max(1, level), np.random.default_rng([k, j, i, 23]), veined=True
-                )
-                trees.spray(sprays, bud, a, 1.16, max(1, level), np.random.default_rng([i, j, k]), veined=True)
-            if i in (0, 3) and j % 2 == 0:
-                stalk = end - UP * 0.083
-                stem.tube([end, stalk], [0.003, 0.0015], [0.45, 0.51, 0.29], 4)
-                fruit_obj = link("bush_mango", fruit)
-                fruit_obj.location = stalk - [0.003, 0.001, 0.0416]
-    sprays.make("mango sprays", green)
-    return stem.make("bush mango", grove.bark, base), leaves.make("bush mango canopy", grove.green, base)
-
-
 def grass(grove, land, green, level, leafy, slope_height, preview, fern_banks):
     # Keep the span below 15 cm, including the curl on a full 17.9 cm blade.
     litter_scale = 0.79
@@ -788,9 +708,10 @@ def point(grove, level, green, land):
     """A bank-side mangrove bows over the creek. Keep each toe on the bed."""
     rng = np.random.default_rng(7615)
     wood, leaves = trees.tree(694, level, veined=True)
+    tidal = bpy.data.materials["tidal bark"]
     root = np.array([10.98, 0.66, layout.WATER - 0.18])
     for batch, mat, label in [
-        (wood, grove.bark, "spit mangrove"),
+        (wood, tidal, "spit mangrove"),
         (leaves, green, "spit crown"),
     ]:
         points = np.asarray(batch.v)
@@ -846,7 +767,7 @@ def point(grove, level, green, land):
             tip = end + unit(j * 2.4 + i) * rng.uniform(0.19, 0.44) + UP * rng.uniform(-0.28, 0.48)
             knees.tube([end, tip], [0.011, 0.005], [0.47, 0.44, 0.31], 4)
             trees.spray(shoots, tip, a, 1.81, level, rng, veined=True)
-    knees.make("low prop roots", grove.bark)
+    knees.make("low prop roots", tidal)
     shoots.make("creek seedlings", green)
     fallen.make("tide litter", bpy.data.materials["spent leaves"])
 

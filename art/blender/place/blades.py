@@ -33,11 +33,13 @@ def pigment(path, *, straw_only=False):
         return
 
     # Four blades across. Remap the width of each cross section onto a
-    # curved midrib, with branching veins staggered on either side.
+    # curved midrib, with branching veins staggered on either side. The last
+    # two are leathery, like a mangrove's: a clean midrib and no side veins.
     u = (x % 256 - 128) / 112
     rib = np.abs(u + 0.019 * np.sin(7 * y + x // 256))
     a = np.pi * (12 * y - 1.9 * rib - 1.15 * rib**3 + 0.86 * np.sin(5 * y) + 0.12 * np.sign(u))
-    leaf = 0.885 + 0.078 * np.cos(a) ** 14 + 0.045 * np.sin(a * 4.1)
+    ribbed = np.where(x < 512, 1, 0.12)
+    leaf = 0.885 + ribbed * (0.078 * np.cos(a) ** 14 + 0.045 * np.sin(a * 4.1))
     leaf += 0.06 * np.sin(27 * y + 2.73 * u) + 0.064 * np.cos(5 * u + 10 * y)
     leaf += rng.normal(0, 0.031, x.shape)
     leaf -= 0.095 * rib**3
@@ -101,6 +103,6 @@ def straw_uv(rows, index, span=1):
 
 def veins(blade, index, columns):
     return np.stack(
-        np.meshgrid(0.5 + (index % 4 + 0.5 + np.asarray(columns) * 0.4375) / 8, np.linspace(0.01, 0.99, len(blade))),
+        np.meshgrid(0.5 + (index % 2 + 0.5 + np.asarray(columns) * 0.4375) / 8, np.linspace(0.01, 0.99, len(blade))),
         axis=-1,
     )

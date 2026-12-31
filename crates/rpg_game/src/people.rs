@@ -8,7 +8,7 @@ use leptoskit_game::leptoskit_3d::Asset;
 use leptoskit_game::{
     Body, Character, Component, Cue, Entity, GameApp, Gaze, Mesh3d, Motion, Motions, Transform3d, World,
 };
-use rpg_core::HERO;
+use rpg_core::{HERO, Pose};
 use rpg_look::Place;
 
 use crate::boy::{self, Boy};
@@ -23,6 +23,7 @@ use crate::things::Things;
 
 pub(crate) const DAD: &str = "dad";
 pub(crate) const MUM: &str = "mum";
+pub(crate) const UYAI: &str = "uyai";
 
 /// A model of somebody on their feet, and how they move.
 pub(crate) struct Walks {
@@ -60,7 +61,7 @@ const CHILD: &str = "people-skin/boy/boy_clips.glb";
 /// The same for Dad. His cloth catches in the clips that are not in it.
 pub(crate) const ADULT: &str = "people-skin/dad/dad_clips.glb";
 
-pub(crate) const WALKERS: [Walks; 3] = [
+pub(crate) const WALKERS: [Walks; 4] = [
     Walks {
         who: HERO,
         file: "people-skin/boy/boy_L0.glb",
@@ -110,6 +111,25 @@ pub(crate) const WALKERS: [Walks; 3] = [
             Move::loops(CARRY),
         ],
     },
+    Walks {
+        who: UYAI,
+        file: "uyai-real/sunny03/final/scatter/uyai_L0.glb",
+        clips: "uyai-real/sunny03/final/scatter/uyai_clips.glb",
+        moves: &[
+            Move::loops("idle"),
+            Move::loops("walk"),
+            Move::loops("run"),
+            Move::once("sit_down"),
+            Move::loops("sit"),
+            Move::once("get_up"),
+            Move::once("lean"),
+            Move::once("look_hand"),
+            Move::once("eat"),
+            Move::once("take"),
+            Move::once("point"),
+            Move::once("pinch"),
+        ],
+    },
 ];
 
 const KNIFE_HAND: &str = "hand_r";
@@ -147,13 +167,20 @@ pub(crate) struct People {
     walkers: Vec<Walker>,
     seat: Transform3d,
     pub(crate) is_seated: bool,
+    uyai: crate::uyai::Uyai,
 }
 
 impl People {
     /// Nobody to draw.
     #[cfg(test)]
     pub(crate) fn none() -> Self {
-        Self { boy: None, walkers: Vec::new(), seat: Transform3d::IDENTITY, is_seated: false }
+        Self {
+            boy: None,
+            walkers: Vec::new(),
+            seat: Transform3d::IDENTITY,
+            is_seated: false,
+            uyai: crate::uyai::Uyai::default(),
+        }
     }
 
     /// Reads the models from the art folder, and stands everyone where they are.
@@ -193,7 +220,7 @@ impl People {
         }
 
         let world = app.world_mut();
-        let mut people = Self { boy, walkers, seat, is_seated: false };
+        let mut people = Self { boy, walkers, seat, is_seated: false, uyai: crate::uyai::Uyai::default() };
         people.follow(world, (rules, things), map, ground, 1.0);
         Ok(people)
     }
@@ -211,10 +238,25 @@ impl People {
         let wants_carve = carves(rules);
 
         if let Some(boy) = &mut self.boy {
-            boy.follow(world, (rules, things), (map, ground), seconds);
+            boy.follow(world, (rules, things), (map, ground), seconds, self.uyai.is_pinching());
         }
 
         for walker in &mut self.walkers {
+            if walker.who == UYAI {
+                self.uyai.follow(
+                    world,
+                    walker.entity,
+                    &mut walker.at,
+                    &mut walker.yaw,
+                    &mut walker.is_taking,
+                    self.boy.as_ref(),
+                    rules,
+                    map,
+                    ground,
+                    seconds,
+                );
+                continue;
+            }
             let Some(person) = rules.scenario.state.cast.get(walker.who) else { continue };
             let before = walker.at;
             let Some(character) = world.get_component_mut::<Character>(walker.entity) else { continue };
@@ -304,12 +346,26 @@ impl People {
         self.walkers.iter().find(|walker| walker.who == who).map(|walker| walker.at)
     }
 
+    /// Post-animation pelvis grounding for Uyai's stride transitions.
+    pub(crate) fn settle(&self, world: &mut World) {
+        if let Some(uyai) = self.drawn(UYAI) {
+            self.uyai.ground_pelvis(world, uyai);
+        }
+    }
+
+    /// Whether Uyai is currently pinching the edge of her brother's wrapper.
+    pub(crate) const fn is_uyai_pinching(&self) -> bool {
+        self.uyai.is_pinching()
+    }
+
     /// The top of somebody's head.
     pub(crate) fn head_of(&self, who: &str) -> Option<Vec3> {
         let at = self.feet_of(who)?;
         let high = match who {
             DAD if self.is_seated => SEATED,
             MUM => 1.67,
+            UYAI if self.uyai.is_seated() => crate::uyai::SEATED_TALL,
+            UYAI => crate::uyai::STANDS_TALL,
             _ => STANDS_TALL,
         };
         Some(at + Vec3::Y * high)
@@ -357,11 +413,31 @@ impl People {
         // He watches what his hands do. The clip has that in it.
         let is_busy = match who {
             HERO => self.boy.as_ref().is_some_and(Boy::is_busy),
+            UYAI => self.uyai.is_busy() || self.walkers.iter().any(|walker| walker.who == who && walker.is_taking),
             _ => self.walkers.iter().any(|walker| walker.who == who && walker.is_taking),
         };
         let gaze = gaze.filter(|_| !is_busy);
+        let pinch_phase = if who == HERO && self.uyai.is_pinching() {
+            self.drawn(UYAI).and_then(|u| world.get_component::<Character>(u)).map(Character::phase)
+        } else {
+            None
+        };
 
         if let Some(character) = world.get_component_mut::<Character>(entity) {
+            if who == HERO {
+                // Quick reaction blink as Uyai catches his wrapper, plus gentle downward eye glance.
+                let blink = pinch_phase.map_or(0.0, |phase| {
+                    let dist = (phase - 0.36).abs();
+                    if dist < 0.08 { 1.0 - dist / 0.08 } else { 0.0 }
+                });
+                let down = if pinch_phase.is_some() { 0.22 } else { 0.0 };
+                for shape in ["eyeBlink_L", "eyeBlink_R"] {
+                    character.set_face(shape, blink, 0.04);
+                }
+                for shape in ["eyeLookDown_L", "eyeLookDown_R"] {
+                    character.set_face(shape, down, 0.12);
+                }
+            }
             match gaze {
                 Some(gaze) => character.look_at(gaze),
                 None => character.look_freely(),
@@ -405,7 +481,9 @@ impl Walks {
 
         for Move { name, clip, is_once } in self.moves {
             let motion = Motion::new(*name).clip(*clip);
-            let motion = if self.who == DAD && matches!(*name, "sit_down" | "sit" | "carve" | "get_up") {
+            let motion = if (self.who == DAD && matches!(*name, "sit_down" | "sit" | "carve" | "get_up"))
+                || (self.who == UYAI && matches!(*name, "sit_down" | "sit" | "get_up"))
+            {
                 motion.anchored()
             } else {
                 motion
@@ -414,6 +492,11 @@ impl Walks {
             motions = motions.with(&mover, &motion).map_err(|error| format!("{}: {name}: {error}", self.clips))?;
         }
 
+        if self.who == HERO {
+            motions = motions
+                .with(&body, &Motion::new("Stand").clip("Stand"))
+                .map_err(|error| format!("{}: Stand: {error}", self.file))?;
+        }
         let motions = crate::quest::arms::layers(art, self.clips, self.who, &body, &mover, motions)?;
         Ok((model, body, Arc::new(motions)))
     }
@@ -442,7 +525,7 @@ fn labelled(path: &Path, steps: &[&str]) -> Result<(Arc<Asset>, Arc<Body>), Stri
 }
 
 /// Whether Dad is on his seat, and not on his way from it.
-fn sits(rules: &Rules) -> bool {
+pub(crate) fn sits(rules: &Rules) -> bool {
     let seat = rules.content.place(&rules.scenario.state).spots.get(SEAT);
     let dad = rules.scenario.state.cast.get(DAD);
     seat.zip(dad).is_some_and(|(seat, dad)| dad.going.is_none() && dad.at.distance(seat.at) <= ON_SEAT)
@@ -451,7 +534,7 @@ fn sits(rules: &Rules) -> bool {
 /// Whether Dad keeps carving while seated on the log. Eating and holding out the last piece of fish put the tools down.
 fn carves(rules: &Rules) -> bool {
     let Some(order) = rules.scenario.state.cast.get(DAD).and_then(|dad| dad.order.as_ref()) else { return true };
-    !order.doing.contains("eating") && !order.doing.contains("one piece of fish")
+    order.pose != Some(Pose::Eat) && order.carries.as_deref() != Some("missed_fish")
 }
 
 pub(crate) fn show(world: &mut World, entity: Entity, is_shown: bool) {

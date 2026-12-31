@@ -1,5 +1,6 @@
 //! A scene for the game to happen in.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -9,7 +10,7 @@ use leptoskit_game::leptoskit_3d::water::Water;
 use leptoskit_game::{Camera3d, Entity, Transform3d, World};
 
 use crate::files::Files;
-use crate::look::Look;
+use crate::look::{Look, MaterialKind, Trunk};
 use crate::stage::{self, Placed, Switches};
 use crate::{cli, nodes, water};
 
@@ -96,6 +97,18 @@ impl Place {
     #[must_use]
     pub fn not_drawn(&self) -> Vec<String> {
         stage::not_drawn(&self.look)
+    }
+
+    /// Material classes declared in `look.json`, keyed by glTF material name.
+    #[must_use]
+    pub fn materials(&self) -> &BTreeMap<String, MaterialKind> {
+        &self.look.file.materials
+    }
+
+    /// Measured trunk positions and root radii declared in `look.json`.
+    #[must_use]
+    pub fn trunks(&self) -> &[Trunk] {
+        &self.look.file.trunks
     }
 }
 
