@@ -530,6 +530,9 @@ def build(o, landmarks, folder, level, growth, edge, camera, turn):
     image, relief, ranks = sheet.atlas(folder)
     groom = Groom()
     solid, cards = [], []
+    # Past the near level his loose hairs are drawn with his twists, one
+    # draw for both.
+    fuzz = 0 if level else 1
     if ropes:
         head = BVHTree.FromPolygons(
             skin[0].tolist(), skin[2].tolist(), all_triangles=True
@@ -571,7 +574,8 @@ def build(o, landmarks, folder, level, growth, edge, camera, turn):
         for points_, faces_, uv_, normals_, out in cards:
             sky = 0.62 + 0.38 * smooth(0.15, 0.8, out)
             shade = sky * (0.46 + 0.54 * out.clip(0, 1) ** 2.4)
-            groom.add(points_, faces_, uv_, normals_, shade, cover, sky, 1)
+            groom.add(points_, faces_, uv_, normals_, shade, cover, sky, fuzz)
+    if short:
         points_, uv_, up = fringe(skin, inside, landmarks[36:48].mean(0), short, rng)
         groom.add(
             points_.reshape(-1, 3),
@@ -579,14 +583,15 @@ def build(o, landmarks, folder, level, growth, edge, camera, turn):
             uv_.reshape(-1, 2),
             np.repeat(up, 4, axis=0),
             0.55,
-            cover,
+            sheet.CUTOFF / sheet.EDGE,
             0.8,
-            1,
+            fuzz,
         )
     if level < 2:
         efiong_brows.grow(groom, o, landmarks, camera, turn, level)
     twists = coils.material((image, relief), "Twists", sheet.CUTOFF)
-    twists.use_backface_culling = True
+    # A rope is closed. The cards drawn with it farther off show from both sides.
+    twists.use_backface_culling = level == 0
     loose = coils.material((image, relief), "Loose hair", sheet.CUTOFF)
     for m, rough, shine, strength in (
         (twists, 0.72, 0.045, 0.60),

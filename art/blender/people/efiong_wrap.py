@@ -8,6 +8,8 @@ panels a plain length of sun-faded blue lies over his left shoulder, and at
 the hollow of his collarbones an ochre bead hangs on a fibre cord.
 """
 
+from itertools import pairwise
+
 import bpy
 import numpy as np
 import wrap
@@ -54,6 +56,14 @@ STOLE_TILE = 0.9
 # second, where it shows, it lies as loose as it does over the shoulder.
 STOLE_PRESSED = (1.24, 1.34)
 STOLE_GRID = ((56, 16), (32, 6), (18, 4), (10, 3))
+# Past the near level his cloth stands this far off him and off the cloth
+# under it, for each level further: what his moving puts through a coarse cloth.
+ROOM = 0.003
+# At the two levels past the near one the wrapper hangs this much wider than
+# Dad's cut leaves it, and goes this much further round him: near it is 52 cm
+# across the hem and 1,456 mm round, and at those 47 cm and 1,276 mm.
+LET_OUT = 1.10
+LAPPED = 1.037
 # The knot sits on the ridge of his right shoulder, this far from his middle.
 KNOT = 0.12
 # Its weight rests on him: how far above its seat the middle of it is, and how
@@ -203,6 +213,9 @@ BEAD_GRID = ((8, 5), (6, 4), (4, 3), None)
 # The knot draws the fan of cloth under it in to this share of its spread, and
 # lets it out again over this distance.
 GATHER = (0.55, 0.22)
+# Where in the picture of the indigo's light a piece that is not cut from the
+# wrapper reads its own.
+LIT = (0.5, 0.85)
 
 
 def paint(name, rgb, path):
@@ -1356,7 +1369,300 @@ def lift(body, sheet, gap=0.004):
     print("Support raised under", moved, "points", flush=True)
 
 
-def faded_maps(under, level):
+def relaid(line, grow):
+    """A row of the cloth laid along its own course again, grow times as far apart, both ends going on the way they point."""
+    steps = np.linalg.norm(np.diff(line, axis=0), axis=1)
+    along = np.r_[0, np.cumsum(steps)]
+    wanted = along[-1] / 2 + grow * (along - along[-1] / 2)
+    out = np.column_stack([np.interp(wanted, along, side) for side in line.T])
+    short, past = wanted < 0, wanted > along[-1]
+    out[short] = line[0] + np.outer(wanted[short], (line[1] - line[0]) / steps[0])
+    out[past] = line[-1] + np.outer(
+        wanted[past] - along[-1], (line[-1] - line[-2]) / steps[-1]
+    )
+    return out
+
+
+def hung(lower, level):
+    """Hang each warp of the wrapper level with the warps beside it, and past the near level as wide as it hangs near.
+
+    Dad's cut takes up the gathers under the roll in height where its
+    crossings are too few to fold them: one warp hangs above the next all
+    the way down, by seven millimetres near and by two centimetres past
+    that, and the hem and the border along it come out in teeth. His fringe
+    hides them. The same warps stand closer together for it: at the two
+    levels past the near one the wrapper hangs a tenth narrower, and its
+    ends, which lap by five centimetres at the hem near, gape by two. The
+    shapes it walks in are level and full already, and stay as they are.
+    """
+    mesh = lower.data
+    count = len(mesh.vertices)
+    drape = np.zeros((count, 2))
+    layer = mesh.uv_layers["Drape"].data
+    for loop in mesh.loops:
+        drape[loop.vertex_index] = layer[loop.index].uv
+    # The cut's own crossings come first, a row at a time from the roll down.
+    # The turned edge and the fringe of the near level follow them.
+    cols = 1 + int(np.argmax(np.diff(drape[:, 0]) < 0))
+    across = drape[:cols, 0]
+    rows = 0
+    while (rows + 1) * cols <= count:
+        row = drape[rows * cols : (rows + 1) * cols]
+        if not np.allclose(row[:, 0], across, atol=1e-5) or np.ptp(row[:, 1]) > 1e-5:
+            break
+        rows += 1
+    down = drape[: rows * cols : cols, 1]
+    if rows < 2 or (np.diff(across) <= 0).any() or (np.diff(down) <= 0).any():
+        raise ValueError("The wrapper is not the grid of warps it was cut as")
+    co = np.empty((count, 3))
+    mesh.vertices.foreach_get("co", co.ravel())
+    grid = co[: rows * cols].reshape(rows, cols, 3)
+    height = grid[:, :, 2].copy()
+    for _ in range(2):
+        height = np.column_stack(
+            (
+                (height[:, 0] + height[:, 1]) / 2,
+                (height[:, :-2] + 2 * height[:, 1:-1] + height[:, 2:]) / 4,
+                (height[:, -2] + height[:, -1]) / 2,
+            )
+        )
+    move = np.zeros_like(grid)
+    move[:, :, 2] = height - grid[:, :, 2]
+    if level in (1, 2):
+        # The furthest level hangs in Dad's open shape, which is full. Nothing
+        # moves under the roll, where the gathers are.
+        below = smooth(0.06, 0.20, grid[0, :, 2].mean() - grid[:, :, 2].mean(1))
+        for line, share, out in zip(grid[:, :, :2], below, move[:, :, :2], strict=True):
+            wide = line.mean(0) + (1 + (LET_OUT - 1) * share) * (line - line.mean(0))
+            out[:] = relaid(wide, 1 + (LAPPED - 1) * share) - line
+    # Every point moves with the place in the cloth it grows from.
+    col = np.interp(drape[:, 0], across, np.arange(cols))
+    row = np.interp(drape[:, 1], down, np.arange(rows))
+    c0, r0 = (
+        np.minimum(col.astype(int), cols - 2),
+        np.minimum(row.astype(int), rows - 2),
+    )
+    cf, rf = (col - c0)[:, None], (row - r0)[:, None]
+    co += (1 - rf) * ((1 - cf) * move[r0, c0] + cf * move[r0, c0 + 1]) + rf * (
+        (1 - cf) * move[r0 + 1, c0] + cf * move[r0 + 1, c0 + 1]
+    )
+    mesh.vertices.foreach_set("co", co.astype("f").ravel())
+    mesh.shape_keys.key_blocks["Basis"].data.foreach_set("co", co.astype("f").ravel())
+    mesh.update()
+    print(
+        f"Wrapper hung level: {rows} by {cols} crossings, its warps moved",
+        f"{1000 * abs(move[:, :, 2]).max():.1f} mm in height at the most,",
+        f"{1000 * abs(move[:, :, 2]).mean():.1f} mm on the whole,",
+        f"and {1000 * np.linalg.norm(move[:, :, :2], axis=2).max():.1f} mm outwards",
+        flush=True,
+    )
+
+
+def shown(band, over, level):
+    """At a distance, leave out the ends of the faded length that the indigo hides.
+
+    A row of it stays if any point of it shows, and one more at each end,
+    tucked under the indigo's edge.
+    """
+    import bmesh
+
+    rows, cols = (n + 1 for n in STOLE_GRID[level])
+    mesh = band.data
+    if len(mesh.vertices) != rows * cols:
+        raise ValueError("The faded length is not the grid it was laid as")
+    panels = surface(over)
+    hidden = np.array(
+        [
+            any(
+                panels.ray_cast(vertex.co, way * vertex.normal, 0.05)[0] is not None
+                for way in (1, -1)
+            )
+            for vertex in mesh.vertices
+        ]
+    ).reshape(rows, cols)
+    seen = np.flatnonzero(~hidden.all(1))
+    if not len(seen):
+        raise ValueError("None of the faded length shows")
+    kept = np.zeros(rows, dtype=bool)
+    kept[max(seen[0] - 1, 0) : seen[-1] + 2] = True
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    gone = [v for v in bm.verts if not kept[v.index // cols]]
+    bmesh.ops.delete(bm, geom=gone, context="VERTS")
+    bm.to_mesh(mesh)
+    bm.free()
+    print(
+        f"Faded band shows in {len(seen)} of {rows} rows, {kept.sum()} kept", flush=True
+    )
+
+
+def spread(mesh, step=0.004):
+    """Points all over a cloth, its crossings and the faces between them, no further apart than step."""
+    co = np.empty((len(mesh.vertices), 3))
+    mesh.vertices.foreach_get("co", co.ravel())
+    points = [co]
+    for face in mesh.polygons:
+        first, *rest = co[list(face.vertices)]
+        for b, c in pairwise(rest):
+            sides = np.linalg.norm((b - first, c - first, c - b), axis=1)
+            count = max(1, int(np.ceil(sides.max() / step)))
+            i, j = np.mgrid[0 : count + 1, 0 : count + 1]
+            within = i + j <= count
+            along = np.outer(i[within], b - first) + np.outer(j[within], c - first)
+            points.append(first + along / count)
+    return np.concatenate(points)
+
+
+def raised(sheet, skin, tree, room, band=None):
+    """Past the near level, lift a cloth to stand room off whatever it lies over.
+
+    A cloth has few crossings at a distance, and the flat face between four
+    of them cuts under what the cloth itself lies over: his skin, and for
+    the panels the faded length, band. More comes through as he moves, the
+    more the fewer its crossings are, so the room grows with the distance.
+    Each face that is nearer than that moves out by what it lacks where it
+    does, most at the corners nearest. tree is his skin to cast on.
+    """
+    import efiong
+    from mathutils import Vector
+
+    mesh = sheet.data
+    width, low, high = efiong.COVERED["walk"]
+    co = np.empty((len(mesh.vertices), 3), dtype="f")
+    mesh.vertices.foreach_get("co", co.ravel())
+    start = co.copy()
+    faces = [tuple(face.vertices) for face in mesh.polygons]
+    # His trunk and the roots of his arms, and which way is out of him at
+    # each point. The game cuts away the skin that his wrapper always hides.
+    beneath = [
+        (Vector(vertex.co), Vector(vertex.normal))
+        for vertex in skin.data.vertices
+        if abs(vertex.co.x) < 0.25
+        and 0.95 < vertex.co.z < 1.55
+        and not (abs(vertex.co.x) < width and low < vertex.co.z < high)
+    ]
+    # The length is as coarse as the panels: a panel dips under it between its crossings too.
+    for point in spread(band.data) if band else ():
+        beneath.append((Vector(point), tree.find_nearest(point)[1]))
+    through = 0
+    for _ in range(8):
+        cloth = BVHTree.FromPolygons(co.tolist(), faces)
+        move = np.zeros(len(co))
+        way = np.zeros((len(co), 3))
+        for place, out in beneath:
+            # The cloth is too near this point, or under it, if a line into him from room off it meets the cloth.
+            hit, _, face, lack = cloth.ray_cast(place + room * out, -out, 0.025 + room)
+            if hit is None or lack < 1e-5:
+                continue
+            through += 1
+            # The least the corners can move for the face to stand that far off the point.
+            corners = list(faces[face])
+            near = 1 / (np.linalg.norm(co[corners] - np.array(hit), axis=1) + 1e-4)
+            near /= near.sum()
+            for corner, rise in zip(corners, lack * near / (near**2).sum()):
+                if rise > move[corner]:
+                    move[corner], way[corner] = rise, out
+        if not move.any():
+            break
+        co += move[:, None] * way
+    else:
+        raise ValueError(f"The {sheet.name.lower()} still lies too near him")
+    mesh.vertices.foreach_set("co", co.ravel())
+    mesh.update()
+    moved = np.linalg.norm(co - start, axis=1)
+    print(
+        f"{sheet.name} raised at {(moved > 0).sum()} of {len(co)} crossings,",
+        f"{1000 * moved.max():.1f} mm at the most, to stand {1000 * room:.0f} mm off {through} points",
+        flush=True,
+    )
+
+
+def pressed(band, over, held, own):
+    """Past the near level, the bones of the faded length under the indigo are the indigo's there.
+
+    Each cloth takes its bones from the skin by its own crossings, and at a
+    distance those are few: two cloths that lie together would part as he
+    moves, the one through the other. held is the indigo's bones and own the
+    faded length's, point by point.
+    """
+    from mathutils import Vector
+
+    places = np.array([vertex.co for vertex in over.data.vertices])
+    faces = [polygon.vertices[:] for polygon in over.data.polygons]
+    panels = BVHTree.FromPolygons(places.tolist(), faces)
+    shares = np.array([list(mix.values()) for mix in held])
+    under = 0
+    for vertex, mine in zip(band.data.vertices, own, strict=True):
+        for way in (1, -1):
+            hit, _, face, _ = panels.ray_cast(vertex.co, way * vertex.normal, 0.05)
+            if hit is None:
+                continue
+            corners = list(faces[face])
+            near = 1 / (np.linalg.norm(places[corners] - Vector(hit), axis=1) + 0.0005)
+            mix = near @ shares[corners]
+            mine.update(zip(mine, (mix / mix.sum()).tolist(), strict=True))
+            under += 1
+            break
+    print(
+        f"Faded length held by the indigo's bones at {under} of {len(own)} crossings",
+        flush=True,
+    )
+    return own
+
+
+def faded_far(band, material, level):
+    """Past the near level, draw the faded length with the indigo: one draw for all his cloth.
+
+    Each of its points takes the colour of its own picture there, all along
+    it at once, and reads the pale place of the indigo's picture that his
+    bead and cord read.
+    """
+    mesh = band.data
+    shader = mesh.materials[0].node_tree.nodes["Principled BSDF"]
+    picture = shader.inputs["Base Color"].links[0].from_node.image
+    wide, tall = picture.size
+    seen = np.empty((tall, wide, 4), dtype="f")
+    picture.pixels.foreach_get(seen.ravel())
+
+    def light(stored):
+        """What a picture holds is for the eye. A colour is multiplied as light."""
+        stored = np.asarray(stored, dtype=float)
+        return np.where(
+            stored > 0.04045, ((stored + 0.055) / 1.055) ** 2.4, stored / 12.92
+        )
+
+    # stole() lays the picture edge to edge of the band, and the same way in
+    # its second layer: how far across it each point lies.
+    line = light(seen[:, : round(STOLE_TILE * wide), :3]).mean(0)
+    drape = np.empty((len(mesh.loops), 2), dtype="f")
+    mesh.uv_layers["Drape"].data.foreach_get("uv", drape.ravel())
+    corner = np.empty(len(mesh.loops), dtype=np.int32)
+    mesh.loops.foreach_get("vertex_index", corner)
+    across = np.zeros(len(mesh.vertices))
+    across[corner] = (drape[:, 0] - 0.01) / 0.98
+    # A point stands for the cloth halfway to its neighbours on either side.
+    half = 0.5 / STOLE_GRID[level][1]
+    total = np.vstack((np.zeros(3), np.cumsum(line, 0)))
+    first = np.clip((across - half) * len(line), 0, len(line) - 1).astype(int)
+    last = np.clip(np.ceil((across + half) * len(line)), first + 1, len(line))
+    last = last.astype(int)
+    colour = (total[last] - total[first]) / (last - first)[:, None] / light(CREAM)
+    mesh.materials[0] = material
+    places = ((31 / 512, 29 / 512), LIT)
+    for layer, place in zip(mesh.uv_layers, places, strict=True):
+        layer.data.foreach_set("uv", np.tile(place, len(mesh.loops)).astype("f"))
+    tint = mesh.attributes.new("Tint", "FLOAT_VECTOR", "POINT")
+    tint.data.foreach_set("vector", colour.astype("f").ravel())
+    print(
+        "Faded band drawn with the indigo, tinted",
+        np.round(colour.min(0), 3).tolist(),
+        "to",
+        np.round(colour.max(0), 3).tolist(),
+        flush=True,
+    )
+
+
+def faded_maps(under):
     """How much sky each part of the faded length sees, under the indigo, and its weave."""
     import occlusion
     import weave
@@ -1388,8 +1694,6 @@ def faded_maps(under, level):
         tree.nodes.remove(node)
     visibility.pack()
     occlusion.attach(tree, visibility, "Drape")
-    if level:
-        return
     rgb = weave.normal(512, 64, 64)
     image = bpy.data.images.new("Faded weave", 512, 512, alpha=False, is_data=True)
     image.pixels.foreach_set(np.dstack((rgb, np.ones((512, 512)))).astype("f").ravel())
@@ -1444,7 +1748,7 @@ def plain(piece, uv):
     mesh.uv_layers[0].data.foreach_set("uv", np.asarray(uv, dtype="f").ravel())
     # It shares the light of the gathered cloth under the knot.
     drape = mesh.uv_layers.new(name="Drape")
-    drape.data.foreach_set("uv", np.tile([0.5, 0.85], len(mesh.loops)).astype("f"))
+    drape.data.foreach_set("uv", np.tile(LIT, len(mesh.loops)).astype("f"))
     mesh.uv_layers.active_index = 0
     mesh.uv_layers[0].active_render = True
 
@@ -1598,7 +1902,8 @@ def cape(arm, tree, over, material, level, seat):
     mesh.uv_layers[0].data.foreach_get("uv", uv.ravel())
     run = rear - top + 0.1
     plain(sheet, np.stack((0.32 + uv[:, 0] * broad / STRIP, uv[:, 1] * run / TILE), 1))
-    marks = crest.ravel() / crest.max()
+    # Where no fold stands, none has worn pale.
+    marks = crest.ravel() / crest.max() if folds else np.zeros(crest.size)
     if not level:
         # Its cut edges turn under, and each new point is marked as the one it was turned from.
         count = len(mesh.vertices)
@@ -1818,14 +2123,23 @@ def outfit(sc, arm, o, out, level, skin):
     floor = brim(arm, indigo, roll, level)
     over, sheets, seat = tied(body, indigo, level, under, floor)
     bpy.data.objects.remove(body, do_unlink=True)
-    let_out(roll, over, level)
-    wrap.cloth_maps(lower, over, roll, level)
-    faded_maps(under, level)
-    lower, binding = wrap.game_cut(lower, pattern, False, level, out, wearer="efiong")
     whole = BVHTree.FromPolygons(
         [list(v.co) for v in skin.data.vertices],
         [tuple(f.vertices) for f in skin.data.polygons],
     )
+    if level > 1:
+        shown(under, over, level)
+    if level:
+        raised(under, skin, whole, ROOM * level)
+        raised(over, skin, whole, ROOM * level, under)
+    let_out(roll, over, level)
+    wrap.cloth_maps(lower, over, roll, level)
+    if level:
+        faded_far(under, indigo, level)
+    else:
+        faded_maps(under)
+    lower, binding = wrap.game_cut(lower, pattern, False, level, out, wearer="efiong")
+    hung(lower, level)
     hanging = cape(arm, whole, over, indigo, level, seat)
     if not level:
         wrap.finish(over)
@@ -1855,8 +2169,11 @@ def outfit(sc, arm, o, out, level, skin):
     on_his_arm = by(TRUNK + ARM, 0.9, only=True)
     # Removing the copy of his skin takes its object with it.
     bpy.data.meshes.remove(skin.data)
-    rig.attach(over, arm, carry(over, lambda co: smooth(1.09, 1.03, co[2])))
-    rig.attach(under, arm, carry(under))
+    held = carry(over, lambda co: smooth(1.09, 1.03, co[2]))
+    rig.attach(over, arm, held)
+    rig.attach(
+        under, arm, pressed(under, over, held, carry(under)) if level else carry(under)
+    )
     hold = at(seat)
     rig.attach(bunch, arm, (hold for _ in bunch.data.vertices))
     # What lies over his arm leaves the knot with the knot's bones, and
@@ -1882,6 +2199,9 @@ def outfit(sc, arm, o, out, level, skin):
         rig.attach(cord, arm, carry(cord))
         rest = at(np.array(bead.data.vertices[0].co))
         rig.attach(bead, arm, (rest for _ in bead.data.vertices))
-    join_parts(lower, [over, roll, bunch, hanging, *worn_things])
+    pieces = [over, roll, bunch, hanging, *worn_things]
+    if level:
+        pieces.append(under)
+    join_parts(lower, pieces)
     dyed(lower, indigo)
-    return [lower, under]
+    return [lower] if level else [lower, under]

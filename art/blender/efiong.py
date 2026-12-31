@@ -125,6 +125,8 @@ def main():
     worn = (len(H), joints, indices, weights)
     outfit = efiong_wrap.outfit(sc, arm, o, out, args.level, worn)
     walk = efiong_body.stand(sc, arm)
+    # Past the near level his face, ears and hands share the reduction.
+    efiong.preserve_face = efiong.preserve_caps if args.level else efiong.preserve_near
     print(
         "Eye centre",
         eye,

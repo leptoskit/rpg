@@ -386,18 +386,24 @@ def reach(body, joints):
     return bind
 
 
-def preserve_face(points, landmarks):
+def preserve_caps(points, landmarks):
+    """The caps of his shoulders, which his outline turns on from every side."""
+    off = np.column_stack((abs(points[:, 0]), points[:, 1:])) - SHOULDER
+    return np.linalg.norm(off, axis=1) < SHOULDER_KEPT
+
+
+def preserve_near(points, landmarks):
     """Take the reduction from the scalp under his hair, the neck, the trunk and the limbs.
 
-    The face, both ears and both hands are accepted as they are, and the
-    caps of his shoulders are what his outline turns on.
+    The face, both ears and both hands are accepted as they are, with the
+    caps of his shoulders. Only the near level can afford them whole:
+    together they hold more triangles than a far level has for all of him.
     """
     _, y, z = (points - landmarks[36:48].mean(0)).T
     chin = landmarks[8, 2] - landmarks[36:48, 2].mean()
     face = (y < 0.150) & (chin - 0.030 < z) & (z < 0.085)
     hands = abs(points[:, 0]) > WRIST - 0.01
-    off = np.column_stack((abs(points[:, 0]), points[:, 1:])) - SHOULDER
-    return face | hands | (np.linalg.norm(off, axis=1) < SHOULDER_KEPT)
+    return face | hands | preserve_caps(points, landmarks)
 
 
 def correct_shapes(H, delta):
