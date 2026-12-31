@@ -845,6 +845,17 @@ What went wrong, so you can skip it:
 
 `elder_clay.py` lights every clay the same way: one large soft light from the front and the viewer's right, slightly above, fixed to the head. Its clay is as dark as the drawing is in grey, and the eyes are painted so the lids can be read against them. Then judge it at 130 px beside the drawing in grey. Close the lids with the full blink before you paint her: they should meet within half a millimetre.
 
+### Her braids, as mass first
+
+Her hair is the largest form on her head, so its bulk is built and measured before any strand. [nkoyo_braids.py](../art/blender/people/nkoyo_braids.py) makes three plain forms: a bed of pulled hair over the skull, a cornrow from each root to the bun, and the bun as one braid wound round a ball. `[hair.outline]` in the fit file is the outer edge of her hair traced in each view.
+
+- **Fit the bun as a ball before placing it.** Guessed by eye it was 40 mm too small and too far forward. A least-squares fit of an ellipsoid to the traced edge in the profile and the front view put its middle 186 mm behind her eyes and 99 mm above them, behind the crown, 170 mm across.
+- **Measure how far the hair stands off the skull.** Hers stands 19 mm off on top and at the sides. A cornrow alone is 8 mm high, so the rows lie in a bed 12 mm deep.
+- **Trace the hairline on the skin, not on the silhouette.** In profile the loose hair at the forehead stands in front of the skin, and a line drawn there is 10 mm out.
+- **The three-quarter drawing turns the bun about 10° further than her face.** The profile and the front view agree with each other, so the mass is held to those two.
+
+The mass is within 2.4 mm of the outline in the front view and 2.8 mm in profile, on average. In the three-quarter view it is 13 mm out.
+
 ## Pack skin for the engine
 
 Keep the dressed L0 with its PNG textures. After GPU packing, take the
