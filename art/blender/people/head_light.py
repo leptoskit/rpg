@@ -1,8 +1,10 @@
 """The light a head is judged in, the same in Cycles and in the engine.
 
-There are two: the sun under a clear sky, and open shade. In open shade a
-roof hides the sky but for one side. Light comes in there, lands on the
-ground and on the wall of the closed side, and comes back warm and dim.
+There are three. The sun under a clear sky, and open shade, show a head as
+the game will. In open shade a roof hides the sky but for one side. Light
+comes in there, lands on the ground and on the wall of the closed side, and
+comes back warm and dim. The third is the light of the turnaround drawings,
+for judging a likeness and nothing else.
 
 Directions are in the axes of an exported head: +Y is up, +Z is where the
 face looks, and -X is to the left of a picture of the face from the front.
@@ -28,6 +30,24 @@ CLOSED = 0.06
 # from the closed side than from the open one, and hair on that side of a
 # head is black. This keeps it under 3.
 BOUNCE = 0.12
+
+# The drawings have one large warm light in front of the head, a little to
+# its left and above, and a pale warm wall all round. It turns with the head.
+# This was matched to thirteen patches of skin on the front view of Nkoyo.
+WALL = np.array([0.250, 0.235, 0.225])
+KEY = np.array([3.20, 2.88, 2.56])
+KEY_FROM = np.array([0.40, 0.50, 1.0])
+# Degrees from the middle of the light to its edge, and how soft that edge is.
+KEY_WIDE, KEY_SOFT = 34, 8
+
+
+def drawn(direction):
+    """Radiance in a turnaround drawing, as linear Rec. 709 RGB."""
+    d = np.asarray(direction, float)
+    toward = KEY_FROM / np.linalg.norm(KEY_FROM)
+    away = np.degrees(np.arccos(np.clip(d @ toward, -1, 1)))[..., None]
+    t = np.clip((KEY_WIDE + KEY_SOFT - away) / (2 * KEY_SOFT), 0, 1)
+    return WALL + KEY * t * t * (3 - 2 * t)
 
 
 def sky(direction, sun=False, bounce=BOUNCE):

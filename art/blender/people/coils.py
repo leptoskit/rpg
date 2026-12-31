@@ -139,6 +139,7 @@ def undercoat(
     *,
     growth=None,
     inner_brow=1.0,
+    brow_shadow=0.25,
     tufts=None,
     root_colours=((0.012, 0.008, 0.006), (0.004, 0.002, 0.001)),
 ):
@@ -158,7 +159,7 @@ def undercoat(
         (
             smooth(0.0, 0.83, crown),
             face**0.74 * (0.94 if beard else 0.57),
-            shadow * 0.25,
+            shadow * brow_shadow,
         )
     )
     if beard:

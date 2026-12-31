@@ -90,7 +90,9 @@ def main():
     o, H, L, f, R, joints, _, _, cameras, rest = model.build(
         profile, studio.simple("Clay", (0.28,) * 3, 0.7)
     )
-    mat, growth, nails = profile.prepare(sc, o, H, L, joints, out, args.size)
+    mat, growth, nails = profile.prepare(
+        sc, o, H, L, joints, out, args.size, cameras, R
+    )
     shader = mat.node_tree.nodes["Principled BSDF"]
     shader.inputs["IOR"].default_value = skin.IOR
     shader.inputs["Specular IOR Level"].default_value = skin.specular(profile)

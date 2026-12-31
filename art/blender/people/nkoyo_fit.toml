@@ -242,51 +242,81 @@ side = [
     [1766, 480], [1740, 500],
 ]
 
-# The middle of each cornrow, from where its braid begins to where the bun
-# hides it. Those on top are traced on the front view and the rest on the
-# profile, in order round her left side from the middle of the forehead to
-# behind the ear. Her right side mirrors them, and the nape is laid to match.
+# The middle of each cornrow, from where its braid begins to where the bun hides
+# it. The rows over her forehead are traced on the front view, on both sides:
+# they are not a mirror of each other, and one lies just off the middle. The
+# rest are traced on the profile, from her temple to behind the ear, and her
+# right side mirrors them. The nape is laid to match.
 [[hair.row]]
 view = "front"
-points = [[347, 188], [346, 150], [345, 118]]
-
-[[hair.row]]
-view = "front"
-points = [[395, 188], [396, 150], [398, 120]]
+points = [[223, 196], [224, 176], [229, 154], [243, 136], [256, 124]]
 
 [[hair.row]]
 view = "front"
-points = [[440, 192], [446, 160], [452, 128]]
+points = [[281, 200], [275, 176], [271, 146], [279, 130], [295, 114]]
 
 [[hair.row]]
 view = "front"
-points = [[478, 203], [490, 170], [497, 140]]
+points = [[345, 204], [350, 180], [351, 160], [351, 144], [353, 124]]
+
+[[hair.row]]
+view = "front"
+points = [[410, 206], [415, 180], [411, 160], [405, 144], [393, 122]]
+
+[[hair.row]]
+view = "front"
+points = [[447, 214], [453, 184], [447, 158], [431, 142]]
 
 [[hair.row]]
 view = "side"
-points = [[1540, 215], [1600, 193], [1660, 172], [1720, 160]]
+points = [[1628, 213], [1660, 203], [1690, 196], [1720, 188], [1740, 182]]
 
 [[hair.row]]
 view = "side"
-points = [[1580, 240], [1640, 222], [1700, 205], [1750, 192]]
+points = [[1558, 280], [1580, 270], [1600, 260], [1620, 246], [1652, 230], [1690, 212], [1715, 194]]
 
 [[hair.row]]
 view = "side"
-points = [[1565, 272], [1620, 255], [1680, 238], [1740, 222], [1780, 212]]
+points = [[1618, 280], [1632, 272], [1657, 259], [1715, 240], [1750, 226]]
 
 [[hair.row]]
 view = "side"
-points = [[1605, 303], [1660, 290], [1720, 272], [1770, 258]]
+points = [[1596, 332], [1612, 325], [1630, 317], [1657, 305], [1692, 287], [1727, 264], [1762, 250]]
 
 [[hair.row]]
 view = "side"
-points = [[1640, 335], [1700, 320], [1760, 303], [1800, 290]]
+points = [[1638, 337], [1650, 332], [1680, 322], [1710, 310], [1737, 295], [1765, 280]]
 
 [[hair.row]]
 view = "side"
-points = [[1715, 390], [1760, 355], [1800, 325], [1830, 300]]
+points = [[1700, 352], [1712, 344], [1735, 326], [1762, 304], [1790, 286]]
 
 [[hair.row]]
 view = "side"
-points = [[1735, 445], [1780, 405], [1815, 375], [1838, 348]]
+points = [[1716, 392], [1725, 385], [1742, 366], [1762, 348], [1785, 332], [1803, 312]]
 
+[[hair.row]]
+view = "side"
+points = [[1722, 448], [1735, 440], [1765, 418], [1790, 393], [1810, 366], [1826, 338]]
+
+[[hair.row]]
+view = "side"
+points = [[1736, 480], [1747, 470], [1767, 448], [1797, 425], [1830, 390]]
+
+# Each brow from its inner end out, on the front view: the middle of the hair,
+# half its depth, and how dark it is. Her left one fades to grey past its arch.
+[[hair.brow]]
+side = "right"
+points = [
+    [298, 355, 1.6, 0.8], [290, 349.5, 3.6, 1.0], [279, 342, 4.6, 1.0],
+    [267, 335.5, 4.2, 1.0], [255, 330.5, 3.2, 0.9], [244, 328, 2.6, 0.75],
+    [233, 331, 2.0, 0.6], [223, 337, 1.0, 0.4],
+]
+
+[[hair.brow]]
+side = "left"
+points = [
+    [366, 352, 1.4, 0.6], [376, 349.5, 3.4, 0.9], [386, 345.5, 4.4, 1.0],
+    [396, 342.5, 4.4, 1.0], [406, 341, 3.8, 1.0], [416, 339, 3.0, 0.9],
+    [427, 339.5, 2.4, 0.55], [439, 344, 1.8, 0.35], [451, 352, 1.2, 0.25],
+]

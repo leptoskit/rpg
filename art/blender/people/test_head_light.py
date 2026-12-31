@@ -49,6 +49,23 @@ class Sun(unittest.TestCase):
         )
 
 
+class Drawn(unittest.TestCase):
+    """The light of the turnaround drawings."""
+
+    def test_it_comes_from_the_front_on_her_left(self):
+        left, right = (head_light.drawn([x, 0.2, 0.6]) for x in (0.6, -0.6))
+        self.assertGreater(left @ head_light.LUMA, right @ head_light.LUMA)
+
+    def test_behind_the_head_there_is_only_the_wall(self):
+        np.testing.assert_allclose(head_light.drawn([0.0, 0, -1]), head_light.WALL)
+
+    def test_it_is_warm_but_not_the_colour_of_skin(self):
+        red, _, blue = head_light.drawn(
+            head_light.KEY_FROM / np.linalg.norm(head_light.KEY_FROM)
+        )
+        self.assertTrue(1.1 < red / blue < 1.5)
+
+
 class Panorama(unittest.TestCase):
     def test_rows_go_down_and_columns_turn_from_the_opening(self):
         picture = head_light.panorama(64, 32)

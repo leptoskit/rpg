@@ -658,7 +658,7 @@ def growth(surface, L, source):
     return crown, beard, length
 
 
-def prepare(sc, o, H, L, joints, out, size):
+def prepare(sc, o, H, L, joints, out, size, _cameras, _R):
     import age_lines
     import bake
     import bpy

@@ -14,14 +14,13 @@ WORK = "target_nkoyo_portrait.png"
 BODY = mum.BODY
 HEAD_SCALE = 1.0
 BEARD = False
-TONGUE = False
 TOOTH_WIDTH = 1.0
 GAZE = (0, -1.6, -0.12)
 SCLERA = 0.85
 BLINK = 0.0
 # The folds are drawn in contour below.
 LID_RELIEF = {"crease_depth": 0, "lid_depth": 0}
-IRIS_RADIUS = 0.00535
+IRIS_RADIUS = 0.0057
 CORNEA_RISE = (0.00042, 0.00042, 0.00038, 0.00032)
 PROFILE_FIT = "nkoyo_fit.toml"
 CREASES = "nkoyo_creases.toml"
@@ -237,7 +236,7 @@ def loose(x, y, z):
     above, angle = scalp_edge(x, y, z)
     band = np.maximum(hair_edge(angle) - curl_edge(angle), 5.0)
     rise = 1 + above / band
-    thick = smooth(0.0, 0.7, rise) * smooth(30.0, 12.0, above)
+    thick = smooth(0.0, 0.7, rise) * smooth(44.0, 22.0, above)
     # Behind the ears they are still dark.
     return thick, smooth(125.0, 105.0, angle), rise, smooth(88.0, 96.0, angle)
 
@@ -492,7 +491,7 @@ def relax_collar(bm, eye_z):
         )
 
 
-BAKE_SOURCES = ("nkoyo", "age_lines", "work", "soft")
+BAKE_SOURCES = ("nkoyo", "age_lines", "work", "soft", "drawn_skin", "head_light")
 L0_HAIR_BUDGET = 26000
 SKIN_TINT = (1.60, 1.25, 1.22)
 # The clay takes FOLD_STRENGTH. A normal map under skin that scatters light
@@ -501,15 +500,15 @@ SKIN_FOLDS = 0.8
 ENAMEL = (0.40, 0.31, 0.21)
 NAIL_EDGE = (0.33, 0.19, 0.107)
 HAND_CREASE = 1.7
-SCLERA_WHITE = (0.25, 0.17, 0.105)
+SCLERA_WHITE = (0.27, 0.165, 0.080)
 # The picture of the iris is stored as it is displayed, so these are far
 # brighter than the brown they give.
-IRIS_COLOUR = (0.33, 0.20, 0.09)
+IRIS_COLOUR = (0.21, 0.145, 0.080)
 IRIS_VEIL = 0.10
 IRIS_LIMBUS = 0.50
 EYE_STAIN = 0.60
 LASH_TINT = 0.55
-SCLERA_SHADOW = 0.35
+SCLERA_SHADOW = 0.60
 # Raised moles on her left cheek, the largest under the eye: millimetres from
 # the eyes across, back and up, then the radius.
 MOLES = (
@@ -517,6 +516,116 @@ MOLES = (
     (45.2, -3.6, -23.3, 0.75),
     (51.6, -2.4, -38.9, 0.5),
 )
+
+
+# The colour of her skin on average, over her forehead, cheeks, nose and chin.
+SKIN_MEAN = np.array([0.210, 0.080, 0.039])
+# Where her hair begins on the drawing, from her right ear over her forehead to
+# her left, and from her forehead to the back of her sideburn in the profile.
+HAIR_FROM = {
+    "front": (
+        [172, 186, 190, 192, 195, 200, 208, 218, 232, 250, 270, 300, 330]
+        + [360, 390, 410, 428, 445, 455, 463, 470, 474, 478, 484, 496],
+        [390, 360, 340, 320, 300, 285, 268, 255, 246, 240, 236, 238, 238]
+        + [236, 238, 243, 253, 268, 282, 300, 320, 340, 360, 380, 400],
+    ),
+    "side": (
+        [1440, 1470, 1500, 1520, 1535, 1550, 1560, 1570, 1580, 1596, 1610, 1625]
+        + [1650, 1700, 1720, 1730, 1745],
+        [230, 236, 250, 270, 290, 310, 340, 370, 395, 408, 388, 368]
+        + [356, 362, 400, 450, 540],
+    ),
+}
+# Her eye in the profile, which the front view does not trace.
+EYE_SIDE = [
+    [1428, 384],
+    [1436, 379],
+    [1452, 382],
+    [1470, 394],
+    [1452, 399],
+    [1436, 397],
+]
+
+
+def drawn_picture(view, ref, plain, camera, corner, config):
+    """Her own colours off one view of the drawing, without its light."""
+    import drawn_skin
+
+    h, w = ref.shape[:2]
+    x, y = np.meshgrid(np.arange(w) + 0.5 + corner[0], np.arange(h) + 0.5 + corner[1])
+    edge = np.interp(x, *HAIR_FROM[view])
+    hair = smooth(3, -4, y - edge)
+    outlines = config["outlines"]["lids"]["front"]
+    if view == "front":
+        openings = [outlines["right"][1], outlines["left"][1]]
+        lips = next(q for q in config["soft"]["line"] if q["name"] == "lip edge")
+        mouth = drawn_skin.polygon(np.array(lips["front"]) - corner, w, h)
+    else:
+        openings, mouth = [EYE_SIDE], np.zeros((h, w), bool)
+    eyes = np.zeros((h, w), bool)
+    for line in openings:
+        eyes |= drawn_skin.polygon(np.array(line) - corner, w, h)
+    from skin_from_target import blur
+
+    mouth = smooth(0.2, 0.8, blur(mouth.astype(float), 2))
+    eyes = smooth(0.02, 0.3, blur(eyes.astype(float), 1))
+    # The moles are raised, so they are drawn on the skin and not from here.
+    moles = np.zeros((h, w))
+    if view == "front":
+        for u, v, r in ((406.4, 427, 5.0), (427, 442.6, 3.5)):
+            moles = np.maximum(moles, smooth(r, 0.6 * r, np.hypot(x - u, y - v)))
+    across = (1 - mouth) * (1 - eyes) * smooth(4, 20, y - edge)
+    colour = drawn_skin.unlight(
+        ref, plain, across, hair, SKIN_MEAN, 0.115 + 0.045 * mouth
+    )
+    # The corner of a nostril is black in the drawing. The hole is in the clay.
+    floor = 0.22 * SKIN_MEAN
+    colour = np.maximum(colour, floor * (1 - hair)[:, :, None])
+    colour = drawn_skin.fill(colour, (1 - eyes) * (1 - moles), (2, 4, 8))
+    return colour.clip(0, 0.8)
+
+
+def ears(o):
+    """Mark the shell of each ear, which her hair stays clear of."""
+    me = o.data
+    p = np.array([v.co for v in me.vertices])
+    source = np.empty(len(p), np.int32)
+    me.attributes["source"].data.foreach_get("value", source)
+    # Left of her cheek and right of it, what stands far off a smooth head.
+    skin = source < 9409
+    ring = [set() for _ in p]
+    for a, b in (e.vertices for e in me.edges):
+        ring[a].add(b)
+        ring[b].add(a)
+    even = p.copy()
+    near = skin & (abs(p[:, 0]) > 0.05)
+    ids = np.flatnonzero(near)
+    beside = [np.array(sorted(ring[i])) for i in ids]
+    for _ in range(60):
+        even[ids] = [even[b].mean(0) for b in beside]
+    off = np.linalg.norm(p - even, axis=1)
+    print("Ear stands off", round(1000 * float(off.max()), 1), flush=True)
+    me.attributes.new("shell", "FLOAT", "POINT").data.foreach_set(
+        "value", smooth(0.002, 0.005, off).astype("f")
+    )
+
+
+def drawn_where(points, L, mesh):
+    """How much of each point takes its colour from the drawing."""
+
+    def mask(name):
+        values = np.empty(len(points), "f")
+        mesh.attributes[name].data.foreach_get("value", values)
+        return values
+
+    x, y, z = 1000 * (points - L[36:48].mean(0)).T
+    above = scalp_edge(x, y, z)[0]
+    # The skin under her jaw is in its shade, which would leave a dark line
+    # round her face. Past the first of each row her scalp is under the hair.
+    down = np.array([-vertex.normal.z for vertex in mesh.vertices])
+    under = smooth(0.30, 0.70, down) * smooth(-62, -72, z)
+    seen = smooth(84, 68, above) * (1 - under)
+    return mask("face") * (1 - mask("shell")) * seen
 
 
 def complexion(g, v, L, colour, height, roughness):
@@ -549,21 +658,6 @@ def complexion(g, v, L, colour, height, roughness):
     colour = g.mix(g.mul(lower, 0.42), colour, (0.19, 0.058, 0.044))
     # Her lips are dry. Glossy, they took the sky's colour in the shade.
     roughness = g.add(roughness, g.mul(lip, 0.10))
-    eye = L[36:48].mean(0)
-    for *centre, radius in MOLES:
-        at = tuple(float(c) for c in eye + np.array(centre) / 1000)
-        away = g.n("VectorMath", 1, {"operation": "DISTANCE"}, _0=v, _1=at)
-        mole = g.step(0.001 * radius, 0.0006 * radius, away)
-        colour = g.mix(g.mul(mole, 0.94), colour, (0.019, 0.009, 0.007))
-        # A low dome with a slight sheen.
-        dome = g.step(0.0011 * radius, 0.0, away)
-        height = g.add(height, g.mul(dome, 0.4 * radius))
-        roughness = g.add(roughness, g.mul(mole, -0.10))
-    # A brow hair is narrower than a pixel from across a room, so the dark
-    # of her brows is in the skin and the hairs lie over it.
-    streak = g.step(0.35, 0.65, g.noise(v, 0.0009, 3.0))
-    brow = g.mul(g.at("brow"), g.add(0.16, g.mul(streak, 0.18)))
-    colour = g.mix(brow, colour, (0.030, 0.019, 0.014))
     # Her loose hair is thin, and the skin under it is in its shade: that
     # skin, still her own brown, is most of what shows from across a room.
     # The silver curls are cards that lie over it. Behind her ears the hair
@@ -590,6 +684,24 @@ def complexion(g, v, L, colour, height, roughness):
         line = g.step(0.016, 0.007, g.ma("ABSOLUTE", g.add(swell, -0.5)))
         curls = line if curls is None else g.ma("MAXIMUM", curls, line)
     colour = g.mix(g.mul(curls, g.mul(g.at("haze"), 0.34)), colour, (0.27, 0.215, 0.17))
+    # Where the drawing shows her, her colour is the drawing's own.
+    import bpy
+    import drawn_skin
+
+    pictures = [
+        (f"drawn_{view}", bpy.data.images[f"drawn_{view}"]) for view in drawn_skin.VIEWS
+    ]
+    colour, _ = drawn_skin.apply(g, pictures, colour)
+    eye = L[36:48].mean(0)
+    for *centre, radius in MOLES:
+        at = tuple(float(c) for c in eye + np.array(centre) / 1000)
+        away = g.n("VectorMath", 1, {"operation": "DISTANCE"}, _0=v, _1=at)
+        mole = g.step(0.001 * radius, 0.0006 * radius, away)
+        colour = g.mix(g.mul(mole, 0.94), colour, (0.019, 0.009, 0.007))
+        # A low dome with a slight sheen.
+        dome = g.step(0.0011 * radius, 0.0, away)
+        height = g.add(height, g.mul(dome, 0.4 * radius))
+        roughness = g.add(roughness, g.mul(mole, -0.10))
     return colour, height, roughness
 
 
@@ -620,12 +732,17 @@ def growth(surface, L, source):
     )
 
 
-def prepare(sc, o, H, L, joints, out, size):
+def prepare(sc, o, H, L, joints, out, size, cameras, R):
+    import tomllib
+    from pathlib import Path
+
     import age_lines
     import bake
     import bpy
     import coils
+    import drawn_skin
     import hands
+    import nkoyo_braids
     import skin
     import strands
     import work
@@ -637,6 +754,7 @@ def prepare(sc, o, H, L, joints, out, size):
     skin.masks(o.data, L, L[8, 2] - 0.06, profile)
     o.modifiers.clear()
     bpy.context.view_layer.update()
+    ears(o)
     field, *veils, behind = growth(strands.surface(o), L, bake.source_indices(o.data))
     o.data.attributes["scalp_tint"].data.foreach_set("value", field[0].astype("f"))
     ear = np.zeros(len(field[0]), "f")
@@ -645,24 +763,18 @@ def prepare(sc, o, H, L, joints, out, size):
         o.data.attributes.new(name, "FLOAT", "POINT").data.foreach_set(
             "value", (veil * (1 - ear * behind)).astype("f")
         )
-    # Her brows hang below the line traced along the top of each, and
-    # the right one stops short of its last mark.
-    surface = strands.surface(o)[0]
-    low = np.array([0, 0, 0.0022])
-    right = np.vstack((L[21:17:-1], 0.8 * L[18] + 0.2 * L[17]))
-    brow = np.minimum(skin.seg(surface, right - low), skin.seg(surface, L[22:27] - low))
-    o.data.attributes.new("brow", "FLOAT", "POINT").data.foreach_set(
-        "value", smooth(0.0055, 0.0020, brow).astype("f")
-    )
+    fit = tomllib.loads(Path(__file__).with_name(PROFILE_FIT).read_text())
+    nkoyo_braids.swell(o, L)
+    drawn_skin.paint(o, L, R, cameras, profile, fit, H, out / "drawn")
     o.data.materials[0] = skin.skin(L, profile)
     work.colour(o.data.materials[0])
     bake.unwrap(o, len(H))
-    # Her brows are thin and dark. The hair on her scalp is pulled flat.
+    # The hair on her scalp is pulled flat. Her brows come from the drawing.
     coils.undercoat(
         o,
         L,
         growth=field,
-        inner_brow=0.46,
+        brow_shadow=0,
         root_colours=((0.014, 0.010, 0.008), (0.060, 0.050, 0.044)),
     )
     return bake.maps(o, out, size, profile), field, nails
