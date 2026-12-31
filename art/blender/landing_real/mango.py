@@ -30,6 +30,11 @@ LEAF = np.array([0.20, 0.28, 0.22])
 TWIG = np.array([0.46, 0.395, 0.335])  # Young wood is red-brown and smooth.
 # Limb tips and elbows set the shape of the crown. The fruit hangs between them.
 FORK = np.array([0.16, -0.27, 1.95])
+# How near his eye must pass for a spray's leaves to be modelled one by one, for the spray to curl over at
+# its tip, and for it to fold along its stalk.
+SINGLE, CURL, FOLD = 1.5, 2.0, 2.6
+# Further from his eye than `SPARE[0]`, a tree that folds its near sprays leaves out this share of the rest.
+SPARE = (4.5, 0.12)
 
 
 def secondary(parent, s, angle, length, width, rng):
@@ -253,8 +258,52 @@ def leaf_card(batch, p, along, size, roll, tint, cell, bend=0):
     batch.grid(p + t * v + x * u * 0.96 + (fold + curl) * lift * size, tint, uv(cell, 3, bend + 1))
 
 
-def shoots(skin, leaves, side, level):
-    """Leaves hang on real twigs. Coarser levels keep fewer, larger cards."""
+def leaf_spray(batch, p, along, size, roll, tint, spray, rng):
+    """The same spray with each leaf a card of its own. A leaf turns about its own stalk and hangs by its own
+    weight, so no two lie in one plane, and the air between them is air."""
+    from forest_bake import mango_spray
+
+    v = normal(along)
+    side = normal(np.cross(v, UP + 1e-3))
+    u = math.cos(roll) * side + math.sin(roll) * np.cross(v, side)
+    root, apex, leaves = mango_spray(spray)
+    texel = size / 256
+    foot = root - [0, 5]  # The middle of the lower edge of the cell lies on `p`, as it does on the whole card.
+
+    def place(q, across=u, way=v, origin=foot, at=p):
+        x, y = np.asarray(q, float) - origin
+        return at + (across * x + way * y) * texel
+
+    stalk = np.array([3.5, 0])
+    batch.grid(
+        [[place(root - stalk), place(root + stalk)], [place(apex - stalk), place(apex + stalk)]],
+        tint,
+        np.array([[root - stalk, root + stalk], [apex - stalk, apex + stalk]]) / 1024,
+    )
+    for joint, start, tip, width, bow, _ in leaves:
+        e = (tip - joint) / np.linalg.norm(tip - joint)
+        w = np.array([-e[1], e[0]])
+        half = width * (1 + abs(bow)) + 2.5
+        # From the joint the card widens to the blade, and runs a little past its tip.
+        corners = np.array([joint, start - w * half, start + w * half, tip + e * 2 - w * half, tip + e * 2 + w * half])
+        # Its own way and its own breadth: it hangs, and it turns about its stalk.
+        way = normal(u * e[0] + v * e[1] - UP * rng.uniform(0.05, 0.5))
+        flat = u * w[0] + v * w[1]
+        flat = normal(flat - (flat @ way) * way)
+        turn = rng.uniform(0.25, 0.75) * (1 if rng.random() < 0.5 else -1)
+        across = math.cos(turn) * flat + math.sin(turn) * np.cross(way, flat)
+        hinge = place(joint)
+        points = [hinge + ((q - joint) @ e * way + (q - joint) @ w * across) * texel for q in corners]
+        start_at = len(batch.v)
+        batch.v.extend(points)
+        batch.c.extend(np.broadcast_to(tint * rng.uniform(0.85, 1.15), (5, 3)))
+        batch.uv.extend(corners / 1024)
+        batch.f.extend((start_at + a, start_at + b, start_at + c) for a, b, c in ((0, 2, 1), (1, 2, 4), (1, 4, 3)))
+
+
+def shoots(skin, leaves, side, level, near=None):
+    """Leaves hang on real twigs. Coarser levels keep fewer, larger cards. `near` tells how far his eye passes
+    from a point of the tree, where the tree's place is known."""
     share = (1, 0.5, 0.26, 0.13)[level]
     grow = (1, 1.34, 1.8, 2.5)[level]
     count = 0
@@ -281,9 +330,9 @@ def shoots(skin, leaves, side, level):
                 ]
             )
             r = 0.0075 * (1 - 0.3 * k / n)
-            near = level == 0 and start[2] < 3.6
+            fine = level == 0 and start[2] < 3.6
             if level == 0 or (level == 1 and k % 2 == 0):
-                skin.twig(path if near else path[::2], r, TWIG)
+                skin.twig(path if fine else path[::2], r, TWIG)
             cards = 9 if not end else 11
             tone = rng.uniform(0.72, 1.22)
             for c in range(cards):
@@ -293,6 +342,9 @@ def shoots(skin, leaves, side, level):
                 turn, sag, light = rng.uniform(-0.25, 0.25), rng.uniform(0.15, 0.85), rng.uniform(0.6, 1.3)
                 if pick > share:
                     continue
+                reach = near(start + (path[-1] - start) * t) if near else None
+                if near and reach > SPARE[0] and turn > 0.25 - 0.5 * SPARE[1]:
+                    continue
                 p = start + (path[-1] - start) * t + UP * 0.02 * math.sin(math.pi * t)
                 spin = c * 2.4 + turn
                 out = math.cos(spin) * across + math.sin(spin) * np.cross(away, across)
@@ -300,13 +352,22 @@ def shoots(skin, leaves, side, level):
                 colour = np.array([0.49, 0.61, 0.41]) * tone * light
                 colour = 0.67 * colour * [0.4, 0.47, 0.51] + np.array([0.069, 0.092, 0.083])
                 x, y = (c % 2) * 256, 512 + ((c // 2 + k) % 2) * 256
-                bend = int(p[2] < 3.1) + int(p[2] < 2.8) if level == 0 else 0
+                if near and reach < SINGLE:
+                    single = np.random.default_rng([i, j, k, c, 13])
+                    leaf_spray(leaves, p, along, size * grow, roll, colour, x // 256 + 2 * (y // 256 - 2), single)
+                    count += 1
+                    continue
+                if near:
+                    bend = int(reach < FOLD) + int(reach < CURL)
+                else:
+                    # Where the tree's place is not known, the sprays a tall man could touch.
+                    bend = int(p[2] < 3.1) + int(p[2] < 2.8) if level == 0 else 0
                 leaf_card(leaves, p, along, size * grow, roll, colour, (x, y, x + 256, y + 256), bend)
                 count += 1
     return count
 
 
-def tree(level):
+def tree(level, near=None):
     """Bark and leaves about the foot of the tree, before they have materials."""
     trunk, limbs, side, low = skeleton()
     if level < 2:
@@ -319,7 +380,7 @@ def tree(level):
     ring, s = flare(skin, trunk, level)
     skin.grow(trunk, ring, s)
     leaves = Batch()
-    shoots(skin, leaves, side, level)
+    shoots(skin, leaves, side, level, near)
     for i, j, a, path in low:
         bow = path[1] * 0.45 + path[2] * 0.55 + UP * 0.07 + unit(a + 1.9) * 0.05
         skin.twig([*path[:2], bow, path[2]] if level == 0 else path, 0.013, TWIG)
@@ -339,6 +400,12 @@ def tree(level):
                 2 * (level == 0),
             )
     return skin, leaves, low
+
+
+def canopy(level, near):
+    """The leaves alone, for a tree that stands where his eye comes close. Each spray folds by how near he
+    passes, however the tree is turned and however it leans. The wood is the wood of every other."""
+    return tree(level, near)[1]
 
 
 def fruit(level, low, green):

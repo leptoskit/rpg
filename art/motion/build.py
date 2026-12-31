@@ -12,6 +12,7 @@ import numpy as np
 from feet import contacts, flat_turn, floors, hinges, legs, levelled, plant, runs
 from glb import RATE, dress, write
 from hands import grips, held, stoop, touch
+from kneel import Kneeling, bowed, lingering, over, tip_over
 from layers import borne, laid, layer, tight
 from loads import Load, crowned, poised, steady
 from measure import RODS, gaps
@@ -189,8 +190,11 @@ def performed(spec, people, whole):
     return piece, first, last
 
 
-def build(spec, body, people, group, pose=None):
-    """One clip. `pose` is the last one of the clip it names in `rest`, `leaves` or `joins`."""
+def build(spec, body, people, group, poses=None):
+    """One clip. `poses` has the last one of each clip that this one starts or ends in."""
+    poses = poses or {}
+    named = spec.get("rest") or spec.get("leaves") or spec.get("joins")
+    pose = poses.get(named)
     rest = pose if "rest" in spec else None
     who = people[spec["who"]]
     leg = sum(
@@ -207,6 +211,10 @@ def build(spec, body, people, group, pose=None):
         # A smaller turn takes less time than the one recorded.
         whole = Source(whole.names, whole.at, whole.turn, whole.step * spec["pace"])
         spec = {**spec, **{k: spec[k] * spec["pace"] for k in ("start", "end")}}
+    if "lingers" in spec:
+        # A held touch lasts longer than the one recorded.
+        whole = lingering(whole, spec["lingers"])
+        spec = {**spec, "end": spec["end"] + spec["lingers"]["more"]}
     loop = spec.get("loop", False)
     piece, first, last = performed(spec, people, whole)
     treads = piece  # when a foot is down shows best before anything is changed
@@ -285,6 +293,10 @@ def build(spec, body, people, group, pose=None):
         )
         face = about_y(angle * round_)
         middle = carried_over(rest, feet, weight, face, spec.get("over_foot", 0.5))
+    elif spec.get("kneel", {}).get("way") in ("down", "up"):
+        plan, seconds = spec["kneel"], stored * step
+        ends = (poses[plan[k]] for k in ("start", "end"))
+        over(body, turns, clock, seconds, plan, *ends)
     elif rest:
         seconds = stored * step
         middle = rested(
@@ -297,6 +309,7 @@ def build(spec, body, people, group, pose=None):
             clock,
             seconds,
             spec.get("own", False),
+            spec.get("much", 1.0),
         )
     for sight in spec.get("glance", []):
         rise, fall = (sight.get(k, 0.4) for k in ("into", "off"))
@@ -312,8 +325,30 @@ def build(spec, body, people, group, pose=None):
     if "breaths" in spec:
         breathe(body, turns, clock, stored * step / spec["breaths"])
     fidget(feet, spec.get("fidget", []), clock)
+    downs = []
+    if "kneel" in spec:
+        plan, hip = spec["kneel"], turns["pelvis"]
+        kneeling = Kneeling(body, poses[group["kneel"]["stand"]], group["kneel"])
+        if plan["way"] == "stay":
+            # Hips recorded on straight legs move more than those that sit on the heels.
+            middle = rest.middle + (middle - rest.middle) * plan.get("sway", 0.0)
+            low = bowed(clock, plan["bow"]) if "bow" in plan else 0.0 * clock
+            tip_over(turns, low * plan.get("tip", 0.0))
+            middle = middle + low[:, None] * [0, plan.get("rise", 0.0), 0]
+            hip = turns["pelvis"]
+            hip, middle, feet, knees = kneeling.stay(hip, middle, rest)
+            downs = [(s, 0.0, stored * step) for s in SIDES]
+        else:
+            up = plan["way"] == "up"
+            ticks = stored * step - clock if up else clock
+            hip, middle, feet, knees, lands = kneeling.down(ticks, hip, plan)
+            for s in SIDES:
+                span = (0.0, lands[s]) if up else (lands[s], stored * step)
+                downs.append((s, *span))
+        turns["pelvis"] = hip
+    ride = not rest and "kneel" not in spec
     limbs, hips, drop = legs(
-        piece.step, body, turns["pelvis"], middle, feet, knees, ride=rest is None
+        piece.step, body, turns["pelvis"], middle, feet, knees, ride=ride
     )
     turns |= limbs
 
@@ -371,6 +406,8 @@ def build(spec, body, people, group, pose=None):
                 min(hold.get("end", 1e9), times[-1]),
             )
             labels.append({"name": f"hand_{s}", "start": a, "end": round(b, 4)})
+    for s, a, b in downs:
+        labels.append({"name": f"knee_{s}", "start": round(a, 4), "end": round(b, 4)})
     labels += spec.get("labels", [])
     labels.sort(key=lambda label: label["start"])
     print(
@@ -414,13 +451,22 @@ def main():
     people = {c[k]: None for c in used for k in ("who", "over") if k in c}
     people = {k: Performer(plan["who"][k], raw) for k in people}
     clips, rests = [], {}
-    for c in specs:
-        name = c.get("rest") or c.get("leaves") or c.get("joins")
-        if name and name not in rests:
+
+    def needs(spec):
+        """The poses a clip starts or ends in, built from the clips that end in them."""
+        need = {spec[k] for k in ("rest", "leaves", "joins") if k in spec}
+        if "kneel" in spec:
+            need |= {spec["kneel"][k] for k in ("start", "end") if k in spec["kneel"]}
+            need.add(group["kneel"]["stand"])
+        for name in sorted(need - rests.keys()):
             who = [named[name][k] for k in ("who", "over") if k in named[name]]
             other = {k: Performer(plan["who"][k], raw) for k in who}
-            rests[name] = Pose(body, build(named[name], body, other, group))
-        clips.append(build(c, body, people, group, rests.get(name)))
+            before = needs(named[name])
+            rests[name] = Pose(body, build(named[name], body, other, group, before))
+        return {k: rests[k] for k in need}
+
+    for c in specs:
+        clips.append(build(c, body, people, group, needs(c)))
     made, shown = {c["name"]: c for c in clips}, []
     for spec in plan.get("layer", []):
         if spec["set"] != args.set or spec["over"] not in made:
@@ -440,13 +486,15 @@ def main():
         worst = sorted(gap, key=gap.get)[:4]
         print(spec["name"], ", ".join(f"{n} {gap[n]:.0f} mm" for n in worst))
         clips.append(above)
-        both = laid(body, below, above)
-        spots = body.world(both["local"], both["hips"])
-        if "load" in spec:
-            both["load"] = Load(body, *spots, times, spec["load"], group["carry"])
-        else:
-            both["load"] = Fruit(body, *spots, times, spec)
-        shown.append(both)
+        for name in [spec["over"], *(n for n in spec.get("also", []) if n in made)]:
+            both = laid(body, made[name], above)
+            spots = body.world(both["local"], both["hips"])
+            times = np.arange(len(both["hips"])) * both["step"]
+            if "load" in spec:
+                both["load"] = Load(body, *spots, times, spec["load"], group["carry"])
+            else:
+                both["load"] = Fruit(body, *spots, times, spec)
+            shown.append(both)
     credits = "; ".join(sorted({plan["who"][k]["credit"] for k in people}))
     path = args.out / f"{args.set}.glb"
     sizes = write(path, body, clips, credits)

@@ -13,6 +13,7 @@ SIZE = 2048
 BRIGHT = 0.164  # Mean albedo of the mangroves' sheet. Trees across the creek keep the brightness they had.
 PALEST, SHOULDER = 0.45, 0.28  # No lichen reflects more than the first. Above the second it eases towards it.
 LUMA = np.array([0.2126, 0.7152, 0.0722])
+RINGED = 0.12  # Mean albedo of the palms' sheet.
 EDGE = 88  # Texels either side of a join that belong to the shared edge.
 
 
@@ -101,3 +102,17 @@ def flakes(out, source):
         return np.minimum.accumulate(rgb, -1) ** (1 / 2.2)
 
     strips(out, source, "mangrove_bark", tone)
+
+
+def rings(out, source):
+    """The oil palms'. The scan is a palm in a dry garden, with yellow lichen. A trunk in wet forest is
+    greyer, and what grows on it is grey as well."""
+
+    def tone(rgb):
+        rgb = rgb**2.2
+        light = (rgb @ LUMA)[..., None]
+        rgb = 0.4 * rgb + 0.6 * light * [1.07, 1.0, 0.91]
+        rgb *= RINGED / (rgb @ LUMA).mean()
+        return np.minimum.accumulate(rgb, -1) ** (1 / 2.2)
+
+    strips(out, source, "palm_trunk", tone)

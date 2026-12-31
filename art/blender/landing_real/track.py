@@ -2,6 +2,7 @@
 
 import json
 import math
+from itertools import pairwise
 
 import numpy as np
 
@@ -16,6 +17,40 @@ STATIONS = [-40, -29, -22, -15, -10, -6, -3, 0, 4.3]
 
 def trail(y):
     return np.interp(y, STATIONS, [9, 7.6, 2.6, 4.1, 1.1, -0.51, -1.64, -1.58, -2.13])
+
+
+# Where he stops, in the Landing's own metres.
+SPOTS = [
+    ("log", -5.0000777, 18.25217),
+    ("shelter", -1.83, 7.6),
+    ("net", -1.91, 8.65),
+    ("water", 1.23, 9.14),
+    ("mooring", -0.44, 23.34),
+    ("approach", -1.64, -3.0),
+    ("bend", float(trail(-21)), -21),
+    ("spring", float(trail(-29)), -29),
+]
+# The ways he goes between them, once he is down the trail.
+LEGS = (
+    ("approach", "shelter"),
+    ("shelter", "net"),
+    ("net", "water"),
+    ("net", "log"),
+    ("log", "mooring"),
+    ("water", "mooring"),
+)
+EYE = 1.3  # His eye above the clay he stands on.
+
+
+def route(step=0.25):
+    """Every way he walks, as points no further apart than `step`: down the trail, then from one stop to the next."""
+    down = np.column_stack([trail(np.array(STATIONS, float)), STATIONS])
+    at = {name: np.array([x, y]) for name, x, y in SPOTS}
+    parts = []
+    for a, b in (*pairwise(down), *((at[a], at[b]) for a, b in LEGS)):
+        t = np.linspace(0, 1, 1 + math.ceil(np.linalg.norm(b - a) / step))[:, None]
+        parts.append(a * (1 - t) + b * t)
+    return np.vstack(parts)
 
 
 def village(xy):

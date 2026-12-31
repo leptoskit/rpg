@@ -43,6 +43,7 @@ A clip stores each bone's turn inside its parent, so it fits any body with the s
 16. **Lay an arm over a walk.** A `[[layer]]` holds the bones of one arm, or only of its fingers. The arm is brought to where it carries, against the chest, and keeps a quarter of its swing.
 17. **Breathe.** Markers hardly show a breath. `breaths` lifts chest and shoulders by hand, at a natural pace for the age.
 18. **Keep the arms out of the body.** The check uses rods for trunk and thighs, not the clothes, because the skin under clothes is cut away and the clothes move by themselves.
+19. **Kneel.** `kneel` in `clips.toml` has the times: when the heels come up, when each knee lands, when the feet turn over, when he sits. `kneel.py` makes the path of hips, knees and feet from them, and runs it backwards for getting up. While both knees are down the hips can only move as far as the thighs let them.
 
 **Sources that are not BVH.** The people of Notre Dame come as skin markers. `markers.py` finds the joints between them, and levels the floor from the places where they stood. The rigs of Ohio State rest at odd angles, and `sources.py` turns them to a T-pose from a moment where the person stands straight.
 
@@ -190,6 +191,58 @@ Her head turns by 6° in all, and tips by less than 1°. Her hips still go 42 mm
 - On the head the basket stands right on the hair, up to 11 mm deep. There is no head pad. A ring of cloth, as people really use, would hide that and lift the basket: move the load up by its height.
 - Hands press up to 12 mm into the cane, because the hand is stiffer than a real one.
 - The basket weighs nothing: nobody leans back against it. The recorded box was light.
+- The face and eyes do not move.
+
+## Kneeling
+
+For the shy leaves in the first quest. The boy goes down on both knees, sits back on his heels, touches the ground, lifts a clod out with both hands, and gets up.
+
+| Clip | Trunk, head and arms from | Length | Marks | Size |
+| --- | --- | --- | --- | --- |
+| `kneel_down` | Male 1, Ohio State | 1.30 s | right knee down 0.66 s, left 0.72 s | 24.2 kB |
+| `kneel_idle`, loop | child 001 | 8.00 s | – | 49.6 kB |
+| `kneel_reach` | adult AB04, Notre Dame | 3.20 s | `touches` 1.30 to 2.05 s | 35.8 kB |
+| `kneel_scoop` | Male 2, Ohio State | 4.40 s | `passes` 2.45 s | 61.3 kB |
+| `kneel_up` | Male 1, Ohio State | 1.46 s | right knee up 0.95 s, left 1.00 s | 26.3 kB |
+| `carry_cupped`, layer | by hand | as `walk` | – | 7.0 kB |
+
+A flat foot slides 0.3 mm at the most, and a knee on the ground does not move at all. The lowest skin of legs and feet is on the ground to within 0.1 mm in every frame. The clips join to within 0.2°, and to `stop` within 0.5°.
+
+**The order.** `kneel_down` starts and `kneel_up` ends in the pose of `stop`. The others start in the last pose of `kneel_down`, and `kneel_idle` and `kneel_reach` end there too. `kneel_scoop` ends with both palms under the clod in front of his belly. From there on, lay `carry_cupped` over `kneel_idle`, `kneel_up`, any walk or any idle. It stays at least 13 mm clear of his body over all of those but `idle_scratch_leg`. Fade it out before he bends or reaches: there it would go up to 8 cm into the thighs. From the end of `kneel_scoop` to the layer the arms turn by up to 19°, so give that fade a quarter of a second.
+
+**Where the plant is.** He goes forward as he kneels, because no foot steps back. All of these are metres ahead of where his hips are while he stands:
+
+| | Ahead |
+| --- | --- |
+| the front of his knees | 0.34 |
+| the palm in `kneel_scoop` | 0.45 |
+| the palm in `kneel_reach` | 0.47, and the fingertips 0.55 |
+
+So stand him with the middle of the plant 0.45 m ahead. At 0.35 m his knees would press against it.
+
+**Labels.** `knee_l` and `knee_r` say when each knee bears on the ground. The right one lands 0.06 s before the left. In `kneel_reach`, `touches` is while the hand is on the ground. In `kneel_scoop`, `passes` is when the clod leaves the ground, and `extras.load` hangs it from `hand_r`. The fingers go up to 2 cm into the earth beside the clod before that. The ground has to be soft there.
+
+**What is recorded and what is ours.** No free recording has a person who kneels on both knees and sits on the heels. We read the crouches of Ohio State, and a set of factory work on Zenodo whose "kneel" is only half a squat. So the legs are ours in all five clips: `kneel.py` makes the path of the hips, puts each knee on one spot, and turns the feet over from the toes to their backs.
+
+| | Recorded | Ours |
+| --- | --- | --- |
+| `kneel_down` | how the back and head bend, 0.65 of it, and the arms as he goes down | hips, legs and feet, the hands on the thighs, the look down (his head hangs 32° forward at the end), forearms 6° further apart |
+| `kneel_idle` | the shift of the hips, 0.3 of it, back, head and shoulders | the breath, the hands, the legs |
+| `kneel_reach` | the bend of the back and head, 0.6 of it, and its timing | the bow from the hips, the right arm, the left hand on the thigh, a touch held 0.5 s longer |
+| `kneel_scoop` | the bend of the back and head, 0.35 of it | the bow from the hips, both arms and hands |
+| `kneel_up` | the back, head and arms, 0.8 of the bend | hips, legs and feet |
+| `carry_cupped` | the sway of the arms, 0.15 of it | all else |
+
+**Why both knees at once.** One knee after the other opens the wrapper to the front. So he sinks between his feet, with his knees as far apart as his hips, 11 cm.
+
+**What still looks wrong**, worst first:
+
+- Going down he sinks between his feet like a grown-up in good training, the knees never apart. That is for the wrapper. Many children would put one knee down first.
+- In `kneel_idle` hands, knees and feet stay exactly where they are. A child would sooner or later move a foot.
+- The clod in the films is a smooth lump that hangs in the air at palm height before he lifts it. In the game the earth has to give way under the hands.
+- In `kneel_scoop` the hands go in beside the clod and under it. They do not dig, and no finger works by itself.
+- His right forearm brushes his side in `kneel_reach`, at 0.6 s.
+- The wrapper in the films hangs from the bones. It stays closed in front and behind, but the cloth over his lap has nothing under it. The game's own cloth has not been tried on these clips.
 - The face and eyes do not move.
 
 ## Dad's clips

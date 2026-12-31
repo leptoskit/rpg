@@ -10,7 +10,7 @@ from mathutils import Euler
 from place import plants
 from place.geometry import Batch, link
 from place.geometry import colour as vertex_colour
-from place.materials import BARK, HULL, material
+from place.materials import HULL, MANGROVE, material
 from place.palm import cable, wrap
 
 
@@ -214,7 +214,8 @@ def build(out, level):
         tie = np.array([x + 0.01, y, -0.407])
         mooring(stakes, line, x, y, tie, np.array(tip), rng, level)
         line.make(name, cord, tie)
-    stakes.make("moorings", material("waterlogged stakes", out, BARK))
+    # A mooring stake is a mangrove pole.
+    stakes.make("moorings", material("waterlogged stakes", out, MANGROVE))
 
 
 def stake(wood, x, y, level):

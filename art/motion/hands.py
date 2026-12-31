@@ -3,6 +3,7 @@
 import numpy as np
 from measure import RODS
 from retarget import X, Y, Z, assemble, curl, mix, palm_of
+from scipy.interpolate import PchipInterpolator
 from scipy.ndimage import gaussian_filter1d
 from scipy.spatial.transform import Rotation
 from skeleton import FINGERS, SIDES, frame, smooth, unit
@@ -191,7 +192,42 @@ def in_air(body, turn, side, hold):
     lead, palm, _ = palm_of(body, side)
     away = palm_point(body, side) + palm * hold["thick"] / 2 + lead * LEAD
     hand = turn[:, body.index["hand_" + side]] @ body.rot("hand_" + side).T
-    return np.array(hold["at"]) - hand @ away
+    if "tilt" in hold:
+        hand = lies(body, side, hold)[None]
+    aside = hold.get("apart", 0.0) / 2 * (1 if side == "l" else -1)
+    return np.array(hold["at"]) + [aside, 0, 0] - hand @ away
+
+
+def lies(body, side, spec):
+    """How a hand that bears something is turned: `inward`, `rise` and `tilt` in degrees.
+
+    At `tilt` 0 the palm faces up, and at 90 to the middle of the body.
+    """
+    inner = np.array([-1.0 if side == "l" else 1.0, 0, 0])
+    a, b, c = (np.radians(spec.get(k, 0.0)) for k in ("inward", "rise", "tilt"))
+    level = np.array([0, 0, 1.0]) * np.cos(a) + inner * np.sin(a)
+    fingers = level * np.cos(b) + Y * np.sin(b)
+    palm = Y * np.cos(c) + inner * np.sin(c)
+    lead, rest, _ = palm_of(body, side)
+    return frame(unit(fingers), palm) @ frame(lead, rest).T
+
+
+def cupped(body, side, hold, times):
+    """Where wrist and hand go when two hands come under a thing and bear it together.
+
+    Each of `keys` is a time, where the thing is as in `in_air`, how far `apart`
+    the palms are, and how they are turned as in `lies`.
+    """
+    keys = hold["keys"]
+    when = [key["at"] for key in keys]
+    names = ("apart", "inward", "rise", "tilt")
+    rows = np.array([[*key["place"], *(key[k] for k in names)] for key in keys], float)
+    rows = PchipInterpolator(when, rows)(np.clip(times, when[0], when[-1]))
+    hand = np.array([lies(body, side, dict(zip(names[1:], r[4:]))) for r in rows])
+    lead, _, _ = palm_of(body, side)
+    aside = X * (1 if side == "l" else -1) * rows[:, 3:4] / 2
+    wrist = rows[:, :3] + aside - hand @ (palm_point(body, side) + lead * LEAD)
+    return wrist, hand @ body.rot("hand_" + side)
 
 
 def offered(body, turns, side, degrees):
@@ -298,6 +334,12 @@ def touch(body, turns, hips, holds, times, bends, load=None):
                 goal, way = around(body, captured, before, s, hold)
             elif hold["on"] == "air":
                 goal, way = in_air(body, world, s, hold) + hips[0] * [1, 0, 1], hand
+                if "tilt" in hold:
+                    way = lies(body, s, hold)[None] @ body.rot("hand_" + s)
+                    way = np.repeat(way, len(hand), 0)
+            elif hold["on"] == "cup":
+                goal, way = cupped(body, s, hold, times)
+                goal = goal + hips[0] * [1, 0, 1]
             elif hold["on"] == "load":
                 goal, way = load.hand(s)
             else:

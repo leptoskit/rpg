@@ -27,14 +27,15 @@ class Pose:
         self.side = about_y(yaw(self.turn["pelvis"] @ body.rot("pelvis").T)) @ X
 
 
-def rested(pose, body, turns, middle, feet, knees, clock, seconds, own):
+def rested(pose, body, turns, middle, feet, knees, clock, seconds, own, much=1.0):
     """Trunk, arms and hips of a recording on the feet of `pose`.
 
     With `own` the person takes their own stance in between. Without it, only
     what moves about their average is laid over the pose. `own = "arms"` is for
     a reach: the trunk moves away from how it was at the start, or at the end
     with `own = "arms at end"`, and the arms stay as they were against the
-    chest. `knees` are the ways out to the left that the knees hinge about.
+    chest. `much` is how much of its bend a reach keeps. `knees` are the ways
+    out to the left that the knees hinge about.
     """
     count = len(clock)
     share = smooth(clock / EASE) * smooth((seconds - clock) / EASE)
@@ -43,7 +44,7 @@ def rested(pose, body, turns, middle, feet, knees, clock, seconds, own):
     over = gaussian_filter1d(over, 0.12 / (clock[1] - clock[0]), axis=0)
     if own in ("arms", "arms at end"):
         start = np.abs(clock - (0 if own == "arms" else seconds)).argmin()
-        reached(pose, body, turns, start, share)
+        reached(pose, body, turns, start, share * much)
         for s in SIDES:
             knees[s] = np.repeat(hinge(pose, body, s)[None], count, 0)
         stood(pose, feet, count)

@@ -194,37 +194,44 @@ def main():
     if args.shared:
         from place import footprint
 
-        footprint.measure(out / "shared", "landing", 110)
+        footprint.measure(out / "shared", "landing", 111)
     if args.web:
         from place import web as delivery
 
         # Retain the silhouette mip on distant crowns. Their roughness and
         # normal fields are lower frequency and can start two levels later.
         # Preserve grain in colour and normals. Use the smoother surface
-        # fields one mip down to pay for the close-up meshes.
+        # fields one mip down to pay for the close-up meshes, and wood's two
+        # mips down: its relief is in its normals.
         widths = {
             "inland_colour.ktx2": 256,
             "litter_colour.ktx2": 512,
             "woodland_arm.ktx2": 256,
             "woodland_normal.ktx2": 256,
-            "adze_arm.ktx2": 512,
-            "rough_wood_arm_2k.ktx2": 512,
+            "adze_arm.ktx2": 256,
+            "rough_wood_arm_2k.ktx2": 256,
             "dry_clay_surface.ktx2": 512,
             "damp_clay_surface.ktx2": 512,
             "wet_silt_surface.ktx2": 512,
-            "tree_bark_03_arm_2k.ktx2": 512,
             # The bush mango and the mangroves have a bark sheet each, at full web size where the eye comes
-            # close. The palms' bark pays for part of them: a palm stem has rings, not grain. The new barks'
-            # relief is in their normals, so their occlusion and roughness start two mips down.
-            "weathered_bark.ktx2": 512,
-            "tree_bark_03_nor_gl_2k.ktx2": 512,
+            # close. Their occlusion and roughness start two mips down too, and so does the log's, the last
+            # thing here that wears the old scan.
+            "tree_bark_03_arm_2k.ktx2": 256,
             "mango_bark_arm.ktx2": 256,
             "mangrove_bark_arm.ktx2": 256,
+            # The oil palms by the path stand three to five metres from the walk, where a texel of the
+            # second mip is still smaller than two pixels of a 1080p picture. The far trunks and the mooring
+            # stakes wear the mangroves' sheet, and the two maps they needed before pay for the palms'. The
+            # hewn and the adzed wood's surface maps pay for the palms' leaf bases and for the bush mango by
+            # the log, whose near sprays are modelled leaf by leaf.
+            "palm_trunk_diff.ktx2": 512,
+            "palm_trunk_nor_gl.ktx2": 512,
+            "palm_trunk_arm.ktx2": 256,
         }
-        delivery.build(out, "landing", 110, widths=widths)
+        delivery.build(out, "landing", 111, widths=widths)
         sizes = json.loads((out / "web" / "sizes.json").read_text())
         # Allow at most 5 MB above the measured terms-08 packages: 1 MB as before, and 4 MB more in terms 13
-        # for the two bark sheets and the trees' joints.
+        # for the two bark sheets and the trees' joints. Terms 14 stays inside it.
         if sizes["levels"][1]["disk"] > 61_335_397 + 5_000_000 or sizes["all_levels_disk"] > 83_938_565 + 5_000_000:
             raise ValueError("Landing web payload grew by more than 5 MB")
         if args.bench:

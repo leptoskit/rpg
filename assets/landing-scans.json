@@ -174,6 +174,35 @@
           "bytes": 4589696
         }
       ]
+    },
+    "palm_bark": {
+      "id": "polyhaven-palm-bark",
+      "author": "Charlotte Baglioni (Poly Haven)",
+      "licence": "CC0-1.0",
+      "source_url": "https://polyhaven.com/a/palm_bark",
+      "credit": "\"Palm Bark\" by Charlotte Baglioni (Poly Haven), CC0 1.0, https://polyhaven.com/a/palm_bark",
+      "files": [
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/palm_bark/palm_bark_diff_4k.jpg",
+          "sha256": "6fb3046e30f47a0dcceaaf7425ccef64cdecf82d6b7e08c0517bb5e91b3542fe",
+          "bytes": 11669487
+        },
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/palm_bark/palm_bark_nor_gl_4k.jpg",
+          "sha256": "40c33bdbd61bf4c8036af54436cc7b7277cb64da923c075b57a280da90f615f3",
+          "bytes": 19455937
+        },
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/palm_bark/palm_bark_arm_4k.jpg",
+          "sha256": "e9fdd8c517425c011fc9501678345b6b5e71559bda6c1b100516f89e27fe2e0a",
+          "bytes": 10343829
+        },
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/palm_bark/palm_bark_disp_4k.jpg",
+          "sha256": "77347084e2b96836125d4891be22f56810fefc7aea92dd4a079196af46304309",
+          "bytes": 4571563
+        }
+      ]
     }
   },
   "bank": {
