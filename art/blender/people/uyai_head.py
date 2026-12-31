@@ -105,25 +105,45 @@ def painted(g, v, landmarks, colour, height, roughness):
     return colour, height, g.add(roughness, g.mul(0.145, wipe))
 
 
-def build(sc, out, size, level, *, clean=False):
+def build(
+    sc,
+    out,
+    size,
+    level,
+    *,
+    clean=False,
+    profile=uyai,
+    growth=uyai_hair.growth,
+    tufts=uyai_hair.Puffs,
+    brows=None,
+):
+    """Her head, hands and hair on her body, with the skin baked into `out`.
+
+    The defaults build her first head. A second head passes its own profile,
+    where the hair grows, the layers over the scalp and the ten points of
+    its brows, which replace the brow landmarks of the mesh.
+    """
     obj, H, L, faces, rotation, *_, rest = model.build(
-        uyai, studio.simple("Guide", (0.16, 0.08, 0.05), 0.5)
+        profile, studio.simple("Guide", (0.16, 0.08, 0.05), 0.5)
     )
     joints, indices, weights = uyai_body.join(obj, H)
-    skin.masks(obj.data, L, L[8, 2] - 0.05, uyai)
+    skin.masks(obj.data, L, L[8, 2] - 0.05, profile)
     nails = hands.build(sc, obj, joints, scale=0.55)
     boy_body.dust(obj.data, joints)
-    obj.data.materials[0] = skin.skin(L, uyai, finish=finish if clean else painted)
+    obj.data.materials[0] = skin.skin(L, profile, finish=finish if clean else painted)
     bpy.context.view_layer.update()
     bake.unwrap(obj, 14062)
     # Subdivide before computing the scalp mask. It has one weight per vertex.
     plates = list(uyai_body.toes(obj, nails[0].data.materials[0]))
     if level < 2:
         nails.extend(plates)
-    growth = uyai_hair.growth(strands.surface(obj), L)
+    growth = growth(strands.surface(obj), L)
     brow = L.copy()
-    brow[17:27, 2] += np.array([0, -1, -1.5, 0, 2, 2, 0, -1.5, -1, 0]) * 0.001
-    coils.undercoat(obj, brow, growth=growth, inner_brow=0.38, tufts=uyai_hair.Puffs)
+    if brows is None:
+        brow[17:27, 2] += np.array([0, -1, -1.5, 0, 2, 2, 0, -1.5, -1, 0]) * 0.001
+    else:
+        brow[17:27] = brows
+    coils.undercoat(obj, brow, growth=growth, inner_brow=0.38, tufts=tufts)
     # Extend the neck's own UV strip around its offset centre. The seam is
     # behind the nape, so the two sides never borrow colour from the oral swatches.
     me = obj.data
@@ -141,10 +161,10 @@ def build(sc, out, size, level, *, clean=False):
             )
     atlas = out / ("clean" if clean else "painted")
     atlas.mkdir(exist_ok=True)
-    mat = bake.maps(obj, atlas, size, uyai)
+    mat = bake.maps(obj, atlas, size, profile)
     shader = mat.node_tree.nodes["Principled BSDF"]
     shader.inputs["IOR"].default_value = skin.IOR
-    shader.inputs["Specular IOR Level"].default_value = skin.specular(uyai)
+    shader.inputs["Specular IOR Level"].default_value = skin.specular(profile)
     obj.data.materials[0] = mat
     bpy.context.view_layer.update()
     strands.brows(sc, obj, brow, 0.76, swept=True)
@@ -168,7 +188,7 @@ def build(sc, out, size, level, *, clean=False):
         batch=True,
         brow_width=0.72,
         inner_brow=0.43,
-        tufts=uyai_hair.Puffs,
+        tufts=tufts,
         pigment=(0.23, 0.209, 0.207),
     )
     return obj, H, L, faces, rotation, joints, indices, weights, rest, mat, nails, hair

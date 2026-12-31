@@ -73,6 +73,11 @@ ENDS = 0.85
 # because two drawings a millimetre apart ask for two of it.
 DEPTH = (0.1, 0.1, 0.8)
 LIDS = (((1963, 609), 36, 39), ((4163, 2850), 45, 42))
+# The lining of the mouth, among the points of the head, and how far behind
+# the skin it stays when seen from the front, in millimetres. In her present
+# head it is nowhere nearer than 2.9.
+MOUTH = (11248, 13294)
+CLEAR = 2.0
 # Caliper sizes for girls of 3.5 to 4.5 years, 5th to 95th percentile (Snyder
 # and others, 1977), and the outer corners of the eyes from the 3 to 5 year
 # girls of the 2012 orbital study, mean and two deviations.
@@ -858,6 +863,120 @@ def hairline(head, faces, config, cameras, lm):
     return line
 
 
+def brows(head, faces, config, camera, lm):
+    """The top edge of each drawn brow, as it lies on the skin in the front view.
+
+    Ten points in the order of her brow landmarks: five from the tail of her
+    right brow to its inner end, then five from the inner end of her left
+    brow to its tail. The two brows are as they are drawn, not mirrored.
+    """
+    skin = head[:SKIN]
+    tris = outline.triangles(faces[:11144])
+    out = []
+    for name in ("front brow_right", "front brow_left"):
+        line = np.array(config["shown"][name], float)
+        along = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
+        steps = np.linspace(0, along[-1], 5)
+        marks = np.column_stack([np.interp(steps, along, line[:, k]) for k in (0, 1)])
+        points = cast(skin, tris, camera, marks)
+        if len(points) != 5:
+            raise ValueError(f"The line {name} leaves the head")
+        out.append(points)
+    out = np.vstack(out)
+    print(
+        "Brows: the drawn top edge is above her brow landmarks by",
+        (out[[2, 7], 1] - skin[[lm[19], lm[24]], 1]).round(1),
+        "mm, right and left",
+        flush=True,
+    )
+    return out
+
+
+def seal(skin, lm):
+    """Bring the inner margins of the two lips into contact, as her present head does.
+
+    The drawn lip lines leave them a fifth of a millimetre apart, and the
+    teeth show through that as a pale line.
+    """
+    a = skin[np.array(lm)[60:68]]
+    inner = (a[:5] + a[[0, 7, 6, 5, 4]]) / 2
+    x, y, z = skin.T
+    seam = np.interp(x, inner[:, 0], inner[:, 1])
+    depth = np.interp(x, inner[:, 0], inner[:, 2])
+    band = smooth(3.0, 0.45, abs(y - seam)) * smooth(3.0, 0.8, abs(z - depth))
+    out = skin.copy()
+    out[:, 1] -= 0.98 * (y - seam) * band * smooth(21, 14, abs(x))
+    return out
+
+
+def behind(head, faces, ids):
+    """How far each point lies behind the skin that the front view shows over it."""
+    skin = head[:SKIN]
+    tris = outline.triangles(faces[:11144])
+    box = head[ids]
+    corners = skin[tris]
+    near = (
+        (corners[:, :, 0].max(1) > box[:, 0].min() - 1)
+        & (corners[:, :, 0].min(1) < box[:, 0].max() + 1)
+        & (corners[:, :, 1].max(1) > box[:, 1].min() - 1)
+        & (corners[:, :, 1].min(1) < box[:, 1].max() + 1)
+    )
+    a, b, c = (skin[tris[near][:, k]] for k in range(3))
+    v0, v1 = (b - a)[:, :2], (c - a)[:, :2]
+    den = v0[:, 0] * v1[:, 1] - v1[:, 0] * v0[:, 1]
+    den = np.where(abs(den) < 1e-9, np.inf, den)
+    out = np.full(len(ids), np.inf)
+    for k, point in enumerate(box):
+        v2 = point[:2] - a[:, :2]
+        s = (v2[:, 0] * v1[:, 1] - v1[:, 0] * v2[:, 1]) / den
+        t = (v0[:, 0] * v2[:, 1] - v2[:, 0] * v0[:, 1]) / den
+        hit = (s >= 0) & (t >= 0) & (s + t <= 1)
+        if hit.any():
+            front = a[hit, 2] + s[hit] * (b - a)[hit, 2] + t[hit] * (c - a)[hit, 2]
+            out[k] = front.max() - point[2]
+    return out
+
+
+def tuck(head, faces):
+    """Keep the lining of the mouth behind the skin.
+
+    The lining follows the skin near it. Under the wings of the smaller nose
+    the lip is thinner than it was, and the pocket over the upper gum came
+    out through it as two dark marks.
+    """
+    ids = np.arange(*MOUTH)
+    push = np.maximum(0, CLEAR - behind(head, faces, ids))
+    # Spread each push over the lining round it, so that no point stands
+    # out of its neighbours.
+    index = {int(i): k for k, i in enumerate(ids)}
+    pairs = np.array(
+        [
+            (index[i], index[j])
+            for q in faces[11144:14034]
+            for i, j in zip(q, q[1:] + q[:1], strict=True)
+            if i in index and j in index
+        ]
+    )
+    count = np.maximum(1, np.bincount(pairs[:, 0], minlength=len(ids)))
+    for _ in range(6):
+        mean = np.bincount(pairs[:, 0], push[pairs[:, 1]], minlength=len(ids)) / count
+        push = np.maximum(push, 0.7 * mean)
+    out = head.copy()
+    out[ids, 2] -= push
+    print(
+        "Mouth lining: moved back",
+        int((push > 0.01).sum()),
+        "points, by up to",
+        push.max().round(2),
+        "mm. Nearest to the skin now",
+        behind(out, faces, ids).min().round(2),
+        "mm, and the teeth and gums",
+        behind(out, faces, np.arange(14062, 21451)).min().round(2),
+        flush=True,
+    )
+    return out
+
+
 def shares(head, lm, faces, camera):
     """What the front view shows of the lower face and of the eyes, as ratios."""
     skin = head[:SKIN]
@@ -1127,6 +1246,7 @@ def main():
     if not args.present:
         final = corners(dome(final), faces, config, cameras)
         final = ears(final, faces, lm, config, cameras)
+        final[:SKIN] = seal(final[:SKIN], lm)
     below = first[:SKIN, 1] < -97
     final[:SKIN][below] = first[:SKIN][below]
     # Her present neck is not quite the same on both sides. At the seam and
@@ -1145,7 +1265,7 @@ def main():
     face.mirror_skin(final)
     final[:SKIN] += smooth(-80, -97, first[:SKIN, 1])[:, None] * uneven
     if not args.present:
-        final = sockets(final)
+        final = tuck(sockets(final), faces)
     centre = [refine.ball(final[a:b])[0] for a, b in refine.GLOBES]
     q = final[lm]
     shape = {
@@ -1230,6 +1350,7 @@ def main():
         new=final,
         cameras=cameras,
         hairline=line,
+        brows=brows(final, faces, config, cameras[0], lm),
     )
 
 

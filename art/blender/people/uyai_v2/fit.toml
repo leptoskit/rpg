@@ -371,7 +371,8 @@ three = [
 75 = [1634, 452]
 77 = [1558.5, 352]
 
-# For drawing over the clay only. The fit does not read these.
+# For drawing over the clay. The shape of the head does not read these. Her
+# brows are rooted under the two front brow lines, which are their top edges.
 [shown]
 "front brow_right" = [
     [215.7, 297.1], [217.4, 294.6], [219.1, 292.1], [220.6, 289.5], [222.7, 287.4], [225.3, 285.8],
