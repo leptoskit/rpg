@@ -53,6 +53,13 @@ SKIN_TINT = (1.07, 0.79, 0.79)
 # His chest, back and arms against the same tint on his face, which is worked cooler:
 # Dad's maps come out two degrees more orange than his face, so the green comes down.
 TRUNK_TONE = (1.0, 0.925, 1.0)
+# Dad's skin is a man's of forty, mottled by the sun and dusty to the shin.
+# His gives up this much of that, and more of the dust, for the one tone of
+# his own face. It is not as dry, and its grain not as deep.
+BODY_TONE = (0.118, 0.043, 0.0235)
+BODY_EVEN = (0.55, 0.85)
+BODY_FINISH = (0.62, 0.55)
+BODY_GRAIN = 0.55
 # How far each wrist is from the midline in the bind pose, in metres. reach() measures it.
 WRIST = 0.56
 PORE_SPACING = 0.00084
@@ -769,7 +776,8 @@ def complexion(g, v, L, colour, height, roughness):
     # pads, but filter the tiny grooves which would look like transverse fur.
     hand = g.step(WRIST - 0.035, WRIST + 0.015, g.ma("ABSOLUTE", x))
     wear = g.noise(v, 0.023, 2)
-    base = g.mix(wear, (0.111, 0.043, 0.020), (0.161, 0.079, 0.042))
+    # The backs of his hands are the colour of his arms.
+    base = g.mix(wear, (0.100, 0.037, 0.020), (0.138, 0.052, 0.029))
     base = g.mix(g.mul(0.42, g.at("knuckle")), base, (0.071, 0.025, 0.012))
     base = g.mix(g.at("palm"), base, (0.386, 0.185, 0.102))
     colour = g.mix(g.mul(hand, 0.77), colour, base)
@@ -825,9 +833,17 @@ def complexion(g, v, L, colour, height, roughness):
         g.step(0.11, 0.17, g.ma("ABSOLUTE", x)),
     )
     below = g.mul(below, g.ma("SUBTRACT", 1.0, hand))
-    colour = g.mix(below, head[0], g.stretch(trunk[0], *TRUNK_TONE))
+    usual, dusty = BODY_EVEN
+    even = g.add(usual, g.mul(g.at("dust"), (dusty - usual) / 0.66))
+    body = g.mix(even, g.stretch(trunk[0], *TRUNK_TONE), BODY_TONE)
+    colour = g.mix(below, head[0], body)
+    finish, dry = BODY_FINISH
+    trunk = (
+        g.mul(trunk[1], BODY_GRAIN),
+        g.add(g.mul(trunk[2], 1 - dry), finish * dry),
+    )
     height, roughness = (
         g.add(a, g.mul(below, g.ma("SUBTRACT", b, a)))
-        for a, b in zip(head[1:], trunk[1:], strict=True)
+        for a, b in zip(head[1:], trunk, strict=True)
     )
     return colour, height, roughness

@@ -88,7 +88,8 @@ def main():
         # He is never built without his cloth, whatever the picture is for.
         work.fit_rig(joints, bind, efiong.FRAME)
         arm, _ = rig.create(sc, out, joints, efiong, retarget=False)
-        for piece in efiong_wrap.outfit(sc, arm, o, out, 0):
+        worn = (len(H), joints, indices, weights)
+        for piece in efiong_wrap.outfit(sc, arm, o, out, 0, worn):
             piece.data.materials[0] = clay
         efiong_clay.render(sc, args.output, H, R, cameras)
         return
@@ -121,7 +122,8 @@ def main():
     bpy.context.view_layer.update()
     eyes.lashes(sc, L, materials, o)
     groom = efiong_twists.build(o, L, out, args.level, growth, edge, cameras[0], R)
-    outfit = efiong_wrap.outfit(sc, arm, o, out, args.level)
+    worn = (len(H), joints, indices, weights)
+    outfit = efiong_wrap.outfit(sc, arm, o, out, args.level, worn)
     walk = efiong_body.stand(sc, arm)
     print(
         "Eye centre",
