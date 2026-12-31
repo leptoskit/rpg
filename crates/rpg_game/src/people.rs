@@ -353,6 +353,11 @@ impl People {
         }
     }
 
+    /// Whether Uyai is currently pinching the edge of her brother's wrapper.
+    pub(crate) const fn is_uyai_pinching(&self) -> bool {
+        self.uyai.is_pinching()
+    }
+
     /// The top of somebody's head.
     pub(crate) fn head_of(&self, who: &str) -> Option<Vec3> {
         let at = self.feet_of(who)?;
@@ -412,8 +417,27 @@ impl People {
             _ => self.walkers.iter().any(|walker| walker.who == who && walker.is_taking),
         };
         let gaze = gaze.filter(|_| !is_busy);
+        let pinch_phase = if who == HERO && self.uyai.is_pinching() {
+            self.drawn(UYAI).and_then(|u| world.get_component::<Character>(u)).map(Character::phase)
+        } else {
+            None
+        };
 
         if let Some(character) = world.get_component_mut::<Character>(entity) {
+            if who == HERO {
+                // Quick reaction blink as Uyai catches his wrapper, plus gentle downward eye glance.
+                let blink = pinch_phase.map_or(0.0, |phase| {
+                    let dist = (phase - 0.36).abs();
+                    if dist < 0.08 { 1.0 - dist / 0.08 } else { 0.0 }
+                });
+                let down = if pinch_phase.is_some() { 0.22 } else { 0.0 };
+                for shape in ["eyeBlink_L", "eyeBlink_R"] {
+                    character.set_face(shape, blink, 0.04);
+                }
+                for shape in ["eyeLookDown_L", "eyeLookDown_R"] {
+                    character.set_face(shape, down, 0.12);
+                }
+            }
             match gaze {
                 Some(gaze) => character.look_at(gaze),
                 None => character.look_freely(),

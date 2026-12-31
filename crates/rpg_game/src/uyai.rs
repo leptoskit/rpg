@@ -37,6 +37,10 @@ const PINCH_STILL_TICKS: u32 = 150;
 /// Cooldown between wrapper pinches, in seconds.
 const PINCH_COOLDOWN_S: f32 = 18.0;
 
+/// Maximum time Uyai holds a one-shot gesture arm (`point`, `look_hand`) before lowering it to her side
+/// and looking at whoever is speaking. She raises it again if she speaks while the pose still holds.
+const GESTURE_HOLD_S: f32 = 3.0;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Stage {
     Free,
@@ -55,6 +59,9 @@ pub(crate) struct Uyai {
     pinch_target: Vec3,
     pinch_yaw: f32,
     is_busy: bool,
+    held_pose: Option<Pose>,
+    held_for: f32,
+    was_speaking: bool,
 }
 
 impl Default for Uyai {
@@ -67,6 +74,9 @@ impl Default for Uyai {
             pinch_target: Vec3::NAN,
             pinch_yaw: 0.0,
             is_busy: false,
+            held_pose: None,
+            held_for: 0.0,
+            was_speaking: false,
         }
     }
 }
@@ -106,7 +116,8 @@ impl Uyai {
         let pose = order.and_then(|o| o.pose);
         let wants_sit = person.going.is_none() && pose == Some(Pose::Sit);
         let away_from_wall = yaw_of(map.direction(rpg_core::Vec3::new(-1.0, 0.0, 0.0)));
-        let ruled = stand(map, ground, person.at, at.y, seconds);
+        let target_at = if wants_sit { seated_against_wall(rules, person.at).unwrap_or(person.at) } else { person.at };
+        let ruled = stand(map, ground, target_at, at.y, seconds);
         let first_tick = !at.is_finite() || (*at - ruled).with_y(0.0).length() > 4.0;
 
         self.pinch_cooldown = (self.pinch_cooldown - seconds).max(0.0);
@@ -202,9 +213,14 @@ impl Uyai {
 
         // Play locomotion or standing gesture clips.
         let has_fruit = state.in_hand(UYAI).is_some();
+        let is_speaking = rules.view.scene.as_ref().and_then(|scene| scene.who.as_deref()) == Some(UYAI);
+        let started_speaking = is_speaking && !self.was_speaking;
+        self.was_speaking = is_speaking;
         if let Some(character) = world.get_component_mut::<Character>(entity) {
             if speed > STANDS {
                 self.is_busy = false;
+                self.held_pose = None;
+                self.held_for = 0.0;
                 let motion = character.motion();
                 if motion == Some("walk") {
                     let phase = character.phase();
@@ -233,20 +249,49 @@ impl Uyai {
                     self.grounding = BLEND + 0.05;
                 }
             } else {
-                let clip = if taken.is_some() {
-                    "take"
+                let mut replay_gesture = false;
+                let (clip, gesture_active) = if taken.is_some() {
+                    self.held_pose = None;
+                    self.held_for = 0.0;
+                    ("take", true)
                 } else if has_fruit {
-                    "eat"
+                    self.held_pose = None;
+                    self.held_for = 0.0;
+                    let active = character.motion() != Some("eat") || !character.is_finished();
+                    ("eat", active)
                 } else {
                     match pose {
-                        Some(Pose::Lean) => "lean",
-                        Some(Pose::LookHand) => "look_hand",
-                        Some(Pose::Point) => "point",
-                        _ => "idle",
+                        Some(Pose::Lean) => {
+                            self.held_pose = None;
+                            self.held_for = 0.0;
+                            ("lean", false)
+                        }
+                        Some(p @ (Pose::Point | Pose::LookHand)) => {
+                            if self.held_pose != Some(p) || started_speaking {
+                                replay_gesture = self.held_pose == Some(p) && started_speaking;
+                                self.held_pose = Some(p);
+                                self.held_for = 0.0;
+                            } else {
+                                self.held_for += seconds;
+                            }
+                            if self.held_for < GESTURE_HOLD_S {
+                                let name = if p == Pose::Point { "point" } else { "look_hand" };
+                                (name, true)
+                            } else {
+                                // Lower her arm after ~3 s so she listens naturally and looks at whoever is speaking.
+                                ("idle", false)
+                            }
+                        }
+                        _ => {
+                            self.held_pose = None;
+                            self.held_for = 0.0;
+                            ("idle", false)
+                        }
                     }
                 };
-                self.is_busy = matches!(clip, "take" | "eat" | "look_hand" | "point");
-                character.play(Cue::new(clip).over(BLEND));
+                self.is_busy = gesture_active;
+                let cue = if replay_gesture { Cue::new(clip).again().over(BLEND) } else { Cue::new(clip).over(BLEND) };
+                character.play(cue);
             }
         }
 
@@ -463,6 +508,17 @@ fn place_of(at: Vec3, yaw: f32) -> Transform3d {
     Transform3d { translation: at, rotation: Quat::from_rotation_y(yaw + std::f32::consts::PI), ..Transform3d::IDENTITY }
 }
 
+/// Moves Uyai's seated spot back against the painted west wall (`wall.x - 0.19`) so her back rests
+/// close to the mud plaster rather than half a metre out in the middle of the step.
+fn seated_against_wall(rules: &Rules, at: rpg_core::Vec3) -> Option<rpg_core::Vec3> {
+    let wall = rules.content.place(&rules.scenario.state).things.get("painted_wall")?.at;
+    if (0.15..0.85).contains(&(wall.x - at.x)) && (wall.y - at.y).abs() < 4.0 {
+        Some(rpg_core::Vec3::new(wall.x - 0.19, at.y, 0.0))
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::Path;
@@ -572,6 +628,11 @@ mod tests {
         for needed in ["sit", "get_up", "walk", "run", "look_hand", "point"] {
             assert!(seen.iter().any(|m| m == needed), "missing {needed} in {seen:?}");
         }
+        // After ~3 s holding `point` while others talk, she lowers her arm back to `idle`.
+        assert!(
+            seen.windows(2).any(|w| w == ["point", "idle"]),
+            "Uyai should lower her pointing arm to idle after ~3 s: {seen:?}"
+        );
         if let Some(p) = walk_to_run_phase {
             assert!(p <= 0.06 || p >= 0.94, "walk->run must happen at cycle boundary, got phase={p:.3}");
         }

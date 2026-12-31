@@ -11,23 +11,46 @@ use std::sync::Arc;
 use leptoskit_game::glam::{Quat, Vec3};
 use leptoskit_game::leptoskit_3d::{Asset, Piece};
 use leptoskit_game::{MeshCollider, Transform3d, TriangleMesh, World, physics_raycast, physics_sphere_cast};
+use rpg_look::MaterialKind;
 
 /// What the parts of the ground are called, at the start of their names: the Landing's own, and what goes on around it.
 const GROUND: [&str; 2] = ["landing_ground", "clay beyond"];
 
-/// Material substrings for foliage and grass tall enough to cross the lens if within 0.6 m,
-/// without blocking distant line-of-sight rays.
-const BRUSH_MATERIALS: [&str; 6] = [
+/// Fallback material substrings for solid structures in older packs that omit `materials` in `look.json`.
+const SOLID_MATERIALS: [&str; 19] = [
+    "blackened dugout",
+    "branch bark",
+    "bush mango bark",
+    "charcoal and stone",
+    "dried palm",
+    "earth courses",
+    "fired clay",
+    "hewn wood",
+    "home bark",
+    "palm bark",
+    "palm stacks",
+    "stripped poles",
+    "tidal bark",
+    "veranda",
+    "wall plaster",
+    "wall slip",
+    "waterlogged stakes",
+    "wet paint",
+    "working timber",
+];
+
+/// Fallback material substrings for foliage, grass and nets in older packs that omit `materials` in `look.json`.
+const BRUSH_MATERIALS: [&str; 7] = [
     "backlit leaves",
     "gable leaves",
     "wax leaf",
     "creek leaves",
     "creek crowns",
     "tree profiles",
+    "tied meshes",
 ];
 
-/// Material substrings for small ground litter, fruit, cords and movable props that should not
-/// stop the camera or trigger lens clearance.
+/// Fallback material substrings for small ground litter, fruit, cords and movable props in older packs.
 const DEBRIS_MATERIALS: [&str; 14] = [
     "spent leaves",
     "clods",
@@ -82,9 +105,9 @@ const THREADS: u8 = 5;
 const SIDE: f32 = 0.25;
 
 impl Ground {
-    /// Classifies each mesh piece by its material so trunks, posts, walls and fences are solid
-    /// (`HARD`), foliage and grass are on `BRUSH` for close-lens clearance, and ground litter is ignored.
-    pub(crate) fn new(model: &Asset) -> Result<Self, String> {
+    /// Classifies each mesh piece using the pack's `look.json` `materials` map (falling back to the
+    /// built-in tables when a pack omits `materials`). Unknown materials safely default to `HARD`.
+    pub(crate) fn new(model: &Asset, materials: &BTreeMap<String, MaterialKind>) -> Result<Self, String> {
         let solid = |is_in: &dyn Fn(&Piece<'_>) -> bool| {
             TriangleMesh::new(
                 model.pieces().filter(|piece| !crate::home::PREVIEW.contains(&piece.node()) && is_in(piece)),
@@ -95,11 +118,15 @@ impl Ground {
         let mut world = World::new();
         let _ = world.spawn((Transform3d::IDENTITY, MeshCollider::new(Arc::clone(&floor)).on_layers(FEET)));
 
+        let hard = |piece: &Piece<'_>| piece_layer(piece, materials, is_ground(piece)) == HARD;
+        let net = |piece: &Piece<'_>| piece_layer(piece, materials, is_ground(piece)) == NETS;
+        let brush = |piece: &Piece<'_>| piece_layer(piece, materials, is_ground(piece)) == BRUSH;
+
         // A yard in a test has none of some layers.
         for (layer, is_in) in [
-            (HARD, &is_hard as &dyn Fn(&Piece<'_>) -> bool),
-            (NETS, &is_net),
-            (BRUSH, &is_brush),
+            (HARD, &hard as &dyn Fn(&Piece<'_>) -> bool),
+            (NETS, &net),
+            (BRUSH, &brush),
         ] {
             if let Ok(mesh) = solid(is_in) {
                 let _ = world.spawn((Transform3d::IDENTITY, MeshCollider::new(Arc::new(mesh)).on_layers(layer)));
@@ -115,16 +142,21 @@ impl Ground {
     }
 
     /// Both ray casts and the engine's foot solver need the same translated and rotated tiles.
-    pub(crate) fn add_home(&mut self, model: &Asset, place: Transform3d) -> Result<(), String> {
-        let floor = |piece: &Piece<'_>| {
+    pub(crate) fn add_home(
+        &mut self,
+        model: &Asset,
+        place: Transform3d,
+        materials: &BTreeMap<String, MaterialKind>,
+    ) -> Result<(), String> {
+        let is_floor = |piece: &Piece<'_>| {
             let name = piece.node();
             name.starts_with("home_ground_") || matches!(name, "verge" | "step")
         };
-        let hard = |piece: &Piece<'_>| !floor(piece) && is_hard(piece);
-        let brush = |piece: &Piece<'_>| !floor(piece) && is_brush(piece);
+        let hard = |piece: &Piece<'_>| piece_layer(piece, materials, is_floor(piece)) == HARD;
+        let brush = |piece: &Piece<'_>| piece_layer(piece, materials, is_floor(piece)) == BRUSH;
 
         let floor_mesh = Arc::new(
-            TriangleMesh::new(model.pieces().filter(floor)).map_err(|e| format!("Home floor: {e}"))?,
+            TriangleMesh::new(model.pieces().filter(is_floor)).map_err(|e| format!("Home floor: {e}"))?,
         );
         self.floors.push((place, Arc::clone(&floor_mesh)));
         let _ = self.world.spawn((place, MeshCollider::new(floor_mesh).on_layers(FEET)));
@@ -311,6 +343,86 @@ impl Ground {
             physics_raycast(&self.world, eye, dir, clear * scale, BRUSH).is_some()
         })
     }
+    /// Whether tall grass or foliage (`BRUSH`) fills the lower third of the frame within `range` metres.
+    /// Requires at least two lower-third rays to hit so a single stray blade does not trigger avoidance.
+    pub(crate) fn lower_brush_near(&self, eye: Vec3, rotation: Quat, range: f32) -> bool {
+        const LOWER: [[f32; 2]; 10] = [
+            [-0.55, -0.20],
+            [-0.28, -0.20],
+            [0.0, -0.20],
+            [0.28, -0.20],
+            [0.55, -0.20],
+            [-0.55, -0.34],
+            [-0.28, -0.34],
+            [0.0, -0.34],
+            [0.28, -0.34],
+            [0.55, -0.34],
+        ];
+        let mut hits = 0_u8;
+        for [x, y] in LOWER {
+            let dir = (rotation * Vec3::new(x, y, -1.0)).normalize();
+            if physics_raycast(&self.world, eye, dir, range, BRUSH).is_some() {
+                hits += 1;
+                if hits >= 2 {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// Scores how much near solid geometry (`HARD`, such as a shelter post filling the right eighth)
+    /// intrudes inside the camera frustum closer than the subjects.
+    pub(crate) fn near_frame_penalty(&self, eye: Vec3, rotation: Quat, subject_dist: f32) -> f32 {
+        const HALF_H: f32 = 0.366;
+        const HALF_W: f32 = HALF_H * (16.0 / 9.0);
+        const COLS: [f32; 6] = [-0.88, -0.68, -0.42, 0.42, 0.68, 0.88];
+        const ROWS: [f32; 3] = [-0.26, 0.0, 0.26];
+        let range = (subject_dist * 0.90).clamp(0.85, 2.1);
+        let mut total = 0.0_f32;
+
+        for x_ndc in COLS {
+            let mut col_hits = 0_u8;
+            for y_ndc in ROWS {
+                let dir = (rotation * Vec3::new(x_ndc * HALF_W, y_ndc * HALF_H, -1.0)).normalize();
+                if let Some(hit) = physics_raycast(&self.world, eye, dir, range, HARD) {
+                    col_hits += 1;
+                    total += (1.0 - hit.distance / range) * 8.0;
+                }
+            }
+            // A vertical post spanning multiple rows in one edge column is a heavy foreground intrusion.
+            if col_hits >= 2 {
+                total += 10.0;
+            }
+        }
+        // Cap below face-occlusion penalties so avoiding an edge post never sacrifices speaker visibility.
+        total.min(22.0)
+    }
+}
+
+/// Returns every non-preview material name in `model` that is neither listed in `materials` (when the pack
+/// supplies `materials` in `look.json`) nor covered by the built-in fallback tables for older packs.
+#[cfg(test)]
+pub(crate) fn unclassified_materials(model: &Asset, materials: &BTreeMap<String, MaterialKind>) -> Vec<String> {
+    let mut missing = std::collections::BTreeSet::new();
+    for piece in model.pieces() {
+        if crate::home::PREVIEW.contains(&piece.node()) {
+            continue;
+        }
+        let mat = piece.material();
+        if mat.is_empty() {
+            continue;
+        }
+        let known = if materials.is_empty() {
+            fallback_material_kind(mat).is_some()
+        } else {
+            materials.contains_key(mat)
+        };
+        if !known {
+            missing.insert(mat.to_owned());
+        }
+    }
+    missing.into_iter().collect()
 }
 
 /// How high a part of a model comes at a point, or right beside it.
@@ -326,28 +438,55 @@ fn is_ground(piece: &Piece<'_>) -> bool {
     GROUND.iter().any(|ground| part.starts_with(ground))
 }
 
-fn is_net(piece: &Piece<'_>) -> bool {
-    piece.node().contains(NET) || piece.material().contains("tied meshes")
+fn fallback_material_kind(mat: &str) -> Option<MaterialKind> {
+    if mat.starts_with("landing_ground_") || mat.starts_with("home_ground_") || mat == "landing_ground_normal" {
+        return Some(MaterialKind::Solid);
+    }
+    if DEBRIS_MATERIALS.iter().any(|m| mat.contains(m)) {
+        return Some(MaterialKind::Debris);
+    }
+    if BRUSH_MATERIALS.iter().any(|m| mat.contains(m)) {
+        return Some(MaterialKind::Brush);
+    }
+    if SOLID_MATERIALS.iter().any(|m| mat.contains(m)) {
+        return Some(MaterialKind::Solid);
+    }
+    None
 }
 
-fn is_brush(piece: &Piece<'_>) -> bool {
+fn piece_layer(piece: &Piece<'_>, materials: &BTreeMap<String, MaterialKind>, is_floor: bool) -> u32 {
+    if is_floor {
+        return FEET;
+    }
     let node = piece.node();
     let mat = piece.material();
-    BRUSH_MATERIALS.iter().any(|m| mat.contains(m))
-        || node.starts_with("eave fringe")
+    if node.contains(NET) {
+        return NETS;
+    }
+    // Loose hanging thatch/palm fringes share the roof's `dried palm` material, and small verge baskets sit underfoot.
+    if node.starts_with("eave fringe")
         || node.starts_with("palm verge")
         || node.starts_with("palm undersides")
+        || node.starts_with("overhanging forks")
         || node.contains("spray")
-}
-
-fn is_debris(piece: &Piece<'_>) -> bool {
-    let node = piece.node();
-    let mat = piece.material();
-    DEBRIS_MATERIALS.iter().any(|m| mat.contains(m)) || node.starts_with("verge_basket")
-}
-
-fn is_hard(piece: &Piece<'_>) -> bool {
-    !is_ground(piece) && !is_net(piece) && !is_brush(piece) && !is_debris(piece)
+    {
+        return BRUSH;
+    }
+    if node.starts_with("verge_basket") {
+        return 0;
+    }
+    let kind = materials
+        .get(mat)
+        .copied()
+        .or_else(|| materials.is_empty().then(|| fallback_material_kind(mat)).flatten())
+        .unwrap_or(MaterialKind::Solid);
+    match kind {
+        MaterialKind::Solid => HARD,
+        MaterialKind::Brush if mat.contains("tied meshes") => NETS,
+        MaterialKind::Brush => BRUSH,
+        MaterialKind::Net => NETS,
+        MaterialKind::Debris => 0,
+    }
 }
 
 #[expect(clippy::cast_possible_truncation, reason = "the place is a few hundred metres wide")]
@@ -370,12 +509,175 @@ mod tests {
     }
 
     #[test]
+    fn look_json_material_map_classifies_new_materials_and_flags_unknowns() {
+        let mut bytes = Vec::with_capacity(168);
+        for [x, y, z] in [
+            [-0.5_f32, -0.5, -0.5],
+            [0.5, -0.5, -0.5],
+            [0.5, 0.5, -0.5],
+            [-0.5, 0.5, -0.5],
+            [-0.5, -0.5, 0.5],
+            [0.5, -0.5, 0.5],
+            [0.5, 0.5, 0.5],
+            [-0.5, 0.5, 0.5],
+        ] {
+            bytes.extend_from_slice(&x.to_le_bytes());
+            bytes.extend_from_slice(&y.to_le_bytes());
+            bytes.extend_from_slice(&z.to_le_bytes());
+        }
+        for i in [
+            0_u16, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6, 0, 4, 5, 0, 5, 1, 3, 2, 6, 3, 6, 7, 1, 5, 6, 1, 6, 2, 0, 3, 7, 0,
+            7, 4,
+        ] {
+            bytes.extend_from_slice(&i.to_le_bytes());
+        }
+        let gltf = r#"{
+            "asset": {"version": "2.0"},
+            "scene": 0,
+            "scenes": [{"nodes": [0, 1]}],
+            "nodes": [
+                {"name": "landing_ground_0_0", "mesh": 0, "translation": [0, -0.5, 0], "scale": [20, 1, 20]},
+                {"name": "canopy", "mesh": 1, "translation": [0, 1.0, -2.0], "scale": [2, 2, 2]}
+            ],
+            "materials": [
+                {"name": "landing_ground_0_0_normal"},
+                {"name": "new terms13 leaf PBR"}
+            ],
+            "meshes": [
+                {"primitives": [{"attributes": {"POSITION": 0}, "indices": 1, "material": 0}]},
+                {"primitives": [{"attributes": {"POSITION": 0}, "indices": 1, "material": 1}]}
+            ],
+            "accessors": [
+                {"bufferView": 0, "componentType": 5126, "count": 8, "type": "VEC3", "min": [-0.5, -0.5, -0.5], "max": [0.5, 0.5, 0.5]},
+                {"bufferView": 1, "componentType": 5123, "count": 36, "type": "SCALAR"}
+            ],
+            "bufferViews": [
+                {"buffer": 0, "byteOffset": 0, "byteLength": 96},
+                {"buffer": 0, "byteOffset": 96, "byteLength": 72}
+            ],
+            "buffers": [{"uri": "box.bin", "byteLength": 168}]
+        }"#;
+        let model = Asset::from_slice_with(gltf.as_bytes(), |_| Ok::<_, String>(bytes.clone())).expect("model");
+
+        // Without a materials map, unknown material is flagged and safely defaults to HARD.
+        let empty = BTreeMap::new();
+        assert_eq!(unclassified_materials(&model, &empty), vec!["new terms13 leaf PBR"]);
+        let fallback_ground = Ground::new(&model, &empty).expect("fallback ground");
+        assert!(fallback_ground.blocked(Vec3::new(0.0, 1.0, 0.0), Vec3::new(0.0, 1.0, -4.0)).is_some());
+
+        // With look.json's materials map declaring it `brush`, distant rays pass right through it and nothing is missing.
+        let map = BTreeMap::from([
+            ("landing_ground_0_0_normal".to_owned(), MaterialKind::Solid),
+            ("new terms13 leaf PBR".to_owned(), MaterialKind::Brush),
+        ]);
+        assert!(unclassified_materials(&model, &map).is_empty());
+        let pack_ground = Ground::new(&model, &map).expect("pack ground");
+        assert!(pack_ground.blocked(Vec3::new(0.0, 1.0, 0.0), Vec3::new(0.0, 1.0, -4.0)).is_none());
+        assert!(pack_ground.brush_near_lens(Vec3::new(0.0, 1.0, -0.7), Quat::IDENTITY, 0.65));
+    }
+
+    #[test]
+    #[ignore = "it needs the models in out/art"]
+    fn every_material_in_landing_and_home_is_classified() {
+        let art = std::env::var_os("RPG_ART").map_or_else(rpg_look::nearest_art, |folder| Ok(folder.into()));
+        let art = art.expect("there is an art folder");
+        let place = rpg_look::Place::read(crate::LANDING, Some(&art)).expect("landing place");
+        let landing_missing = unclassified_materials(place.model(), place.materials());
+        assert!(landing_missing.is_empty(), "unclassified Landing materials: {landing_missing:?}");
+
+        let home_path = art.join("home-real/home-03/shared/home_lod0.glb");
+        let home = rpg_look::read_model(&home_path).expect("home model");
+        let home_missing = unclassified_materials(&home, &BTreeMap::new());
+        assert!(home_missing.is_empty(), "unclassified Home materials: {home_missing:?}");
+    }
+
+    #[test]
+    #[ignore = "it needs the sealed Landing terms-13 pack"]
+    fn village_trunks_match_look_json_and_leave_seat_and_canoe_clear() {
+        use rpg_core::Shape;
+
+        let art = std::env::var_os("RPG_ART").map_or_else(rpg_look::nearest_art, |folder| Ok(folder.into()));
+        let art = art.expect("art folder");
+        let place = rpg_look::Place::read(crate::LANDING, Some(&art)).expect("landing place");
+        assert!(!place.trunks().is_empty(), "terms-13 look.json must declare trunks");
+
+        let lib = crate::files::tests::library();
+        let scenario = lib.scenario("quest2-parcel").expect("parcel");
+        let village = lib.content.place(&scenario.state);
+        let map = crate::map::Map::new(village, "landing").expect("map");
+        let circles: Vec<([f64; 2], f64)> = village
+            .obstacles
+            .iter()
+            .filter_map(|o| match o.shape {
+                Shape::Circle { centre, radius } => Some((centre, radius)),
+                _ => None,
+            })
+            .collect();
+
+        for trunk in place.trunks() {
+            let local = Vec3::from(trunk.at);
+            let delta = map.heading(local);
+            let origin = village.spots["path_home"].at;
+            let expected = [origin.x + delta.x, origin.y + delta.y];
+            let found = circles.iter().any(|&(c, r)| {
+                (c[0] - expected[0]).hypot(c[1] - expected[1]) <= 0.025
+                    && (r - f64::from(trunk.roots)).abs() <= 0.015
+            });
+            assert!(
+                found,
+                "village.toml missing or drifted trunk '{}' expected [{:.2}, {:.2}] roots={:.2}",
+                trunk.node, expected[0], expected[1], trunk.roots
+            );
+        }
+
+        // Verify `dad_seat` is clear of every non-seat obstacle (`BODY_RADIUS = 0.30 m`).
+        let seat = village.spots["dad_seat"].at;
+        for obs in &village.obstacles {
+            if obs.seats.iter().any(|s| s == "dad_seat") {
+                continue;
+            }
+            if let Shape::Circle { centre, radius } = obs.shape {
+                let d = (centre[0] - seat.x).hypot(centre[1] - seat.y);
+                assert!(d > radius + 0.30, "dad_seat collides with '{}' (d={d:.2}, r={radius:.2})", obs.name);
+            }
+        }
+
+        // Verify `mended_canoe` has clear standing points within `slide_down_the_canoe`'s reach (`1.8 m`, `BODY_RADIUS = 0.30 m`).
+        let canoe = village.things["mended_canoe"].at;
+        let reach = 1.8_f64;
+        let blocked = |x: f64, y: f64| {
+            village.obstacles.iter().any(|obs| match &obs.shape {
+                Shape::Circle { centre, radius } => (x - centre[0]).hypot(y - centre[1]) < radius + 0.30,
+                Shape::Box { min, max } => x > min[0] - 0.30 && x < max[0] + 0.30 && y > min[1] - 0.30 && y < max[1] + 0.30,
+                Shape::Outline { corners: pts, .. } => {
+                    let mut inside = false;
+                    let mut j = pts.len() - 1;
+                    for (i, p) in pts.iter().enumerate() {
+                        let q = pts[j];
+                        if ((p[1] > y) != (q[1] > y)) && (x < (q[0] - p[0]) * (y - p[1]) / (q[1] - p[1]) + p[0]) {
+                            inside = !inside;
+                        }
+                        j = i;
+                    }
+                    inside
+                }
+            })
+        };
+        let has_canoe_spot = (0..72_u32).any(|step| {
+            let angle = f64::from(step) * std::f64::consts::TAU / 72.0;
+            let (sin, cos) = angle.sin_cos();
+            [1.1, 1.4, reach - 0.05].into_iter().any(|r| !blocked(canoe.x + r * cos, canoe.y + r * sin))
+        });
+        assert!(has_canoe_spot, "mended_canoe is completely enclosed by widened trunk obstacles");
+    }
+
+    #[test]
     #[ignore = "it needs the models in out/art"]
     fn a_net_is_there_though_a_ray_goes_through_it() {
         let art = std::env::var_os("RPG_ART").map_or_else(rpg_look::nearest_art, |folder| Ok(folder.into()));
-        let place = art.expect("there is an art folder").join(crate::LANDING).join("landing_lod0.glb");
-        let model = rpg_look::read_model(&place).expect("it is a model");
-        let ground = Ground::new(&model).expect("it has ground");
+        let art = art.expect("there is an art folder");
+        let place = rpg_look::Place::read(crate::LANDING, Some(&art)).expect("it is a place");
+        let ground = Ground::new(place.model(), place.materials()).expect("it has ground");
         // Across the nets on the second rack, and beside them.
         let across = |x: f32, y: f32| (Vec3::new(x, y, -10.6), Vec3::new(x, y, -9.4));
         let ways: Vec<_> = (0..20_u8).map(|step| across(-2.9 + f32::from(step) * 0.04, 0.8)).collect();

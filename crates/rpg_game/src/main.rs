@@ -19,6 +19,7 @@ mod lod;
 mod map;
 mod people;
 mod play;
+mod probes;
 mod quest;
 mod rules;
 mod shore;
@@ -104,7 +105,7 @@ enum Command {
     },
 }
 
-const LANDING: &str = "landing-real/terms-12/shared";
+const LANDING: &str = "landing-real/terms-13/shared";
 
 #[derive(Args)]
 struct Start {
@@ -129,6 +130,10 @@ struct Start {
     /// How far one sees through the haze, in metres. By default, as far as the scene says.
     #[arg(long, value_name = "METRES")]
     visibility: Option<f32>,
+    /// Load a SHA-256-verified v2 light-probe file (`.probes`) and enable adaptive exposure (`Adaptation::natural`).
+    /// Off by default; pass `--probes` alone (or `RPG_PROBES=1`) for `out/engine/probes/landing-terms-12-home-03/places.probes`.
+    #[arg(long, value_name = "FILE", num_args = 0..=1, default_missing_value = "default")]
+    probes: Option<PathBuf>,
 }
 
 /// How edges are smoothed, and nets, hair and leaves.
@@ -244,6 +249,15 @@ impl Start {
         };
         let has_contact_shadows = !self.no_contact_shadows;
         let finish = Finish { edges, visibility: self.visibility, has_contact_shadows };
-        play::app(Rules::new(library.content, scenario, who), &place, &art, panel, finish)
+        let mut app = play::app(Rules::new(library.content, scenario, who), &place, &art, panel, finish)?;
+        let probes = self.probes.clone().or_else(|| {
+            std::env::var_os("RPG_PROBES")
+                .filter(|value| !value.is_empty() && value != "0")
+                .map(PathBuf::from)
+        });
+        if let Some(spec) = probes {
+            probes::attach(&mut app, &spec, &art)?;
+        }
+        Ok(app)
     }
 }

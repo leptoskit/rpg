@@ -41,8 +41,24 @@ nodes = "palm skirt*"
 size = 1.4
 
 [[detail.exception]]
-nodes = "mangrove.*"
+nodes = "mangrove*"
 size = 2.8
+
+[[detail.exception]]
+nodes = "bush mango*"
+size = 2.8
+
+[[detail.exception]]
+nodes = "overhanging branch"
+size = 2.8
+
+[[detail.exception]]
+nodes = "gable spray stems"
+size = 1.6
+
+[[detail.exception]]
+nodes = "rear spray stems"
+size = 1.6
 
 [[detail.exception]]
 nodes = "spit crown"
@@ -1243,10 +1259,6 @@ circle = [46.11, 98.65, 0.24]
 
 [[obstacle]]
 name = "a palm by the path"
-circle = [47.81, 103.63, 0.3]
-
-[[obstacle]]
-name = "a palm by the path"
 circle = [53.42, 109.82, 0.3]
 
 [[obstacle]]
@@ -1267,40 +1279,7 @@ circle = [50.94, 113.87, 0.3]
 
 [[obstacle]]
 name = "a palm by the path"
-circle = [57.65, 93.35, 0.3]
-
-[[obstacle]]
-name = "a palm by the path"
-circle = [51.54, 86.09, 0.3]
-
-[[obstacle]]
-name = "a palm by the path"
 circle = [51.07, 117.47, 0.3]
-
-[[obstacle]]
-name = "a palm by the path"
-circle = [42.6, 70.06, 0.3]
-
-[[obstacle]]
-# The one that drops them. It leans.
-name = "the bush mango tree"
-circle = [53.48, 94.68, 0.45]
-
-[[obstacle]]
-name = "a mangrove at the Landing"
-circle = [44.06, 89.04, 0.55]
-
-[[obstacle]]
-name = "a mangrove at the Landing"
-circle = [30.22, 76.14, 0.45]
-
-[[obstacle]]
-name = "a mangrove at the Landing"
-circle = [27.49, 74.67, 0.55]
-
-[[obstacle]]
-name = "a mangrove at the Landing"
-circle = [24.93, 72.94, 0.55]
 
 [[obstacle]]
 name = "a mangrove at the Landing"
@@ -1310,33 +1289,102 @@ circle = [41.51, 115.48, 0.4]
 name = "a mangrove at the Landing"
 circle = [41.38, 112.82, 0.45]
 
-[[obstacle]]
-name = "a mangrove at the Landing"
-outline = [[40, 86.2], [42.2, 86.6], [42.4, 87.2], [42.4, 88.8], [41, 89.4], [40, 87.8]]
+# Trunks and stilt-root cages within reach of the Landing walk, synced from `terms-13/shared/look.json` (`trunks[].roots`).
 
 [[obstacle]]
-name = "a mangrove at the Landing"
-outline = [[37, 86.2], [37.8, 85.2], [38.8, 84.6], [40.4, 85], [39.6, 86.6], [38.6, 87.2], [37.2, 86.6]]
+# bush mango
+name = "the bush mango tree"
+circle = [53.52, 94.88, 1.25]
 
 [[obstacle]]
+# mangrove
 name = "a mangrove at the Landing"
-outline = [[36.6, 82.4], [37.2, 80.8], [38, 81], [38.6, 84], [37.4, 84.2], [36.8, 83]]
+circle = [43.96, 89.39, 1.15]
 
 [[obstacle]]
+# mangrove.002
 name = "a mangrove at the Landing"
-outline = [[34.6, 78.8], [35.6, 78.2], [36.2, 79], [36.2, 79.2], [35.6, 79.4], [35.4, 79.4]]
+circle = [41.63, 87.55, 1.59]
 
 [[obstacle]]
+# mangrove.004
 name = "a mangrove at the Landing"
-outline = [[31, 78.6], [31.4, 78], [32.8, 78], [33.2, 78.4], [33.2, 79.2], [32.6, 80], [32, 80.4]]
+circle = [39.08, 86.07, 1.18]
 
 [[obstacle]]
+# mangrove.006
 name = "a mangrove at the Landing"
-outline = [[39.2, 87], [39.8, 86.4], [40.8, 86.4], [41.8, 87], [41.4, 87.6], [40.8, 88], [40.4, 87.8]]
+circle = [36.99, 82.56, 1.15]
 
 [[obstacle]]
+# mangrove.008
 name = "a mangrove at the Landing"
-outline = [[36.4, 85.2], [36.8, 84.4], [37.8, 84.6], [38.2, 86], [37.2, 86.8], [36.6, 86], [36.4, 85.6]]
+circle = [35.63, 78.89, 1.21]
+
+[[obstacle]]
+# mangrove.010
+name = "a mangrove at the Landing"
+circle = [32.86, 78.42, 1.16]
+
+[[obstacle]]
+# mangrove.012
+name = "a mangrove at the Landing"
+circle = [30.72, 76.42, 1.21]
+
+[[obstacle]]
+# mangrove.014
+name = "a mangrove at the Landing"
+circle = [27.89, 74.39, 1.46]
+
+[[obstacle]]
+# mangrove.016
+name = "a mangrove at the Landing"
+circle = [24.9, 72.72, 1.02]
+
+[[obstacle]]
+# mangrove.018
+name = "a mangrove at the Landing"
+circle = [22.5, 70.9, 1.45]
+
+[[obstacle]]
+# mangrove.020
+name = "a mangrove at the Landing"
+circle = [40.7, 87.46, 1.17]
+
+[[obstacle]]
+# mangrove.022
+name = "a mangrove at the Landing"
+circle = [37.31, 85.11, 1.4]
+
+[[obstacle]]
+# mangrove.354
+name = "a mangrove at the Landing"
+circle = [19.32, 71.64, 2.88]
+
+[[obstacle]]
+# path palm_stem
+name = "a palm by the path"
+circle = [47.8, 103.6, 0.39]
+
+[[obstacle]]
+# path palm_stem.006
+name = "a palm by the path"
+circle = [57.67, 93.3, 0.39]
+
+[[obstacle]]
+# path palm_stem.007
+name = "a palm by the path"
+circle = [51.57, 86.14, 0.37]
+
+[[obstacle]]
+# path palm_stem.009
+name = "a palm by the path"
+circle = [42.63, 70.09, 0.39]
+
+[[obstacle]]
+# overhanging branch
+name = "an overhanging mangrove"
+circle = [44.62, 90.83, 0.99]
 
 # --- What can be done to things, whatever the story is up to. ---
 #
@@ -1943,7 +1991,7 @@ verb = "slide"
 prompt = "Slide down it."
 hands = "Up one end on his fingers and toes, a leg over the keel, and down the side of it on his back with both arms in the air. Where he has been, it shines."
 when = ["not has hero shy_leaf"]
-reach = 1.4
+reach = 1.8
 hold = 0.8
 becomes = "polished"
 [verb.copied]
