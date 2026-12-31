@@ -527,7 +527,7 @@ pub(crate) fn app(
     Finish { edges, visibility, has_contact_shadows }: Finish,
 ) -> Result<GameApp, String> {
     let map = Map::new(rules.content.place(&rules.scenario.state), MODEL)?;
-    let mut ground = Ground::new(place.model(), place.materials())?;
+    let mut ground = Ground::new(place.model(), place.materials(), place.nodes())?;
     let mut app = GameApp::new();
     app.add_plugin(CharacterPlugin);
     let scenery = place.fill(app.world_mut())?;
@@ -748,7 +748,8 @@ pub(crate) mod tests {
             if wall.is_empty() { "" } else { ", 1" },
         );
         let model = Asset::from_slice_with(file.as_bytes(), |_| Ok::<_, String>(bytes.clone()));
-        Ground::new(&model.expect("it is a model"), &std::collections::BTreeMap::new()).expect("it has ground")
+        let empty = std::collections::BTreeMap::new();
+        Ground::new(&model.expect("it is a model"), &empty, &empty).expect("it has ground")
     }
 
     /// A game on level ground, with nobody to look at.
@@ -1157,7 +1158,7 @@ pub(crate) mod tests {
         let lib = library();
         let template_scenario = lib.scenario("quest2-parcel").expect("parcel");
         let map = Map::new(lib.content.place(&template_scenario.state), MODEL).expect("map");
-        let mut ground = Ground::new(place.model(), place.materials()).expect("ground");
+        let mut ground = Ground::new(place.model(), place.materials(), place.nodes()).expect("ground");
         let mut scratch = World::new();
         let _home = crate::home::Home::new(&mut scratch, &art, &map, &mut ground).expect("home");
         let _objects =

@@ -105,6 +105,12 @@ impl Place {
         &self.look.file.materials
     }
 
+    /// Per-node camera class overrides declared in `look.json`, keyed by exact glTF node name.
+    #[must_use]
+    pub fn nodes(&self) -> &BTreeMap<String, MaterialKind> {
+        &self.look.file.nodes
+    }
+
     /// Measured trunk positions and root radii declared in `look.json`.
     #[must_use]
     pub fn trunks(&self) -> &[Trunk] {

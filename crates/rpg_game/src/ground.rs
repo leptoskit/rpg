@@ -76,6 +76,8 @@ pub(crate) const FEET: u32 = 1;
 const HARD: u32 = 2;
 const NETS: u32 = 4;
 const BRUSH: u32 = 8;
+/// Non-walkable `ground` surfaces (banks beyond the modelled clay): the camera stays above them, feet do not walk them.
+const TERRAIN: u32 = 16;
 
 /// How far down and up from the model's own zero the ground can be, in metres.
 const DEEP: f32 = 6.0;
@@ -105,9 +107,13 @@ const THREADS: u8 = 5;
 const SIDE: f32 = 0.25;
 
 impl Ground {
-    /// Classifies each mesh piece using the pack's `look.json` `materials` map (falling back to the
-    /// built-in tables when a pack omits `materials`). Unknown materials safely default to `HARD`.
-    pub(crate) fn new(model: &Asset, materials: &BTreeMap<String, MaterialKind>) -> Result<Self, String> {
+    /// Classifies each mesh piece using the pack's `look.json` `nodes` and `materials` maps (falling back to the
+    /// built-in tables when a pack omits them). Unknown materials safely default to `HARD`.
+    pub(crate) fn new(
+        model: &Asset,
+        materials: &BTreeMap<String, MaterialKind>,
+        nodes: &BTreeMap<String, MaterialKind>,
+    ) -> Result<Self, String> {
         let solid = |is_in: &dyn Fn(&Piece<'_>) -> bool| {
             TriangleMesh::new(
                 model.pieces().filter(|piece| !crate::home::PREVIEW.contains(&piece.node()) && is_in(piece)),
@@ -118,15 +124,17 @@ impl Ground {
         let mut world = World::new();
         let _ = world.spawn((Transform3d::IDENTITY, MeshCollider::new(Arc::clone(&floor)).on_layers(FEET)));
 
-        let hard = |piece: &Piece<'_>| piece_layer(piece, materials, is_ground(piece)) == HARD;
-        let net = |piece: &Piece<'_>| piece_layer(piece, materials, is_ground(piece)) == NETS;
-        let brush = |piece: &Piece<'_>| piece_layer(piece, materials, is_ground(piece)) == BRUSH;
+        let hard = |piece: &Piece<'_>| piece_layer(piece, materials, nodes, is_ground(piece)) == HARD;
+        let net = |piece: &Piece<'_>| piece_layer(piece, materials, nodes, is_ground(piece)) == NETS;
+        let brush = |piece: &Piece<'_>| piece_layer(piece, materials, nodes, is_ground(piece)) == BRUSH;
+        let terrain = |piece: &Piece<'_>| piece_layer(piece, materials, nodes, is_ground(piece)) == TERRAIN;
 
         // A yard in a test has none of some layers.
         for (layer, is_in) in [
             (HARD, &hard as &dyn Fn(&Piece<'_>) -> bool),
             (NETS, &net),
             (BRUSH, &brush),
+            (TERRAIN, &terrain),
         ] {
             if let Ok(mesh) = solid(is_in) {
                 let _ = world.spawn((Transform3d::IDENTITY, MeshCollider::new(Arc::new(mesh)).on_layers(layer)));
@@ -147,13 +155,15 @@ impl Ground {
         model: &Asset,
         place: Transform3d,
         materials: &BTreeMap<String, MaterialKind>,
+        nodes: &BTreeMap<String, MaterialKind>,
     ) -> Result<(), String> {
         let is_floor = |piece: &Piece<'_>| {
             let name = piece.node();
             name.starts_with("home_ground_") || matches!(name, "verge" | "step")
         };
-        let hard = |piece: &Piece<'_>| piece_layer(piece, materials, is_floor(piece)) == HARD;
-        let brush = |piece: &Piece<'_>| piece_layer(piece, materials, is_floor(piece)) == BRUSH;
+        let hard = |piece: &Piece<'_>| piece_layer(piece, materials, nodes, is_floor(piece)) == HARD;
+        let brush = |piece: &Piece<'_>| piece_layer(piece, materials, nodes, is_floor(piece)) == BRUSH;
+        let terrain = |piece: &Piece<'_>| piece_layer(piece, materials, nodes, is_floor(piece)) == TERRAIN;
 
         let floor_mesh = Arc::new(
             TriangleMesh::new(model.pieces().filter(is_floor)).map_err(|e| format!("Home floor: {e}"))?,
@@ -161,7 +171,11 @@ impl Ground {
         self.floors.push((place, Arc::clone(&floor_mesh)));
         let _ = self.world.spawn((place, MeshCollider::new(floor_mesh).on_layers(FEET)));
 
-        for (layer, include) in [(HARD, &hard as &dyn Fn(&Piece<'_>) -> bool), (BRUSH, &brush)] {
+        for (layer, include) in [
+            (HARD, &hard as &dyn Fn(&Piece<'_>) -> bool),
+            (BRUSH, &brush),
+            (TERRAIN, &terrain),
+        ] {
             if let Ok(mesh) = TriangleMesh::new(model.pieces().filter(include)) {
                 let _ = self.world.spawn((place, MeshCollider::new(Arc::new(mesh)).on_layers(layer)));
             }
@@ -234,30 +248,29 @@ impl Ground {
     /// How far it is from one point to the first solid thing on the way to another. `None` if nothing is in the way.
     pub(crate) fn blocked(&self, from: Vec3, to: Vec3) -> Option<f32> {
         let way = to - from;
-        let hit = physics_raycast(&self.world, from, way.try_normalize()?, way.length(), FEET | HARD);
+        let hit = physics_raycast(&self.world, from, way.try_normalize()?, way.length(), FEET | TERRAIN | HARD);
         hit.map(|hit| hit.distance)
     }
 
-    /// How far a sphere of `radius` travels from `from` toward `to` before touching solid geometry (`FEET | HARD`).
-    /// Prevents thin rays from slipping between open fence rails or grazing trunk edges.
+    /// How far a sphere of `radius` travels from `from` toward `to` before touching solid geometry
+    /// (`FEET | TERRAIN | HARD`). Prevents thin rays from slipping between open fence rails or grazing trunk edges.
     /// If `from` itself grazes a side doorway jamb while `to` moves away into open space, steps past the jamb first.
     pub(crate) fn swept_blocked(&self, from: Vec3, to: Vec3, radius: f32) -> Option<f32> {
         let way = to - from;
         let len = way.length();
         let dir = way.try_normalize()?;
-        let ray = physics_raycast(&self.world, from, dir, len, FEET | HARD).map(|hit| hit.distance);
+        let layers = FEET | TERRAIN | HARD;
+        let ray = physics_raycast(&self.world, from, dir, len, layers).map(|hit| hit.distance);
         let limit = ray.unwrap_or(len);
-        if let Some(hit) = physics_sphere_cast(&self.world, from, radius, dir, limit, FEET | HARD) {
+        if let Some(hit) = physics_sphere_cast(&self.world, from, radius, dir, limit, layers) {
             if hit.distance > 1.0e-3 || self.blocked(from, from + dir * radius).is_some() {
                 return Some(hit.distance);
             }
             let step = (radius * 2.5).min(limit);
             let start = from + dir * step;
             let rest = (limit - step).max(0.0);
-            if rest > 1.0e-3
-                && physics_sphere_cast(&self.world, from, radius * 0.35, dir, step, FEET | HARD).is_none()
-            {
-                match physics_sphere_cast(&self.world, start, radius, dir, rest, FEET | HARD) {
+            if rest > 1.0e-3 && physics_sphere_cast(&self.world, from, radius * 0.35, dir, step, layers).is_none() {
+                match physics_sphere_cast(&self.world, start, radius, dir, rest, layers) {
                     None => return ray.map(|d| (d - radius).max(0.0)),
                     Some(hit2) if hit2.distance > 1.0e-3 => return Some(step + hit2.distance),
                     Some(_) => {}
@@ -454,33 +467,45 @@ fn fallback_material_kind(mat: &str) -> Option<MaterialKind> {
     None
 }
 
-fn piece_layer(piece: &Piece<'_>, materials: &BTreeMap<String, MaterialKind>, is_floor: bool) -> u32 {
+fn piece_layer(
+    piece: &Piece<'_>,
+    materials: &BTreeMap<String, MaterialKind>,
+    nodes: &BTreeMap<String, MaterialKind>,
+    is_floor: bool,
+) -> u32 {
     if is_floor {
         return FEET;
     }
     let node = piece.node();
     let mat = piece.material();
-    if node.contains(NET) {
-        return NETS;
-    }
-    // Loose hanging thatch/palm fringes share the roof's `dried palm` material, and small verge baskets sit underfoot.
-    if node.starts_with("eave fringe")
-        || node.starts_with("palm verge")
-        || node.starts_with("palm undersides")
-        || node.starts_with("overhanging forks")
-        || node.contains("spray")
-    {
-        return BRUSH;
-    }
-    if node.starts_with("verge_basket") {
-        return 0;
-    }
-    let kind = materials
-        .get(mat)
-        .copied()
-        .or_else(|| materials.is_empty().then(|| fallback_material_kind(mat)).flatten())
-        .unwrap_or(MaterialKind::Solid);
+    // When `look.json` supplies `nodes`, `nodes` + `materials` are complete and need no legacy name heuristics
+    // (in particular, `basket_net` wears `hewn wood` and stays `Solid`, not a net).
+    let kind = if !nodes.is_empty() {
+        nodes.get(node).copied().or_else(|| materials.get(mat).copied()).unwrap_or(MaterialKind::Solid)
+    } else {
+        if node.contains(NET) {
+            return NETS;
+        }
+        // Loose hanging thatch/palm fringes share the roof's `dried palm` material, and small verge baskets sit underfoot.
+        if node.starts_with("eave fringe")
+            || node.starts_with("palm verge")
+            || node.starts_with("palm undersides")
+            || node.starts_with("overhanging forks")
+            || node.contains("spray")
+        {
+            return BRUSH;
+        }
+        if node.starts_with("verge_basket") {
+            return 0;
+        }
+        materials
+            .get(mat)
+            .copied()
+            .or_else(|| materials.is_empty().then(|| fallback_material_kind(mat)).flatten())
+            .unwrap_or(MaterialKind::Solid)
+    };
     match kind {
+        MaterialKind::Ground => TERRAIN,
         MaterialKind::Solid => HARD,
         MaterialKind::Brush if mat.contains("tied meshes") => NETS,
         MaterialKind::Brush => BRUSH,
@@ -562,18 +587,106 @@ mod tests {
         // Without a materials map, unknown material is flagged and safely defaults to HARD.
         let empty = BTreeMap::new();
         assert_eq!(unclassified_materials(&model, &empty), vec!["new terms13 leaf PBR"]);
-        let fallback_ground = Ground::new(&model, &empty).expect("fallback ground");
+        let fallback_ground = Ground::new(&model, &empty, &empty).expect("fallback ground");
         assert!(fallback_ground.blocked(Vec3::new(0.0, 1.0, 0.0), Vec3::new(0.0, 1.0, -4.0)).is_some());
 
         // With look.json's materials map declaring it `brush`, distant rays pass right through it and nothing is missing.
         let map = BTreeMap::from([
-            ("landing_ground_0_0_normal".to_owned(), MaterialKind::Solid),
+            ("landing_ground_0_0_normal".to_owned(), MaterialKind::Ground),
             ("new terms13 leaf PBR".to_owned(), MaterialKind::Brush),
         ]);
         assert!(unclassified_materials(&model, &map).is_empty());
-        let pack_ground = Ground::new(&model, &map).expect("pack ground");
+        let pack_ground = Ground::new(&model, &map, &empty).expect("pack ground");
         assert!(pack_ground.blocked(Vec3::new(0.0, 1.0, 0.0), Vec3::new(0.0, 1.0, -4.0)).is_none());
         assert!(pack_ground.brush_near_lens(Vec3::new(0.0, 1.0, -0.7), Quat::IDENTITY, 0.65));
+    }
+
+    #[test]
+    fn pack_nodes_override_material_and_keep_basket_net_solid() {
+        let mut bytes = Vec::with_capacity(168);
+        for [x, y, z] in [
+            [-0.5_f32, -0.5, -0.5],
+            [0.5, -0.5, -0.5],
+            [0.5, 0.5, -0.5],
+            [-0.5, 0.5, -0.5],
+            [-0.5, -0.5, 0.5],
+            [0.5, -0.5, 0.5],
+            [0.5, 0.5, 0.5],
+            [-0.5, 0.5, 0.5],
+        ] {
+            bytes.extend_from_slice(&x.to_le_bytes());
+            bytes.extend_from_slice(&y.to_le_bytes());
+            bytes.extend_from_slice(&z.to_le_bytes());
+        }
+        for i in [
+            0_u16, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6, 0, 4, 5, 0, 5, 1, 3, 2, 6, 3, 6, 7, 1, 5, 6, 1, 6, 2, 0, 3, 7, 0,
+            7, 4,
+        ] {
+            bytes.extend_from_slice(&i.to_le_bytes());
+        }
+        let gltf = r#"{
+            "asset": {"version": "2.0"},
+            "scene": 0,
+            "scenes": [{"nodes": [0, 1, 2, 3, 4, 5]}],
+            "nodes": [
+                {"name": "landing_ground_0_0", "mesh": 0, "translation": [0, -0.5, 0], "scale": [10, 1, 10]},
+                {"name": "basket_net", "mesh": 1, "translation": [-4, 1.0, -2], "scale": [1, 1, 1]},
+                {"name": "rack_b_nets", "mesh": 2, "translation": [0, 1.0, -2], "scale": [1, 1, 1]},
+                {"name": "eave fringe", "mesh": 1, "translation": [4, 1.0, -2], "scale": [1, 1, 1]},
+                {"name": "verge_basket_path", "mesh": 1, "translation": [8, 1.0, -2], "scale": [1, 1, 1]},
+                {"name": "bank_beyond", "mesh": 3, "translation": [12, 0.0, -2], "scale": [2, 1, 2]}
+            ],
+            "materials": [
+                {"name": "landing_ground_0_0_normal"},
+                {"name": "hewn wood PBR"},
+                {"name": "tied meshes PBR"},
+                {"name": "inland clay PBR"}
+            ],
+            "meshes": [
+                {"primitives": [{"attributes": {"POSITION": 0}, "indices": 1, "material": 0}]},
+                {"primitives": [{"attributes": {"POSITION": 0}, "indices": 1, "material": 1}]},
+                {"primitives": [{"attributes": {"POSITION": 0}, "indices": 1, "material": 2}]},
+                {"primitives": [{"attributes": {"POSITION": 0}, "indices": 1, "material": 3}]}
+            ],
+            "accessors": [
+                {"bufferView": 0, "componentType": 5126, "count": 8, "type": "VEC3", "min": [-0.5, -0.5, -0.5], "max": [0.5, 0.5, 0.5]},
+                {"bufferView": 1, "componentType": 5123, "count": 36, "type": "SCALAR"}
+            ],
+            "bufferViews": [
+                {"buffer": 0, "byteOffset": 0, "byteLength": 96},
+                {"buffer": 0, "byteOffset": 96, "byteLength": 72}
+            ],
+            "buffers": [{"uri": "box.bin", "byteLength": 168}]
+        }"#;
+        let model = Asset::from_slice_with(gltf.as_bytes(), |_| Ok::<_, String>(bytes.clone())).expect("model");
+        let materials = BTreeMap::from([
+            ("landing_ground_0_0_normal".to_owned(), MaterialKind::Ground),
+            ("hewn wood PBR".to_owned(), MaterialKind::Solid),
+            ("tied meshes PBR".to_owned(), MaterialKind::Net),
+            ("inland clay PBR".to_owned(), MaterialKind::Ground),
+        ]);
+        let nodes = BTreeMap::from([
+            ("eave fringe".to_owned(), MaterialKind::Brush),
+            ("verge_basket_path".to_owned(), MaterialKind::Debris),
+        ]);
+        let g = Ground::new(&model, &materials, &nodes).expect("ground");
+
+        // `basket_net` is solid (HARD), NOT a net!
+        assert!(g.blocked(Vec3::new(-4.0, 1.0, 0.0), Vec3::new(-4.0, 1.0, -4.0)).is_some());
+        assert!(!g.has_net(Vec3::new(-4.0, 1.0, 0.0), Vec3::new(-4.0, 1.0, -4.0)));
+        // `rack_b_nets` wears `tied meshes PBR` (`Net`): distant rays pass through, `has_net` catches it.
+        assert!(g.blocked(Vec3::new(0.0, 1.0, 0.0), Vec3::new(0.0, 1.0, -4.0)).is_none());
+        assert!(g.has_net(Vec3::new(0.0, 1.0, 0.0), Vec3::new(0.0, 1.0, -4.0)));
+        // `eave fringe` is overridden from Solid -> Brush.
+        assert!(g.blocked(Vec3::new(4.0, 1.0, 0.0), Vec3::new(4.0, 1.0, -4.0)).is_none());
+        assert!(g.brush_near_lens(Vec3::new(4.0, 1.0, -1.2), Quat::IDENTITY, 0.65));
+        // `verge_basket_path` is overridden from Solid -> Debris (ignored by camera).
+        assert!(g.blocked(Vec3::new(8.0, 1.0, 0.0), Vec3::new(8.0, 1.0, -4.0)).is_none());
+        assert!(!g.brush_near_lens(Vec3::new(8.0, 1.0, -1.2), Quat::IDENTITY, 0.65));
+        // `bank_beyond` (`Ground`) blocks camera rays (TERRAIN) without becoming walkable `floor` or `HARD`.
+        assert!(g.blocked(Vec3::new(12.0, 2.0, -2.0), Vec3::new(12.0, -1.0, -2.0)).is_some());
+        assert_eq!(g.floor(Vec3::new(12.0, 0.0, -2.0)), None);
+        assert!(!g.touches_hard(Vec3::new(12.0, 0.5, -2.0), 0.3));
     }
 
     #[test]
@@ -584,6 +697,27 @@ mod tests {
         let place = rpg_look::Place::read(crate::LANDING, Some(&art)).expect("landing place");
         let landing_missing = unclassified_materials(place.model(), place.materials());
         assert!(landing_missing.is_empty(), "unclassified Landing materials: {landing_missing:?}");
+        assert!(!place.nodes().is_empty(), "terms-14 must declare node overrides");
+        let mesh_nodes: std::collections::BTreeSet<String> =
+            place.model().pieces().map(|piece| piece.node().to_owned()).collect();
+        for node in place.nodes().keys() {
+            assert!(mesh_nodes.contains(node), "look.json nodes lists unknown mesh node '{node}'");
+        }
+        // Check on the real terms-14 model that `basket_net` is solid and NOT a net, and terms-13 still loads.
+        let ground = Ground::new(place.model(), place.materials(), place.nodes()).expect("terms-14 ground");
+        let basket = Vec3::new(-2.870, 0.35, -9.270);
+        assert!(
+            ground.blocked(basket + Vec3::Z * 0.6, basket - Vec3::Z * 0.6).is_some(),
+            "basket_net must block camera rays"
+        );
+        assert!(
+            !ground.has_net(basket + Vec3::Z * 0.2, basket - Vec3::Z * 0.2),
+            "basket_net must not be classified as a net"
+        );
+
+        let terms13 = rpg_look::Place::read("landing-real/terms-13/shared", Some(&art)).expect("terms-13 still loads");
+        assert!(unclassified_materials(terms13.model(), terms13.materials()).is_empty());
+        let _ = Ground::new(terms13.model(), terms13.materials(), terms13.nodes()).expect("terms-13 ground");
 
         let home_path = art.join("home-real/home-03/shared/home_lod0.glb");
         let home = rpg_look::read_model(&home_path).expect("home model");
@@ -677,7 +811,7 @@ mod tests {
         let art = std::env::var_os("RPG_ART").map_or_else(rpg_look::nearest_art, |folder| Ok(folder.into()));
         let art = art.expect("there is an art folder");
         let place = rpg_look::Place::read(crate::LANDING, Some(&art)).expect("it is a place");
-        let ground = Ground::new(place.model(), place.materials()).expect("it has ground");
+        let ground = Ground::new(place.model(), place.materials(), place.nodes()).expect("it has ground");
         // Across the nets on the second rack, and beside them.
         let across = |x: f32, y: f32| (Vec3::new(x, y, -10.6), Vec3::new(x, y, -9.4));
         let ways: Vec<_> = (0..20_u8).map(|step| across(-2.9 + f32::from(step) * 0.04, 0.8)).collect();

@@ -556,7 +556,7 @@ mod tests {
         let scenario = lib.scenario("quest2-parcel").expect("parcel");
         let village = lib.content.place(&scenario.state);
         let map = Map::new(village, "landing").expect("map");
-        let mut ground = Ground::new(place.model(), place.materials()).expect("ground");
+        let mut ground = Ground::new(place.model(), place.materials(), place.nodes()).expect("ground");
         let mut world = World::new();
         let scenery = place.fill(&mut world).expect("scenery");
         let home = Home::new(&mut world, &art, &map, &mut ground).expect("home");
