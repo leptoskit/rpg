@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use leptoskit_game::glam::{Mat4, Vec2};
-use leptoskit_game::leptoskit_3d::Asset;
 use leptoskit_game::leptoskit_3d::water::Water;
+use leptoskit_game::leptoskit_3d::{Asset, LocalExposure};
 use leptoskit_game::{Camera3d, Entity, Transform3d, World};
 
 use crate::files::Files;
@@ -115,6 +115,12 @@ impl Place {
     #[must_use]
     pub fn trunks(&self) -> &[Trunk] {
         &self.look.file.trunks
+    }
+
+    /// Local exposure configured for the place in `look.json`, if any.
+    #[must_use]
+    pub fn local_exposure(&self) -> Option<LocalExposure> {
+        stage::settings(&self.look, Switches::ALL).ok()?.post_process.local_exposure
     }
 }
 

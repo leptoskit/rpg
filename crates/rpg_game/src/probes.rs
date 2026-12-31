@@ -3,13 +3,14 @@
 //! Both stay off by default; passing `--probes` (or setting `RPG_PROBES=1` or `RPG_PROBES=<path>`)
 //! verifies the file's SHA-256 against its manifest via [`crate::files::read_verified`], attaches
 //! [`LightProbes3d`], and enables [`Adaptation::natural`] metered on the boy's head alongside
-//! [`LocalExposure::natural`].
+//! the place's `look.json` local-exposure curve (or [`LocalExposure::natural`] if none is set).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use leptoskit_game::leptoskit_3d::{Adaptation, LightProbes, LocalExposure};
 use leptoskit_game::{GameApp, LightProbes3d, Render3dSettings};
+use rpg_look::Place;
 
 use crate::files;
 use crate::play::Game;
@@ -38,18 +39,25 @@ pub(crate) fn load_verified(path: &Path) -> Result<Arc<LightProbes>, String> {
     Ok(Arc::new(probes))
 }
 
+/// Returns the local-exposure curve to apply with `--probes`: the place's `look.json` curve via
+/// `rpg_look`'s reader when present, or [`LocalExposure::natural`] otherwise.
+pub(crate) fn local_exposure(place: &Place) -> LocalExposure {
+    place.local_exposure().unwrap_or_else(LocalExposure::natural)
+}
+
 /// Loads, SHA-256-verifies, and attaches a baked light-probe volume together with natural
 /// adaptive exposure (`Adaptation::natural`, metered on the boy's head) and shadow lift
-/// (`LocalExposure::natural`).
-pub(crate) fn attach(app: &mut GameApp, spec: &Path, art: &Path) -> Result<(), String> {
+/// from [`local_exposure`].
+pub(crate) fn attach(app: &mut GameApp, place: &Place, spec: &Path, art: &Path) -> Result<(), String> {
     let path = resolve(spec, art);
     let probes = load_verified(&path)?;
     let head = app.world().get::<Game>().map(|game| game.boy_head().to_array());
+    let lift = local_exposure(place);
     let world = app.world_mut();
     let _ = world.spawn((LightProbes3d(probes),));
     if let Some(settings) = world.get_mut::<Render3dSettings>() {
         settings.post_process.adaptation = Some(Adaptation { point: head, ..Adaptation::natural() });
-        settings.post_process.local_exposure = Some(LocalExposure::natural());
+        settings.post_process.local_exposure = Some(lift);
     }
     Ok(())
 }
@@ -89,6 +97,9 @@ mod tests {
         let path = resolve(Path::new("1"), &art);
         let probes = load_verified(&path).expect("v2 probes should verify and decode");
         assert!(Arc::strong_count(&probes) == 1);
+        let place = Place::read(crate::LANDING, Some(&art)).expect("landing place");
+        assert_eq!(place.local_exposure(), Some(LocalExposure::natural()));
+        assert_eq!(local_exposure(&place), LocalExposure::natural());
     }
 
     /// Renders matched 1080p game-camera stills at the Shelter two-shot and inside Home's room with
@@ -141,7 +152,7 @@ mod tests {
                 )
                 .expect("shelter app");
                 if with_probes {
-                    attach(&mut app, Path::new("1"), &art).expect("attach probes");
+                    attach(&mut app, &place, Path::new("1"), &art).expect("attach probes");
                 }
                 let mut hit_tick = 0_u64;
                 for _ in 0..1800 {
@@ -188,7 +199,7 @@ mod tests {
                 )
                 .expect("home app");
                 if with_probes {
-                    attach(&mut app, Path::new("1"), &art).expect("attach probes");
+                    attach(&mut app, &place, Path::new("1"), &art).expect("attach probes");
                 }
                 for _ in 0..90 {
                     app.update(1.0 / 60.0);
