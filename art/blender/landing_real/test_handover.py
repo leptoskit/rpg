@@ -14,19 +14,20 @@ class CameraClasses(unittest.TestCase):
             "tidal bark PBR",
             "wax leaf PBR",
             "spent leaves PBR",
+            "tied meshes PBR",
             "landing_ground_normal",
             "landing_ground_3_1_normal",
         ]
         found = handover.classes([{"name": name} for name in names])
         self.assertEqual(list(found), names)
-        self.assertEqual(list(found.values()), ["solid", "brush", "debris", "ground", "ground"])
+        self.assertEqual(list(found.values()), ["solid", "brush", "debris", "net", "ground", "ground"])
 
     def test_no_material_has_two_classes(self):
         names = [name for kind in handover.CAMERA.values() for name in kind]
         self.assertEqual(len(names), len(set(names)))
 
     def test_a_new_material_must_be_classed(self):
-        with self.assertRaisesRegex(ValueError, "new bark PBR"):
+        with self.assertRaisesRegex(ValueError, "new bark PBR.*ground, solid, brush, net, debris"):
             handover.classes([{"name": "new bark PBR"}])
 
 

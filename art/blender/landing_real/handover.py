@@ -32,8 +32,9 @@ BANK_RELIEF = "brown_mud_03"
 # Mean sRGB of the dry, compacted dust before wear and water.
 CLAY_TINT = [0.623, 0.476, 0.396]
 # What each material is to the game's camera. Ground is the land itself, which the camera stays above. Solid
-# stops it. Brush hides nothing from far off, but may not cross the lens. Debris lies underfoot or moves, and
-# the camera takes no notice of it.
+# stops it. Brush hides nothing from far off, but may not cross the lens. A net is looked through from far off
+# as well, and the lens is kept out of its meshes. Debris lies underfoot or moves, and the camera takes no
+# notice of it.
 CAMERA = {
     "ground": (
         "creek shelf",
@@ -62,10 +63,10 @@ CAMERA = {
         "creek crowns",
         "creek leaves",
         "gable leaves",
-        "tied meshes",
         "tree profiles",
         "wax leaf",
     ),
+    "net": ("tied meshes",),
     "debris": (
         "clods",
         "mango skin",
@@ -106,7 +107,7 @@ def classes(materials):
         # Each ground tile has a material of its own, for its normals.
         plain = "landing_ground" if name.startswith("landing_ground_") else name.removesuffix(" PBR")
         if plain not in kinds:
-            raise ValueError(f"Say what {name!r} is to a camera in handover.CAMERA: solid, brush or debris")
+            raise ValueError(f"Say what {name!r} is to a camera in handover.CAMERA: {', '.join(CAMERA)}")
         found[name] = kinds[plain]
     return found
 

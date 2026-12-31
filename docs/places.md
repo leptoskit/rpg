@@ -162,7 +162,8 @@ A circle of radius `roots` about `at` holds the whole cage of a mangrove, so the
 | --- | --- | --- |
 | `ground` | The clay he walks on and the banks beyond it: every tile of `landing_ground`, and `inland clay`, `creek shelf` and `deep green`. | Stays above it. |
 | `solid` | Trunks, limbs, roots, posts, walls, roofs and hulls. | Stops at it. |
-| `brush` | Leaves, grass, the flat crowns far off and nets. | Sees through it from a distance, and keeps its lens out of it. |
+| `brush` | Leaves, grass and the flat crowns far off. | Sees through it from a distance, and keeps its lens out of it. |
+| `net` | The fishing nets: on the two racks, on the spear and stowed in the canoe. They wear `tied meshes`. | Sees through it from a distance, and keeps its lens out of its meshes. |
 | `debris` | Litter, fruit, cords and tools. | Takes no notice of it. |
 
 A material has one class. A node listed in `nodes` has the class written there, whatever it wears. Each node is listed by its own name, so the copies that Blender numbers (`eave fringe.001`) each have a line.
@@ -173,6 +174,8 @@ A material has one class. A node listed in `nodes` has the class written there, 
 | `gable spray stems`, `rear spray stems` | `tidal bark` | `brush` | The stalks of the leaf sprays by the shelter, no thicker than a finger. |
 | `overhanging forks` | `branch bark` | `brush` | The thin ends of the branch over the path. |
 | `verge_basket_path` | `hewn wood` | `debris` | A basket at the side of the path. |
+
+With the two lists the game needs no rule about a name. `basket_net` is the cane basket that stands by the net. It is `hewn wood` and solid, and no list says otherwise.
 
 A tree's thin shoots are still solid. They are in its skin and wear its bark, and they cannot have a node of their own: the model stands at its limit of 1,272 placements.
 
