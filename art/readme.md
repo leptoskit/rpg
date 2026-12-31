@@ -53,7 +53,7 @@ With `--shadow-pair`, inspect `cycles_shadow_sheet.png` for a jump in the shadow
 
 With `--dad`, the build also writes `dad_with_paddle.glb` for the look bench. Its rigid paddle has a base-centre pivot. The original rig, poses and source file stay intact. Place this copy at `dad_carve` without an offset or turn. See [what moves at the Landing](../docs/places.md#what-moves-at-the-landing) for the individual nodes and their pivots.
 
-Use `look.json` for the bench cameras, sky, exposure, sun and omissions. It names the current GLB. `ground.json` locates the 80 tiles. Their embedded tangent normals use the second UV set. Keep the ten KTX2 files next to the model for the [ground shader](../docs/engine-steps.md#the-grounds-masks-and-layers). Scans are 4K for the ground and 2K for wood. The three dry reference layers are 2K per two metres. A single 2K mask covers 40 m. The shader applies wetness.
+Use `look.json` for the bench cameras, sky, exposure, sun and omissions. It names the current GLB. For the game it lists [each trunk beside the walk](../docs/places.md#trunks-at-the-landing) and [what every material is to the camera](../docs/places.md#what-the-camera-may-pass-through). `ground.json` locates the 80 tiles. Their embedded tangent normals use the second UV set. Keep the ten KTX2 files next to the model for the [ground shader](../docs/engine-steps.md#the-grounds-masks-and-layers). Scans are 4K for the ground and 2K for wood. The three dry reference layers are 2K per two metres. A single 2K mask covers 40 m. The shader applies wetness.
 
 ```sh
 python3 art/blender/landing_real/audit.py out/art/landing-real/landing_lod*.glb

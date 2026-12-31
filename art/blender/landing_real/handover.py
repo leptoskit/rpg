@@ -5,7 +5,6 @@ import math
 import struct
 from pathlib import Path
 
-import trunks
 import turn
 
 
@@ -32,9 +31,68 @@ BANK_SCAN = "brown_mud"
 BANK_RELIEF = "brown_mud_03"
 # Mean sRGB of the dry, compacted dust before wear and water.
 CLAY_TINT = [0.623, 0.476, 0.396]
+# What each material is to the game's camera. Solid stops it. Brush hides nothing from far off, but may not
+# cross the lens. Debris lies underfoot or moves, and the camera takes no notice of it.
+CAMERA = {
+    "solid": (
+        "blackened dugout",
+        "branch bark",
+        "bush mango bark",
+        "dried palm",
+        "earth courses",
+        "hewn wood",
+        "landing_ground",
+        "palm bark",
+        "palm stacks",
+        "stripped poles",
+        "tidal bark",
+        "veranda",
+        "waterlogged stakes",
+        "working timber",
+    ),
+    "brush": (
+        "backlit leaves",
+        "creek crowns",
+        "creek leaves",
+        "gable leaves",
+        "tied meshes",
+        "tree profiles",
+        "wax leaf",
+    ),
+    "debris": (
+        "clods",
+        "creek shelf",
+        "deep green",
+        "inland clay",
+        "mango skin",
+        "new fibres",
+        "oil fruit",
+        "palm cord",
+        "petioles",
+        "spear wood",
+        "spent leaves",
+        "split cane",
+        "twisted raffia",
+    ),
+}
 
 
-def write(out):
+def classes(materials):
+    """Every material's own name with what it is to a camera. One that nobody has classed stops the build."""
+    kinds = {name: kind for kind, names in CAMERA.items() for name in names}
+    found = {}
+    for material in materials:
+        name = material["name"]
+        # Each ground tile has a material of its own, for its normals.
+        plain = "landing_ground" if name.startswith("landing_ground_") else name.removesuffix(" PBR")
+        if plain not in kinds:
+            raise ValueError(f"Say what {name!r} is to a camera in handover.CAMERA: solid, brush or debris")
+        found[name] = kinds[plain]
+    return found
+
+
+def write(out, trunks):
+    """Write the guide beside the finished level 0. `trunks` is what `trunks.measure` found in that model."""
     model = "landing_lod0.glb"
     with (out / model).open("rb") as f:
         f.seek(12)
@@ -112,6 +170,8 @@ def write(out):
         # Trunks within reach of the walk. `at` is the foot of the trunk, straight below its middle at
         # chest height. `radius` is measured there. `roots` is as far from `at` as any root stands below
         # a metre, stilt roots and roots hanging from the limbs included: an obstacle that wide holds them all.
-        "trunks": trunks.measure(out / model),
+        "trunks": trunks,
+        # What the camera may pass through, for every material in the model by its name there.
+        "materials": classes(doc["materials"]),
     }
     (out / "look.json").write_text(json.dumps(data, indent=2) + "\n")

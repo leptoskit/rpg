@@ -17,6 +17,7 @@ import horizon
 import layout
 import shelter
 import trees
+import trunks
 import turn
 import workshop
 from bank import Bank, wrack
@@ -108,7 +109,11 @@ def main():
     build(out, args.level, bake=args.export or args.only_model)
     if args.export or args.only_model:
         deliver.export(out, args.level)
-        audit.inspect(out / f"landing_lod{args.level}.glb")
+        model = out / f"landing_lod{args.level}.glb"
+        audit.inspect(model)
+        if args.level == 0:
+            # The guide goes out with the model it describes. Measuring trunks takes NumPy, which Blender has.
+            handover.write(out, trunks.measure(model))
     if not args.only_model:
         pictures(out, args)
 

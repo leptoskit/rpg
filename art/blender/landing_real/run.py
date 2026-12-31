@@ -187,7 +187,6 @@ def main():
     sheets.final(out)
     if args.shadow_pair:
         sheets.shadows(out, args.width)
-    handover.write(out)
     if args.shared or not args.reuse_terrain:
         blender(
             "shared.py", *(["--reuse-terrain"] if args.reuse_terrain else []), *(["--shared"] if args.shared else [])
