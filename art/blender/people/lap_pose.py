@@ -20,11 +20,11 @@ LENGTH = 0.85
 BONES = ["pelvis", "thigh_l", "thigh_r", "calf_l", "calf_r"]
 
 
-def pattern(columns):
+def pattern(columns, length=LENGTH):
     """Unroll a 28 cm overlap at the hem, with the free edge on his left."""
     from sculpt import smooth
 
-    rows = round(columns * LENGTH / WIDTH)
+    rows = round(columns * length / WIDTH)
     v, u = np.mgrid[0 : 1 : complex(rows + 1), 0 : 1 : complex(columns + 1)]
     taper = smooth(0, 0.23, v)
     spread = smooth(0.22, 0.83, v)
@@ -42,26 +42,28 @@ def pattern(columns):
         offset = 0.018 * (u[i] - 0.5)
         start[i, :, 0] = (rx[i] + offset) * np.sin(a)
         start[i, :, 1] = -0.017 + 0.032 * taper[i] - (ry[i] + offset) * np.cos(a)
-        start[i, :, 2] = 1.012 - 0.013 * np.cos(a) - LENGTH * v[i]
+        start[i, :, 2] = 1.012 - 0.013 * np.cos(a) - length * v[i]
     return start, u, v
 
 
-def collider(arm):
+def collider(arm, profile):
     """Use the complete fitted body, before the game mesh loses hidden thighs."""
     import bake
     import bmesh
-    import dad
     import model
     import rig
     import work
 
     body, head, landmarks, _, _, joints, ids, weights, _, _ = model.build(
-        dad, studio.simple("Collision", (0.3, 0.3, 0.3), 0.8)
+        profile, studio.simple("Collision", (0.3, 0.3, 0.3), 0.8)
     )
-    original = joints.copy()
-    work.reach(body, joints)
-    work.sculpt(body, joints, landmarks)
-    work.fit_rig(joints, original, dad.BODY)
+    if hasattr(profile, "reach"):
+        original = profile.reach(body, joints)
+    else:
+        original = joints.copy()
+        work.reach(body, joints)
+        work.sculpt(body, joints, landmarks)
+    work.fit_rig(joints, original, profile.BODY)
     body.modifiers.clear()
     bm = bmesh.new()
     try:
@@ -76,7 +78,13 @@ def collider(arm):
         body,
         arm,
         rig.skin_weights(
-            body, bake.source_indices(body.data), len(head), joints, ids, weights, dad
+            body,
+            bake.source_indices(body.data),
+            len(head),
+            joints,
+            ids,
+            weights,
+            profile,
         ),
     )
     body.hide_render = True
@@ -251,6 +259,10 @@ def main():
     parser.add_argument(
         "--save-placed", type=Path, help="Keep the first physics pass for fitting"
     )
+    parser.add_argument("--profile", default="dad", help="Whose body the cloth is on")
+    parser.add_argument(
+        "--length", type=float, default=LENGTH, help="Metres of wrapper below the roll"
+    )
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
     os.environ["PEOPLE_SOURCES"] = str(
         args.actor.resolve().parent.parent / "people-study/downloads"
@@ -281,9 +293,11 @@ def main():
                 raise ValueError("Initial drape belongs to another pose")
             placed = old["positions"][0]
     else:
-        person = collider(arm)
+        import importlib
+
+        person = collider(arm, importlib.import_module(args.profile))
         sitting.block()
-        start, u, v = pattern(68)
+        start, u, v = pattern(68, args.length)
         # Put more of the original cut over the fronts of both thighs.
         # Catch the two layers inside the same fold beneath the belt.
         from sculpt import smooth
@@ -298,7 +312,7 @@ def main():
             start=start,
             uv=np.stack((u, v), 2),
             width=WIDTH,
-            length=LENGTH,
+            length=args.length,
         )
     actual = np.stack(
         [
@@ -318,8 +332,14 @@ def main():
     skin_pose = {
         b.name: b.matrix @ b.bone.matrix_local.inverted() for b in arm.pose.bones
     }
-    result = resting_lap.drape(skin, skin_pose, placed, (44, 75))
-    np.savez(args.output, positions=result[None], matrices=actual[None], bones=BONES)
+    result = resting_lap.drape(skin, skin_pose, placed, (44, 75), args.length)
+    np.savez(
+        args.output,
+        positions=result[None],
+        matrices=actual[None],
+        bones=BONES,
+        length=args.length,
+    )
 
 
 if __name__ == "__main__":

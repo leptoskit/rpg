@@ -1,494 +1,569 @@
-"""Indigo cotton tied on his right shoulder, falling to the middle of the calf."""
+"""Efiong's cloth, cut and settled the way Dad's is.
 
-import hashlib
-import itertools
-from pathlib import Path
+A wrapper to the middle of the calf under a two-turn roll, a pleated indigo
+length over his right shoulder with its ends knotted there, and under it a
+plain length of sun-faded blue over his left.
+"""
 
-import boy_drape
+import bpy
 import numpy as np
+import wrap
+from mathutils.bvhtree import BVHTree
 from sculpt import smooth
 
-# The upper edge passes under his left arm at this height, in metres.
-ARMPIT = 1.248
-# The two ends are tucked over each other at his right hip.
-TUCK = 1.05
-HEM = 0.30
-WIDTH, HEIGHT = 1.34, 1.30
-SPACING = 0.016
-# The share of points that may still creep when the solve stops.
-RESTLESS = 0.005
-# The knot sits where the top of his right shoulder is this far from the spine.
-KNOT_REACH = 0.118
-# Cloth taken up in folds on the way to the knot, and tied into the knot itself.
-FOLDS, TIED = 0.08, 0.12
-ARM_RADIUS = 0.058
-# The sheet alone at each distance. The knot and its ends come on top.
-TRIANGLES = (7500, 3600, 1200, 420)
+# From the roll to the middle of his calf.
+LENGTH = 0.78
+# The wrapper is three broad strips sewn side by side. One tile runs this far up the warp.
+STRIP = wrap.WIDTH / 3
+TILE = 0.13
+INDIGO = (0.118, 0.125, 0.218)
+CREAM = (0.80, 0.72, 0.58)
+FADED = (0.27, 0.34, 0.44)
+# The two cream warps beside one selvedge, as fractions of the strip. The fringe
+# of the hem takes its colour from the second, at the texel Dad's fringe reads.
+PINSTRIPES = (0.043, 31 / 512)
+# Threads to the texel, against the 2.62 radians weave.spin turns for each.
+COUNT = 0.6
+# The faded band ends under the indigo, this high above the ground in front and
+# behind. It stops short of the hollow of his back, which it would hang clear of.
+TUCK = (1.10, 1.22)
+# Where it crosses the ridge of his shoulder: from beside the neck, this far out.
+STOLE_INNER = 0.074
+STOLE_SPAN = 0.088
+# It lies square to a shoulder that falls away from the neck, so it leans in
+# toward his middle as it hangs: this far for each metre of fall.
+STOLE_LEAN = 0.25
+# A point every warp crosses on top of the shoulder: back of the middle, and the height there.
+STOLE_RIDGE = (0.015, 1.45)
+STOLE_FOLDS = 2
+STOLE_GRID = ((56, 16), (32, 6), (18, 4), (10, 3))
+# Where his indigo length gathers beside the neck, how far it spreads along the
+# shoulder, and how far out it lies on his chest. Dad's are 0.072, 0.12 and 0.15.
+# His is drawn into the knot, short of the cap of the shoulder.
+CREST = (0.066, 0.076)
+REACH = 0.138
+# Rows and columns of the settled shoulder length at each distance, as in wrap.clearance.
+SHOULDER_GRID = ((64, 40), (36, 21), (24, 13), (14, 8))
 
 
-def hull(points):
-    """The convex outline of a set of points on a plane, counter-clockwise."""
-    points = np.unique(points, axis=0)
-    order = np.lexsort((points[:, 1], points[:, 0]))
-    chain = []
-    for pass_ in (order, order[::-1]):
-        start = len(chain)
-        for i in pass_:
-            while len(chain) - start >= 2:
-                a, b = points[chain[-2]], points[chain[-1]]
-                turn = np.cross(b - a, points[i] - b)
-                if turn > 0:
-                    break
-                chain.pop()
-            chain.append(i)
-        chain.pop()
-    return points[chain]
+def paint(name, rgb, path):
+    """Save one tile, first row at the bottom, and return its image."""
+    rows, cols = rgb.shape[:2]
+    tex = bpy.data.images.new(name, cols, rows, alpha=False)
+    tex.pixels.foreach_set(
+        np.dstack((np.clip(rgb, 0, 1), np.ones((rows, cols)))).astype("f").ravel()
+    )
+    tex.filepath_raw = str(path)
+    tex.file_format = "PNG"
+    tex.save()
+    return tex
 
 
-class Form:
-    """The smooth shape that carries the cloth: his body without its hollows.
+def cloth(name, colour, tex):
+    """Dry handwoven cotton: no sheen of its own, and very little shine."""
+    from studio import simple
 
-    At each height the outline is the tight band round the torso or both
-    legs, with the arms left out. Below his left arm it also takes in every
-    outline above it, because cloth hangs plumb from the widest place and
-    never follows the waist in. A table gives the distance of the form
-    from an upright axis, by height and by angle. The angle is zero at
-    his left and rises towards his back.
+    material = simple(name, colour, 0.92)
+    tree = material.node_tree
+    shader = tree.nodes["Principled BSDF"]
+    shader.inputs["Sheen Weight"].default_value = 0.0
+    shader.inputs["Specular IOR Level"].default_value = 0.15
+    image = tree.nodes.new("ShaderNodeTexImage")
+    image.image = tex
+    tree.links.new(image.outputs[0], shader.inputs["Base Color"])
+    return material
+
+
+def yarns(rows, cols, rng):
+    """Where each warp and pick runs, a little off the straight, and how each pick took.
+
+    Counted in threads as weave.spin counts them. A pair of picks is four
+    texels here, so the half-size copy of the picture still holds them and
+    they cannot beat against it into bands.
     """
-
-    def __init__(self, points, triangles, joints):
-        keep = np.ones(len(points), bool)
-        for side in "lr":
-            chain = [joints[f"{side}_{key}"] for key in ("uparm", "lowarm", "wrist")]
-            chain.append(2 * chain[2] - chain[1])
-            for k, (a, b) in enumerate(itertools.pairwise(chain)):
-                line = b - a
-                along = np.clip((points - a) @ line / (line @ line), 0, 1)
-                near = np.linalg.norm(points - a - along[:, None] * line, axis=1)
-                keep &= ~((near < (0.075, 0.065, 0.14)[k]) & ((along > 0.2) | (k > 0)))
-        triangles = triangles[keep[triangles].all(1)]
-        edges = np.vstack([triangles[:, [i, (i + 1) % 3]] for i in range(3)])
-        a, b = points[edges[:, 0]], points[edges[:, 1]]
-        self.levels = np.arange(0.06, points[:, 2].max() - 0.2, 0.01)
-        self.angles = np.linspace(-np.pi, np.pi, 181)
-        direction = np.stack((np.cos(self.angles), np.sin(self.angles)), 1)
-        centre, table = [], []
-        above = np.empty((0, 2))
-        for z in self.levels[::-1]:
-            cuts = (a[:, 2] - z) * (b[:, 2] - z) < 0
-            t = ((z - a[cuts, 2]) / (b[cuts, 2] - a[cuts, 2]))[:, None]
-            section = (a[cuts] + t * (b[cuts] - a[cuts]))[:, :2]
-            # Above the arms the cloth lies on the chest and the shoulder
-            # blade, inside the joint. The round of the shoulder stays bare.
-            reach = np.interp(z, [ARMPIT, 1.34, 1.50], [0.25, 0.145, 0.125])
-            section[:, 0] = section[:, 0].clip(-reach, reach)
-            ring = hull(np.vstack((above, section)))
-            if z <= ARMPIT:
-                above = ring
-            middle = np.array([0.0, 0.5 * (ring[:, 1].min() + ring[:, 1].max())])
-            start = ring - middle
-            side = np.roll(start, -1, axis=0) - start
-            # Where the ray from the axis leaves each side of the outline. Two
-            # points a hair apart make a side of no length, which stops no ray.
-            turn = direction[:, [0]] * side[:, 1] - direction[:, [1]] * side[:, 0]
-            reach = np.where(
-                turn > 1e-7,
-                np.cross(start, side)[None] / np.maximum(turn, 1e-7),
-                np.inf,
-            )
-            centre.append(middle[1])
-            table.append(reach.min(1))
-        table = np.array(table[::-1]) + 0.004
-        centre = np.array(centre[::-1])
-        # Round the form off over three centimetres of height.
-        weights = np.exp(-0.5 * (np.arange(-4, 5) / 1.5) ** 2)
-        weights /= weights.sum()
-        padded = np.pad(table, ((4, 4), (0, 0)), mode="edge")
-        self.table = sum(w * padded[i : i + len(table)] for i, w in enumerate(weights))
-        padded = np.pad(centre, 4, mode="edge")
-        self.centre = sum(
-            w * padded[i : i + len(centre)] for i, w in enumerate(weights)
-        )
-        # Measure round the chest for every height above the arms.
-        self.chest = int(np.searchsorted(self.levels, ARMPIT))
-        self.theta = np.linspace(-2.2 * np.pi, 2.2 * np.pi, 1409)
-        radius = self.radius(self.theta[None], self.levels[: self.chest + 1, None])
-        x = radius * np.cos(self.theta)
-        y = radius * np.sin(self.theta)
-        self.arc = np.zeros_like(x)
-        self.arc[:, 1:] = np.cumsum(
-            np.hypot(np.diff(x, axis=1), np.diff(y, axis=1)), axis=1
-        )
-        self.arc -= self.arc[:, [len(self.theta) // 2]]
-        self.half = float(np.interp(np.pi, self.theta, self.arc[self.chest]))
-        self.arm = np.array([joints["r_uparm"], joints["r_lowarm"]])
-        # The knot lies on top of his right shoulder.
-        near = keep & (abs(points[:, 0] + KNOT_REACH) < 0.012) & (points[:, 2] > 1.3)
-        top = points[near][np.argmax(points[near, 2])]
-        self.knot = np.array([-KNOT_REACH, top[1], top[2] + 0.012])
-
-    def row(self, z):
-        return np.clip((z - self.levels[0]) / 0.01, 0, len(self.levels) - 1.001)
-
-    def middle(self, z):
-        return np.interp(z, self.levels, self.centre)
-
-    def radius(self, theta, z):
-        """Distance of the form from its axis, at an angle and a height."""
-        at = self.row(np.asarray(z))
-        low = at.astype(int)
-        mix = at - low
-        turn = ((np.asarray(theta) + np.pi) / (2 * np.pi) % 1) * (len(self.angles) - 1)
-        left = turn.astype(int)
-        part = turn - left
-        t = self.table
-        return (1 - mix) * (
-            (1 - part) * t[low, left] + part * t[low, left + 1]
-        ) + mix * ((1 - part) * t[low + 1, left] + part * t[low + 1, left + 1])
-
-    def course(self, z, s, gap):
-        """A point on the form at one height, a distance round it from his left.
-
-        A distance beyond half the girth carries on past his right side,
-        where the two ends of the cloth lie over each other.
-        """
-        angle = np.array([np.interp(s, row, self.theta) for row in self.arc])
-        at = np.minimum(self.row(np.asarray(z)), self.chest - 0.001)
-        low = at.astype(int)
-        mix = at - low
-        index = tuple(np.indices(np.shape(z)))
-        a = (1 - mix) * angle[(low, *index)] + mix * angle[(low + 1, *index)]
-        r = self.radius(a, z) + gap
-        return np.stack((r * np.cos(a), self.middle(z) + r * np.sin(a), z), -1)
+    row, col = np.mgrid[:rows, :cols].astype("f")
+    pick = row + 1.35 * np.sin(col / 94) + 0.62 * np.sin(col / 35 + row / 79)
+    pick += 0.48 * rng.standard_normal(row.shape, dtype="f")
+    warp = col + 0.74 * np.sin(row / 37 + col / 45)
+    # Every pick takes the dye nearly alike. A pick that stood out would run
+    # across the cloth as a line and show every pleat it crosses as a zigzag.
+    yarn = 0.5 + 0.16 * (rng.random((rows, 1), dtype="f") - 0.5)
+    return row, col, warp * COUNT, pick * COUNT, yarn
 
 
-def neckline(form, s):
-    """Height of the upper edge, by distance round the body from his left side."""
-    t = np.minimum(np.abs(s) / (form.half + FOLDS), 1)
-    # The back sits a little higher than the front, which dips below the chest.
-    return (
-        ARMPIT
-        + (form.knot[2] - 0.006 - ARMPIT) * t**1.3
-        + 0.018 * (s > 0) * np.sin(np.pi * t)
+def cotton(out):
+    """Deep indigo in broad strips, with two cream warps beside one selvedge."""
+    import weave
+
+    rows, cols = 512, 2048
+    rng = np.random.default_rng(1707)
+    row, col, warp, pick, yarn = yarns(rows, cols, rng)
+    rgb = np.full((rows, cols, 3), INDIGO, dtype="f")
+    # Each hank takes the vat a little differently: streaks up the warp, bands across.
+    streak = rng.standard_normal((1, cols // 8), dtype="f").repeat(8, 1)
+    band = rng.standard_normal((rows // 4, 1), dtype="f").repeat(4, 0)
+    rgb *= (1 + 0.04 * streak + 0.012 * band + 0.03 * np.sin(0.32 * col))[:, :, None]
+    # The picks cross the pale warps one over, one under, and never quite hide them.
+    under = np.sin(pick * 2.62 + np.pi * np.floor(warp / 2.88)) > 0
+    for centre in PINSTRIPES:
+        edge = smooth(7.5, 4.5, abs(warp / COUNT - centre * cols))
+        rgb += (edge * (0.62 + 0.32 * under))[:, :, None] * (np.array(CREAM) - rgb)
+    # The strips are whipped together edge to edge. The seam sits in its own shadow.
+    selvedge = np.minimum(col, cols - 1 - col)
+    rgb *= (1 - 0.28 * smooth(3.5, 0.5, selvedge))[:, :, None]
+    stitch = (selvedge < 7) & ((row + 0.6 * selvedge) % 24 < 3)
+    rgb[stitch] = 0.4 * rgb[stitch] + 0.6 * np.array([0.27, 0.29, 0.40])
+    weave.spin(rgb, warp, pick, yarn, rng)
+    # The roots of the fringe read this one place on the second pale warp.
+    column = round(PINSTRIPES[1] * cols)
+    rgb[24:34, column - 5 : column + 5] = CREAM
+    tex = paint("Indigo strips", rgb, out / "efiong_indigo.png")
+    return cloth("Indigo cotton", (0.020, 0.022, 0.056), tex)
+
+
+def faded(out):
+    """Plain cotton that was indigo once, with years of sun on one shoulder."""
+    import weave
+
+    n = 512
+    rng = np.random.default_rng(1708)
+    row, col, warp, pick, yarn = yarns(n, n, rng)
+    rgb = np.full((n, n, 3), FADED, dtype="f")
+    # The sun takes most from the ridges of the folds it has always been worn in.
+    turn = 2 * np.pi / n
+    ridge = 0.5 + 0.5 * np.sin(3 * turn * col + 1.3 * np.sin(turn * row))
+    rgb += (0.16 * ridge)[:, :, None] * (np.array([0.62, 0.66, 0.68]) - rgb)
+    streak = rng.standard_normal((1, n // 8), dtype="f").repeat(8, 1)
+    band = rng.standard_normal((n // 4, 1), dtype="f").repeat(4, 0)
+    rgb *= (1 + 0.05 * streak + 0.045 * band)[:, :, None]
+    weave.spin(rgb, warp, pick, yarn, rng)
+    tex = paint("Faded plain weave", rgb, out / "efiong_faded.png")
+    return cloth("Faded cotton", (0.13, 0.20, 0.32), tex)
+
+
+def support(sc, o):
+    """His trunk and legs in the bind pose, whole, for the cotton to rest on."""
+    import bmesh
+
+    body = o.copy()
+    body.data = o.data.copy()
+    body.name = "Cloth support"
+    sc.collection.objects.link(body)
+    body.parent = None
+    body.modifiers.clear()
+    bm = bmesh.new()
+    bm.from_mesh(body.data)
+    bmesh.ops.delete(
+        bm,
+        geom=[v for v in bm.verts if v.co.z > 1.54 or abs(v.co.x) > 0.37],
+        context="VERTS",
     )
+    bm.to_mesh(body.data)
+    bm.free()
+    return body
 
 
-def gathered(form, s, down):
-    """Take up the spare width near the upper edge, more of it towards the knot."""
-    reach = np.abs(s)
-    taken = FOLDS * smooth(0.15, form.half + FOLDS, reach) * smooth(0.25, 0.0, down)
-    spare = (reach - form.half - FOLDS).clip(0)
-    return np.sign(s) * np.minimum(reach - taken, form.half + spare)
+def reflect(obj):
+    """Turn a mesh left for right, with its faces still outward."""
+    mesh = obj.data
+    xyz = np.empty(3 * len(mesh.vertices), dtype="f")
+    mesh.vertices.foreach_get("co", xyz)
+    xyz[0::3] *= -1
+    mesh.vertices.foreach_set("co", xyz)
+    mesh.flip_normals()
+    mesh.update()
 
 
-def wind(form, u, v, ridge=0.0):
-    """Hang every warp plumb from the sloping upper edge, once round the body."""
-    s = (0.5 - u) * WIDTH
-    down = v * HEIGHT
-    return form.course(
-        neckline(form, s) - down, gathered(form, s, down), 0.004 + 0.008 * u + ridge
-    )
+def reflected(sc, obj):
+    twin = obj.copy()
+    twin.data = obj.data.copy()
+    sc.collection.objects.link(twin)
+    reflect(twin)
+    return twin
 
 
-def gather(form, u, v):
-    """Where the cloth is held, and how firmly.
+def surface(obj):
+    return BVHTree.FromObject(obj, bpy.context.evaluated_depsgraph_get())
 
-    Both upper corners go into the knot. The upper edge is held along
-    the chest and the back, and the two ends are tucked at his right hip.
+
+def shoulder_length(sc, arm, body, material, level):
+    """Dad's pleated length over the left shoulder of whatever body it is given.
+
+    Efiong is slighter. His gathers into less of the shoulder, short of its cap.
     """
-    s = (0.5 - u) * WIDTH
-    reach = np.abs(s)
-    down = v * HEIGHT
-    end = np.minimum(u, 1 - u) * WIDTH
-    # Small ridges in the held edge start the folds that fan out from the knot.
-    ridge = 0.005 * np.sin(210 * reach) * smooth(0.18, 0.40, reach)
-    p = wind(form, u, v, ridge * smooth(0.07, 0.0, down))
-    tie = smooth(TIED + 0.05, TIED - 0.03, end) * smooth(0.10, 0.0, down)
-    # Each corner leaves the knot as a rope lying on the shoulder, one
-    # down the chest and the other down the shoulder blade.
-    phase = 130 * end
-    rope = form.course(
-        form.knot[2] - 0.006 - 0.70 * down,
-        np.sign(s) * (form.half - 0.60 * down - 0.10 * end),
-        0.010 + 0.005 * np.sin(phase),
-    )
-    rope[..., 2] += 0.005 * np.cos(phase)
-    edge = 0.92 * smooth(0.060, 0.012, down)
-    tuck = (
-        0.85
-        * smooth(form.half - 0.14, form.half - 0.04, reach)
-        * np.exp(-(((p[..., 2] - TUCK) / 0.03) ** 2))
-    )
-    p += tie[..., None] * (rope - p)
-    return p, np.maximum(np.maximum(tie, edge), tuck)
+    import rig
+
+    sash = wrap.drape(body, material, CREST, REACH)
+    rig.attach(sash, arm, (wrap.shoulder(v.co) for v in sash.data.vertices))
+    sc.frame_set(0)
+    return wrap.settle_shoulder(sc, sash, body, level)
 
 
-def springs(u, v):
-    """Warp, weft, both diagonals and the two bending pairs of the flat cut."""
-    table = np.stack((u * WIDTH, v * HEIGHT), -1)
-    h, w = u.shape
-    bend = 0.03
-    for dy, dx, tension, compression in (
-        (1, 0, 1, 0.61),
-        (0, 1, 0.90, 0.05),
-        (1, 1, 0.62, 0.08),
-        (1, -1, 0.62, 0.08),
-        (2, 0, 2 * bend, bend),
-        (0, 2, 2 * bend, 0.5 * bend),
-    ):
-        a = np.s_[: h - dy, max(0, -dx) : min(w, w - dx)]
-        b = np.s_[dy:, max(0, dx) : min(w, w + dx)]
-        yield a, b, np.linalg.norm(table[b] - table[a], axis=2), tension, compression
-
-
-def layers(form, u, v):
-    """Where each point may lie, as a share of the form's own girth.
-
-    Nothing in the solve stops one layer passing through another. Past
-    his right side the front of the cloth lies over the end of the back,
-    and its own end lies over the back. There the back is held down on
-    the form, and the front stays a finger's width outside it.
-    """
-    reach = np.abs((0.5 - u) * WIDTH)
-    crossing = smooth(form.half - 0.28, form.half - 0.20, reach)
-    crossing = crossing * smooth(0.10, 0.20, v * HEIGHT)
-    front = u > 0.5
-    inner = 1.012 + 0.030 * u + 0.050 * crossing * front
-    return inner, crossing * ~front, crossing * front
-
-
-def keep_out(form, p, bounds):
-    """Push the cloth off the form and the bare arm. Return how hard it pressed."""
-    inner, under, over = bounds
-    x, y, z = p.transpose(2, 0, 1)
-    middle = form.middle(z)
-    radius = np.maximum(np.hypot(x, y - middle), 1e-6)
-    share = radius / form.radius(np.arctan2(y - middle, x), z)
-    press = np.maximum(0, inner / share - 1)
-    # The outer layer hangs freer towards the hem. The one under it cannot.
-    slack = 0.012 * under + over * (0.03 + 0.10 * smooth(0.90, 0.40, z))
-    held = (under + over) * np.minimum(0, (inner + slack) / share - 1)
-    x += x * (press + held)
-    y += (y - middle) * (press + held)
-    start, end = form.arm
-    line = end - start
-    along = np.clip((p - start) @ line / (line @ line), 0.05, 1)
-    away = p - (start + along[..., None] * line)
-    distance = np.linalg.norm(away, axis=2)
-    push = np.maximum(0, ARM_RADIUS - distance) / np.maximum(distance, 1e-6)
-    p += away * push[..., None]
-    return press
-
-
-def simulate(form, u, v):
-    """A damped position solve of the hanging cloth, to rest."""
-    rows, columns = u.shape
-    anchor, pins = gather(form, u, v)
-    free = (1 - pins)[..., None]
-    p = anchor.copy()
-    edges = list(springs(u, v))
-    bounds = layers(form, u, v)
-    # A finer grid carries less mass at each point, so it takes shorter steps.
-    step = np.sqrt((34 * 44) / ((rows - 1) * (columns - 1))) / 600
-    velocity = np.zeros_like(p)
-    for count in range(9000):
-        previous = p.copy()
-        velocity[..., 2] -= 9.81 * step**2
-        p += velocity * free
-        for _ in range(3):
-            boy_drape.relax(p, free, edges)
-        press = keep_out(form, p, bounds)
-        p += pins[..., None] * (anchor - p)
-        moved = p - previous
-        velocity = moved * (0.92 - 0.5 * np.minimum(1, press * 30))[..., None]
-        if count % 20 == 0 and count * step >= 1.4:
-            speed = np.linalg.norm(moved, axis=2) / step
-            if speed.max() < 0.002:
+def taut(y, z):
+    """The upper outline of a section: the course a taut thread takes over it."""
+    hull = []
+    for p in zip(y, z, strict=True):
+        while len(hull) > 1:
+            (ay, az), (by, bz) = hull[-2], hull[-1]
+            if (by - ay) * (p[1] - az) - (bz - az) * (p[0] - ay) < 0:
                 break
-    # A few points may keep trembling between two contacts. The rest must lie still.
-    restless = np.count_nonzero(speed > 0.002)
-    if restless > RESTLESS * speed.size:
-        raise ValueError(
-            f"Shoulder wrapper still moving at {restless} points, "
-            f"up to {speed.max() * 1000:.1f} mm/s"
-        )
-    print(
-        f"Indigo cotton {rows} x {columns} at rest after {count * step:.2f} s, "
-        f"{restless} points above 2 mm/s",
-        flush=True,
-    )
-    return p
+            hull.pop()
+        hull.append(p)
+    return np.array(hull)
 
 
-def level(points, table):
-    """Cut the hem level across the hanging cloth, keeping every warp's dye.
+def course(tree, x, stations, folds):
+    """One warp's way over his left shoulder, hem to hem.
 
-    Each warp keeps its own folds. The rows are spread again along the
-    length that is left, and the flat cut follows them.
-    """
-    rows, columns = points.shape[:2]
-    u = np.linspace(0, 1, columns)
-    hem = HEM + 0.006 * np.cos(9 * u + 0.4) + 0.003 * np.sin(31 * u)
-    share = np.linspace(0, 1, rows)
-    cut, flat = np.empty_like(points), np.empty_like(table)
-    for column in range(columns):
-        z = points[:, column, 2]
-        below = np.flatnonzero(z < hem[column])
-        if not len(below) or below[0] == 0:
-            raise ValueError(f"Warp {column} does not reach the hem")
-        last = below[0]
-        t = (z[last - 1] - hem[column]) / (z[last - 1] - z[last])
-        line, dye = (
-            np.vstack(
-                (a[:last, column], (1 - t) * a[last - 1, column] + t * a[last, column])
-            )
-            for a in (points, table)
-        )
-        run = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
-        at = share * run[-1]
-        for k in range(3):
-            cut[:, column, k] = np.interp(at, run, line[:, k])
-        for k in range(2):
-            flat[:, column, k] = np.interp(at, run, dye[:, k])
-    return cut, flat
-
-
-def settle(folder, form, spacing=SPACING):
-    """The settled grid and its flat cut, shared by every level of a build."""
-    rows, columns = (1 + int(np.ceil(span / spacing)) for span in (HEIGHT, WIDTH))
-    v, u = np.mgrid[0 : 1 : complex(rows), 0 : 1 : complex(columns)]
-    stamp = hashlib.sha256(np.__version__.encode())
-    stamp.update(Path(__file__).read_bytes().split(b"\n\ndef level(")[0])
-    stamp.update(Path(boy_drape.__file__).read_bytes())
-    for values in (form.table, form.centre, form.arm, [spacing]):
-        stamp.update(np.asarray(values).tobytes())
-    path = folder / f"indigo_{stamp.hexdigest()[:16]}.npy"
-    if path.exists():
-        points = np.load(path, allow_pickle=False)
-        if points.shape != (rows, columns, 3) or not np.isfinite(points).all():
-            raise ValueError("Invalid saved shoulder wrapper")
-    else:
-        points = simulate(form, u, v)
-        np.save(path, points)
-    return level(points, np.stack((u * WIDTH, v * HEIGHT), -1))
-
-
-def cotton():
-    import studio
-
-    mat = studio.simple("Indigo cotton", (0.012, 0.016, 0.042), 0.89)
-    mat.use_backface_culling = False
-    return mat
-
-
-def tie(mat, level, knot):
-    """An overhand knot of the two corners, with both ends standing out of it."""
-    import boy_cloth
-
-    t = np.linspace(-0.41, 2 * np.pi + 0.63, (52, 30, 16, 10)[level])
-    centre = knot + np.stack(
-        (
-            0.010 * (np.sin(t) + 2 * np.sin(2 * t)),
-            0.010 * (np.cos(t) - 2 * np.cos(2 * t)),
-            0.004 + 0.010 * np.sin(3 * t),
-        ),
-        1,
-    )
-    yield boy_cloth.tube("Knot", centre, 0.017, 0.013, mat, 0.51, (12, 8, 5, 4)[level])
-    for sign in (-1, 1):
-        s = np.linspace(0, 1, (12, 8, 5, 3)[level])
-        centre = knot + np.stack(
-            (
-                -0.012 - 0.050 * s + 0.004 * np.sin(7 * s),
-                sign * (0.012 + 0.030 * s),
-                0.006 + 0.022 * np.sin(2.4 * s) - 0.050 * s**2,
-            ),
-            1,
-        )
-        yield boy_cloth.tube(
-            "End", centre, 0.015, 0.006, mat, 0.14 * sign, (8, 6, 4, 4)[level]
-        )
-
-
-def influences(obj):
-    """Hang the cloth from the chest and hips, and let each leg carry its side."""
-    for vertex in obj.data.vertices:
-        x, _, z = vertex.co
-        if z > 0.98:
-            mid = smooth(0.98, 1.12, z)
-            upper = smooth(1.12, 1.29, z)
-            tie = smooth(1.36, 1.44, z) * smooth(-0.05, -0.11, x)
-            yield {
-                "pelvis": 1 - mid,
-                "spine_01": mid - upper,
-                "spine_03": upper * (1 - tie),
-                "clavicle_r": upper * tie,
-            }
-        else:
-            leg = smooth(0.98, 0.66, z)
-            shin = smooth(0.60, 0.36, z)
-            left = smooth(-0.145, 0.145, x)
-            yield {
-                "pelvis": 1 - leg,
-                "thigh_l": leg * left * (1 - shin),
-                "thigh_r": leg * (1 - left) * (1 - shin),
-                "calf_l": leg * left * shin,
-                "calf_r": leg * (1 - left) * shin,
-            }
-
-
-def clear(points, skin, gap=0.006):
-    """Lift the cloth off the skin wherever the smooth form lay inside it.
-
-    Over the shoulder the cloth comes up through its top, as a strap
-    does, and never out through the side into the arm.
+    It stays in an upright plane that leans in toward his middle as it falls
+    and crosses the ridge at x. folds is how far a fold lifts it at each of
+    the stations, which are distances from the ridge. Returns its points and
+    their own distances from the ridge.
     """
     from mathutils import Vector
 
-    up = Vector((0, 0, 1))
-    lifted = 0
-    for p in points.reshape(-1, 3):
-        at = Vector(p)
-        hit, normal, _, _ = skin.find_nearest(at)
-        if (at - hit).dot(normal) >= gap:
-            continue
-        lifted += 1
-        over = skin.ray_cast(at, up, 0.12)[0] if p[2] > 1.34 and p[0] < -0.05 else None
-        p[:] = over + up * gap if over is not None else hit + normal * gap
-    return lifted
+    slope = float(np.hypot(1, STOLE_LEAN))
+    up = Vector((STOLE_LEAN, 0, 1)) / slope
+    ridge_y, ridge_z = STOLE_RIDGE
+
+    def place(y, q):
+        z = q / slope
+        return Vector((x + (z - ridge_z) * STOLE_LEAN, y, z))
+
+    # Look down the plane from under his jaw. Height is measured along the plane.
+    y = np.linspace(-0.21, 0.21, 421)
+    q = np.full(len(y), -np.inf)
+    for i, v in enumerate(y):
+        hit = tree.ray_cast(place(v, 1.55 * slope), -up, 0.6)[0]
+        if hit is not None:
+            q[i] = hit.z * slope
+    front, back = (hem * slope for hem in TUCK)
+    held = q > front
+    hull = taut(y[held], q[held])
+    line = np.vstack(([hull[0, 0], front], hull, [hull[-1, 0], back]))
+    along = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
+    s = np.arange(0, along[-1], 0.002)
+    p = np.stack([np.interp(s, along, line[:, k]) for k in range(2)], 1)
+
+    def soften(passes):
+        for _ in range(passes):
+            p[1:-1] += 0.5 * (p[:-2] + p[2:] - 2 * p[1:-1])
+
+    def outward():
+        tangent = np.gradient(p, axis=0)
+        tangent /= np.linalg.norm(tangent, axis=1, keepdims=True)
+        return np.stack((-tangent[:, 1], tangent[:, 0]), 1)
+
+    # Cloth turns a corner in a curve.
+    soften(12)
+
+    def crossing():
+        i = np.flatnonzero(np.diff(np.sign(p[:, 0] - ridge_y)) > 0)[0]
+        return s[i]
+
+    room = 0.006 + np.interp(s - crossing(), stations, folds)
+    p += outward() * room[:, None]
+    s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
+    return np.array([place(*point)[:] for point in p]), s - crossing()
 
 
-def cut(out, form, skin, mat, level):
-    """The settled wrapper, its knot and both ends, before anything carries them."""
-    import boy_cloth
-    import game
+def band(tree, rows, cols, folds):
+    """Every crossing of the faded band, and the flat cloth it is cut from.
 
-    points, table = settle(out, form)
-    for _ in range(2):
-        lifted = clear(points, skin)
-        # Ease each lifted point towards its neighbours so no row stands proud.
-        points[1:-1, 1:-1] = 0.5 * points[1:-1, 1:-1] + 0.125 * (
-            points[:-2, 1:-1] + points[2:, 1:-1] + points[1:-1, :-2] + points[1:-1, 2:]
+    Each warp takes its own course over the shoulder, and all are one length,
+    measured both ways from the ridge. Where the body leaves the weft slack,
+    the slack lies in soft folds along the band, as deep as folds allows.
+    """
+    u = np.linspace(0, 1, cols)
+    across = STOLE_INNER + STOLE_SPAN * u
+    crest = 1 - np.cos(2 * np.pi * STOLE_FOLDS * u)
+    # How much longer a weft is for each steepness of its folds.
+    steep = np.linspace(0, 1.2, 61)
+    wave = np.sin(np.linspace(0, 2 * np.pi, 97))
+    longer = np.sqrt(1 + (steep[:, None] * wave) ** 2).mean(1)
+    t, depth = np.array([-1.0, 1.0]), np.zeros(2)
+    width = None
+    for _ in range(3):
+        lines = [course(tree, x, t, depth * crest[k]) for k, x in enumerate(across)]
+        front = min(-s[0] for _, s in lines)
+        back = min(s[-1] for _, s in lines)
+        t = np.linspace(-front, back, rows)
+        grid = np.stack(
+            [
+                np.stack([np.interp(t, s, p[:, k]) for k in range(3)], 1)
+                for p, s in lines
+            ],
+            1,
         )
+        if width is not None:
+            break
+        weft = np.linalg.norm(np.diff(grid, axis=1), axis=2).sum(1)
+        # Cut it to the narrowest it lies. A weft the body asks more of draws its
+        # warps together, which cloth does without a ruffle. Slack would buckle.
+        width = float(np.percentile(weft, 12))
+        slack = np.interp(np.clip(width / weft, 1, None), longer, steep)
+        depth = folds * slack * weft / (2 * np.pi * STOLE_FOLDS)
+        for _ in range(4):
+            depth[1:-1] = (depth[:-2] + 2 * depth[1:-1] + depth[2:]) / 4
+        depth = np.minimum(depth, 0.002)
+    flat = np.stack(np.broadcast_arrays(u * width, (t + front)[:, None]), 2)
+    return grid, flat.copy()
+
+
+def lay(tree, grid, flat):
+    """Bring every thread to its length without letting the cloth into the skin.
+
+    Returns the least room left under it.
+    """
+    import thread_length
+    from mathutils import Vector
+
+    def clear(room):
+        least = np.inf
+        for p in grid.reshape(-1, 3):
+            hit, normal, _, _ = tree.find_nearest(Vector(p), 0.05)
+            if hit is None:
+                continue
+            off = (Vector(p) - hit).dot(normal)
+            least = min(least, off)
+            if off < room:
+                p[:] = hit + normal * (room + 0.0005)
+        return least
+
+    for _ in range(6):
+        clear(0.004)
+        thread_length.constrain(grid, flat)
+    return clear(0.0025)
+
+
+def stole(body, material, level):
+    """A plain band over his left shoulder, from the ribs in front to the ribs behind.
+
+    Both ends stop a hand above the roll, where the indigo hides them.
+    """
+    import thread_length
+
+    rows, cols = (n + 1 for n in STOLE_GRID[level])
+    tree = surface(body)
+    grid, flat = band(tree, rows, cols, (1.0, 0.6, 0.0, 0.0)[level])
+    least = lay(tree, grid, flat)
+    width, length = flat[-1, -1]
     print(
-        "Lifted", lifted, "then", clear(points, skin), "points off the skin", flush=True
+        f"Faded band {width:.3f} by {length:.3f} m, strain",
+        *[round(float(abs(k).max()), 4) for k in thread_length.strain(grid, flat)],
+        f"least room {1000 * least:.1f} mm",
+        flush=True,
     )
-    fabric = boy_cloth.grid("Shoulder wrapper", points, table / WIDTH, mat)
-    fabric.data.flip_normals()
-    pieces = list(tie(mat, level, form.knot))
-    game.reduce(fabric, TRIANGLES[level])
-    for obj in [fabric, *pieces]:
-        obj.modifiers.clear()
-    return fabric, pieces
+    sheet = wrap.panel("Faded cloth", grid, flat / 0.12, material)
+    # Blender numbers a second mesh of the same name. The file should not.
+    sheet.name = sheet.data.name = "Faded cloth"
+    mesh = sheet.data
+    spread = (0.01 + 0.98 * flat / [width, length]).reshape(-1, 2)
+    mesh.uv_layers.new(name="Drape").data.foreach_set(
+        "uv", spread[[loop.vertex_index for loop in mesh.loops]].astype("f").ravel()
+    )
+    mesh.uv_layers.active_index = 0
+    mesh.uv_layers[0].active_render = True
+    return sheet
 
 
-def dress(out, arm, level, form, skin):
-    """The wrapper as one skinned mesh."""
-    import game
+def lift(body, sheet, gap=0.004):
+    """Raise the support to the cloth already on it, less the room the next length keeps."""
+    tree = surface(sheet)
+    vertices = body.data.vertices
+    moved = 0
+    points = []
+    for vertex in vertices:
+        distance = tree.ray_cast(vertex.co, vertex.normal, 0.05)[3]
+        rise = max(distance - gap, 0) if distance is not None else 0
+        moved += rise > 0
+        points.append(vertex.co + vertex.normal * rise)
+    vertices.foreach_set("co", np.array(points, dtype="f").ravel())
+    body.data.update()
+    print("Support raised under", moved, "points", flush=True)
+
+
+def faded_maps(under, level):
+    """How much sky each part of the faded length sees, under the indigo, and its weave."""
+    import occlusion
+    import weave
+
+    mesh = under.data
+    tree = mesh.materials[0].node_tree
+    shader = tree.nodes["Principled BSDF"]
+    visibility = bpy.data.images.new(
+        "Faded visibility", 128, 512, alpha=False, is_data=True
+    )
+    target = tree.nodes.new("ShaderNodeTexImage")
+    target.image = visibility
+    ao = tree.nodes.new("ShaderNodeAmbientOcclusion")
+    ao.samples = 24
+    ao.inputs["Distance"].default_value = 0.06
+    emission = tree.nodes.new("ShaderNodeEmission")
+    output = tree.nodes["Material Output"]
+    tree.links.new(ao.outputs["AO"], emission.inputs["Color"])
+    tree.links.new(emission.outputs[0], output.inputs["Surface"])
+    tree.nodes.active = target
+    bpy.ops.object.select_all(action="DESELECT")
+    under.select_set(True)
+    bpy.context.view_layer.objects.active = under
+    bpy.ops.object.bake(
+        type="EMIT", uv_layer="Drape", margin=6, margin_type="EXTEND", use_clear=True
+    )
+    tree.links.new(shader.outputs[0], output.inputs["Surface"])
+    for node in (emission, ao, target):
+        tree.nodes.remove(node)
+    visibility.pack()
+    occlusion.attach(tree, visibility, "Drape")
+    if level:
+        return
+    rgb = weave.normal(512, 64, 64)
+    image = bpy.data.images.new("Faded weave", 512, 512, alpha=False, is_data=True)
+    image.pixels.foreach_set(np.dstack((rgb, np.ones((512, 512)))).astype("f").ravel())
+    image.pack()
+    coords = tree.nodes.new("ShaderNodeUVMap")
+    coords.uv_map = mesh.uv_layers[0].name
+    tex = tree.nodes.new("ShaderNodeTexImage")
+    tex.image = image
+    bump = tree.nodes.new("ShaderNodeNormalMap")
+    bump.uv_map = coords.uv_map
+    bump.inputs["Strength"].default_value = 0.86
+    tree.links.new(coords.outputs[0], tex.inputs["Vector"])
+    tree.links.new(tex.outputs["Color"], bump.inputs["Color"])
+    tree.links.new(bump.outputs[0], shader.inputs["Normal"])
+
+
+def relief(material):
+    """Dad's weave, counted again for a strip more than four times as broad."""
+    import weave
+
+    for node in material.node_tree.nodes:
+        image = getattr(node, "image", None)
+        if image is not None and image.name.startswith("Cotton weave"):
+            rgb = weave.normal((512, 2048), 256, 64)
+            node.image = bpy.data.images.new(
+                "Indigo weave", 2048, 512, alpha=False, is_data=True
+            )
+            node.image.pixels.foreach_set(
+                np.dstack((rgb, np.ones(rgb.shape[:2]))).astype("f").ravel()
+            )
+            node.image.pack()
+            bpy.data.images.remove(image)
+            return
+    raise ValueError("No weave on the indigo cotton")
+
+
+def recount(obj, strip):
+    """Lay the broad strips over the coordinates Dad's cut left in his narrow ones."""
+    layer = obj.data.uv_layers[0]
+    uv = np.empty((len(obj.data.loops), 2), dtype="f")
+    layer.data.foreach_get("uv", uv.ravel())
+    # The fringe keeps its one texel.
+    fringe = np.all(uv == np.array([31 / 512, 29 / 512], dtype="f"), axis=1)
+    new = np.stack(strip(*uv.T), 1).astype("f")
+    new[fringe] = uv[fringe]
+    layer.data.foreach_set("uv", new.ravel())
+
+
+def knot(material, level, seat):
+    """The two ends of the indigo length, tied in an overhand knot on his right shoulder."""
+    import boy_cloth
+
+    t = np.linspace(-0.41, 2 * np.pi + 0.63, (56, 32, 18, 10)[level])
+    centre = seat + np.stack(
+        (
+            0.0115 * (np.sin(t) + 2 * np.sin(2 * t)),
+            0.0115 * (np.cos(t) - 2 * np.cos(2 * t)),
+            0.004 + 0.0105 * np.sin(3 * t),
+        ),
+        1,
+    )
+    sides = (12, 8, 5, 4)[level]
+    turns = boy_cloth.tube("Knot", centre, 0.0165, 0.0125, material, 0.51, sides)
+    pieces = [(turns, 0.42, 0.092)]
+    for sign in (-1, 1):
+        s = np.linspace(0, 1, (12, 8, 5, 3)[level])
+        # One end falls behind the shoulder, the other forward over the collarbone.
+        centre = seat + np.stack(
+            (
+                -0.010 - 0.030 * s + 0.004 * np.sin(7 * s),
+                sign * (0.014 + 0.062 * s),
+                0.006 + 0.016 * np.sin(2.4 * s) - 0.072 * s**2,
+            ),
+            1,
+        )
+        end = boy_cloth.tube(
+            "End", centre, 0.016, 0.006, material, 0.14 * sign, (8, 6, 4, 4)[level]
+        )
+        pieces.append((end, 0.10, 0.075))
+    for piece, length, girth in pieces:
+        piece.modifiers.clear()
+        mesh = piece.data
+        uv = np.empty((len(mesh.loops), 2), dtype="f")
+        mesh.uv_layers[0].data.foreach_get("uv", uv.ravel())
+        along, around = uv[:, 0] / 0.15, (uv[:, 1] - 0.11) / 0.21
+        plain = np.stack((0.30 + around * girth / STRIP, along * length / TILE), 1)
+        mesh.uv_layers[0].data.foreach_set("uv", plain.astype("f").ravel())
+        # The knot shares the light of the gathered cloth it sits on.
+        drape = mesh.uv_layers.new(name="Drape")
+        drape.data.foreach_set("uv", np.tile([0.5, 0.85], len(mesh.loops)).astype("f"))
+        mesh.uv_layers.active_index = 0
+        mesh.uv_layers[0].active_render = True
+        yield piece
+
+
+def outfit(sc, arm, o, out, level):
+    """Both lengths, the roll and the knot, carried by the skeleton as Dad's cloth is."""
     import rig
+    from game import join_parts
 
-    fabric, pieces = cut(out, form, skin, cotton(), level)
-    for obj in [fabric, *pieces]:
-        rig.attach(obj, arm, influences(obj))
-    game.join_parts(fabric, pieces)
-    return fabric
+    indigo, blue = cotton(out), faded(out)
+    body = support(sc, o)
+    lower, pattern = wrap.standing(sc, body, indigo, out, LENGTH)
+    under = stole(body, blue, level)
+    # Dad's length goes over the left shoulder. Settle Efiong's on his mirror
+    # image, on top of the faded cloth, and turn the result back.
+    twin = reflected(sc, body)
+    resting = reflected(sc, under)
+    lift(twin, resting)
+    bpy.data.objects.remove(resting, do_unlink=True)
+    over = shoulder_length(sc, arm, twin, indigo, level)
+    reflect(over)
+    for collider in (body, twin):
+        bpy.data.objects.remove(collider, do_unlink=True)
+    sc.frame_set(0)
+    roll = wrap.belt(arm, indigo, False, level)
+    wrap.cloth_maps(lower, over, roll, level)
+    faded_maps(under, level)
+    lower, binding = wrap.game_cut(lower, pattern, False, level, out, wearer="efiong")
+    rows, cols = (n + 1 for n in SHOULDER_GRID[level])
+    crest = np.array([v.co[:] for v in over.data.vertices]).reshape(rows, cols, 3)
+    seat = crest[rows // 2].mean(0) + [0, 0.008, 0.020]
+    if not level:
+        wrap.finish(over)
+        wrap.finish(under)
+        relief(indigo)
+    recount(lower, lambda u, v: (3 * (1 - u / 14), v / 8 * LENGTH / TILE))
+    recount(
+        over,
+        lambda u, v: (
+            u / 4 * wrap.SASH_WIDTH / STRIP,
+            (v / 12 + 0.5) * wrap.SASH_LENGTH / TILE,
+        ),
+    )
+    recount(
+        roll,
+        lambda u, v: (
+            0.30 + u / 0.35 * wrap.BELT_WIDTH / STRIP,
+            v / 21 * wrap.BELT_LENGTH / TILE,
+        ),
+    )
+    pieces = list(knot(indigo, level, seat))
+    rig.attach(lower, arm, (wrap.hem(co) for co in binding))
+    rig.attach(over, arm, (wrap.shoulder(v.co, -1) for v in over.data.vertices))
+    rig.attach(under, arm, (wrap.shoulder(v.co) for v in under.data.vertices))
+    hold = wrap.shoulder(seat, -1)
+    for piece in pieces:
+        rig.attach(piece, arm, (hold for _ in piece.data.vertices))
+    join_parts(lower, [over, roll, *pieces])
+    return [lower, under]

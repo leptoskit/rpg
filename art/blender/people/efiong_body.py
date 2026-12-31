@@ -1,27 +1,9 @@
-"""Efiong's whole body: the surface his cloth hangs on, and how he stands."""
+"""How Efiong stands when nothing else is asked of him."""
 
 import boy_game
 import bpy
-import numpy as np
 from mathutils import Matrix, Vector
-from model import swap
 from mum_motion import point
-
-
-def surface(body):
-    """Points and triangles of the joined skin, in the bind pose."""
-    mesh = body.data
-    mesh.calc_loop_triangles()
-    points = np.empty((len(mesh.vertices), 3), dtype="f")
-    mesh.vertices.foreach_get("co", points.ravel())
-    triangles = np.empty((len(mesh.loop_triangles), 3), dtype=np.int32)
-    mesh.loop_triangles.foreach_get("vertices", triangles.ravel())
-    return points.astype(float), triangles
-
-
-def pivots(joints):
-    """The published joint centres, turned to Blender's axes."""
-    return dict(zip(joints, swap(np.array(list(joints.values()))), strict=True))
 
 
 def stand(sc, arm):

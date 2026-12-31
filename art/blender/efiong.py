@@ -7,7 +7,6 @@ from pathlib import Path
 
 import bpy
 import numpy as np
-from mathutils.bvhtree import BVHTree
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / "people"))
@@ -81,21 +80,22 @@ def main():
     clay = studio.simple("Clay", (0.34,) * 3, 0.72)
     o, H, L, f, R, joints, indices, weights, cameras, rest = model.build(efiong, clay)
     eye = L[36:48].mean(0)
+    bind = efiong.reach(o, joints)
     efiong_hands.shape(o, len(H), joints, indices, weights)
-    # He is never built without his cloth, whatever the picture is for.
-    points, triangles = efiong_body.surface(o)
-    form = efiong_wrap.Form(points, triangles, efiong_body.pivots(joints))
-    bare = BVHTree.FromPolygons(points.tolist(), triangles.tolist())
     if args.clay:
         import efiong_clay
 
-        efiong_wrap.cut(out, form, bare, clay, 0)
+        # He is never built without his cloth, whatever the picture is for.
+        work.fit_rig(joints, bind, efiong.BODY)
+        arm, _ = rig.create(sc, out, joints, efiong, retarget=False)
+        for piece in efiong_wrap.outfit(sc, arm, o, out, 0):
+            piece.data.materials[0] = clay
         efiong_clay.render(sc, args.output, H, R, cameras)
         return
     nails = hands.build(sc, o, joints, omit_nails=efiong_hands.OMIT)
     if len(nails) != 8:
         raise ValueError("Expected eight nail plates")
-    work.fit_rig(joints, joints.copy(), efiong.BODY)
+    work.fit_rig(joints, bind, efiong.BODY)
     skin.masks(o.data, L, L[8, 2] - 0.060, efiong)
     p = np.array([v.co for v in o.data.vertices])
     efiong.bump_places(p, L)
@@ -121,7 +121,7 @@ def main():
     bpy.context.view_layer.update()
     eyes.lashes(sc, L, materials, o)
     groom = efiong_twists.build(o, L, out, args.level, growth, edge, cameras[0], R)
-    wrapper = efiong_wrap.dress(out, arm, args.level, form, bare)
+    outfit = efiong_wrap.outfit(sc, arm, o, out, args.level)
     walk = efiong_body.stand(sc, arm)
     print(
         "Eye centre",
@@ -154,7 +154,7 @@ def main():
         nails,
         groom,
         profile=efiong,
-        outfit=[wrapper],
+        outfit=outfit,
         hem_motion=None,
         offset=len(H),
     )

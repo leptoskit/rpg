@@ -63,8 +63,11 @@ def panel(doc, data, primitive, bones):
     return pos[grid], weights, ids, roots
 
 
-def shape(rest, weights, posed, matrices):
-    """Invert the actual four-way skinning map at every warp and weft crossing."""
+def shape(rest, weights, posed, matrices, length=None):
+    """Invert the actual four-way skinning map at every warp and weft crossing.
+
+    length is the cut below the roll in metres. Dad's is the default.
+    """
     h, w, _ = posed.shape
     v, u = np.mgrid[0 : 1 : complex(len(rest)), 0 : 1 : complex(rest.shape[1])]
     goal = sample(posed, np.stack([u * (w - 1), v * (h - 1)], 2))
@@ -73,7 +76,7 @@ def shape(rest, weights, posed, matrices):
     from lap_pose import LENGTH, WIDTH
     from thread_length import constrain, strain
 
-    flat = np.stack((u * WIDTH, v * LENGTH), 2)
+    flat = np.stack((u * WIDTH, v * (length or LENGTH)), 2)
     if rest.shape != posed.shape:
         constrain(goal, flat)
     peak = max(np.max(abs(s)) for s in strain(goal, flat))
@@ -121,7 +124,7 @@ def trim(doc, binary, coverage):
     print("Covered skin removed", int(inside.sum()), "triangles", flush=True)
 
 
-def bake(actor, pose, output, coverage=None):
+def bake(actor, pose, output, coverage=None, profile="dad"):
     """Keep the four existing walking keys, add one absolute seated cut."""
     if output.resolve() in {actor.resolve(), pose.resolve()}:
         raise ValueError("Write the dressed test to its own file")
@@ -135,7 +138,8 @@ def bake(actor, pose, output, coverage=None):
     data = payload[8:]
     with np.load(pose) as sim:
         rest, wt, ids, roots = panel(doc, data, p, sim["bones"])
-        delta = shape(rest, wt, sim["positions"][0], sim["matrices"][0])
+        length = float(sim["length"]) if "length" in sim else None
+        delta = shape(rest, wt, sim["positions"][0], sim["matrices"][0], length)
     if not np.isfinite(delta).all():
         raise ValueError("Non-finite seated cut")
     binary = bytearray(data)
@@ -174,10 +178,11 @@ def bake(actor, pose, output, coverage=None):
     mesh["weights"].append(0.0)
     cloth_normals.add_cloth_normals(doc, binary)
     clip_proof.write(output, doc, binary)
-    import dad
+    import importlib
+
     import game
 
-    game.inspect(output, expected_clips=(), profile=dad)
+    game.inspect(output, expected_clips=(), profile=importlib.import_module(profile))
     print(
         output.name,
         "grid",
@@ -196,5 +201,6 @@ if __name__ == "__main__":
     parser.add_argument("pose", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--cover", type=Path)
+    parser.add_argument("--profile", default="dad", help="Whose budgets to check")
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
-    bake(args.actor, args.pose, args.output, args.cover)
+    bake(args.actor, args.pose, args.output, args.cover, args.profile)

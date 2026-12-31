@@ -113,8 +113,12 @@ def panel(name, points, uv, m):
     return o
 
 
-def drape(body, m):
-    """Lay the flat strip on the bias, from the wearer's right hip to his left clavicle."""
+def drape(body, m, crest=(0.072, 0.12), reach=0.15):
+    """Lay the flat strip on the bias, from the wearer's right hip to his left clavicle.
+
+    crest is where the gathered cloth starts beside the neck and how far it
+    spreads along the shoulder. reach is how far out it lies on the chest.
+    """
     import thread_length
 
     tree = BVHTree.FromObject(body, bpy.context.evaluated_depsgraph_get())
@@ -142,10 +146,10 @@ def drape(body, m):
     fold = (0.009 + 0.004 * np.sin(np.pi * t)) * furrow + 0.002 * np.cos(
         2 * phase + 0.72
     )
-    shoulder = 0.072 + 0.12 * u + 0.018 * np.sin(phase)
+    shoulder = crest[0] + crest[1] * u + 0.018 * np.sin(phase)
     q = diagonal - 0.104
     x = (1 - gather) * q + gather * shoulder
-    x = np.minimum(x, 0.15 + 0.042 * gather)
+    x = np.minimum(x, reach + 0.042 * gather)
     x = np.maximum(x, -0.151)
     z += gather * (0.012 + 0.009 * furrow)
     # Tuck the short edges under the two turns. Keep the long threads
@@ -191,14 +195,13 @@ def drape(body, m):
     return panel("Shoulder cloth", grid, np.stack((4 * u, 6 * v), 2), m)
 
 
-def standing(sc, collision, material, out):
+def standing(sc, collision, material, out, length=LENGTH):
     """Roll the top of a long wrapper and tuck its outer edge over the left hip."""
     import hashlib
     from pathlib import Path
 
     import cloth
 
-    length = LENGTH
     turn = 0.06
     start_angle = -1.09
     sweep = math.tau + 2.12
@@ -667,13 +670,10 @@ def settle(
     sc, arm, o, sash, offset, joints, indices, weights, sitting, profile, out, level
 ):
     """Run the cotton against the full posed thighs before removing any hidden skin."""
-    import time
-
     import bake
     import bmesh
     import rig
 
-    start = time.monotonic()
     collision = o.copy()
     collision.data = o.data.copy()
     sc.collection.objects.link(collision)
@@ -719,7 +719,19 @@ def settle(
         bpy.context.view_layer.objects.active = collision
         bpy.ops.object.modifier_apply(modifier="Skeleton")
         collision.parent = None
-    collision.modifiers.new("Knees", "COLLISION")
+    sash = settle_shoulder(sc, sash, collision, level)
+    bpy.data.objects.remove(collision, do_unlink=True)
+    sc.frame_set(0)
+    return lower, pattern, sash
+
+
+def settle_shoulder(sc, sash, collision, level):
+    """Let the pleated length find the chest, with both ends held at the waist."""
+    import time
+
+    start = time.monotonic()
+    if not collision.modifiers.get("Knees"):
+        collision.modifiers.new("Knees", "COLLISION")
     collision.collision.thickness_outer = 0.008
     collision.collision.cloth_friction = 3
     bpy.context.view_layer.objects.active = sash
@@ -758,10 +770,7 @@ def settle(
             print("Drape frame", frame, round(time.monotonic() - start, 2), flush=True)
     bpy.context.view_layer.objects.active = sash
     bpy.ops.object.modifier_apply(modifier=shoulder.name)
-    sash = clearance(sash, collision, level)
-    bpy.data.objects.remove(collision, do_unlink=True)
-    sc.frame_set(0)
-    return lower, pattern, sash
+    return clearance(sash, collision, level)
 
 
 def sample_lines(grid, count):
@@ -881,12 +890,12 @@ def finish(o, hem=None):
     bm.free()
 
 
-def waist(grid, v):
+def waist(grid, v, length=LENGTH):
     """Spread the excess along the underlap instead of crimping the top edge."""
     u = np.linspace(0, 1, grid.shape[1])
     angle = np.linspace(-3.8, 10, 641)
     s, c = np.sin(angle), np.cos(angle)
-    for i, d in enumerate(v[:, 0] * LENGTH - 0.06):
+    for i, d in enumerate(v[:, 0] * length - 0.06):
         weight = smooth(0.43, 0.18, d)
         if not weight:
             break
@@ -922,14 +931,14 @@ def waist(grid, v):
         grid[i] += weight * (guide - grid[i])
 
 
-def gather_lap(rest, u, v):
+def gather_lap(rest, u, v, length=LENGTH):
     """Keep the back hanging from the hip line. Fan the outer 28 cm from the left tuck."""
     angle = np.linspace(-4 * math.pi, math.pi, 1201)
     s, c = np.sin(angle), np.cos(angle)
     along = WIDTH * (1 - u[0])
     piece = 0.28
     guide = rest.copy()
-    for i, d in enumerate(v[:, 0] * LENGTH - 0.06):
+    for i, d in enumerate(v[:, 0] * length - 0.06):
         hip = smooth(0.0, 0.108, d)
         shin = smooth(0.23, 0.74, d)
         # A single convex section across both hips bridges the hollow.
@@ -1076,7 +1085,7 @@ def walking_cuts(rest):
             yield phase + " " + side, shape_hem(rest, lift, sign)
 
 
-def game_cut(lower, pattern, sitting, level, out):
+def game_cut(lower, pattern, sitting, level, out, wearer="dad"):
     """Keep complete warp and weft lines at every budget, including at the roll."""
     import thread_length
     from skin_from_target import sample
@@ -1095,7 +1104,7 @@ def game_cut(lower, pattern, sitting, level, out):
         thread_length.constrain(rest, flat)
         cuts = [("Seated", rest)]
     else:
-        waist(rest, v)
+        waist(rest, v, pattern.height)
         # Use the open shape to bind the motion. The tuck releases as
         # the feet separate, without moving the skinned stride samples.
         binding = shape_hem(rest, -0.08, 0)
@@ -1106,14 +1115,16 @@ def game_cut(lower, pattern, sitting, level, out):
         if level == 3:
             neutral = binding.copy()
         else:
-            neutral = gather_lap(rest, u, v)
+            neutral = gather_lap(rest, u, v, pattern.height)
             straight_warp(neutral, flat)
         cuts = [("Rest", neutral), *walking_cuts(rest)]
         for _, points in cuts[1:]:
             thread_length.constrain(points, flat)
         rest = cuts[0][1]
     label = "seat" if sitting else "walk"
-    thread_length.chart(out / f"cycles_dad_threads_{label}_L{level}.png", cuts, flat)
+    thread_length.chart(
+        out / f"cycles_{wearer}_threads_{label}_L{level}.png", cuts, flat
+    )
 
     material = lower.data.materials[0]
     mesh = lower.data
@@ -1175,6 +1186,31 @@ def swing(strides):
     return values
 
 
+def shoulder(co, side=1):
+    """What carries the shoulder cloth: the ribs, then the collarbone it lies over."""
+    x, _, z = co
+    a = smooth(1.11, 1.29, z)
+    b = smooth(1.32, 1.46, z) * smooth(0.07, 0.2, side * x)
+    return {"spine_01": 1 - a, "spine_03": a - b, "clavicle_" + "rl"[side > 0]: b}
+
+
+def hem(co):
+    """What carries one warp of the wrapper, from its bind position at the hem."""
+    import cloth
+
+    x, y, z = co
+    a = smooth(1.01, 0.85, z) * 0.975
+    # The free ends cross the midline on a turn. Share the load
+    # over the whole front, but keep the rear near the flexing knee.
+    reach = 0.155 + 0.19 * smooth(0.03, -0.09, y)
+    b = smooth(-reach, reach, x)
+    turn = smooth(0.025, 0.12, y) * smooth(0.08, 0.15, abs(x))
+    calf = (
+        0.81 * smooth(0.61, 0.30, z) * (1 - turn) + 0.96 * smooth(0.615, 0.43, z) * turn
+    )
+    return cloth.bridge(co, a, b, calf)
+
+
 def outfit(
     sc, arm, walk, o, offset, joints, indices, weights, out, level, sitting, profile
 ):
@@ -1185,14 +1221,7 @@ def outfit(
     cloth = cotton(out)
     sash = drape(o, cloth)
     hem_motion = None
-
-    def shoulder(v):
-        x, _, z = v.co
-        a = smooth(1.11, 1.29, z)
-        b = smooth(1.32, 1.46, z) * smooth(0.07, 0.2, x)
-        return {"spine_01": 1 - a, "spine_03": a - b, "clavicle_l": b}
-
-    rig.attach(sash, arm, (shoulder(v) for v in sash.data.vertices))
+    rig.attach(sash, arm, (shoulder(v.co) for v in sash.data.vertices))
     lower, pattern, sash = settle(
         sc, arm, o, sash, offset, joints, indices, weights, sitting, profile, out, level
     )
@@ -1219,24 +1248,7 @@ def outfit(
         objects.extend((board, blade))
     else:
         sash.vertex_groups.clear()
-        rig.attach(sash, arm, (shoulder(v) for v in sash.data.vertices))
-
-        import cloth as cotton_solver
-
-        def hem(co):
-            x, y, z = co
-            a = smooth(1.01, 0.85, z) * 0.975
-            # The free ends cross the midline on a turn. Share the load
-            # over the whole front, but keep the rear near the flexing knee.
-            reach = 0.155 + 0.19 * smooth(0.03, -0.09, y)
-            b = smooth(-reach, reach, x)
-            turn = smooth(0.025, 0.12, y) * smooth(0.08, 0.15, abs(x))
-            calf = (
-                0.81 * smooth(0.61, 0.30, z) * (1 - turn)
-                + 0.96 * smooth(0.615, 0.43, z) * turn
-            )
-            return cotton_solver.bridge(co, a, b, calf)
-
+        rig.attach(sash, arm, (shoulder(v.co) for v in sash.data.vertices))
         rig.attach(lower, arm, (hem(co) for co in binding))
         hem_motion = swing(walk["strides"])
     objects.remove(sash)

@@ -11,6 +11,10 @@ from sculpt import smooth
 NAME = "efiong"
 AGE = 17
 BODY = [-1.41, -0.88, 0.38, -0.62]
+# The same frame with the least on it that the shape space gives a man of his height.
+SPARE = [-1.9, -1.9, 0.2, -0.3]
+# How much narrower his ribs are, and how much thinner each upper arm and shoulder cap.
+RIBS, UPPER_ARM, SHOULDER_CAP = 0.07, 0.12, 0.10
 HEAD_SCALE = 1.0
 BLINK = 0
 BEARD = False
@@ -24,7 +28,10 @@ NAIL_EDGE = (0.269, 0.159, 0.093)
 NECK = (1.388, 0.097, 1.467, 0.080)
 JOIN_BAND = (1.26, 1.58)
 # Skin that the wrapper hides in every pose so far: half width, low and high.
-COVERED = {"walk": (0.30, 0.60, 1.20)}
+# As Dad: the roll and the wrapper hide him from the waist to below the knee.
+COVERED = {"walk": (0.30, 0.585, 0.972)}
+# Near, he has what Mum has. The cloth takes the difference.
+L0_BUDGET = 92000
 CLIPS = {"walk": ("Stand",)}
 BAKE_SOURCES = ("../efiong", "efiong", "efiong_hands")
 # Both eyes meet the lens of the drawing, straight ahead.
@@ -32,15 +39,27 @@ GAZE = (0.0, -1.45, 0.022)
 SCLERA = 0.85
 SCLERA_WHITE = (0.176, 0.114, 0.074)
 IRIS_RADIUS = 0.00585
-# How much of the sky the brow, nose and lashes keep off the iris.
-IRIS_SHADE = 0.88
-IRIS_STROMA = (0.36, 0.235, 0.155)
+# How much of the sky the brow, nose and lashes keep off the iris. At 0.88 the
+# iris kept an eighth of the sky and its reflection, and went black in any shade.
+IRIS_SHADE = 0.30
+# Dark brown, a little warmer than Dad's. Lighter than this it turns amber in the sun.
+IRIS_STROMA = (0.215, 0.13, 0.068)
 # The fold is traced in contour below.
 LID_RELIEF = {"crease_depth": 0, "lid_depth": 0}
 SKIN_TINT = (1.07, 0.79, 0.79)
+# His chest, back and arms against the same tint on his face, which is worked cooler.
+TRUNK_TONE = (1.0, 1.0, 1.0)
+# How far each wrist is from the midline in the bind pose, in metres. reach() measures it.
+WRIST = 0.56
 PORE_SPACING = 0.00084
 SPECULAR = 0.49
-OCCLUSION_STRENGTH = {"Twists": 0.62, "Loose hair": 0.50, "Teeth": 0.93}
+OCCLUSION_STRENGTH = {
+    "Twists": 0.62,
+    "Loose hair": 0.50,
+    "Teeth": 0.93,
+    "Indigo cotton": 0.24,
+    "Faded cotton": 0.24,
+}
 L0_HAIR_BUDGET = 20000
 # How much of what a loose hair scatters goes on through it, in what colour
 # beside its own.
@@ -248,6 +267,60 @@ WIDE_SMILE = {
     "mouthDimple_R": 0.77,
 }
 LAUGH_WEIGHTS = WIDE_SMILE
+
+
+def physique(vertices, joints):
+    """Seventeen and lean on a grown frame: spare below the collar, narrow in the ribs.
+
+    Works in the body's own axes, with y up. The skeleton, the neck, the
+    forearms and both hands stay as they were fitted.
+    """
+    import bases
+
+    side, height = abs(vertices[:, 0]), vertices[:, 1]
+    below = np.maximum(smooth(1.45, 1.37, height), smooth(0.07, 0.12, side))
+    amount = below * smooth(0.43, 0.36, side)
+    out = vertices + amount[:, None] * (bases.body(SPARE)[0] - vertices)
+    ribs = smooth(1.06, 1.16, height) * smooth(1.34, 1.26, height)
+    out[:, 0] *= 1 - RIBS * ribs * smooth(0.21, 0.17, side)
+    for s in "lr":
+        shoulder, elbow = joints[s + "_uparm"], joints[s + "_lowarm"]
+        length = np.linalg.norm(elbow - shoulder)
+        axis = (elbow - shoulder) / length
+        reach = out - shoulder
+        along = reach @ axis
+        radial = reach - np.outer(along, axis)
+        near = smooth(0.085, 0.065, np.linalg.norm(radial, axis=1))
+        thin = smooth(0.10, 0.35, along / length) * smooth(1.2, 0.95, along / length)
+        out -= (UPPER_ARM * thin * near)[:, None] * radial
+        # The cap of the shoulder, outside the joint, where a man fills out last.
+        reach = out - shoulder
+        cap = smooth(0.095, 0.060, np.linalg.norm(reach, axis=1))
+        cap *= smooth(0.0, 0.02, reach[:, 0] * np.sign(shoulder[0]))
+        out -= (SHOULDER_CAP * cap)[:, None] * reach
+    return out
+
+
+def reach(body, joints):
+    """Dad's lower shoulders and longer arms, with nothing above the collar moved.
+
+    His head is accepted as it is. Returns the joints as they were, for the rig.
+    """
+    import work
+
+    global WRIST
+    bind = joints.copy()
+    vertices = body.data.vertices
+    before = np.empty((len(vertices), 3), dtype="f")
+    vertices.foreach_get("co", before.ravel())
+    work.reach(body, joints)
+    after = np.empty_like(before)
+    vertices.foreach_get("co", after.ravel())
+    held = smooth(1.455, 1.50, before[:, 2])[:, None]
+    vertices.foreach_set("co", (after + held * (before - after)).astype("f").ravel())
+    body.data.update()
+    WRIST = float(abs(joints["l_wrist"][0]))
+    return bind
 
 
 def preserve_face(points, landmarks):
@@ -617,6 +690,9 @@ def plain(g, v, L, colour, height, roughness):
 def complexion(g, v, L, colour, height, roughness):
     from skin_detail import grain
 
+    # Below the collar he has Dad's skin in his own tone. The face's pores are
+    # smaller than a texel of the chest or an arm, and draw there as fur.
+    trunk = dad.complexion(g, v, L, colour, height, roughness)
     colour, height, roughness = plain(g, v, L, colour, height, roughness)
     # Warmer inner lip. Ease the shift across the lower roll, keeping the
     # corners much darker where they turn under the cheeks.
@@ -677,7 +753,7 @@ def complexion(g, v, L, colour, height, roughness):
         roughness = g.add(roughness, g.mul(mark, -0.24))
     # Hand texels are coarser than the face. Keep the tendons and callused
     # pads, but filter the tiny grooves which would look like transverse fur.
-    hand = g.step(0.34, 0.45, g.ma("ABSOLUTE", x))
+    hand = g.step(WRIST - 0.035, WRIST + 0.015, g.ma("ABSOLUTE", x))
     wear = g.noise(v, 0.023, 2)
     base = g.mix(wear, (0.111, 0.043, 0.020), (0.161, 0.079, 0.042))
     base = g.mix(g.mul(0.42, g.at("knuckle")), base, (0.071, 0.025, 0.012))
@@ -727,4 +803,17 @@ def complexion(g, v, L, colour, height, roughness):
         g.step(L[36, 1] + 0.105, L[36, 1] + 0.125, y),
     )
     fine = g.add(0.60, g.mul(g.ma("MAXIMUM", hand, nape), -0.51))
-    return grain(g, v, colour, height, roughness, strength=fine)
+    head = grain(g, v, colour, height, roughness, strength=fine)
+    chin = float(L[8, 2])
+    below = g.ma(
+        "MAXIMUM",
+        g.step(chin - 0.06, chin - 0.13, z),
+        g.step(0.11, 0.17, g.ma("ABSOLUTE", x)),
+    )
+    below = g.mul(below, g.ma("SUBTRACT", 1.0, hand))
+    colour = g.mix(below, head[0], g.stretch(trunk[0], *TRUNK_TONE))
+    height, roughness = (
+        g.add(a, g.mul(below, g.ma("SUBTRACT", b, a)))
+        for a, b in zip(head[1:], trunk[1:], strict=True)
+    )
+    return colour, height, roughness

@@ -6,12 +6,15 @@ from sculpt import smooth
 from skin_from_target import sample
 
 
-def drape(person, pose, placed, shape):
-    """Arrange the visible 85 cm below the tied fold and press the palms last."""
+def drape(person, pose, placed, shape, length=0.85):
+    """Arrange the visible length below the tied fold and press the palms last.
+
+    Dad's is 85 cm. A shorter cut follows the same fall and ends higher on the shin.
+    """
     v, u = np.mgrid[0 : 1 : complex(shape[0]), 0 : 1 : complex(shape[1])]
     h, w = placed.shape[:2]
     grid = sample(placed, np.stack((u * (w - 1), v * (h - 1)), 2)).astype(float)
-    flat = np.stack((u * 1.54, v * 0.85), 2)
+    flat = np.stack((u * 1.54, v * length), 2)
     x, y, z = grid.transpose(2, 0, 1)
     # Clearance as the calves pivot back on rising.
     x += (
@@ -25,7 +28,7 @@ def drape(person, pose, placed, shape):
         # Express the fold pitch in the 74 intervals of the master cut.
         j = (1 - u if top else u) * 74
         overlap = smooth(22, 12, j) * smooth(0, 0.20, v)
-        s = v * 0.85
+        s = v * length
         across = (1 if top else -1) * (
             0.111
             - 0.0180 * j
