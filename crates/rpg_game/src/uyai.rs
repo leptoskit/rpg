@@ -111,7 +111,13 @@ impl Uyai {
         seconds: f32,
     ) {
         let state = &rules.scenario.state;
-        let Some(person) = state.cast.get(UYAI) else { return };
+        let Some(person) = state.cast.get(UYAI) else {
+            if matches!(self.stage, Stage::PinchStep | Stage::Pinching) {
+                self.stage = Stage::Free;
+                self.is_busy = false;
+            }
+            return;
+        };
         let order = person.order.as_ref();
         let pose = order.and_then(|o| o.pose);
         let wants_sit = person.going.is_none() && pose == Some(Pose::Sit);
@@ -391,7 +397,7 @@ impl Uyai {
             || hero.going.is_some()
             || hero.sits_on.is_some()
             || hero.still_ticks < PINCH_STILL_TICKS
-            || boy.is_busy()
+            || !boy.free_for_pinch(rules)
             || at.distance(boy.at) > 2.2
         {
             return false;
@@ -429,7 +435,7 @@ impl Uyai {
             || state.copying.as_ref().is_some_and(|c| c.who == UYAI)
             || hero.going.is_some()
             || hero.sits_on.is_some()
-            || boy.is_busy()
+            || !boy.free_for_pinch(rules)
             || !boy_standing
             || turn_between(boy.yaw, self.pinch_yaw).abs() > 0.08
             || boy.at.distance(self.pinch_target) > 0.6
@@ -727,6 +733,35 @@ mod tests {
                 shift_right * 1000.0
             );
         }
+        // Let the first look fade on its own, then walk away during the next one.
+        for _ in 0..30 {
+            pinch_app.step_fixed();
+        }
+        assert!(!pinch_app.world().get::<Game>().expect("game").people.boy.as_ref().expect("boy").looks_at_uyai());
+        for _ in 0..1500 {
+            pinch_app.step_fixed();
+            let game = pinch_app.world().get::<Game>().expect("game");
+            if game.people.is_uyai_pinching() && game.people.boy.as_ref().expect("boy").looks_at_uyai() {
+                walk_away(&mut pinch_app, boy_e);
+                return;
+            }
+        }
+        panic!("missing second pinch after cooldown");
+    }
+
+    fn walk_away(app: &mut leptoskit_game::GameApp, boy_e: Entity) {
+        use leptoskit_game::winit::keyboard::KeyCode;
+        let game = app.world_mut().get_mut::<Game>().expect("game");
+        game.camera.is_free = false;
+        game.hands.press(KeyCode::KeyW, true);
+        for _ in 0..3 {
+            app.step_fixed();
+        }
+        let world = app.world();
+        let people = &world.get::<Game>().expect("game").people;
+        assert!(!people.is_uyai_pinching());
+        assert!(!people.boy.as_ref().expect("boy").looks_at_uyai());
+        assert_eq!(world.get_component::<Character>(boy_e).expect("boy").motion(), Some("walk"));
     }
 
     /// Captures full-size 1920x1080 engine stills of Uyai beside her brother at Mum's wall
@@ -857,14 +892,19 @@ mod tests {
             let boy_e = app.world().get::<Game>().expect("game").people.drawn(HERO).expect("boy");
             let eye_e = app.world().get::<Game>().expect("game").eye_entity();
             let mut rest = None;
-            // First two phases are Uyai's. The rest are the boy's, including the two original review frames.
+            let mut release = 0;
+            let mut pinch_at = None;
+            let mut blinked = false;
+            // Keep the original review phases, then watch her leave from the same camera.
             let mut shots = [
                 (0.30, "1_before"),
                 (crate::boy::PINCH_CLOSES_PHASE, "closure"),
                 (0.14, "peak"),
                 (0.18, "2_flinch"),
                 (0.37, "3_glance"),
+                (0.51, "rebound"),
                 (0.80, "settled"),
+                (0.0, "post_release"),
             ]
             .into_iter()
             .peekable();
@@ -873,13 +913,31 @@ mod tests {
                 let w = app.world();
                 let uc = w.get_component::<Character>(uyai_e).expect("uyai");
                 let bc = w.get_component::<Character>(boy_e).expect("boy");
-                if uc.motion() != Some("pinch") {
-                    continue;
-                }
                 let uyai_tf = *w.get_component::<Transform3d>(uyai_e).expect("uyai tf");
                 let boy_tf = *w.get_component::<Transform3d>(boy_e).expect("boy tf");
+                if uc.motion() == Some("pinch") {
+                    pinch_at = Some(uyai_tf.translation);
+                    let wrist = |actor: &Character, tf: Transform3d, bone: &str| {
+                        tf.translation + tf.rotation * actor.bone(bone).expect("wrist").translation
+                    };
+                    let gap = wrist(bc, boy_tf, "hand_l").distance(wrist(uc, uyai_tf, "hand_r"));
+                    assert!(gap > 0.05, "wrists crossed at phase {} ({gap} m apart)", uc.phase());
+                    if (crate::boy::PINCH_CLOSES_PHASE..0.50).contains(&uc.phase()) {
+                        blinked |= bc.face("eyeBlink_L").expect("eyelid") > 0.6;
+                    }
+                } else if pinch_at.is_some() {
+                    release += 1;
+                } else {
+                    continue;
+                }
+                if release > 0 || uc.phase() >= 0.50 {
+                    for lid in ["eyeBlink_L", "eyeBlink_R"] {
+                        assert!(bc.face(lid).expect("eyelid") < 0.05, "second blink during the glance");
+                    }
+                }
                 let Some(&(phase, name)) = shots.peek() else { break };
                 let ready = match name {
+                    "post_release" => release == 12,
                     "1_before" | "closure" => uc.phase() >= phase,
                     _ => bc.motion() == Some("flinch") && bc.phase() >= phase,
                 };
@@ -907,12 +965,16 @@ mod tests {
                         assert!(left.y > right.y + 0.05, "only the left hand reaches up");
                     }
                     "3_glance" => assert!(yaw > 20.0 && pitch > -15.0, "he should turn without bowing"),
+                    "post_release" => {
+                        assert!(w.get::<Game>().expect("game").people.boy.as_ref().expect("boy").looks_at_uyai());
+                        assert!(yaw > 60.0, "the glance should outlast her clip");
+                    }
                     "settled" => assert!((60.0..90.0).contains(&yaw) && pitch < -10.0, "he should face his sister"),
                     _ => {}
                 }
                 let forward = (boy_tf.rotation * Vec3::Z).with_y(0.0).normalize();
                 let left = (boy_tf.rotation * Vec3::X).with_y(0.0).normalize();
-                let mid = uyai_tf.translation.lerp(boy_tf.translation, 0.5) + Vec3::Y * 0.68;
+                let mid = pinch_at.expect("pinch position").lerp(boy_tf.translation, 0.5) + Vec3::Y * 0.68;
                 let from = mid + forward * 2.05 + left * 0.32 + Vec3::Y * 0.14;
                 shoot(&mut renderer, app.world_mut(), eye_e, from, mid, 38.0, &format!("engine_uyai_pinch_{name}.png"));
                 if matches!(name, "closure" | "2_flinch") {
@@ -927,21 +989,10 @@ mod tests {
                 }
             }
             assert!(shots.peek().is_none(), "missing pinch shot {:?}", shots.peek());
+            assert!(blinked, "missing startle blink");
 
-            // Walking away mid-look must break both one-shots, even before Uyai releases the cue.
-            use leptoskit_game::winit::keyboard::KeyCode;
-            let game = app.world_mut().get_mut::<Game>().expect("game");
-            // All stills are finished. Return the movement keys to the player.
-            game.camera.is_free = false;
-            game.hands.press(KeyCode::KeyW, true);
-            for _ in 0..3 {
-                app.step_fixed();
-            }
-            let world = app.world();
-            let people = &world.get::<Game>().expect("game").people;
-            assert!(!people.is_uyai_pinching());
-            assert!(!people.boy.as_ref().expect("boy").looks_at_uyai());
-            assert_eq!(world.get_component::<Character>(boy_e).expect("boy").motion(), Some("walk"));
+            // Walking away must immediately break the lingering look.
+            walk_away(&mut app, boy_e);
         }
     }
 }

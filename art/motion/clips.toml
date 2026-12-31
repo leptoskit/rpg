@@ -177,7 +177,10 @@ rest = "stop"
 # The game turns his eyes and head to his sister after the recoil.
 struck = [{ at = 0.0, roll = -7, pitch = 9, whip = 0.2, left = -0.03, down = 0.012, shrug = 17, lasts = 0.85 }]
 loose.r = [{ start = 0.0, end = 0.32, much = -0.6, turn = -8 }]
-hold = [{ hands = "l", on = "air", start = 0.23, end = 0.29, into = 0.21, off = 0.36, at = [0.121, 0.698, 0.145], thick = 0.01, inward = 43, rise = -36, tilt = 90, curl = 0.14 }]
+hold = [
+  { hands = "l", on = "air", start = 0.04, end = 0.09, into = 0.09, off = 0.18, at = [0.155, 0.624, 0.014], thick = 0.01, inward = 10, rise = -78, tilt = 90, curl = 0.19 },
+  { hands = "l", on = "air", start = 0.29, end = 0.36, into = 0.19, off = 0.36, at = [0.122, 0.679, 0.140], thick = 0.01, inward = 37, rise = -47, tilt = 90, round = 0.020, curl = 0.23 },
+]
 
 [who.child006]
 stand = "kinder/bvh/child/POSE-child006-idle-001.bvh"

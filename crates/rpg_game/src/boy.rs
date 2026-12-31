@@ -13,7 +13,7 @@ use crate::camera::{turn_between, yaw_of};
 use crate::ground::Ground;
 use crate::handover::{CARRY, GIVE, Gift, LIFTS, PASSES};
 use crate::map::Map;
-use crate::people::{STANDS, TURNS, put, rise, stand};
+use crate::people::{STANDS, TURNS, UYAI, put, rise, stand};
 use crate::rules::Rules;
 use crate::things::Things;
 
@@ -126,12 +126,13 @@ enum Act {
     },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum PinchFlinch {
     Ready,
     Recoiling,
     Looking,
-    Done,
+    /// Seconds of attention left once Uyai finishes her clip.
+    Holding(f32),
 }
 
 impl PinchFlinch {
@@ -141,7 +142,7 @@ impl PinchFlinch {
         } else if phase < 1.0 {
             Self::Looking
         } else {
-            Self::Done
+            Self::Holding(0.35)
         }
     }
 
@@ -192,9 +193,18 @@ impl Boy {
         !matches!(self.act, Act::Free | Act::Sits(_))
     }
 
+    pub(crate) fn free_for_pinch(&self, rules: &Rules) -> bool {
+        matches!(self.act, Act::Free)
+            && self.turn.is_none()
+            && self.holds.is_none()
+            && rules.view.scene.is_none()
+            && rules.scenario.state.scene.is_none()
+            && rules.view.held_seconds.is_none()
+    }
+
     /// The clip owns the recoil. Only then may the engine turn his eyes and head to Uyai.
     pub(crate) const fn looks_at_uyai(&self) -> bool {
-        matches!(self.flinch, PinchFlinch::Looking | PinchFlinch::Done)
+        matches!(self.flinch, PinchFlinch::Looking | PinchFlinch::Holding(_))
     }
 
     /// The way his body faces, or is about to, where that is not the way the rules have him face: he sits with his back
@@ -283,8 +293,9 @@ impl Boy {
             .map(|leaf| map.point(leaf));
         self.take_hold(held, given, things, ground, is_going, patch_at);
         self.change(world, seat, is_going, seconds);
-        self.step_flinch(world, is_going, pinch_phase);
         self.go((world, ground), ruled, ruled_step, facing, is_going, stand_still, seconds);
+        let interrupted = is_going || ruled_step > 0.0 || !self.free_for_pinch(rules) || !state.cast.contains_key(UYAI);
+        self.step_flinch(world, interrupted, pinch_phase, seconds);
         self.rise(world, ground, ruled, seconds);
 
         let mut place = Transform3d::from_translation(self.at);
@@ -595,9 +606,17 @@ impl Boy {
     }
 
     /// Triggers `flinch` once on the frame Uyai's fingers close on his left side, and ends it cleanly.
-    fn step_flinch(&mut self, world: &World, is_going: bool, pinch_phase: Option<f32>) {
-        let Some(phase) = pinch_phase.filter(|_| !is_going && matches!(self.act, Act::Free)) else {
+    fn step_flinch(&mut self, world: &World, interrupted: bool, pinch_phase: Option<f32>, seconds: f32) {
+        if interrupted {
             self.flinch = PinchFlinch::Ready;
+            return;
+        }
+        let Some(phase) = pinch_phase else {
+            // Only a completed reaction can linger after she walks away.
+            self.flinch = match self.flinch {
+                PinchFlinch::Holding(left) if left > seconds => PinchFlinch::Holding(left - seconds),
+                _ => PinchFlinch::Ready,
+            };
             return;
         };
         if self.flinch == PinchFlinch::Ready && phase >= PINCH_CLOSES_PHASE {
@@ -722,19 +741,68 @@ mod tests {
     fn uyai_pinch_waits_for_closure_and_movement_cancels_the_look() {
         let mut world = World::new();
         let mut boy = Boy::new(world.spawn((Transform3d::IDENTITY,)), 0.0);
-        boy.step_flinch(&world, false, Some(0.40));
+        boy.step_flinch(&world, false, Some(0.40), TICK);
         assert_eq!(boy.flinch, PinchFlinch::Ready);
-        boy.step_flinch(&world, false, Some(PINCH_CLOSES_PHASE));
+        boy.step_flinch(&world, false, Some(PINCH_CLOSES_PHASE), TICK);
         assert!(boy.flinch.plays_clip());
         assert!(!boy.looks_at_uyai());
         for (phase, looks, plays) in [(0.19, false, true), (0.20, true, true), (1.0, true, false)] {
             boy.flinch = PinchFlinch::at(phase);
             assert_eq!(boy.looks_at_uyai(), looks);
             assert_eq!(boy.flinch.plays_clip(), plays);
-            boy.step_flinch(&world, true, Some(0.75));
+            boy.step_flinch(&world, true, Some(0.75), TICK);
             assert!(!boy.looks_at_uyai());
             assert!(!boy.flinch.plays_clip());
         }
+    }
+
+    #[test]
+    fn uyai_glance_expires_and_yields_to_dialogue_actions_and_absence() {
+        let lib = library();
+        let scenario = lib.scenario("quest2-parcel").expect("parcel");
+        let mut rules = Rules::new(lib.content, scenario, Who::Hands);
+        rules.scenario.state.cast.get_mut(HERO).expect("hero").carrying.clear();
+        let map = Map::new(rules.content.place(&rules.scenario.state), "landing").expect("landing map");
+        let ground = yard(None);
+        let things = Things::default();
+        let mut world = World::new();
+        let mut boy = Boy::new(world.spawn((Transform3d::IDENTITY,)), 0.0);
+        let mut follow = |boy: &mut Boy, rules: &Rules| {
+            boy.follow(&mut world, (rules, &things), (&map, &ground), TICK, None);
+        };
+        follow(&mut boy, &rules);
+        boy.flinch = PinchFlinch::at(1.0);
+        for _ in 0..12 {
+            follow(&mut boy, &rules);
+        }
+        assert!(boy.looks_at_uyai());
+        for _ in 0..12 {
+            follow(&mut boy, &rules);
+        }
+        assert!(!boy.looks_at_uyai());
+
+        boy.flinch = PinchFlinch::at(1.0);
+        rules.view.scene = Some(rpg_core::SceneView {
+            id: "wall".into(),
+            at: "start".into(),
+            who: Some("mum".into()),
+            says: None,
+            options: vec![],
+        });
+        follow(&mut boy, &rules);
+        assert!(!boy.looks_at_uyai());
+        rules.view.scene = None;
+
+        boy.flinch = PinchFlinch::at(1.0);
+        rules.view.held_seconds = Some([0.1, 1.0]);
+        follow(&mut boy, &rules);
+        assert!(!boy.looks_at_uyai());
+        rules.view.held_seconds = None;
+
+        boy.flinch = PinchFlinch::at(1.0);
+        rules.scenario.state.cast.remove(UYAI);
+        follow(&mut boy, &rules);
+        assert!(!boy.looks_at_uyai());
     }
 
     /// Regression test: playing `quest2-wall` through `q2_the_wall` and `q2_the_palm` to `Q2-310`
