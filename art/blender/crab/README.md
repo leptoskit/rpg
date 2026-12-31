@@ -133,7 +133,10 @@ Not checked, or not right yet:
   one's, and its legs are a little thinner at the tips. We looked at the change in the film, one picture after the
   next, and it does not show at that size. Nearer than 4 m it would.
 - **The film cuts where the game blends.** Nobody has seen these clips blended.
-- **No time was measured.** The crab is 2 draws and a hole is 1, but we did not time them in the engine.
+- **No time we can trust.** On an M2 Max at 2560×1440 we drew 16 crabs on the silt from 2.7 m, which is 93,120
+  triangles and 32 draws more than the bare ground, and 16 burrows, which is 41,440 triangles and 16 draws. The
+  machine was busy with other work, and `rpg-look time` marked every run as not to be trusted: 7.3 to 9.1 ms a
+  frame with the crabs, 7.2 to 7.5 ms without. Time them again on a quiet machine.
 
 ## Build
 
