@@ -637,7 +637,7 @@ fn unlocked(desk: &Desk, line: &Line, open: &Open, panel: Element) -> Element {
                             .id("how")
                             .aria_labelled_by(["how-label"])
                             .class(FIELD)
-                            .value(how.get_untracked())
+                            .bind_value(move || how.get())
                             .on_change(move |value| how.set(value.to_owned())),
                     ),
                 ),
