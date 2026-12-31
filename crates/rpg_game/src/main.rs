@@ -6,6 +6,7 @@
 mod boy;
 mod camera;
 mod carving;
+mod crabs;
 mod files;
 mod film;
 mod gaze;

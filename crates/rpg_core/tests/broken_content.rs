@@ -213,9 +213,9 @@ fn a_mistake_names_the_file_the_id_and_the_problem() {
         ),
         (
             VILLAGE,
-            "nodes = \"mangrove.*\"\nsize = 2.8",
-            "nodes = \"mangrove.*\"\nsize = 2.8\ndistances = [10, 20, 40]",
-            "places/village.toml: detail.exception \"mangrove.*\": `distances` cannot be combined with `size` or `screen`",
+            "nodes = \"mangrove*\"\nsize = 2.8",
+            "nodes = \"mangrove*\"\nsize = 2.8\ndistances = [10, 20, 40]",
+            "places/village.toml: detail.exception \"mangrove*\": `distances` cannot be combined with `size` or `screen`",
         ),
         (
             VILLAGE,

@@ -167,6 +167,16 @@ nodes = "planted_leaf"
 size = 0.17
 max_level = 2
 
+[[detail.exception]]
+nodes = "ghost_crab"
+size = 0.22
+max_level = 1
+
+[[detail.exception]]
+nodes = "crab_burrow_*"
+size = 0.22
+max_level = 1
+
 # --- The eleven landmarks. `radius` is how close counts as being there. ---
 
 [[landmark]]

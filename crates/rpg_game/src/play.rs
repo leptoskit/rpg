@@ -71,6 +71,7 @@ pub(crate) struct Game {
     lods: Vec<crate::lod::LevelSet>,
     pub(crate) goat: Option<Goat>,
     pub(crate) hens: Option<crate::hens::Hens>,
+    pub(crate) crabs: Option<crate::crabs::Crabs>,
     pub(crate) quest: Option<crate::quest::Objects>,
     pub(crate) shore: Option<crate::shore::Shore>,
     attention: Attention,
@@ -148,6 +149,7 @@ impl Game {
             lods: Vec::new(),
             goat: None,
             hens: None,
+            crabs: None,
             quest: None,
             shore: None,
             attention: Attention::default(),
@@ -290,6 +292,9 @@ impl Game {
         }
         if let Some(shore) = &mut self.shore {
             shore.follow(world, &self.rules, &self.map, &self.ground, self.camera.eye, fov);
+        }
+        if let Some(crabs) = &mut self.crabs {
+            crabs.follow(world, self.feet, &self.ground, self.camera.eye, fov);
         }
         let is_seen = self.beside.is_some() || self.camera.is_free || self.camera.distance() > TOO_CLOSE;
         self.people.show_boy(world, is_seen);
@@ -585,6 +590,7 @@ pub(crate) fn app(
     game.update_lods(app.world_mut());
     game.quest = Some(crate::quest::Objects::new(app.world_mut(), art, &game.map, &mut game.ground, water_level)?);
     game.shore = Some(crate::shore::Shore::new(app.world_mut(), art, &game.rules, &game.map, &game.ground)?);
+    game.crabs = Some(crate::crabs::Crabs::new(app.world_mut(), art, &game.rules, &game.ground, water_level)?);
     game.has_panel = has_panel;
     game.not_drawn = place.not_drawn();
     game.not_drawn.push(
