@@ -1,0 +1,30 @@
+{
+  "checked_on": "2026-12-30",
+  "scans": {
+    "ganges_river_pebbles": {
+      "id": "polyhaven-ganges-river-pebbles",
+      "author": "Amal Kumar (Poly Haven)",
+      "licence": "CC0-1.0",
+      "source_url": "https://polyhaven.com/a/ganges_river_pebbles",
+      "credit": "\"Ganges River Pebbles\" by Amal Kumar (Poly Haven), CC0 1.0, https://polyhaven.com/a/ganges_river_pebbles",
+      "width_m": 2.16,
+      "files": [
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/ganges_river_pebbles/ganges_river_pebbles_diff_2k.jpg",
+          "sha256": "4284c19b6a546c8536a2d5383e5dcdbbae83ab6c2c337c7a0fb25284b0bea419",
+          "bytes": 3264787
+        },
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/ganges_river_pebbles/ganges_river_pebbles_nor_gl_2k.jpg",
+          "sha256": "c73e2ea059f50f25d7f8dd719048d26bc0ca355d3009b0ef806898531231d03b",
+          "bytes": 4615719
+        },
+        {
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/ganges_river_pebbles/ganges_river_pebbles_arm_2k.jpg",
+          "sha256": "0eff7b74b212195259a5b84daaa06bf57f8d4cb22ff9c568dd89bccc1b0a55dc",
+          "bytes": 2802994
+        }
+      ]
+    }
+  }
+}

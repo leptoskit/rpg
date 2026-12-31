@@ -16,49 +16,16 @@ sys.path[:0] = [str(HERE), str(HERE.parent)]
 import kit
 import layout
 import scene
+from layout import depth, flat, outside, spread
 from place.geometry import Batch, link
 
 # Greys, as linear reflectance. Lighter is what he walks on, darker is what closes the place.
 EARTH, TRODDEN, BED, STONE, BARK, FROND, BUSH, CROWN, SHY = 0.20, 0.36, 0.27, 0.44, 0.10, 0.17, 0.085, 0.05, 0.62
-EDGE = layout.rounded(layout.outline())
 UP = np.array([0.0, 0.0, 1.0])
 
 
 def grey(value):
     return np.full(3, value)
-
-
-def spread(low, high, near, far, fine, coarse):
-    """Coordinates that are `fine` apart between `near` and `far`, and widen to `coarse` outside."""
-
-    def run(start, end):
-        at, step, out = start, fine, []
-        while abs(end - at) > 1e-6:
-            step = min(step * 1.3, coarse, abs(end - at))
-            at += math.copysign(step, end - start)
-            out.append(at)
-        return out
-
-    core = np.arange(near, far + fine / 2, fine)
-    return np.array([*run(near, low)[::-1], *core, *run(core[-1], high)])
-
-
-def outside(points):
-    """How far outside the open ground each point is. Inside it is less than 0."""
-    points = np.asarray(points, float)
-    away = layout.to_line(points, EDGE, closed=True)
-    return np.where(layout.within(points, EDGE), -away, away)
-
-
-def flat(xy, z=0.0):
-    xy = np.asarray(xy, float)
-    return np.column_stack([xy, np.broadcast_to(z, len(xy))])
-
-
-def depth(xy):
-    """How far inside the water each point is. On dry ground it is less than 0."""
-    pool, shallows = layout.wet(xy[:, 0], xy[:, 1])
-    return np.maximum(pool, shallows)
 
 
 def terrain():
@@ -147,36 +114,17 @@ def trunk(batch, x, y, radius, height, seed):
     batch.tube(path, girth, grey(BARK * rng.uniform(0.8, 1.2)), sides=9, caps=False)
 
 
-def in_the_sun(at, margin):
-    """Whether a point on the ground stands under any of the sun's ways down."""
-    lit = np.zeros(len(at), bool)
-    for (spot, half), (hole, _) in zip(layout.FLECKS, layout.gaps(), strict=True):
-        lit |= layout.to_line(at, [spot, hole]) < max(half) + margin
-    return lit
-
-
 def forest(batch):
     """The trunks at the edge, some hung with lianas, the saplings between them, and many more trunks behind."""
-    rng = np.random.default_rng(7)
-    for i, (x, y, radius, height, hung) in enumerate(layout.TRUNKS):
+    for i, (x, y, radius, height, _) in enumerate(layout.TRUNKS):
         trunk(batch, x, y, radius, height, 40 + i)
-        for _ in range(3 * hung):
-            # A liana hangs from the crowns, swings out, and comes to the ground a step from the trunk.
-            foot = np.array([x, y]) + rng.normal(0, 0.9, 2)
-            t = np.linspace(0, 1, 12)[:, None]
-            top = np.array([x + rng.normal(0, 0.3), y + rng.normal(0, 0.3), layout.CANOPY - 1])
-            line = top + (np.array([*foot, layout.height(foot)]) - top) * t
-            line[:, :2] += rng.normal(0, 0.5, 2) * np.sin(np.pi * t) ** 2
-            batch.tube(line, rng.uniform(0.012, 0.03), grey(BARK * 0.9), sides=5, caps=False)
+    for line, radius in layout.lianas():
+        batch.tube(line, radius, grey(BARK * 0.9), sides=5, caps=False)
     for i, (x, y, height) in enumerate(layout.SAPLINGS):
         trunk(batch, x, y, 0.035 + 0.006 * height, height, 70 + i)
         lump(batch, [x, y, layout.height((x, y)) + height * 0.8], [0.9, 0.9, height * 0.28], 6000 + i, BUSH * 1.3)
-    at = rng.uniform([-30, -36], [28, 34], (900, 2))
-    away = outside(at)
-    pool, shallows = layout.wet(at[:, 0], at[:, 1])
-    keep = (away > 1.3) & (away < 17) & (np.maximum(pool, shallows) < -0.6) & ~in_the_sun(at, 0.8)
-    for i, (x, y) in enumerate(at[keep][:150]):
-        trunk(batch, x, y, rng.uniform(0.07, 0.2) + 0.16 * rng.random() ** 3, rng.uniform(12, 26), 100 + i)
+    for i, (x, y, radius, height) in enumerate(layout.back_trunks()):
+        trunk(batch, x, y, radius, height, 100 + i)
 
 
 def lump(batch, centre, size, seed, tint, rings=11, around=18):
@@ -188,49 +136,10 @@ def lump(batch, centre, size, seed, tint, rings=11, around=18):
     batch.grid(np.asarray(centre) + way * np.asarray(size) * swell, grey(tint))
 
 
-def stations(spacing):
-    """Points along the edge of the open ground, and the way out from each."""
-    loop = np.vstack([EDGE, EDGE[:1]])
-    step = np.diff(loop, axis=0)
-    length = np.linalg.norm(step, axis=1)
-    total = np.r_[0, np.cumsum(length)]
-    along = np.arange(0, total[-1], spacing)
-    k = np.searchsorted(total, along, side="right") - 1
-    way = step[k] / length[k][:, None]
-    # The edge runs clockwise, so the way out is to its left.
-    return loop[k] + way * (along - total[k])[:, None], np.column_stack([-way[:, 1], way[:, 0]])
-
-
-# Each row of the thicket: how far apart, how far out from the edge, how wide and how high its masses are.
-ROWS = [
-    (0.9, 0.55, (0.8, 1.2), (1.2, 2.2)),
-    (1.3, 2.2, (1.5, 2.1), (3.2, 5.2)),
-    (2.0, 4.8, (2.4, 3.3), (6.5, 10.0)),
-    (3.2, 9.0, (3.8, 5.0), (10.0, 14.0)),
-    (4.5, 15.0, (5.0, 6.5), (9.0, 13.0)),
-]
-
-
 def thicket(batch):
     """Leaves from the ground to the crowns, all the way round. He can look anywhere, so there is no back to it."""
-    rng = np.random.default_rng(11)
-    for row, (spacing, away, wide, high) in enumerate(ROWS):
-        at, out = stations(spacing)
-        centre = (
-            at + out * (away + rng.uniform(-0.3, 0.3, (len(at), 1)) * math.sqrt(away)) + rng.normal(0, 0.15, at.shape)
-        )
-        # Where the edge turns inwards, the rows run into each other. Drop what lands on the open ground.
-        for i in np.flatnonzero(outside(centre) > 0.25 * away):
-            width, height = rng.uniform(*wide), rng.uniform(*high)
-            middle = [*centre[i], layout.height(centre[i]) + height * 0.5]
-            lump(batch, middle, [width, width, height * 0.55], row * 1000 + int(i), BUSH * rng.uniform(0.8, 1.25))
-    # Over the path the bushes meet, and he walks in under them.
-    line = np.array(layout.PATH)
-    for i, t in enumerate(np.linspace(0.02, 0.86, 11)):
-        k = min(int(t * (len(line) - 1)), len(line) - 2)
-        at = line[k] + (line[k + 1] - line[k]) * (t * (len(line) - 1) - k)
-        if outside(at[None])[0] > -2.2 and at[1] < -5.5:
-            lump(batch, [*at, layout.height(at) + rng.uniform(4.4, 5.2)], [2.4, 2.4, 1.3], 5000 + i, BUSH * 0.9)
+    for middle, size, seed, _, shade in layout.masses():
+        lump(batch, middle, size, seed, BUSH * shade)
 
 
 def frond(batch, base, heading, length, width, rise, droop, tint, steps=8):
@@ -265,52 +174,22 @@ def fern(batch, at, size, seed, tint=FROND):
         )
 
 
-# The ferns the drawing shows in front, and those the shy leaves grow among: (x, y, how long a leaf is).
-FERNS = [
-    (-1.05, -4.35, 1.35),
-    (1.3, -4.5, 1.45),
-    (-1.5, -3.5, 1.25),
-    (-2.6, -2.2, 0.95),
-    (1.7, -3.3, 1.3),
-    (2.7, -1.9, 1.0),
-    (-1.5, -1.0, 0.7),
-    (1.6, 0.2, 0.7),
-    (-1.9, 5.0, 0.6),
-    (0.9, 6.2, 0.55),
-    (-0.2, 7.1, 0.6),
-    (1.7, 5.8, 0.65),
-    (-2.0, 6.6, 0.55),
-    (1.8, 4.9, 0.5),
-]
-
-
 def ferns(batch):
-    for i, (x, y, size) in enumerate(FERNS):
+    for i, (x, y, size) in enumerate(layout.FERNS):
         fern(batch, (x, y), size, 300 + i)
-    # More stand along the foot of the thicket, all the way round.
+    # More stand along the foot of the thicket, all the way round, and low plants cover the floor.
     rng = np.random.default_rng(5)
-    at, out = stations(1.5)
-    at = at - out * rng.uniform(0.2, 1.0, (len(at), 1))
-    clear = layout.to_line(at, layout.PATH) > 0.9
-    for i in np.flatnonzero((depth(at) < -0.15) & clear):
-        fern(batch, at[i], rng.uniform(0.55, 1.0), 400 + int(i))
-    # Low plants cover the floor, but not the path, nor the lines the goat and the boy walk.
-    at = rng.uniform([-14, -5], [6.5, 16], (620, 2))
-    walked = np.minimum.reduce([layout.to_line(at, line) for line in layout.walks()])
-    grazed = np.linalg.norm(at - layout.MAP.spots["far_bank"], axis=1) < layout.MAP.reach["far_bank"]
-    patch = np.linalg.norm(at[:, None] - layout.MAP.leaves[None], axis=2).min(1) < 0.45
-    keep = (outside(at) < -0.4) & (depth(at) < -0.3) & (layout.to_line(at, layout.PATH) > 1.0) & (walked > 0.75)
-    for i in np.flatnonzero(keep & ~grazed & ~patch):
-        fern(batch, at[i], rng.uniform(0.28, 0.6), 2000 + int(i))
+    for i, at in enumerate(layout.foot(1.5, 5)):
+        fern(batch, at, rng.uniform(0.55, 1.0), 400 + i)
+    for i, at in enumerate(layout.floor()):
+        fern(batch, at, rng.uniform(0.28, 0.6), 2000 + i)
 
 
 def bushes(batch):
     """Broad leaves in front of the thicket, so that its edge is leaves and not a wall."""
     rng = np.random.default_rng(17)
-    at, out = stations(1.15)
-    at = at + out * rng.uniform(-0.1, 0.5, (len(at), 1))
-    for i in np.flatnonzero(layout.to_line(at, layout.PATH) > 0.8):
-        base = [*at[i], layout.height(at[i]) + rng.uniform(0.0, 0.5)]
+    for at in layout.foot(1.15, 17, (-0.5, 0.1), 0.8):
+        base = [*at, layout.height(at) + rng.uniform(0.0, 0.5)]
         size = rng.uniform(0.9, 1.9)
         for k in range(9):
             heading = 2 * math.pi * k / 9 + rng.uniform(-0.3, 0.3)
@@ -340,7 +219,7 @@ def palm(batch, x, y, height, heading, seed):
         frond(batch, stem[-1], heading, long, 0.42, rise, (30, 55, 62)[tier], FROND * 0.8, steps=9)
 
 
-def crowns(batch):
+def roof(batch, tint):
     """The roof of leaves, with a gap for each patch of sun."""
     x, y = spread(-40, 38, -13, 10, 0.4, 2.4), spread(-44, 44, -9, 17, 0.4, 2.4)
     gx, gy = np.meshgrid(x, y)
@@ -359,21 +238,16 @@ def crowns(batch):
         inside |= (far < 1) & ~near
     away = np.clip(outside(xy), 0, None)
     z = layout.CANOPY + 1.8 * kit.fbm(flat(xy), 0.12, 3, seed=21) - 11.5 * kit.smoothstep(6, 24, away)
-    first = len(batch.f)
-    batch.grid(np.column_stack([xy, z]).reshape(*gx.shape, 3), grey(CROWN))
+    first, start = len(batch.f), len(batch.v)
+    batch.grid(np.column_stack([xy, z]).reshape(*gx.shape, 3), tint)
     faces = np.array(batch.f[first:])
-    batch.f[first:] = map(tuple, faces[~inside[faces].any(1)])
-    # Boughs hang under the roof, but none in the sun's way.
-    rng = np.random.default_rng(31)
-    at = np.column_stack([rng.uniform([-16, -20], [9, 19], (160, 2)), rng.uniform(10.6, 12.6, 160)])
-    wide = rng.uniform(1.8, 3.0, len(at))
-    clear = np.ones(len(at), bool)
-    for hole, half in layout.gaps():
-        off = at - [*hole, layout.CANOPY]
-        from_ray = np.linalg.norm(off - (off @ layout.to_sun())[:, None] * layout.to_sun(), axis=1)
-        clear &= from_ray > wide + max(half) + 0.2
-    for i in np.flatnonzero((outside(at[:, :2]) < 6) & clear)[:70]:
-        lump(batch, at[i], [wide[i], wide[i], wide[i] * 0.55], 7000 + int(i), CROWN * 1.5)
+    batch.f[first:] = map(tuple, faces[~inside[faces - start].any(1)])
+
+
+def crowns(batch):
+    roof(batch, grey(CROWN))
+    for i, (x, y, z, wide) in enumerate(layout.boughs()):
+        lump(batch, [x, y, z], [wide, wide, wide * 0.55], 7000 + i, CROWN * 1.5)
 
 
 def shy_leaves(batch):

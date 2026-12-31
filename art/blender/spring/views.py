@@ -1,6 +1,6 @@
 """Build the grey Spring, draw it in our engine from every camera, and lay the pictures out as one sheet.
 
-    blender -b --factory-startup -P art/blender/spring/look.py -- --out <folder> --art <out/art> --bench <rpg-look>
+    blender -b --factory-startup -P art/blender/spring/views.py -- --out <folder> --art <out/art> --bench <rpg-look>
 
 `--art` is the folder that holds the other places' output: the Square's sky, the boy and the shore pack are read
 from it. Add `--build` to make the model again, `--views arrive,kneel` to draw only some, `--sheet` for the sheet.
@@ -29,12 +29,20 @@ SHADE = 16.0
 # Who stands where, for each of the game's cameras. The other views have nobody in them.
 STANDS = {"arrive": "stand_arrive", "stone": "stand_stone"}
 GAME = ("arrive", "kneel", "stone")
-CAPTIONS = {
-    "target": "ENGINE  /  GREY MODEL  /  the drawing's camera",
-    "arrive": "ENGINE  /  GREY MODEL  /  game camera: he arrives at the end of the path",
-    "kneel": "ENGINE  /  GREY MODEL  /  game camera: on his knees at the shy leaves (a grey stand-in, 0.8 m)",
-    "stone": "ENGINE  /  GREY MODEL  /  game camera: on the third stone",
-}
+# He looks down at ground the sun is on, and his eye closes to it. The bench has one exposure for a scene, so
+# this view is drawn that many stops darker than the others.
+EXPOSURE = {"kneel": -1.2}
+
+
+def captions(stage, kneeling):
+    return {
+        "target": f"ENGINE  /  {stage}  /  the drawing's camera",
+        "arrive": f"ENGINE  /  {stage}  /  game camera: he arrives at the end of the path",
+        "kneel": f"ENGINE  /  {stage}  /  game camera: on his knees at the shy leaves ({kneeling})",
+        "stone": f"ENGINE  /  {stage}  /  game camera: on the third stone",
+    }
+
+
 # Clear spring water over pebbles, where the engine's own water is a silty creek.
 CLEAR = {
     "absorption": [0.55, 0.16, 0.3],
@@ -70,7 +78,7 @@ def export(path):
     )
 
 
-def config(art, stones, ev):
+def config(art, stones, ev, model=MODEL, bed="spring_ground"):
     """The Square's noon sky and sun, with the sun moved to the quest's afternoon."""
     square = json.loads((art / "square-real/shared/look.json").read_text())
     look = {key: square[key] for key in ("sky", "sun", "look", "view_transform")}
@@ -83,7 +91,7 @@ def config(art, stones, ev):
     )
     # The light that comes up from the ground is the Square's sunlit red earth. Here the floor is in shade.
     look["sky"]["draw"]["ground"] = [0.2 / SHADE] * 3
-    look.update(model=MODEL, exposure_ev=ev, local_exposure=False)
+    look.update(model=model, exposure_ev=ev, local_exposure=False)
     look["cameras"] = {
         name: {"eye": game(view["eye"]), "target": game(view["target"]), "fov_degrees": view["fov_degrees"]}
         for name, view in layout.cameras(stones).items()
@@ -92,7 +100,7 @@ def config(art, stones, ev):
         "height": layout.WATER,
         "outline_xz": [[-8, 5], [14, 5], [14, -15], [-8, -15]],
         "draw": {
-            "bed": "spring_ground",
+            "bed": bed,
             "centre": [0.5, -6.5],
             "span": 18,
             # It rises in the pool and runs out to the right, slowly.
@@ -106,11 +114,16 @@ def config(art, stones, ev):
     return look
 
 
-def shoot(out, art, bench, look, views, size):
+def shoot(out, art, bench, look, views, size, things=()):
+    """Draw each view. `things` are other models that stand in the place in every one of them."""
     boy = art / "people-skin/boy/boy_L0.glb"
+    exposure = look["exposure_ev"]
     for name in views:
         hold = {"clip": "Stand", "seconds": 0.5}
-        look["figures"] = [{"model": str(boy), "at": STANDS[name], "hold": hold}] if name in STANDS else []
+        look["figures"] = [*things]
+        look["exposure_ev"] = exposure + EXPOSURE.get(name, 0)
+        if name in STANDS:
+            look["figures"].append({"model": str(boy), "at": STANDS[name], "hold": hold})
         (out / "look.json").write_text(json.dumps(look, indent=2) + "\n")
         picture = out / f"engine_{name}.png"
         subprocess.run(
@@ -198,8 +211,9 @@ def plan(out, stones, scale=44):
     return out / "plan.png"
 
 
-def sheet(out, art, stones, width=1280):
+def sheet(out, art, stones, stage="GREY MODEL", kneeling="a grey stand-in, 0.8 m", file="engine_spring_grey_sheet.jpg"):
     """The drawing beside its camera, then the game's three cameras, the full turn, and the plan."""
+    width = 1280
     parts = out / "sheet"
     parts.mkdir(exist_ok=True)
     label(
@@ -208,15 +222,16 @@ def sheet(out, art, stones, width=1280):
         "TARGET  /  06 SPRING  (a drawing, not the game)",
         width * 3 // 2,
     )
-    label(out / "engine_target.png", parts / "a.png", CAPTIONS["target"], width * 3 // 2)
+    names = captions(stage, kneeling)
+    label(out / "engine_target.png", parts / "a.png", names["target"], width * 3 // 2)
     magick(parts / "target.png", parts / "a.png", "+append", parts / "row_1.png")
     for name in GAME:
-        label(out / f"engine_{name}.png", parts / f"{name}.png", CAPTIONS[name], width)
+        label(out / f"engine_{name}.png", parts / f"{name}.png", names[name], width)
     magick(*(parts / f"{name}.png" for name in GAME), "+append", parts / "row_2.png")
     turns = [name for name in layout.cameras(stones) if name.startswith("turn_")]
     for name in turns:
         degrees = int(name[-3:])
-        caption = f"ENGINE  /  GREY MODEL  /  full turn at the leaves: {degrees} degrees right of the way he came"
+        caption = f"ENGINE  /  {stage}  /  full turn at the leaves: {degrees} degrees right of the way he came"
         label(out / f"engine_{name}.png", parts / f"{name}.png", caption, width)
     magick(*(parts / f"{name}.png" for name in turns[:3]), "+append", parts / "row_3.png")
     magick(*(parts / f"{name}.png" for name in turns[3:]), "+append", parts / "row_4.png")
@@ -231,10 +246,10 @@ def sheet(out, art, stones, width=1280):
         "-append",
         "-quality",
         "90",
-        out / "engine_spring_grey_sheet.jpg",
+        out / file,
     )
     shutil.rmtree(parts)
-    print("SHEET", out / "engine_spring_grey_sheet.jpg", flush=True)
+    print("SHEET", out / file, flush=True)
 
 
 def main():
@@ -274,4 +289,5 @@ def main():
         sheet(args.out, args.art, stones)
 
 
-main()
+if __name__ == "__main__":
+    main()

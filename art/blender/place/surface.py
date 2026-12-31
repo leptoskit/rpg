@@ -19,6 +19,8 @@ TRANSLUCENCY = {
     "broad leaves": 0.46,
 }
 CUTOUTS = ("backlit leaves", "tree profiles", "creek crowns", "spent leaves")
+# The dark behind a wall of leaves. It is many small shadows, so it has no highlight of its own.
+MATTE = ("leaf shade",)
 LEAVES = (*CUTOUTS, "broad leaves", "gable leaves", "creek leaves", "dried palm", "wax leaf")
 DIFFUSE_TRANSMISSION = "KHR_materials_diffuse_transmission"
 SPECULAR_EXTENSION = "KHR_materials_specular"
@@ -28,7 +30,8 @@ def specular_factor(mat):
     """Weight of the Principled lobe in the Cycles surface mix."""
     if "ground" in mat.get("extras", {}) or mat["name"] == "inland clay PBR":
         return SPECULAR["dry"]
-    return 1 - TRANSLUCENCY.get(mat["name"].removesuffix(" movable").removesuffix(" PBR"), 0)
+    name = mat["name"].removesuffix(" movable").removesuffix(" PBR")
+    return 0 if name in MATTE else 1 - TRANSLUCENCY.get(name, 0)
 
 
 def specular(doc):

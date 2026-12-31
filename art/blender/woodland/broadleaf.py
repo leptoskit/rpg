@@ -9,9 +9,11 @@ from place.geometry import Batch, unit
 from place.plants import UP
 
 
-def blade(batch, origin, angle, length, inclination, twist, tint, steps):
+def blade(batch, origin, angle, length, inclination, twist, tint, steps, inset=1.0):
     # Follow one midrib in Poly Haven's Pachira scan. The mesh cuts the outline
     # inside the photographed margin. Each blade bends and rolls on its own.
+    # With `inset` below one the cut stays clear of the paler ground round the
+    # leaf, which shows as a rim when the colour is lifted.
     v = np.linspace(0, 1, steps)
     u = np.array([-1, 0, 1])
     side = unit(angle + math.pi / 2)
@@ -25,7 +27,8 @@ def blade(batch, origin, angle, length, inclination, twist, tint, steps):
     edge = np.outer(np.cos(roll), side) + np.outer(np.sin(roll), np.cross(axis, side))
     vertices = path[:, None, :] + length * width[:, None, None] * edge[:, None, :] * u[None, :, None]
     vertices[:, 1] -= 0.021 * length * UP
-    uv = [294, 1024 - 383] + np.outer(v, [-88, 330])[:, None, :] + (u[None, :, None] * width[:, None, None]) * [315, 84]
+    across = (u[None, :, None] * width[:, None, None]) * (inset * np.array([315, 84]))
+    uv = [294, 1024 - 383] + np.outer(v, [-88, 330])[:, None, :] + across
     batch.grid(vertices, tint, uv / 1024)
 
 
@@ -80,15 +83,16 @@ def material(folder):
     return mat
 
 
-def spear(batch, origin, angle, length, lift, twist, tint):
+def spear(batch, origin, angle, length, lift, twist, tint, inset=1.0):
     """Distant blade. Clip a diamond from the same photograph."""
     axis = unit(angle) * math.cos(lift) + UP * math.sin(lift)
     lateral = unit(angle + math.pi / 2)
     side = (math.cos(twist) * lateral + math.sin(twist) * np.cross(axis, lateral)) * length * 0.173
     end = origin + axis * length
     mid = origin + axis * length * 0.47 + UP * length * 0.091
+    across = inset * np.array([54, 14])
     batch.grid(
         [[origin, mid - side], [mid + side, end]],
         tint,
-        np.array([[[294, 641], [198, 792]], [[306, 820], [206, 971]]]) / 1024,
+        np.array([[[294, 641], [252, 806] - across], [[252, 806] + across, [206, 971]]]) / 1024,
     )

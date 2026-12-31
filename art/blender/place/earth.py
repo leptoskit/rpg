@@ -141,6 +141,9 @@ def tiles_mesh(points, faces, uv, tint, wetness, mat, tile_name, origin, shape):
     for i in range(shape[0]):
         for j in range(shape[1]):
             tris = faces[(tiles[:, 0] == i) & (tiles[:, 1] == j)]
+            if not len(tris):
+                # Water or a neighbouring place has the whole tile.
+                continue
             ids, local = np.unique(tris, return_inverse=True)
             obj = mesh(tile_name(i, j), mat, points[ids], local.reshape(-1, 3), uv[ids], tint[ids], wetness[ids])
             local_uv = (xy[ids] - [origin[0] + 4 * i, origin[1] + 4 * j]) / 4

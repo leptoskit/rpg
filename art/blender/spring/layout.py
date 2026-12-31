@@ -206,13 +206,75 @@ def to_line(points, line, closed=False):
 
 # --- What stands on it -----------------------------------------------------
 
+EDGE = rounded(outline())  # The edge of the open ground, where the thicket begins.
+
+
+def spread(low, high, near, far, fine, coarse):
+    """Coordinates that are `fine` apart between `near` and `far`, and widen to `coarse` outside."""
+
+    def run(start, end):
+        at, step, out = start, fine, []
+        while abs(end - at) > 1e-6:
+            step = min(step * 1.3, coarse, abs(end - at))
+            at += math.copysign(step, end - start)
+            out.append(at)
+        return out
+
+    core = np.arange(near, far + fine / 2, fine)
+    return np.array([*run(near, low)[::-1], *core, *run(core[-1], high)])
+
+
+def flat(xy, z=0.0):
+    xy = np.asarray(xy, float)
+    return np.column_stack([xy, np.broadcast_to(z, len(xy))])
+
+
+def outside(points):
+    """How far outside the open ground each point is. Inside it is less than 0."""
+    points = np.asarray(points, float)
+    away = to_line(points, EDGE, closed=True)
+    return np.where(within(points, EDGE), -away, away)
+
+
+def depth(xy):
+    """How far inside the water each point is. On dry ground it is less than 0."""
+    pool, shallows = wet(xy[:, 0], xy[:, 1])
+    return np.maximum(pool, shallows)
+
+
+def stations(spacing):
+    """Points along the edge of the open ground, and the way out from each."""
+    loop = np.vstack([EDGE, EDGE[:1]])
+    step = np.diff(loop, axis=0)
+    length = np.linalg.norm(step, axis=1)
+    total = np.r_[0, np.cumsum(length)]
+    along = np.arange(0, total[-1], spacing)
+    k = np.searchsorted(total, along, side="right") - 1
+    way = step[k] / length[k][:, None]
+    # The edge runs clockwise, so the way out is to its left.
+    return loop[k] + way * (along - total[k])[:, None], np.column_stack([-way[:, 1], way[:, 0]])
+
+
 # The buttressed silk-cotton stands between the path and the tongue, a step from the path, with roots in the
 # near arm of the pool. The goat's line from the shy leaves to the far bank passes behind it.
 SILK_COTTON = (-3.6, 3.2)
 SILK_COTTON_RADIUS = 0.62
 # Its roots: (heading in degrees, clockwise from +Y, and how far out it runs). The long ones go to the water and
-# towards the path. The short ones leave the goat's line clear.
-ROOTS = [(10, 1.2), (62, 2.0), (105, 2.5), (150, 2.3), (200, 1.7), (255, 1.8), (310, 1.3)]
+# along the path, and stop short of the stones. The short ones face the path's end and leave the goat's line
+# clear: she passes a metre and a half from the middle of the tree. The last quarter of a root is a low ridge.
+ROOTS = [
+    (15, 1.2),
+    (48, 2.3),
+    (78, 2.5),
+    (108, 2.6),
+    (135, 2.1),
+    (163, 0.7),
+    (198, 0.4),
+    (232, 0.5),
+    (262, 1.2),
+    (288, 2.6),
+    (325, 1.35),
+]
 # Oil palms: (x, y, height, the heading it leans to). The first is the drawing's, young, on the pool's far bank.
 PALMS = [(1.2, 13.9, 4.6, 200), (7.6, 6.0, 7.5, 265), (-9.4, 10.6, 8.5, 130)]
 # Trunks in and just behind the edge, at different depths: (x, y, radius, height, whether lianas hang on it).
@@ -260,6 +322,123 @@ def walks():
     ]
 
 
+# --- The plants that close it ------------------------------------------------
+
+# Each row of the thicket: how far apart, how far out from the edge, how wide and how high its masses are.
+ROWS = [
+    (0.9, 0.55, (0.8, 1.2), (1.2, 2.2)),
+    (1.3, 2.2, (1.5, 2.1), (3.2, 5.2)),
+    (2.0, 4.8, (2.4, 3.3), (6.5, 10.0)),
+    (3.2, 9.0, (3.8, 5.0), (10.0, 14.0)),
+    (4.5, 15.0, (5.0, 6.5), (9.0, 13.0)),
+]
+
+
+def masses():
+    """The thicket's masses of leaves, row by row from the edge outwards.
+
+    Each is its middle, half its size, a number of its own, its row, and how light it is beside the others.
+    """
+    rng = np.random.default_rng(11)
+    for row, (spacing, away, wide, high) in enumerate(ROWS):
+        at, out = stations(spacing)
+        centre = (
+            at + out * (away + rng.uniform(-0.3, 0.3, (len(at), 1)) * math.sqrt(away)) + rng.normal(0, 0.15, at.shape)
+        )
+        # Where the edge turns inwards, the rows run into each other. Drop what lands on the open ground.
+        for i in np.flatnonzero(outside(centre) > 0.25 * away):
+            width, tall = rng.uniform(*wide), rng.uniform(*high)
+            middle = np.array([*centre[i], height(centre[i]) + tall * 0.5])
+            yield middle, np.array([width, width, tall * 0.55]), row * 1000 + int(i), row, rng.uniform(0.8, 1.25)
+    # Over the path the bushes meet, and he walks in under them.
+    line = np.array(PATH)
+    for i, t in enumerate(np.linspace(0.02, 0.86, 11)):
+        k = min(int(t * (len(line) - 1)), len(line) - 2)
+        at = line[k] + (line[k + 1] - line[k]) * (t * (len(line) - 1) - k)
+        if outside(at[None])[0] > -2.2 and at[1] < -5.5:
+            middle = np.array([*at, height(at) + rng.uniform(4.4, 5.2)])
+            yield middle, np.array([2.4, 2.4, 1.3]), 5000 + i, 2, 0.9
+
+
+# The ferns the drawing shows in front, and those the shy leaves grow among: (x, y, how long a leaf is).
+FERNS = [
+    (-1.05, -4.35, 1.35),
+    (1.3, -4.5, 1.45),
+    (-1.5, -3.5, 1.25),
+    (-2.6, -2.2, 0.95),
+    (1.7, -3.3, 1.3),
+    (2.7, -1.9, 1.0),
+    (-1.5, -1.0, 0.7),
+    (1.6, 0.2, 0.7),
+    (-1.9, 5.0, 0.6),
+    (0.9, 6.2, 0.55),
+    (-0.2, 7.1, 0.6),
+    (1.45, 6.1, 0.65),
+    (-2.0, 6.6, 0.55),
+    (1.55, 5.45, 0.5),
+]
+
+
+def foot(spacing, seed, inwards=(0.2, 1.0), clear=0.9):
+    """Sites along the foot of the thicket, all the way round: dry, and off the path."""
+    rng = np.random.default_rng(seed)
+    at, out = stations(spacing)
+    at = at - out * rng.uniform(*inwards, (len(at), 1))
+    return at[(depth(at) < -0.15) & (to_line(at, PATH) > clear)]
+
+
+def floor(count=620, seed=5):
+    """Sites for the low plants that cover the open ground.
+
+    None is on the path, on a line the goat or the boy walks, on the grass she eats or among the shy leaves.
+    """
+    rng = np.random.default_rng(seed)
+    at = rng.uniform([-14, -5], [6.5, 16], (count, 2))
+    walked = np.minimum.reduce([to_line(at, line) for line in walks()])
+    grazed = np.linalg.norm(at - MAP.spots["far_bank"], axis=1) < MAP.reach["far_bank"]
+    patch = np.linalg.norm(at[:, None] - MAP.leaves[None], axis=2).min(1) < 0.45
+    keep = (outside(at) < -0.4) & (depth(at) < -0.3) & (to_line(at, PATH) > 1.0) & (walked > 0.75)
+    return at[keep & ~grazed & ~patch]
+
+
+def back_trunks(count=150, seed=7):
+    """The trunks that stand in the thicket, out of his reach: (x, y, radius, height)."""
+    rng = np.random.default_rng(seed)
+    at = rng.uniform([-30, -36], [28, 34], (900, 2))
+    away = outside(at)
+    keep = (away > 1.3) & (away < 17) & (depth(at) < -0.6) & ~in_the_sun(at, 0.8)
+    at = at[keep][:count]
+    radius = rng.uniform(0.07, 0.2, len(at)) + 0.16 * rng.random(len(at)) ** 3
+    return np.column_stack([at, radius, rng.uniform(12, 26, len(at))])
+
+
+def lianas(seed=9):
+    """Lianas hang from the crowns, swing out, and come to the ground a step from their trunk: (line, radius)."""
+    rng = np.random.default_rng(seed)
+    for x, y, _, _, hung in TRUNKS:
+        for _ in range(3 * hung):
+            base = np.array([x, y]) + rng.normal(0, 0.9, 2)
+            t = np.linspace(0, 1, 12)[:, None]
+            top = np.array([x + rng.normal(0, 0.3), y + rng.normal(0, 0.3), CANOPY - 1])
+            line = top + (np.array([*base, height(base)]) - top) * t
+            line[:, :2] += rng.normal(0, 0.5, 2) * np.sin(np.pi * t) ** 2
+            yield line, rng.uniform(0.012, 0.03)
+
+
+def boughs(count=70, seed=31):
+    """Boughs hang under the roof, but none in the sun's way: (x, y, z, half its width)."""
+    rng = np.random.default_rng(seed)
+    at = np.column_stack([rng.uniform([-16, -20], [9, 19], (160, 2)), rng.uniform(10.6, 12.6, 160)])
+    wide = rng.uniform(1.8, 3.0, len(at))
+    clear = np.ones(len(at), bool)
+    for hole, half in gaps():
+        off = at - [*hole, CANOPY]
+        from_ray = np.linalg.norm(off - (off @ to_sun())[:, None] * to_sun(), axis=1)
+        clear &= from_ray > wide + max(half) + 0.2
+    keep = np.flatnonzero((outside(at[:, :2]) < 6) & clear)[:count]
+    return np.column_stack([at[keep], wide[keep]])
+
+
 # --- The light -------------------------------------------------------------
 
 # The quest's afternoon, at the season the Landing's sunset fixes: the sun stands 55 degrees up, in the
@@ -284,6 +463,14 @@ def gaps():
     """Where the sun comes through the crowns, for each patch: the middle of the gap, and half its size."""
     sun = to_sun()
     return [(np.array(at) + sun[:2] / sun[2] * CANOPY, half) for at, half in FLECKS]
+
+
+def in_the_sun(at, margin):
+    """Whether a point on the ground stands under any of the sun's ways down."""
+    lit = np.zeros(len(at), bool)
+    for (spot, half), (hole, _) in zip(FLECKS, gaps(), strict=True):
+        lit |= to_line(at, [spot, hole]) < max(half) + margin
+    return lit
 
 
 # --- Where to look from ----------------------------------------------------

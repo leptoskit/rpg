@@ -1994,6 +1994,23 @@ use = "base"
 priority = "village-slice"
 
 [[asset]]
+id = "polyhaven-ganges-river-pebbles"
+name = "Ganges River Pebbles"
+author = "Amal Kumar (Poly Haven)"
+source_url = "https://polyhaven.com/a/ganges_river_pebbles"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Ganges River Pebbles\" by Amal Kumar (Poly Haven), CC0 1.0, https://polyhaven.com/a/ganges_river_pebbles"
+format = ["JPEG"]
+notes = "Used at the Spring. The three maps and their SHA-256 digests are in assets/spring-scans.json."
+category = "surface"
+style = "Rounded river pebbles on the bed of the pool, seen through clear water."
+restyle = "light"
+use = "base"
+priority = "village-slice"
+
+[[asset]]
 id = "polyhaven-pachira-aquatica-01"
 name = "Pachira Aquatica 01"
 author = "Rico Cilliers and Rob Tuytel (Poly Haven)"
@@ -2003,7 +2020,7 @@ licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
 licence_evidence = "asset-page"
 credit = "\"Pachira Aquatica 01\" by Rico Cilliers and Rob Tuytel (Poly Haven), CC0 1.0, https://polyhaven.com/a/pachira_aquatica_01"
 format = ["JPEG"]
-notes = "The source files for the eight views are pinned in assets/woodland.json."
+notes = "The source files for the eight views are pinned in assets/woodland.json. At the Spring the same blade is also drawn on to two sheets of cards by art/blender/spring/cards.py: boughs for the thicket, and dead leaves for the floor."
 category = "plant"
 style = "One long blade from the scan on real curved leaves in the Square."
 restyle = "light"
