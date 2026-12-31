@@ -1,8 +1,9 @@
 //! Finds and reads the content folder and the scenarios in it.
 //!
-//! `rpg_cli` does the same and keeps it to itself. `rpg_core` may not read files.
+//! Content folder loading goes through [`rpg_script::Library`] so non-content
+//! files such as `lines.toml` are skipped in one place. `rpg_core` may not read
+//! files.
 
-use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -19,14 +20,8 @@ pub(crate) struct Library {
 impl Library {
     /// Opens the folder that was asked for, or the nearest `content` here or above.
     pub(crate) fn open(asked_for: Option<PathBuf>) -> Result<Self, String> {
-        let folder = match asked_for {
-            Some(folder) => folder,
-            None => find()?,
-        };
-        let mut files = BTreeMap::new();
-        collect(&folder, "", &mut files)?;
-        let content = Content::load(&files).map_err(|problems| problems.to_string())?;
-        Ok(Self { folder, content })
+        let library = rpg_script::Library::open(asked_for)?;
+        Ok(Self { folder: library.folder, content: library.content })
     }
 
     /// A scenario by its name, or a saved game by its path.
@@ -135,30 +130,6 @@ fn find_in_manifest(text: &str, target: &str) -> Option<String> {
     None
 }
 
-fn find() -> Result<PathBuf, String> {
-    let here = std::env::current_dir().map_err(|error| error.to_string())?;
-    let found = here.ancestors().map(|folder| folder.join("content")).find(|folder| folder.join("cast.toml").is_file());
-    found.ok_or_else(|| "there is no content folder here or above. Say where it is with --content".to_owned())
-}
-
-/// Every TOML file, by its path in the content folder.
-fn collect(folder: &Path, inside: &str, files: &mut BTreeMap<String, String>) -> Result<(), String> {
-    let wrong = |error: std::io::Error| format!("{}: {error}", folder.display());
-
-    for entry in fs::read_dir(folder).map_err(wrong)? {
-        let path = entry.map_err(wrong)?.path();
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
-
-        if path.is_dir() {
-            collect(&path, &format!("{inside}{name}/"), files)?;
-        } else if name.ends_with(".toml") {
-            files.insert(format!("{inside}{name}"), read(&path)?);
-        }
-    }
-
-    Ok(())
-}
-
 fn read(path: &Path) -> Result<String, String> {
     fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))
 }
@@ -198,5 +169,37 @@ pub(crate) mod tests {
         assert!(mismatch.contains("SHA-256 mismatch"), "{mismatch}");
 
         let _ = fs::remove_dir_all(&base);
+    }
+
+    fn copy_dir(src: &Path, dst: &Path) {
+        fs::create_dir_all(dst).expect("mkdir");
+        for entry in fs::read_dir(src).expect("read dir") {
+            let entry = entry.expect("entry");
+            let from = entry.path();
+            let to = dst.join(entry.file_name());
+            if from.is_dir() {
+                copy_dir(&from, &to);
+            } else {
+                fs::copy(&from, &to).expect("copy");
+            }
+        }
+    }
+
+    #[test]
+    fn opens_content_folder_holding_lines_toml() {
+        let dir = std::env::temp_dir().join(format!("rpg-game-lines-toml-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        copy_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content"), &dir);
+
+        fs::write(dir.join(rpg_script::LINES), "[Q2-310]\nby = \"owner\"\nlocked = true\nwords = \"77d0c1e2\"\n")
+            .expect("write lines.toml");
+        let lib = Library::open(Some(dir.clone())).expect("rpg-game must load a content folder holding lines.toml");
+        assert!(lib.scenario("quest2-parcel").is_ok());
+
+        fs::write(dir.join("unexpected.toml"), "a = 1\n").expect("write unknown toml");
+        let err = Library::open(Some(dir.clone())).err().expect("unknown toml must still be refused");
+        assert!(err.contains("unexpected.toml"), "{err}");
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

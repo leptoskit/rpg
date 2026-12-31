@@ -11,6 +11,10 @@ use crate::LINES;
 /// Where the scenarios are, inside the content folder.
 const SCENARIOS: &str = "scenarios";
 
+/// TOML files under `content/` that belong to tooling rather than `rpg_core`'s rules.
+/// Every loader that reads `content/` whole skips these before calling [`Content::load`].
+pub const NON_CONTENT: &[&str] = &[LINES];
+
 /// The content folder, and what is in it.
 #[derive(Debug)]
 pub struct Library {
@@ -37,8 +41,9 @@ impl Library {
         };
         let mut files = BTreeMap::new();
         read_toml(&folder, &folder, &mut files)?;
-        // It is about the lines, and not about the game. The rules refuse it.
-        files.remove(LINES);
+        for file in NON_CONTENT {
+            files.remove(*file);
+        }
 
         let content = Content::load(&files).map_err(|problems| problems.to_string())?;
 
@@ -130,4 +135,41 @@ fn list(folder: &Path) -> Result<Vec<PathBuf>, String> {
     let entries = fs::read_dir(folder).map_err(wrong)?;
 
     entries.map(|entry| entry.map(|entry| entry.path()).map_err(wrong)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn copy_dir(src: &Path, dst: &Path) {
+        fs::create_dir_all(dst).expect("mkdir");
+        for entry in fs::read_dir(src).expect("read dir") {
+            let entry = entry.expect("entry");
+            let from = entry.path();
+            let to = dst.join(entry.file_name());
+            if from.is_dir() {
+                copy_dir(&from, &to);
+            } else {
+                fs::copy(&from, &to).expect("copy");
+            }
+        }
+    }
+
+    #[test]
+    fn skips_non_content_files_and_refuses_unknown_toml() {
+        let dir = std::env::temp_dir().join(format!("rpg-script-non-content-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        copy_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content"), &dir);
+
+        fs::write(dir.join(LINES), "[Q2-310]\nby = \"owner\"\nlocked = true\nwords = \"77d0c1e2\"\n")
+            .expect("write lines.toml");
+        let library = Library::open(Some(dir.clone())).expect("content folder with lines.toml must load");
+        assert!(!library.files.contains_key(LINES));
+
+        fs::write(dir.join("unexpected.toml"), "a = 1\n").expect("write unknown toml");
+        let err = Library::open(Some(dir.clone())).expect_err("unknown toml must still be refused");
+        assert!(err.contains("unexpected.toml"), "{err}");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
