@@ -13,7 +13,10 @@ WIDTH = 2 * 768
 HEIGHT = 384
 ANGLE = 2 * np.pi * 0.6
 # White hair in linear light, a little warm: the sky adds its own blue.
-SILVER = np.array([0.70, 0.60, 0.50])
+SILVER = np.array([0.83, 0.77, 0.71])
+# A bundle is this many locks side by side round its middle, and they wind
+# round it this many times in the repeat.
+LOCKS, WIND = 12, 6
 
 
 def weave(rng):
@@ -56,19 +59,40 @@ def weave(rng):
     curves.attributes["position"].data.foreach_set("vector", points.ravel())
     radii = curves.attributes.new("radius", "FLOAT", "POINT")
     radii.data.foreach_set("value", thickness.astype("f").ravel())
+    # Where each fibre is on its way round its bundle, for the locks.
+    around = curves.attributes.new("orbit", "FLOAT", "POINT")
+    around.data.foreach_set("value", orbit.astype("f").ravel())
     return curves
 
 
-def greying(count, white):
-    """Which fibres have lost their pigment. They run together in locks.
+def greying(white, fibre, orbit, count):
+    """Where the plait shows a hair that has lost its pigment.
 
     `white` is the share of them, or one share for each of the three bundles:
     a plait with one white bundle shows it as every other lump along a side.
+    `fibre` is the hair seen at each place, and `orbit` how far round its
+    bundle that hair is there.
+
+    White hairs keep together. A lock winds round its bundle, and most of it
+    is white or most of it dark, so it comes to the top as a pale thread a
+    millimetre or two wide. The same share spread hair by hair is only a
+    paler brown: at any distance it is the mean of the two colours.
+
+    A lock is a place in the bundle, not a set of hairs. The fibres wind at
+    different rates, so one that crosses from a lock to the next changes
+    colour there. At eight texels to the millimetre no single hair can be
+    followed that far.
     """
-    share = np.repeat(np.broadcast_to(np.asarray(white, float), 3), count // 3)
+    bundle = fibre // (count // 3)
+    share = np.broadcast_to(np.asarray(white, float), 3)[bundle]
     rng = np.random.default_rng(round(float(np.mean(white)) * 1000) + 71)
-    lock = rng.random(count // 12 + 1)[np.arange(count) // 12]
-    return 0.7 * lock + 0.3 * rng.random(count) < share
+    along = np.arange(fibre.shape[1]) / fibre.shape[1]
+    lock = ((-orbit / (2 * np.pi) - WIND * along) % 1 * LOCKS).astype(int) % LOCKS
+    # As many locks under any share as that share of them.
+    together = np.stack(
+        [(rng.permutation(LOCKS) + rng.random(LOCKS)) / LOCKS for _ in range(3)]
+    )
+    return 0.7 * together[bundle, lock] + 0.3 * rng.random(count)[fibre] < share
 
 
 def project(curves, rng, white=None, dark=(1.0, 0.86, 0.74)):
@@ -133,7 +157,10 @@ def project(curves, rng, white=None, dark=(1.0, 0.86, 0.74)):
     if white is not None:
         # Light passes from one pale hair to the next, which fills the
         # hollows between them. A dark hair beside them stays dark.
-        pale = greying(len(xyz), white)[hit]
+        orbit = np.empty(len(curves.points), "f")
+        curves.attributes["orbit"].data.foreach_get("value", orbit)
+        orbit = orbit.reshape(-1, WIDTH + 1)[hit, np.arange(WIDTH)]
+        pale = greying(white, hit, orbit, len(xyz))
         silver = (pigment / 0.151 * (0.30 + 0.70 * shade.clip(0, 1) ** 0.5))[:, :, None]
         rgb = np.where(pale[:, :, None], silver * SILVER, rgb * dark)
     roughness = np.clip(

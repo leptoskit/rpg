@@ -33,8 +33,10 @@ CURL, CURL_SIDE = 128, 0.020
 CURLS = [(384 + CURL * (i % 5), 704 + CURL * (i // 5)) for i in range(10)]
 GREY = np.array([0.23, 0.185, 0.15])
 DARK = np.array([0.050, 0.040, 0.034])
-# The scalp in a parting lies in the shade of the rows beside it.
+# The scalp in a parting lies in the shade of the rows beside it. Under
+# combed hair it has more light.
 SCALP = np.array([0.075, 0.040, 0.026])
+ROOTS = np.array([0.110, 0.060, 0.037])
 
 
 def pigments(rng, count, dark, grey):
@@ -83,7 +85,7 @@ def held(path, colour, low, high):
 
 def fuzz(rng):
     """Curls over one repeat. They grow up the sheet, and lean every way."""
-    count = 250
+    count = 170
     length = rng.uniform(0.012, 0.026, (count, 1))
     path = curl(rng, count, length, rng.uniform(0.0018, 0.0034, (count, 1)))
     path = turned(path, rng.normal(0, 0.75, count))
@@ -119,7 +121,7 @@ def combed(rng):
     path[:, :, 0] = start[:, :1] + length * t * np.cos(slope) - ripple * np.sin(slope)
     path[:, :, 1] = start[:, 1:] + length * t * np.sin(slope) + ripple * np.cos(slope)
     path[:, :, 2] = rng.uniform(0.0002, 0.0012, (count, 1)) + 0.0006 * t
-    colour = pigments(rng, count, 0.46, 0.18)
+    colour = pigments(rng, count, 0.40, 0.25)
     tiles = [path + [i * COMBED_PERIOD, 0, 0] for i in range(-3, 3)]
     gutter = COMBED_PERIOD * COMBED_GUTTER / COMBED_REPEAT
     return held(
@@ -195,14 +197,15 @@ def render(sheet, samples):
         made.append(o)
 
     corner = (FUZZ[0] + FUZZ_GUTTER, FUZZ[1] + FUZZ_GUTTER)
-    lay("Fuzz", fuzz(rng), 0.00023, corner, FUZZ_REPEAT / FUZZ_PERIOD)
+    lay("Fuzz", fuzz(rng), 0.00036, corner, FUZZ_REPEAT / FUZZ_PERIOD)
     corner = (COMBED[0] + COMBED_GUTTER, COMBED[1])
-    lay("Combed", combed(rng), 0.00009, corner, COMBED_REPEAT / COMBED_PERIOD)
-    # Dark roots close the combed hair. Scalp shows along the parting.
-    ground("Roots", *COMBED, DARK * 0.8, -2e-5)
+    lay("Combed", combed(rng), 0.00016, corner, COMBED_REPEAT / COMBED_PERIOD)
+    # Her scalp closes the combed hair, where it is thin. It is in the shade
+    # of the rows along the parting.
+    ground("Roots", *COMBED, ROOTS, -2e-5)
     ground("Parting", COMBED[0], COMBED[1], COMBED[2], PARTING, SCALP, -1e-5)
     for i, corner in enumerate(CURLS):
-        lay("Curl", single(rng, i), 0.00026, corner, CURL / CURL_SIDE)
+        lay("Curl", single(rng, i), 0.00042, corner, CURL / CURL_SIDE)
     cam = bpy.data.cameras.new("Sheet")
     cam.type, cam.ortho_scale = "ORTHO", 1.0
     co = bpy.data.objects.new("Sheet", cam)
@@ -242,7 +245,8 @@ def photograph(folder, samples=48):
     # Only a change to the strands themselves needs another exposure.
     recipe = (pigments, curl, turned, held, fuzz, combed, single, render)
     source = "".join(inspect.getsource(f) for f in recipe)
-    source += f"{samples} {plait.SILVER} {GREY} {DARK} {SCALP} {FUZZ} {COMBED} {CURLS}"
+    source += f"{samples} {plait.SILVER} {GREY} {DARK} {SCALP} {ROOTS} {FUZZ} {COMBED}"
+    source += f"{CURLS}"
     source += f"{FUZZ_PERIOD} {COMBED_PERIOD} {COMBED_GUTTER} {PARTING} {CURL_SIDE}"
     sheet = folder / f"loose_{hashlib.sha256(source.encode()).hexdigest()[:10]}.exr"
     if not sheet.exists():

@@ -494,7 +494,7 @@ def relax_collar(bm, eye_z):
 
 BAKE_SOURCES = ("nkoyo", "age_lines", "work", "soft")
 L0_HAIR_BUDGET = 26000
-SKIN_TINT = (1.60, 1.25, 1.07)
+SKIN_TINT = (1.60, 1.25, 1.22)
 # The clay takes FOLD_STRENGTH. A normal map under skin that scatters light
 # needs more to show the same line.
 SKIN_FOLDS = 0.8
@@ -504,12 +504,12 @@ HAND_CREASE = 1.7
 SCLERA_WHITE = (0.25, 0.17, 0.105)
 # The picture of the iris is stored as it is displayed, so these are far
 # brighter than the brown they give.
-IRIS_COLOUR = (0.26, 0.15, 0.07)
+IRIS_COLOUR = (0.33, 0.20, 0.09)
 IRIS_VEIL = 0.10
 IRIS_LIMBUS = 0.50
-EYE_STAIN = 0.78
+EYE_STAIN = 0.60
 LASH_TINT = 0.55
-SCLERA_SHADOW = 0.85
+SCLERA_SHADOW = 0.35
 # Raised moles on her left cheek, the largest under the eye: millimetres from
 # the eyes across, back and up, then the radius.
 MOLES = (
@@ -522,6 +522,8 @@ MOLES = (
 def complexion(g, v, L, colour, height, roughness):
     import age_lines
 
+    # Her cheeks are the warmest of her face, and a little lighter.
+    colour = g.mix(g.mul(g.at("cheek"), 0.30), colour, (0.30, 0.105, 0.052))
     colour, height, roughness = age_lines.skin(
         g,
         v,
@@ -544,7 +546,9 @@ def complexion(g, v, L, colour, height, roughness):
     upper = g.mul(lip, g.step(-0.0005, 0.0015, above))
     colour = g.mix(g.mul(upper, 0.55), colour, (0.050, 0.021, 0.015))
     lower = g.mul(lip, g.step(0.0005, -0.0015, above))
-    colour = g.mix(g.mul(lower, 0.30), colour, (0.16, 0.055, 0.042))
+    colour = g.mix(g.mul(lower, 0.42), colour, (0.19, 0.058, 0.044))
+    # Her lips are dry. Glossy, they took the sky's colour in the shade.
+    roughness = g.add(roughness, g.mul(lip, 0.10))
     eye = L[36:48].mean(0)
     for *centre, radius in MOLES:
         at = tuple(float(c) for c in eye + np.array(centre) / 1000)
@@ -558,7 +562,7 @@ def complexion(g, v, L, colour, height, roughness):
     # A brow hair is narrower than a pixel from across a room, so the dark
     # of her brows is in the skin and the hairs lie over it.
     streak = g.step(0.35, 0.65, g.noise(v, 0.0009, 3.0))
-    brow = g.mul(g.at("brow"), g.add(0.24, g.mul(streak, 0.22)))
+    brow = g.mul(g.at("brow"), g.add(0.16, g.mul(streak, 0.18)))
     colour = g.mix(brow, colour, (0.030, 0.019, 0.014))
     # Her loose hair is thin, and the skin under it is in its shade: that
     # skin, still her own brown, is most of what shows from across a room.
@@ -569,21 +573,23 @@ def complexion(g, v, L, colour, height, roughness):
         ("haze", (0.062, 0.027, 0.016)),
         ("nape", (0.030, 0.022, 0.018)),
     ):
-        veil = g.mul(g.at(name), g.add(0.45, g.mul(lock, 0.40)))
+        veil = g.mul(g.at(name), g.add(0.55, g.mul(lock, 0.40)))
         colour = g.mix(veil, colour, root)
         roughness = g.add(roughness, g.mul(veil, 0.25))
     # The finest of the silver curls are painted on that skin: the level
     # lines of a noise are thin, kinked loops. A card's strand is lost below
     # a pixel across, and paint only goes soft.
     # A line covers four times its half width in the noise, whatever the
-    # size of the noise: two lines of 0.013 are a tenth of the skin.
+    # size of the noise: two lines of 0.016 are an eighth of the skin. Each is
+    # a lock of hairs more than half a millimetre wide, and grey: thin white
+    # lines were lost at a pixel to the millimetre.
     curls = None
-    for size, shift in ((0.0050, (0.0, 0.0, 0.0)), (0.0070, (0.31, 0.17, 0.53))):
+    for size, shift in ((0.0075, (0.0, 0.0, 0.0)), (0.0105, (0.31, 0.17, 0.53))):
         at = g.n("VectorMath", 0, {"operation": "ADD"}, _0=v, _1=shift)
         swell = g.noise(at, size, 1.0)
-        line = g.step(0.013, 0.005, g.ma("ABSOLUTE", g.add(swell, -0.5)))
+        line = g.step(0.016, 0.007, g.ma("ABSOLUTE", g.add(swell, -0.5)))
         curls = line if curls is None else g.ma("MAXIMUM", curls, line)
-    colour = g.mix(g.mul(curls, g.mul(g.at("haze"), 0.65)), colour, (0.40, 0.34, 0.28))
+    colour = g.mix(g.mul(curls, g.mul(g.at("haze"), 0.34)), colour, (0.27, 0.215, 0.17))
     return colour, height, roughness
 
 

@@ -867,27 +867,34 @@ This writes `nkoyo_L0.glb` to `out/art/nkoyo-real/portrait/`. A profile with a `
 
 Her hair is one mesh of about 25,000 triangles on one sheet of 1024 pixels:
 
-- **Rows.** `[[hair.row]]` in the fit file traces eleven rows on her left side, four in the front view and seven in profile. Each is carried on over her head to the bun, two more rise from the nape, and her right side mirrors the left. A row is a solid plait: `plait.lobes` puts the crossing of the three strands into a half tube of four sides, and the same plait is the picture on it.
-- **The bun** is eight braids wound round a ball and three laid across them. The ball under them carries a picture of more braids.
-- **Partings.** A strip of combed hair lies between each row and the next. It is open to the scalp for the first 3 to 4 cm of a row and closed by 6 cm.
-- **Loose hair** is in three layers: fine curls painted on the skin, a thin mat of curls 1 mm over them, and about 300 cards of one to three curls that stand clear.
-- **Brows** are 140 flat hairs each, over a dark band in the skin.
+- **Rows.** `[[hair.row]]` in the fit file traces eleven rows on her left side, four in the front view and seven in profile. Each is carried on over her head to the bun, and two more rise from the nape. Where two are more than 26 mm apart a third of the way along, another lies between them. Her right side mirrors the left, which makes 36. A row is a solid plait: `plait.lobes` puts the crossing of the three strands into a half tube of four sides, and the same plait is the picture on it. It is pressed to two thirds of its height, because a cornrow lies flat.
+- **The hair under the rows.** `depth` says how far it stands off her skull: 2.5 mm where the rows begin, 13 mm over the top of her head and 18 mm where the bun sits on it, 15.5 mm at the sides behind her temples, 9 mm over her ears and 26 mm at the nape.
+- **The bun** is eight braids wound round a ball and three laid across them. The ball under them carries a picture of more braids, in shade.
+- **Partings.** A strip of combed hair lies between each row and the next, as silver as the rows beside it. It is open to the scalp for the first centimetre of a row and closed after that.
+- **Loose hair** is in three layers: fine curls painted on the skin, a thin mat of curls 1 mm over them, and about 300 cards of one to three curls. Those at her hairline lie along the rows.
+- **Brows** are 110 flat hairs each, over a faint dark band in the skin.
 
 [nkoyo_strands.py](../art/blender/people/nkoyo_strands.py) renders the loose hair for the sheet from strands, and keeps a rank for every strand beside the picture. A strand's alpha is its rank, so a card that lets less of its picture through loses whole strands and never thins them all. `thinned(share)` gives the vertex alpha that shows that share of the strands.
 
-Her skin takes its own colours in `nkoyo.complexion`: the two lips, her moles, the dark of her brows, the skin under her loose hair and the finest curls on it. `SKIN_TINT`, `EYE_STAIN` and the eye colours in `nkoyo.py` are read by the shared skin.
+Her skin takes its own colours in `nkoyo.complexion`: her cheeks, the two lips, her moles, the dark of her brows, the skin under her loose hair and the finest curls on it. `SKIN_TINT`, `EYE_STAIN` and the eye colours in `nkoyo.py` are read by the shared skin.
 
 What went wrong, so you can skip it:
 
+- **Fit the outline before anything on it.** Render her from the drawing's own camera and compare the two outlines line by line: the width at each height from the front, and the top line and the bun from the side. Where her rows begin they stood half as far again off the skull as the drawing has them, and over her ears 27 mm where it has 17. No change to a braid could make that a head of cornrows: it read as a hat. The bun was 7 mm too far forward as well.
 - **Measure areas, then count what is pale.** A point sample of the bun said it was half as dark as drawn, and the mean of an area said it was right. The mean of her hairline was right too, while half of it was white curls: in the drawing a fiftieth of that skin is as pale as a hair, and the rest is her own brown at four tenths of the forehead's brightness. Counting the pale, the dark and the other pixels in fixed boxes found it.
-- **Her silver is one lock of three.** White hairs spread evenly through a plait read as dusty rope. `plait.greying` takes a share for each of the three bundles, and a plait with one white bundle shows it as every other lump along a side. At 85% white the lumps are beads; she has 75% in that bundle, 30% and 12% in the others.
-- **Give each row its own amount.** One row took a white lock and the next almost none. The rows of her right side are not the mirror of her left in this.
+- **Her silver is in locks.** White hairs spread hair by hair through a plait are the mean of the two colours at any distance, a paler brown. One white bundle of the three is a white lump every other lump along a side, which read as dashes. `plait.greying` gives each bundle twelve locks that wind round it, and a lock is mostly white or mostly dark, so it comes to the top as a pale thread a millimetre or two wide. The first of a row has 31%, 25% and 18% white in its three bundles. Count the pale and the dark pixels of a row against the drawing's, and take the white hair's own colour from the drawing's pale pixels: the mean alone was matched by a grey cap.
+- **Give each row its own amount.** One row keeps its silver for longer than the next. The rows that begin at her temples go dark sooner, and those over her forehead keep it nearly to the bun: where they went dark half way up, the dark half read as more bun, and her crown looked a centimetre short from the front. The rows of her right side are not the mirror of her left in this.
 - **A braid is open below.** It is a half tube, so the engine looked under its edge to the sky. Run the edges of the partings up inside the braids, seat the braids of the bun into the ball, and draw both faces of the sheet.
+- **Rows far apart at the nape show the sky between them.** The hair there stands off her neck, and from the side the eye goes between two rows and out behind. Lay another row in.
 - **Bands cut into different numbers of faces leave cracks** where they meet on one circle. Each band of the ball goes a little way under the next.
 - **A braid that ends short of the seat leaves a pit.** Every braid of the bun runs on into the hair on her head.
-- **Hide where a row begins.** At full width it reads as a post, and tapered from nothing as a tooth. It starts a little over half width, under the loose curls.
-- **Paint what is finer than a pixel.** A strand on a card is a quarter of a millimetre wide. At 400 pixels to a head the engine keeps a few specks of it, where Cycles shows a haze. The level lines of a noise are thin kinked loops, and painted on the skin they only go soft with distance. The same holds for a brow: flat hairs alone are a pencil line, so the dark is in the skin.
+- **A row is whole a centimetre from where it begins.** At full width from its first point it reads as a post. Thin for three centimetres it read as a peg, with the scalp open beside it, and her forehead looked a third taller.
+- **Curls at the hairline lie down.** Standing, they made a roll a centimetre proud along it.
+- **Paint what is finer than a pixel.** A strand on a card is 0.4 mm wide. At 400 pixels to a head the engine keeps a few specks of it, where Cycles shows a haze. The level lines of a noise are thin kinked loops, and painted on the skin they only go soft with distance. The same holds for a brow: flat hairs alone are a pencil line, so some of the dark is in the skin.
+- **Keep a plain colour away from the others on the sheet.** Her brows take theirs from the middle of a strip 190 pixels wide. Ten pixels from a strip of silver, the small copies of the sheet mixed the two, and her brows went pale from across a room.
 - **The skin under thin hair is skin.** A bed of dark neutral roots under her silver curls made a grey brim. It is her own brown, darkened.
+- **Compare her colour with her family's, texture against texture.** Her forehead had more than twice as much green as blue where Dad, Mum and Etebom have 1.8 to 2.0 times, and she was orange in the sun.
+- **A narrow eye takes less shadow from its lid.** `SCLERA_SHADOW` at Etebom's value left her no white at all. Dry her lips as well: glossy, they took the sky's colour in the shade and went mauve.
 - **A positive yaw shows her left side**, the side the drawing shows, with her mole.
 
 Frame her at (0, 1.665, −0.01) metres from 1.6 m away, in a square of 640 pixels at 400 pixels to a head and 208 at 130. Her bun stands 9 cm over her head and as far behind it, so a head's frame cuts it off. Turn the camera 0°, 25° and 76°.
