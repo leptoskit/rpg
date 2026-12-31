@@ -151,7 +151,8 @@ impl Uyai {
         }
 
         // Check if she is being handed a mango by her brother.
-        let gift = boy.and_then(|b| Some((b.at, b.gives()?))).filter(|(_, (g, _))| g.to == UYAI && person.going.is_none());
+        let gift =
+            boy.and_then(|b| Some((b.at, b.gives()?))).filter(|(_, (g, _))| g.to == UYAI && person.going.is_none());
         let taken = gift.and_then(|(_, (g, s))| Some((g, s?)));
         *is_taking = gift.is_some();
 
@@ -307,12 +308,9 @@ impl Uyai {
         let dip = {
             let Some(character) = world.get_component::<Character>(entity) else { return };
             let mut min_clearance = 0.0_f32;
-            for (bone, rest_y) in [
-                ("ball_l", BALL_REST_Y),
-                ("ball_r", BALL_REST_Y),
-                ("foot_l", FOOT_REST_Y),
-                ("foot_r", FOOT_REST_Y),
-            ] {
+            for (bone, rest_y) in
+                [("ball_l", BALL_REST_Y), ("ball_r", BALL_REST_Y), ("foot_l", FOOT_REST_Y), ("foot_r", FOOT_REST_Y)]
+            {
                 if let Some(tf) = character.bone(bone) {
                     min_clearance = min_clearance.min(tf.translation.y - rest_y);
                 }
@@ -382,10 +380,7 @@ impl Uyai {
         let state = &rules.scenario.state;
         let Some(boy) = boy else { return false };
         let (Some(hero), Some(uyai)) = (state.cast.get(HERO), state.cast.get(UYAI)) else { return false };
-        let following = uyai
-            .order
-            .as_ref()
-            .is_some_and(|o| o.follow.as_deref() == Some(HERO) && o.route.is_empty());
+        let following = uyai.order.as_ref().is_some_and(|o| o.follow.as_deref() == Some(HERO) && o.route.is_empty());
         let copying = state.copying.as_ref().is_some_and(|c| c.who == UYAI);
         let looked_at = state.looking_at(&rules.content, HERO) == Some(UYAI);
         if !following
@@ -404,7 +399,7 @@ impl Uyai {
         // His cloth must stay at rest (`Stand` / `idle`).
         let boy_standing = world
             .get_component::<Character>(boy.entity)
-            .is_some_and(|c| matches!(c.motion(), Some("idle" | "Stand")));
+            .is_some_and(|c| matches!(c.motion(), Some("idle" | "Stand" | "flinch")));
         if !boy_standing {
             return false;
         }
@@ -426,13 +421,10 @@ impl Uyai {
         let (Some(boy), Some(hero), Some(uyai)) = (boy, state.cast.get(HERO), state.cast.get(UYAI)) else {
             return false;
         };
-        let following = uyai
-            .order
-            .as_ref()
-            .is_some_and(|o| o.follow.as_deref() == Some(HERO) && o.route.is_empty());
+        let following = uyai.order.as_ref().is_some_and(|o| o.follow.as_deref() == Some(HERO) && o.route.is_empty());
         let boy_standing = world
             .get_component::<Character>(boy.entity)
-            .is_some_and(|c| matches!(c.motion(), Some("idle" | "Stand")));
+            .is_some_and(|c| matches!(c.motion(), Some("idle" | "Stand" | "flinch")));
         if !following
             || state.copying.as_ref().is_some_and(|c| c.who == UYAI)
             || hero.going.is_some()
@@ -505,7 +497,11 @@ pub(crate) fn pinch_spot(boy_at: Vec3, boy_yaw: f32, ground: &Ground) -> Option<
 }
 
 fn place_of(at: Vec3, yaw: f32) -> Transform3d {
-    Transform3d { translation: at, rotation: Quat::from_rotation_y(yaw + std::f32::consts::PI), ..Transform3d::IDENTITY }
+    Transform3d {
+        translation: at,
+        rotation: Quat::from_rotation_y(yaw + std::f32::consts::PI),
+        ..Transform3d::IDENTITY
+    }
 }
 
 /// Moves Uyai's seated spot back against the painted west wall (`wall.x - 0.19`) so her back rests
@@ -597,8 +593,7 @@ mod tests {
                 seen.push(motion.clone());
             }
             if matches!(motion.as_str(), "walk" | "run") {
-                let floor =
-                    world.get::<Game>().expect("game").ground_floor(tf.translation).unwrap_or(tf.translation.y);
+                let floor = world.get::<Game>().expect("game").ground_floor(tf.translation).unwrap_or(tf.translation.y);
                 let lowest = ["ball_l", "ball_r"]
                     .into_iter()
                     .filter_map(|b| actor.bone(b).map(|t| t.translation.y - BALL_REST_Y))
@@ -679,26 +674,59 @@ mod tests {
         let boy_e = pinch_app.world().get::<Game>().expect("game").people.drawn(HERO).expect("boy");
         let uyai_e = pinch_app.world().get::<Game>().expect("game").people.drawn(UYAI).expect("uyai");
         let mut pinched = false;
-        for _ in 0..420 {
+        let mut flinched = false;
+        let mut pinch_finished = false;
+        let mut min_pelvis_x = f32::INFINITY;
+        let mut base_pelvis_x = None;
+        for _ in 0..560 {
             pinch_app.step_fixed();
             let world = pinch_app.world();
-            if world.get_component::<Character>(uyai_e).expect("uyai").motion() == Some("pinch") {
-                let boy_tf = *world.get_component::<Transform3d>(boy_e).expect("boy tf");
-                let uyai_tf = *world.get_component::<Transform3d>(uyai_e).expect("uyai tf");
-                let boy_in_uyai = uyai_tf.rotation.inverse() * (boy_tf.translation - uyai_tf.translation);
-                assert!(
-                    (boy_in_uyai.x + PINCH_OFFSET_M).abs() < 0.015 && boy_in_uyai.z.abs() < 0.015,
-                    "brother must be 408 mm to Uyai's right (-X): got {boy_in_uyai:?}"
-                );
-                assert!(
-                    uyai_tf.rotation.angle_between(boy_tf.rotation) < 0.02,
-                    "brother and Uyai must face the same way"
-                );
-                pinched = true;
+            let uyai_char = world.get_component::<Character>(uyai_e).expect("uyai");
+            let boy_char = world.get_component::<Character>(boy_e).expect("boy");
+            if uyai_char.motion() == Some("pinch") {
+                if !pinched {
+                    let boy_tf = *world.get_component::<Transform3d>(boy_e).expect("boy tf");
+                    let uyai_tf = *world.get_component::<Transform3d>(uyai_e).expect("uyai tf");
+                    let boy_in_uyai = uyai_tf.rotation.inverse() * (boy_tf.translation - uyai_tf.translation);
+                    assert!(
+                        (boy_in_uyai.x + PINCH_OFFSET_M).abs() < 0.015 && boy_in_uyai.z.abs() < 0.015,
+                        "brother must be 408 mm to Uyai's right (-X): got {boy_in_uyai:?}"
+                    );
+                    assert!(
+                        uyai_tf.rotation.angle_between(boy_tf.rotation) < 0.02,
+                        "brother and Uyai must face the same way"
+                    );
+                    base_pelvis_x = boy_char.bone("pelvis").map(|b| b.translation.x);
+                    pinched = true;
+                }
+                if boy_char.motion() == Some("flinch") {
+                    flinched = true;
+                    if let Some(pelvis) = boy_char.bone("pelvis") {
+                        min_pelvis_x = min_pelvis_x.min(pelvis.translation.x);
+                    }
+                }
+                if uyai_char.is_finished() {
+                    pinch_finished = true;
+                    break;
+                }
+            } else if pinched {
+                // Returned to idle after completing `pinch` (didn't abort early on `flinch`).
+                pinch_finished = true;
                 break;
             }
         }
         assert!(pinched, "Uyai never entered pinch while her brother stood still beside her");
+        assert!(flinched, "Boy never played flinch when Uyai's fingers closed");
+        assert!(pinch_finished, "Uyai must complete pinch without stopping when boy flinches");
+        if let Some(base_x) = base_pelvis_x {
+            let shift_right = base_x - min_pelvis_x;
+            println!("Boy flinch pelvis shift away from Uyai (-X): {:.1} mm", shift_right * 1000.0);
+            assert!(
+                shift_right > 0.015,
+                "expected boy hips to jump away from Uyai (-X), got {:.1} mm",
+                shift_right * 1000.0
+            );
+        }
     }
 
     /// Captures full-size 1920x1080 engine stills of Uyai beside her brother at Mum's wall
@@ -824,38 +852,55 @@ mod tests {
                 uyai.at = uyai_pos;
             }
             let uyai_e = app.world().get::<Game>().expect("game").people.drawn(UYAI).expect("uyai");
-            let mut pinching = 0_u32;
-            for _ in 0..420 {
+            let boy_e = app.world().get::<Game>().expect("game").people.drawn(HERO).expect("boy");
+            let (eye_e, mut shot_before, mut shot_flinch, mut shot_glance) =
+                (app.world().get::<Game>().expect("game").eye_entity(), false, false, false);
+            for _ in 0..540 {
                 app.step_fixed();
-                if app.world().get_component::<Character>(uyai_e).expect("uyai").motion() == Some("pinch") {
-                    pinching += 1;
-                    // Peak pinch grip: `close = 1.0` at t ≈ 0.50 * 1.6s = 0.80s (48 ticks).
-                    if pinching == 48 {
-                        break;
-                    }
+                let (uyai_motion, uyai_phase, boy_motion, boy_phase, uyai_tf, boy_tf) = {
+                    let w = app.world();
+                    let uc = w.get_component::<Character>(uyai_e).expect("uyai");
+                    let bc = w.get_component::<Character>(boy_e).expect("boy");
+                    (
+                        uc.motion().map(str::to_owned),
+                        uc.phase(),
+                        bc.motion().map(str::to_owned),
+                        bc.phase(),
+                        *w.get_component::<Transform3d>(uyai_e).expect("uyai tf"),
+                        *w.get_component::<Transform3d>(boy_e).expect("boy tf"),
+                    )
+                };
+                if uyai_motion.as_deref() != Some("pinch") {
+                    continue;
+                }
+                let forward = (boy_tf.rotation * Vec3::Z).with_y(0.0).normalize();
+                let left = (boy_tf.rotation * Vec3::X).with_y(0.0).normalize();
+                let mid = uyai_tf.translation.lerp(boy_tf.translation, 0.5) + Vec3::Y * 0.68;
+                let from = mid + forward * 2.05 + left * 0.32 + Vec3::Y * 0.14;
+                if !shot_before && uyai_phase >= 0.30 {
+                    println!("pinch 1 (before): uyai={uyai_phase:.3} boy={boy_motion:?}@{boy_phase:.3}");
+                    shoot(&mut renderer, app.world_mut(), eye_e, from, mid, 38.0, "engine_uyai_pinch_1_before.png");
+                    shot_before = true;
+                }
+                if !shot_flinch && boy_motion.as_deref() == Some("flinch") && boy_phase >= 0.18 {
+                    println!("pinch 2 (flinch peak): uyai={uyai_phase:.3} boy={boy_motion:?}@{boy_phase:.3}");
+                    shoot(&mut renderer, app.world_mut(), eye_e, from, mid, 38.0, "engine_uyai_pinch_2_flinch.png");
+                    let grip = uyai_tf.translation.lerp(boy_tf.translation, 0.55) + Vec3::Y * 0.62;
+                    let close_from = grip + forward * 0.82 + left * 0.18 + Vec3::Y * 0.06;
+                    shoot(&mut renderer, app.world_mut(), eye_e, close_from, grip, 32.0, "engine_uyai_pinch_close.png");
+                    shot_flinch = true;
+                }
+                if !shot_glance && boy_motion.as_deref() == Some("flinch") && boy_phase >= 0.37 {
+                    println!("pinch 3 (look down): uyai={uyai_phase:.3} boy={boy_motion:?}@{boy_phase:.3}");
+                    shoot(&mut renderer, app.world_mut(), eye_e, from, mid, 38.0, "engine_uyai_pinch_3_glance.png");
+                    shot_glance = true;
+                    break;
                 }
             }
-            assert!(pinching >= 48, "Uyai never reached peak pinch");
-            let (eye_e, uyai_tf, boy_tf) = {
-                let g = app.world().get::<Game>().expect("game");
-                let b = g.people.drawn(HERO).expect("boy");
-                let u = g.people.drawn(UYAI).expect("uyai");
-                (
-                    g.eye_entity(),
-                    *app.world().get_component::<Transform3d>(u).expect("uyai tf"),
-                    *app.world().get_component::<Transform3d>(b).expect("boy tf"),
-                )
-            };
-            let forward = (boy_tf.rotation * Vec3::Z).with_y(0.0).normalize();
-            let left = (boy_tf.rotation * Vec3::X).with_y(0.0).normalize();
-            let mid = uyai_tf.translation.lerp(boy_tf.translation, 0.5) + Vec3::Y * 0.68;
-            // Three-quarter front view showing both full figures and her right hand gripping his wrapper edge.
-            let from = mid + forward * 2.05 + left * 0.32 + Vec3::Y * 0.14;
-            shoot(&mut renderer, app.world_mut(), eye_e, from, mid, 38.0, "engine_uyai_pinch.png");
-            // Close-up on her right fingers gripping his wrapper edge.
-            let grip = uyai_tf.translation.lerp(boy_tf.translation, 0.55) + Vec3::Y * 0.62;
-            let close_from = grip + forward * 0.82 + left * 0.18 + Vec3::Y * 0.06;
-            shoot(&mut renderer, app.world_mut(), eye_e, close_from, grip, 32.0, "engine_uyai_pinch_close.png");
+            assert!(
+                shot_before && shot_flinch && shot_glance,
+                "failed to capture all 3 pinch stills: before={shot_before} flinch={shot_flinch} glance={shot_glance}"
+            );
         }
     }
 }

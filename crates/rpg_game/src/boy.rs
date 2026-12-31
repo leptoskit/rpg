@@ -49,6 +49,13 @@ const KNEEL_AHEAD: f32 = 0.45;
 const CARRY_CUPPED: &str = "carry_cupped";
 const SHY_LEAF: &str = "shy_leaf";
 
+/// Normalized phase of Uyai's `pinch` clip (`1.60 s`) on the exact frame her fingers finish closing
+/// (`close = smooth((t - 0.32) / 0.09)` reaches `1.0` at `t = 0.41` = `0.656 s`, `art/blender/people/uyai_clips.py`).
+pub(crate) const PINCH_CLOSES_PHASE: f32 = 0.41;
+
+/// Short blend into `flinch` so the sudden jolt at `t = 0` is not smoothed away.
+const FLINCH_BLEND: f32 = 0.06;
+
 /// How high his hips are, and how much room he needs around them, in metres.
 pub(crate) const HIPS: f32 = 0.55;
 const ELBOW_ROOM: f32 = 0.24;
@@ -116,6 +123,13 @@ enum Act {
     },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PinchFlinch {
+    Ready,
+    Playing,
+    Done,
+}
+
 pub(crate) struct Boy {
     pub(crate) entity: Entity,
     pub(crate) at: Vec3,
@@ -124,6 +138,8 @@ pub(crate) struct Boy {
     act: Act,
     /// The clip that turns him where he stands, and the way he will face.
     turn: Option<(&'static str, f32)>,
+    /// Tracks playing `flinch` once when Uyai's fingers close on his left side.
+    flinch: PinchFlinch,
     /// What the rules have in his hand, and what is drawn in it.
     has: Option<String>,
     pub(crate) holds: Option<String>,
@@ -143,6 +159,7 @@ impl Boy {
             prev_ruled: Vec3::NAN,
             act: Act::Free,
             turn: None,
+            flinch: PinchFlinch::Ready,
             has: None,
             holds: None,
             log,
@@ -153,6 +170,16 @@ impl Boy {
     /// Whether his hands and eyes have something to do of their own.
     pub(crate) const fn is_busy(&self) -> bool {
         !matches!(self.act, Act::Free | Act::Sits(_))
+    }
+
+    /// Whether he is mid-`flinch` from Uyai's pinch (its clip authors his head whip and downward glance).
+    pub(crate) const fn is_flinching(&self) -> bool {
+        matches!(self.flinch, PinchFlinch::Playing)
+    }
+
+    /// Whether he has already flinched from the current pinch (so he does not look down before her fingers close).
+    pub(crate) const fn flinched_pinch(&self) -> bool {
+        !matches!(self.flinch, PinchFlinch::Ready)
     }
 
     /// The way his body faces, or is about to, where that is not the way the rules have him face: he sits with his back
@@ -192,8 +219,9 @@ impl Boy {
         (rules, things): (&Rules, &Things),
         (map, ground): (&Map, &Ground),
         seconds: f32,
-        stand_still: bool,
+        pinch_phase: Option<f32>,
     ) {
+        let stand_still = pinch_phase.is_some();
         let state = &rules.scenario.state;
         let Some(hero) = state.cast.get(HERO) else { return };
         let held = state
@@ -240,6 +268,7 @@ impl Boy {
             .map(|leaf| map.point(leaf));
         self.take_hold(held, given, things, ground, is_going, patch_at);
         self.change(world, seat, is_going, seconds);
+        self.step_flinch(world, is_going, pinch_phase);
         self.go((world, ground), ruled, ruled_step, facing, is_going, stand_still, seconds);
         self.rise(world, ground, ruled, seconds);
 
@@ -550,6 +579,41 @@ impl Boy {
         self.at.y = ground.floor(self.at).unwrap_or(ruled.y) + over;
     }
 
+    /// Triggers `flinch` once on the frame Uyai's fingers close on his left side, and ends it cleanly.
+    fn step_flinch(&mut self, world: &World, is_going: bool, pinch_phase: Option<f32>) {
+        if is_going || !matches!(self.act, Act::Free) {
+            self.flinch = PinchFlinch::Ready;
+            return;
+        }
+        let Some(phase) = pinch_phase else {
+            if self.flinch == PinchFlinch::Playing {
+                let done = world
+                    .get_component::<Character>(self.entity)
+                    .is_none_or(|c| c.motion() == Some("flinch") && c.is_finished());
+                if done {
+                    self.flinch = PinchFlinch::Ready;
+                }
+            } else {
+                self.flinch = PinchFlinch::Ready;
+            }
+            return;
+        };
+        match self.flinch {
+            PinchFlinch::Ready if phase >= PINCH_CLOSES_PHASE => {
+                self.flinch = PinchFlinch::Playing;
+            }
+            PinchFlinch::Playing => {
+                let done = world
+                    .get_component::<Character>(self.entity)
+                    .is_some_and(|c| c.motion() == Some("flinch") && c.is_finished());
+                if done {
+                    self.flinch = PinchFlinch::Done;
+                }
+            }
+            PinchFlinch::Ready | PinchFlinch::Done => {}
+        }
+    }
+
     /// Plays what goes with all that.
     fn play(&mut self, world: &mut World, speed: f32, seconds: f32, stand_still: bool) {
         let Some(character) = world.get_component_mut::<Character>(self.entity) else { return };
@@ -564,6 +628,7 @@ impl Boy {
             }
             Act::Free => match self.turn {
                 Some((clip, _)) => Cue::new(clip).over(BLEND),
+                None if self.flinch == PinchFlinch::Playing => Cue::new("flinch").over(FLINCH_BLEND),
                 None if stand_still => Cue::new("Stand").over(0.20),
                 None => Cue::new(self.rest.choose(character, seconds)).over(BLEND),
             },
@@ -691,7 +756,7 @@ mod tests {
         let mut wall_done_offset = None;
         for _ in 0..8000 {
             let events = rules.step(&mut hands, &camera, &map, &ground);
-            boy.follow(&mut world, (&rules, &things), (&map, &ground), TICK, false);
+            boy.follow(&mut world, (&rules, &things), (&map, &ground), TICK, None);
             let ruled = map.point(rules.scenario.state.cast[HERO].at);
             if wall_done_offset.is_none() && rules.scenario.state.scenes_done.contains("q2_the_wall") {
                 wall_done_offset = Some((boy.at - ruled).with_y(0.0).length());
@@ -735,7 +800,7 @@ mod tests {
         let mut boy = Boy::new(boy_entity, 0.0);
 
         // First tick initializes `boy.at == hero_start` with `hero.going == None`.
-        boy.follow(&mut world, (&rules, &things), (&map, &ground), TICK, false);
+        boy.follow(&mut world, (&rules, &things), (&map, &ground), TICK, None);
         // Give him `paint_bowl` while standing still: `take_hold` steps him aside to `prop_at`.
         rules.scenario.state.cast.get_mut(HERO).expect("hero").carrying.push(rpg_core::Carried {
             item: crate::home::BOWL.to_owned(),
@@ -745,7 +810,7 @@ mod tests {
 
         let mut max_offset = 0.0_f32;
         for _ in 0..300 {
-            boy.follow(&mut world, (&rules, &things), (&map, &ground), TICK, false);
+            boy.follow(&mut world, (&rules, &things), (&map, &ground), TICK, None);
             max_offset = max_offset.max((boy.at - hero_start).with_y(0.0).length());
         }
         assert!(max_offset > 0.5, "expected take_hold to step boy aside toward prop (max {max_offset:.3} m)");
