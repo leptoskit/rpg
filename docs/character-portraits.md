@@ -234,6 +234,38 @@ the pictures in the teeth and the creases.
   in daylight and the low Landing sun. Keep the forehead and cheeks
   visible in soft light and retain red-brown warmth through the shadows.
 
+### The light for heads
+
+[head_light.py](../art/blender/people/head_light.py) holds the one
+definition of the sun and the open shade that heads are judged in. The
+Cycles script imports `sky` from it. A viewer in another language copies
+`sky` and names this file beside the copy. Neither is in this repository
+yet, so a thread that has its own copies must bring them up to date.
+
+In open shade the sky shows on one side only. Until 31 December 2026
+nothing came back from the ground or from the wall on the closed side. A
+plain ball was 7.3 times darker there than on the open side, and the hair
+on that side of every head was black. `BOUNCE` is the share of the open
+horizon that comes back, in the colour of earth. At 0.12:
+
+| Plain ball in open shade | Before | Now |
+| --- | --- | --- |
+| Open side over closed side, in the light itself | 7.3 | 2.8 |
+| The same, read from the engine's picture | 7.4 | 2.2 |
+| Change on the open side | | +0.5% |
+| Change from the front | | +4.3% |
+
+Sunlight does not change, and neither does the open side of a head in
+shade, so older pictures still compare there. A bounce of 0 gives the old
+light. Do not compare the closed side across the change.
+
+When hair or skin looks too dark, draw a plain grey ball beside it in the
+same light before you change a colour. Run this after any change:
+
+```sh
+python art/blender/people/test_head_light.py
+```
+
 ### Dense checks across views
 
 Use [face_match.py](../art/blender/people/face_match.py) outside Blender
@@ -773,12 +805,9 @@ drawing, and not in Cycles. What the solid clumps taught:
   that is not cut out cannot share the sheet with one that is, so the
   domes use the same cut-out material as the cards, at full cover.
 
-In the open shade of the test light the far side of his head is near
-black, in Cycles as in the engine. That is the light. It is open to one
-side only, with 6% of the sky on the other and nothing that bounces: a
-plain grey ball reads 0.51 from the open side and 0.07 from the closed
-one, and plain grey hair on his head reads the same 0.06 there. Before
-changing hair that looks too dark, render that ball beside it.
+Pictures of him made before the light had a bounce show the far side of
+his head near black, in Cycles as in the engine. That was the light, not
+his hair. See [the light for heads](#the-light-for-heads).
 
 His hairline and the outline of his hair are traced from the drawing.
 `SCALP_EDGE` in `etebom.py` is the hairline on a flat map of the crown,
