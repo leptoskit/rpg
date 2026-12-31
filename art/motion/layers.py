@@ -62,6 +62,8 @@ def layer(body, spec, clip):
             )
             pose = (still["spine_03"][0] @ rest).T @ still[name][0]
             turns[name] = chest @ sway @ pose
+        if len(sides) == 2:
+            together(body, turns, chest, still)
     new = assemble(body, {k: v for k, v in turns.items() if k[:-5] not in FINGERS})
     curl(body, new, {s: np.full(len(new), spec["curl"]) for s in "lr"})
     local = body.local(new)
@@ -74,6 +76,22 @@ def layer(body, spec, clip):
         "labels": [],
         "only": [b for side in sides for b in bones(side, whole)],
     }
+
+
+def together(body, turns, chest, still):
+    """Two hands under one thing keep their distance: they sway as one, and not each with its arm."""
+    rest = body.rot("spine_03").T
+    hips = np.repeat(body.at("pelvis")[None], len(chest), 0)
+    place = lambda pose, at: body.world(body.local(assemble(body, pose)), at)[1]
+    wrists = [body.index["hand_" + s] for s in "lr"]
+    left, right = place(still, hips[:1])[0, wrists]
+    apart = chest @ (still["spine_03"][0] @ rest).T @ (left - right)
+    at = place(turns, hips)
+    middle = at[:, wrists].mean(1)
+    for s, way in (("l", 0.5), ("r", -0.5)):
+        hand = chest @ (still["spine_03"][0] @ rest).T @ still["hand_" + s][0]
+        goal, whole = middle + way * apart, np.ones(len(chest))
+        solve(body, turns, at, s, goal, hand, whole)  # the elbows are out already
 
 
 def borne(body, spec, clip, carry):
