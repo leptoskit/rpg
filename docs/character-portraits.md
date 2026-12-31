@@ -837,9 +837,13 @@ What went wrong, so you can skip it:
 - **A cheek is a step, not a bump.** Her fullness runs right up to the smile fold and ends there. `nkoyo.contour` raises the cheek side of `SMILE_FOLD` within 5 mm of the line and lets it fall away slowly towards the ear.
 - **Hide the nostrils by lowering their rims**, not by moving the whole base of the nose. Raise the sill behind each rim a little as well.
 
-`nkoyo_creases.toml` holds 26 creases traced on the front view, as Etebom's file does. Its depths are at full strength. Her `FOLD_STRENGTH` of 0.38 scales them with the general folds.
+- **A fold drawn twice is two folds.** Her smile fold was in the clay and also among the traced creases, 3 mm apart, and read as two grooves. A soft fold belongs to the clay alone. A crease marked `single` in the file has no finer line beside it.
+- **Tilt the lower lip, don't push it.** Fitted, it leaned: its top stood 1 mm in front of the profile and its rim 1 mm behind. `nkoyo.edges` sets the top back under the parting and swells the rim, and fills the skin under it. Measure the profile of the mouth against its outline at every 2 px.
+- **Add what is uneven last, as shares of face shapes.** `UNEVEN` in `nkoyo.py` closes her left eye a little, raises her right brow and lifts the left of her smile, by 1 to 2 mm. `expression.displacement` takes the same share off that side's travel, so both lids still meet in a blink.
 
-Light every clay the same way: one large soft light from the front and the viewer's right, slightly above, fixed to the head. Use a clay as dark as the drawing is in grey. Then judge it at 130 px beside the drawing in grey. Close the lids with the full blink before you paint her: they should meet within half a millimetre.
+`nkoyo_creases.toml` holds 22 creases traced on the front view, as Etebom's file does. Its depths are at full strength. Her `FOLD_STRENGTH` of 0.38 scales them with the general folds.
+
+`elder_clay.py` lights every clay the same way: one large soft light from the front and the viewer's right, slightly above, fixed to the head. Its clay is as dark as the drawing is in grey, and the eyes are painted so the lids can be read against them. Then judge it at 130 px beside the drawing in grey. Close the lids with the full blink before you paint her: they should meet within half a millimetre.
 
 ## Pack skin for the engine
 

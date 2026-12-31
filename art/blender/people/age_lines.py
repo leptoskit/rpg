@@ -156,6 +156,8 @@ def relief(landmarks, strength, creases=()):
     for crease in creases:
         path = np.array(crease["points"])
         fold(path, crease["depth"], crease["width"])
+        if crease.get("single"):
+            continue
         # A finer line runs beside each one and leaves it part of the way.
         away = np.array([0.4, -2.1]) + rng.normal(0, 0.5, 2)
         fold(path[1:] + away, 0.34 * crease["depth"], 0.5)

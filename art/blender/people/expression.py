@@ -139,7 +139,8 @@ def displacement(name, H, R, rest, *, profile=None):
     v = swap(face.delta(name) @ R.T) / 1000
     key = name.split("_")[0]
     if key in rest:
-        v *= 1 - rest[key]
+        # An uneven face has already spent a little more of one side's travel.
+        v *= 1 - rest[key] - getattr(profile, "UNEVEN", {}).get(name, 0)
     if key == "eyeBlink" and hasattr(profile, "blink_travel"):
         sign = 1 if name.endswith("_L") else -1
         v[:11248, 2] *= profile.blink_travel(sign * H[:11248, 0])

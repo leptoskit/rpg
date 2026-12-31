@@ -253,7 +253,7 @@ def contour(mm):
     beside = u - np.interp(y, *SMILE_FOLD.T)
     along = front * smooth(-22, -30, y) * smooth(-76, -58, y)
     full = smooth(-1.5, 4.5, beside) * np.exp(-(((beside.clip(4.5) - 4.5) / 17) ** 2))
-    z += along * (3.5 * full - 1.1 * np.exp(-((beside / 2.4) ** 2)))
+    z += along * (3.5 * full - 0.7 * np.exp(-((beside / 3.5) ** 2)))
     z += front * 2.5 * np.exp(-(((u - 40) / 14) ** 2) - ((y + 31) / 13) ** 2)
 
     socket = smooth(-22, -2, z) * smooth(9, 18, u) * smooth(60, 50, u)
@@ -316,6 +316,16 @@ HOOD = (
     (0.4, 0.0),
     (0.2, 0.0),
 )
+# Her face is not one half mirrored. Her left eye is a little more closed, her
+# right brow arches higher and her smile is higher on the right. Each is a
+# share of a face shape, added once the mirrored face is fitted.
+UNEVEN = {
+    "eyeBlink_L": 0.08,
+    "eyeBlink_R": -0.05,
+    "browOuterUp_R": 0.20,
+    "browDown_L": 0.12,
+    "mouthSmile_L": 0.09,
+}
 # One edge of each lid's loop of vertices, as in the fit file.
 LIDS = ((1963, 609), (4163, 2850))
 
@@ -368,21 +378,35 @@ def edges(mm):
     above, below = y - top, low - y
     upper = ((top - y) / (top - meet).clip(0.5)).clip(0, 1)
     lower = ((meet - y) / (meet - low).clip(0.5)).clip(0, 1)
+    # The upper lip has a rim along its top edge and slopes back from it to
+    # the parting. The lower one is set back under the parting, swells to a
+    # full roll along its rim, and turns under over a soft shadow.
+    roll = np.interp(lower, [0, 0.2, 0.45, 0.7, 1], [-0.6, -1.1, -0.4, 0.5, 0.7])
     z += lips * (
-        0.5 * np.exp(-((above / 1.0) ** 2))
-        - 0.9 * np.exp(-(((above - 2.6) / 1.7) ** 2))
-        + 0.4 * np.sin(np.pi * upper) ** 2
-        + 0.9 * np.sin(np.pi * lower**0.8) ** 2
+        0.7 * np.exp(-((above / 0.9) ** 2))
+        + np.where(
+            y < meet,
+            roll * smooth(1.6, -0.4, below),
+            -0.6 * smooth(0.3, 1.0, upper),
+        )
         + 0.3 * np.exp(-((below / 0.9) ** 2))
-        - 0.9 * np.exp(-(((below - 1.8) / 1.3) ** 2))
-        # In profile her lower lip sits well behind the upper one.
-        - 2.2
-        * smooth(-0.15, 0.25, (meet - y) / (meet - low).clip(0.5))
-        * smooth(4.5, 0.5, below)
+        - 0.5 * np.exp(-(((below - 2.2) / 1.6) ** 2))
+    )
+    # The skin over the upper lip is long and rounded, and the skin under the
+    # lower one is full: in profile it stands nearly as far forward as the lip.
+    z += (
+        front
+        * smooth(30, 10, u)
+        * (
+            1.7 * np.exp(-(((above - 6) / 4.5) ** 2))
+            + 1.8 * np.exp(-(((below - 5.6) / 4.5) ** 2))
+        )
     )
     for corner in (marks[0], marks[6]):
         beside = np.hypot(x - corner[0] - 3.5 * np.sign(corner[0]), y - corner[1] - 0.5)
         z -= front * 1.0 * np.exp(-((beside / 3.0) ** 2))
+    for name, amount in UNEVEN.items():
+        mm[:11248] += amount * face.delta(name)[:11248]
 
 
 def level_brow(mm):

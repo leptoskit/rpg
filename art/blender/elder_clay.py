@@ -127,6 +127,37 @@ def measure(out, profile, mesh, centre, camera, basis):
     )
 
 
+# One light for every clay, fixed to the head as in the drawings: large and
+# soft, from the front and the viewer's right, slightly above. A weak one fills
+# the other side. Metres from the eyes, in the axes of the front view.
+KEY = (0.86, 0.52, 1.0)
+FILL = (-1.0, 0.25, 0.75)
+
+
+def paint_eye(eye, profile):
+    """A grey white, iris and pupil. A blank eye cannot show where the lids cut it."""
+    import studio
+
+    # Finer faces, so the iris has a round edge.
+    fine = eye.modifiers.new("Fine", "SUBSURF")
+    fine.levels = 2
+    bpy.context.view_layer.objects.active = eye
+    bpy.ops.object.modifier_apply(modifier=fine.name)
+    mesh = eye.data
+    mesh.materials.clear()
+    for name, grey in (("Eye", 0.125), ("Iris", 0.03), ("Pupil", 0.012)):
+        mesh.materials.append(studio.simple(name, (grey,) * 3, 0.61))
+    points = np.array([v.co for v in mesh.vertices])
+    centre = np.linalg.lstsq(
+        np.c_[2 * points, np.ones(len(points))], (points**2).sum(1), rcond=None
+    )[0][:3]
+    for polygon in mesh.polygons:
+        x, y, z = np.array(polygon.center) - centre
+        # The pupil looks along -Y. The far half of the ball is all white.
+        off = np.hypot(x, z) if y < 0 else np.inf
+        polygon.material_index = 2 if off < 0.0019 else int(off < profile.IRIS_RADIUS)
+
+
 def main():
     import studio
 
@@ -152,10 +183,11 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     sc = studio.new(args.samples)
     sc.cycles.device = "CPU"
-    clay = studio.simple("Clay", (0.34,) * 3, 0.72)
+    # As dark as the drawings are in grey, so the two can be compared.
+    clay = studio.simple("Clay", (0.15,) * 3, 0.56)
     o, H, L, _, R, _, _, _, cameras, _ = model.build(profile, clay)
     for eye, _ in game.eyes(H, 0, profile):
-        eye.data.materials[0] = clay
+        paint_eye(eye, profile)
     centre = L[36:48].mean(0)
     measure(
         out,
@@ -183,6 +215,7 @@ def main():
     sc.camera = co
     cam.sensor_fit = "HORIZONTAL"
     matched = dict(zip(("front", "three", "side"), cameras))
+    ahead = model.swap(face.rotation(*cameras[0][:3]) @ R.T).T
     low = {"low": (27, 10, 0), "boy": (0, 21, 0)}
     for view in args.views:
         if view in matched:
@@ -198,18 +231,15 @@ def main():
         cam.lens = face.DISTANCE * 36 * camera[3] / width
         cam.shift_x = (left + width / 2 - camera[4]) / width
         cam.shift_y = (camera[5] - top - height / 2) / width
-        key = studio.area(
-            sc,
-            Vector(centre + axes @ [-0.47, 0.86, 1.08]),
-            26,
-            0.94,
-            Vector(centre),
-            (1, 1, 1),
-        )
-        sc.view_settings.exposure = 0.53
+        lamps = [
+            studio.area(sc, Vector(centre + ahead @ KEY), 40, 1.7, Vector(centre)),
+            studio.area(sc, Vector(centre + ahead @ FILL), 2.5, 1.3, Vector(centre)),
+        ]
+        sc.view_settings.exposure = 0.54
         sc.render.filepath = str(out / ("cycles_" + view + ".png"))
         bpy.ops.render.render(write_still=True)
-        bpy.data.objects.remove(key, do_unlink=True)
+        for lamp in lamps:
+            bpy.data.objects.remove(lamp, do_unlink=True)
 
 
 if __name__ == "__main__":
