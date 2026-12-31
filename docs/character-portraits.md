@@ -819,6 +819,28 @@ A fit cannot say that a mark is wrong. It makes up the difference with a heavier
 
 `bend` in the file sets how stiff step 3 is. At 3 the jaw goes lumpy, and at 8 the nose and the near jaw leave their outlines. She uses 5.
 
+### Soft lines inside the outlines
+
+The outlines place her bones. With those right she still read as stern, because of what lies inside them: lids, lips and folds. Those are traced too, in `[[soft.line]]` entries of the fit file, and three more steps follow the five above:
+
+6. `soft.fit` puts a row of the mesh on each traced line in the front and three-quarter views. A row is an edge loop, the ring so many faces outside a loop, or a list of marks. Each vertex makes the smallest move that satisfies the views that show it, and the move fades within a few millimetres, so the outlines keep what they placed.
+7. `nkoyo.edges` builds the crisp forms that hang from those rows: the skin that rests on each lid, the rim of the lips and the full lower lip.
+8. `soft.carry` takes the lining of the mouth and the eye sockets along with the skin. Left behind, it shows as a pale speck at each corner of the mouth.
+
+What went wrong, so you can skip it:
+
+- **Trace the lash line, not the fold.** Her upper lid has two dark lines close together. Tracing the upper one opened the eye by 2 mm and gave her a stare. The lid edge is where the eye begins, below the lashes.
+- **Check each trace on a 12× crop with a grid** before you fit to it. A three-quarter lip edge drawn by eye was 4 mm high.
+- **Depth costs most.** Two views drawn by hand disagree by a millimetre. At 26° that becomes 2 mm of depth, and the lips stand out like a beak. `STIFFNESS` in `soft.py` makes a move in depth eight times dearer than one across.
+- **Count rows, not millimetres, for a fold.** The fourth row out from the lashes is fitted to the traced fold. `HOOD` then pushes the rows beyond it forward and slides them in over it. Because the form is tied to rows, it stays on the line wherever the fit puts it.
+- **A relief on the lips moves her profile.** A fuller lower lip looked right from the front and stood 3 mm proud in profile. Check the side outline after every change to the mouth.
+- **A cheek is a step, not a bump.** Her fullness runs right up to the smile fold and ends there. `nkoyo.contour` raises the cheek side of `SMILE_FOLD` within 5 mm of the line and lets it fall away slowly towards the ear.
+- **Hide the nostrils by lowering their rims**, not by moving the whole base of the nose. Raise the sill behind each rim a little as well.
+
+`nkoyo_creases.toml` holds 26 creases traced on the front view, as Etebom's file does. Its depths are at full strength. Her `FOLD_STRENGTH` of 0.38 scales them with the general folds.
+
+Light every clay the same way: one large soft light from the front and the viewer's right, slightly above, fixed to the head. Use a clay as dark as the drawing is in grey. Then judge it at 130 px beside the drawing in grey. Close the lids with the full blink before you paint her: they should meet within half a millimetre.
+
 ## Pack skin for the engine
 
 Keep the dressed L0 with its PNG textures. After GPU packing, take the

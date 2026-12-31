@@ -21,6 +21,7 @@ LID_RELIEF = {"crease_depth": 0, "lid_depth": 0}
 IRIS_RADIUS = 0.00535
 CORNEA_RISE = (0.00042, 0.00042, 0.00038, 0.00032)
 PROFILE_FIT = "nkoyo_fit.toml"
+CREASES = "nkoyo_creases.toml"
 MIRRORED = True
 EXTRA = dad.EXTRA + [10527, 10270, 8207, 8482, 1641, 3850]
 START = np.array(
@@ -208,7 +209,15 @@ def scalp_edge(x, y, z):
 # The fold from the wing of the nose round the corner of the mouth, in
 # millimetres from the eyes: height, then distance from the middle.
 SMILE_FOLD = np.array(
-    [[-72, 30], [-66, 34], [-60, 37], [-54, 37.3], [-49, 36], [-44, 33], [-35, 27.5]]
+    [
+        [-74, 34],
+        [-68, 38],
+        [-62, 40.2],
+        [-55, 40],
+        [-46, 36.4],
+        [-36.5, 30],
+        [-26, 23.5],
+    ]
 )
 
 
@@ -229,36 +238,54 @@ def contour(mm):
         * smooth(-84, -58, y)
     )
     y += ear * (12.1 + 0.017 * y)
+    # It stands more upright than the younger one, and its lobe hangs round
+    # and free of the jaw.
+    lean = np.radians(4.0) * ear
+    up, back = lean * (z + 88), lean * (y + 8)
+    y -= up
+    z += back
+    lobe = ear * smooth(-38, -47, y) * smooth(-68, -76, z)
+    y -= 5.0 * lobe
+    x += np.sign(x) * 1.2 * lobe
 
-    # Skin that slid down with the cheek stops at the fold and rolls over it.
+    # Her cheeks are full and round in front. The fullness runs right up to
+    # the smile fold and ends there, over a crease. This is most of her warmth.
     beside = u - np.interp(y, *SMILE_FOLD.T)
-    along = front * smooth(-26, -37, y) * smooth(-76, -54, y)
-    low = smooth(-50, -68, y)
-    z += along * (
-        2.6 * np.exp(-(((beside - 9) / 9) ** 2))
-        - 1.7 * np.exp(-((beside / (3.4 + 2.6 * low)) ** 2)) * (1 - 0.55 * low)
-    )
+    along = front * smooth(-22, -30, y) * smooth(-76, -58, y)
+    full = smooth(-1.5, 4.5, beside) * np.exp(-(((beside.clip(4.5) - 4.5) / 17) ** 2))
+    z += along * (3.5 * full - 1.1 * np.exp(-((beside / 2.4) ** 2)))
+    z += front * 2.5 * np.exp(-(((u - 40) / 14) ** 2) - ((y + 31) / 13) ** 2)
 
     socket = smooth(-22, -2, z) * smooth(9, 18, u) * smooth(60, 50, u)
-    outer = smooth(34, 50, u)
-    # The upper lid hangs in one soft fold. It covers the outer corner.
-    crease = 10.2 - 0.011 * (u - 29) ** 2
-    hood = ridge(crease + 4.4, 4.8)
-    z += socket * ((2.0 + 1.8 * outer) * hood - 0.2 * ridge(crease - 0.8, 2.6))
-    y -= socket * (1.0 + 2.2 * outer) * hood
     # The brow runs down into the nose without a deep pit beside the bridge.
     z += 1.8 * np.exp(-(((u - 17) / 6) ** 2) - ((y - 8) / 8) ** 2) * front
     # The inner corner runs on towards the nose, past the pink of the eye.
     corner = np.exp(-(((u - 19) / 4.5) ** 2) - ((y + 3.5) / 4) ** 2)
     x -= np.sign(x) * smooth(-22, -8, z) * 2.2 * corner
-    # A shallow bag, and the trough that runs out from the inner corner.
-    trough = -15 + 0.010 * (u - 27) ** 2
-    z += socket * (1.3 * ridge(-8.4, 3.8) - 0.7 * ridge(trough, 4.2))
+    # A shallow bag. The smiling cheek fills the hollow under it.
+    z += socket * 0.6 * ridge(-8.4, 3.8)
+    z += front * 1.6 * np.exp(-(((u - 31) / 12) ** 2) - ((y + 15.5) / 5) ** 2)
     # Fallen cheeks are fullest beside the mouth, below the cheekbone.
     fallen = np.exp(-(((u - 45) / 15) ** 2) - ((y + 47) / 17) ** 2)
     z += smooth(-58, -22, z) * 2.4 * fallen
     # The nose is short from tip to cheek: its wings sit well forward.
     z += 3.6 * front * np.exp(-(((u - 21) / 6.5) ** 2) - ((y + 34) / 8.5) ** 2)
+    # The tip is broad and round and the wings are thick. Both hang a little,
+    # so the nostrils hardly show from in front.
+    z += front * 2.0 * np.exp(-(((u - 8.5) / 6.5) ** 2) - ((y + 33) / 6.5) ** 2)
+    z += front * 1.4 * np.exp(-(((u - 19.5) / 5.5) ** 2) - ((y + 35.5) / 6) ** 2)
+    rim = smooth(3, 7, u) * smooth(24, 18, u)
+    y -= front * 3.4 * ridge(-36.5, 3.2) * rim * smooth(13, 18, z)
+    y += front * 1.0 * ridge(-41.5, 2.0) * rim * smooth(19, 15, z)
+    z += front * 1.2 * np.exp(-(((u - 17) / 4.5) ** 2) - ((y + 38) / 4) ** 2)
+    # The bridge is broad and low between the eyes and the tip.
+    z += (
+        front
+        * 2.0
+        * np.exp(-(((u - 11) / 5) ** 2))
+        * smooth(0, -8, y)
+        * smooth(-30, -22, y)
+    )
     # A clear groove runs round each wing and into the smile fold.
     turn = np.hypot(u - 14.5, (y + 34.5) * 0.92)
     z -= 1.9 * front * np.exp(-(((turn - 10.6) / 1.9) ** 2)) * smooth(17, 22, u)
@@ -266,19 +293,119 @@ def contour(mm):
     z += front * 0.6 * ridge(-48, 4.5) * smooth(27, 14, u)
     # The mouth rests in a faint smile, a clear bow over two full lips.
     y += front * 1.7 * smooth(9, 27, u) * smooth(40, 30, u) * ridge(-60, 8)
-    bow = -54.8 - 0.0098 * u**2 + 1.0 * np.exp(-(((u - 7) / 3.6) ** 2))
-    z += (
-        front
-        * smooth(28, 18, u)
-        * (
-            1.7 * ridge(bow - 3.4, 2.4)
-            - 0.8 * ridge(bow + 1.2, 1.6)
-            + 1.0 * ridge(-65.6 + 0.009 * u**2, 2.6)
-        )
-    )
-
     # The skin under the lower lip is full, and leads into the pad of the chin.
-    z += front * 0.6 * ridge(-79 + 0.004 * u**2, 3.4) * smooth(30, 9, u)
+    z += front * 1.8 * ridge(-79 + 0.004 * u**2, 3.4) * smooth(30, 9, u)
+    level_brow(mm)
+
+
+# How far each row of skin over a lid stands out, and how far it slides in
+# over the row inside it, in millimetres. Rows count out from the lashes. The
+# fourth lies on the traced fold, and the skin beyond it hangs over.
+HOOD = (
+    (0.0, 0.0),
+    (0.0, 0.0),
+    (-0.3, 0.0),
+    (-0.8, 0.0),
+    (0.9, 1.0),
+    (1.6, 0.9),
+    (1.8, 0.6),
+    (1.6, 0.3),
+    (1.3, 0.0),
+    (1.0, 0.0),
+    (0.7, 0.0),
+    (0.4, 0.0),
+    (0.2, 0.0),
+)
+# One edge of each lid's loop of vertices, as in the fit file.
+LIDS = ((1963, 609), (4163, 2850))
+
+
+def edges(mm):
+    """The crisp forms that hang from the traced lines, once those are placed."""
+    import bases
+    import face
+    import refine
+    import soft
+
+    faces = bases.topology()[:11144]
+    skin = mm[:9409]
+    # Soft skin from under the brow rests on each lid and covers its outer third.
+    for lid in LIDS:
+        loop = refine.loop(faces, *lid)
+        eye = mm[loop].mean(0)
+        ball = eye - [0, 0, 12]
+        rows = soft.rings(faces, mm[:11248], loop, len(HOOD))
+        for row, (out, slide) in zip(rows, HOOD):
+            x, y, _ = mm[row].T
+            across = (x - eye[0]) * np.sign(eye[0])
+            outer = smooth(4, 13, across)
+            # Only the skin over the eye folds, from a little way out of the
+            # inner corner to past the outer one. It is fullest over the
+            # outer half, or the two sides slope to the nose like a frown.
+            over = smooth(1 - 4 * outer, 3.5 - 4 * outer, y - eye[1])
+            start = -9 if out > 0 else -13
+            hold = over * smooth(start, start + 9, across) * smooth(21, 15, across)
+            away = mm[row] - ball
+            away /= np.linalg.norm(away, axis=1, keepdims=True)
+            inward = eye[:2] - mm[row, :2]
+            inward /= np.linalg.norm(inward, axis=1, keepdims=True)
+            mm[row] += (hold * out * (1 + 0.3 * outer))[:, None] * away
+            mm[row, :2] += (hold * slide * (1 + 0.4 * outer))[:, None] * inward
+
+    # The lips have an edge all round: a rim over the upper one, a full lower
+    # one that rolls outward, and corners that sit in small dimples.
+    marks = mm[np.array(face.L)[48:68]]
+    x, y, z = skin.T
+    u = abs(x)
+
+    def line(order):
+        return np.interp(x, marks[order, 0], marks[order, 1])
+
+    top, low = line([0, 1, 2, 3, 4, 5, 6]), line([0, 11, 10, 9, 8, 7, 6])
+    meet = (line([0, 12, 13, 14, 15, 16, 6]) + line([0, 19, 18, 17, 16, 6])) / 2
+    front = smooth(-36, -5, z)
+    lips = front * smooth(marks[6, 0] - 1, marks[6, 0] - 8, u)
+    above, below = y - top, low - y
+    upper = ((top - y) / (top - meet).clip(0.5)).clip(0, 1)
+    lower = ((meet - y) / (meet - low).clip(0.5)).clip(0, 1)
+    z += lips * (
+        0.5 * np.exp(-((above / 1.0) ** 2))
+        - 0.9 * np.exp(-(((above - 2.6) / 1.7) ** 2))
+        + 0.4 * np.sin(np.pi * upper) ** 2
+        + 0.9 * np.sin(np.pi * lower**0.8) ** 2
+        + 0.3 * np.exp(-((below / 0.9) ** 2))
+        - 0.9 * np.exp(-(((below - 1.8) / 1.3) ** 2))
+        # In profile her lower lip sits well behind the upper one.
+        - 2.2
+        * smooth(-0.15, 0.25, (meet - y) / (meet - low).clip(0.5))
+        * smooth(4.5, 0.5, below)
+    )
+    for corner in (marks[0], marks[6]):
+        beside = np.hypot(x - corner[0] - 3.5 * np.sign(corner[0]), y - corner[1] - 0.5)
+        z -= front * 1.0 * np.exp(-((beside / 3.0) ** 2))
+
+
+def level_brow(mm):
+    """Smooth the skin between the brows. Two bumps there read as a frown."""
+    import bases
+
+    x, y, z = mm[:11248].T
+    hold = smooth(24, 14, abs(x)) * smooth(3, 9, y) * smooth(31, 24, y)
+    hold *= smooth(-5, 0, z)
+    inside = np.flatnonzero(hold > 0.01)
+    member = np.zeros(11248, bool)
+    member[inside] = True
+    beside = {int(i): set() for i in inside}
+    for quad in bases.topology()[:11144]:
+        for a, b in zip(quad, [*quad[1:], quad[0]]):
+            if member[a]:
+                beside[a].add(b)
+            if member[b]:
+                beside[b].add(a)
+    near = [np.array(sorted(beside[int(i)])) for i in inside]
+    for _ in range(16):
+        mean = np.array([z[n].mean() for n in near])
+        z[inside] += 0.6 * hold[inside] * (mean - z[inside])
 
 
 def relax_collar(bm, eye_z):

@@ -379,6 +379,7 @@ def warp(head, target, cameras):
 
             own, faces, traced = sys.modules[__name__], B.topology(), config["outlines"]
             views = refine.drawing(target, traced, L + target.EXTRA, faces)
+            start = mm.copy()
             for again in (False, True):
                 mm, solved = refine.follow(
                     mm, traced, views, cameras, faces, own, again=again
@@ -388,6 +389,17 @@ def warp(head, target, cameras):
                 mirror_skin(mm)
                 if not again:
                     target.contour(mm)
+            if "soft" in config:
+                import soft
+
+                # Lids, lips and folds go on to their own lines last. They
+                # move too little to take the outlines with them. The crisp
+                # forms that hang from those lines are built once they lie.
+                traced = soft.lines(config, faces, mm, L + target.EXTRA)
+                mm = soft.fit(mm, traced, config, cameras, own)
+                target.edges(mm)
+                soft.carry(start, mm)
+                soft.report(mm, traced, cameras, own)
         else:
             target.contour(mm)
         # The eyes moved, and every later step measures from between them.
