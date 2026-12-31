@@ -51,11 +51,27 @@ CHEEK, JOWL, BROW, UNDER = 3.0, 1.5, 1.5, 0.8
 # An eye is about 22 mm from front to back at four. Her present ones are
 # larger than a grown woman's.
 EYE = 11.2
+# The game's eye has a clear dome this far in front of its ball (CORNEA_RISE
+# of her profile, in millimetres). The drawn profile shows the dome, so the
+# ball sits this far behind it.
+CORNEA = 0.56
 # Millimetres along the normal for each row of skin out from the lid margin:
 # the fold of the upper lid with the full lid over it, and the pad of the
 # lower lid with the crease under it.
-UPPER = (0.0, 0.25, 0.3, 0.1, -0.85, 0.55, 0.85, 0.7, 0.35)
+UPPER = (0.0, 0.25, 0.3, 0.0, -1.5, 0.9, 0.9, 0.7, 0.35)
 LOWER = (0.0, 0.35, 0.5, 0.35, 0.0, -0.35, -0.15, 0.0, 0.0)
+# The full lid hangs this far down over its fold, row by row, so that the
+# fold is a line and not a hollow.
+HANG = (0.0, 0.0, 0.0, 0.0, 0.0, 0.7, 0.4, 0.0, 0.0)
+# The share by which each nostril closes once the face is faired: across it,
+# and along it.
+SLIT = (0.3, 0.1)
+# The front drawing and the three-quarter one disagree on how wide the eyes
+# are. The weight of the three-quarter one where the ends of the lids are set.
+ENDS = 0.85
+# What a move of a corner costs across, up and in depth. Depth is dearer,
+# because two drawings a millimetre apart ask for two of it.
+DEPTH = (0.1, 0.1, 0.8)
 LIDS = (((1963, 609), 36, 39), ((4163, 2850), 45, 42))
 # Caliper sizes for girls of 3.5 to 4.5 years, 5th to 95th percentile (Snyder
 # and others, 1977), and the outer corners of the eyes from the 3 to 5 year
@@ -310,6 +326,25 @@ def small_eyes(head):
     return out
 
 
+def dome(head):
+    """Set each eyeball back by its clear dome, and the lids with it.
+
+    The fit put the front of the ball on the drawn profile. What the drawing
+    shows there is the dome. This comes after the fit, so that it cannot move
+    it, and before the ends of the lids are set, which then allow for it.
+    """
+    out = head.copy()
+    z = head[:SKIN, 2]
+    for a, b in refine.GLOBES:
+        centre, radius = refine.ball(head[a:b])
+        out[a:b, 2] -= CORNEA
+        gap = np.linalg.norm(head[:SKIN] - centre, axis=1) - radius
+        out[:SKIN, 2] -= (
+            CORNEA * smooth(9.0, 1.6, gap) * smooth(centre[2] - 7, centre[2] + 1, z)
+        )
+    return out
+
+
 def sockets(head):
     """The lining of each eye socket, from the lid's edge on to the eyeball.
 
@@ -348,6 +383,54 @@ def normals(p, faces):
     for f in faces:
         n[f] += np.cross(p[f[2]] - p[f[0]], p[f[-1]] - p[f[1]])
     return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+
+
+def nostril(skin, out, q):
+    """The wall of her left nostril, and its middle."""
+    x, y, z = skin.T
+    tip, base = q[30], q[33]
+    box = np.flatnonzero(
+        (x > 1.5) & (x < 15) & (y > base[1] - 3) & (y < tip[1] + 4) & (z > base[2] - 12)
+    )
+    middle = np.array([0.0, (tip[1] + base[1]) / 2, base[2] - 6])
+    off = skin[box] - middle
+    hole = box[
+        (out[box] * off / np.linalg.norm(off, axis=1, keepdims=True)).sum(1) < -0.1
+    ]
+    return hole, skin[hole].mean(0)
+
+
+def slits(skin, faces, lm):
+    """Close each nostril a little, across it more than along it.
+
+    The drawing's nostrils are slits under a round tip. This comes after the
+    fairing, which opens a nostril again.
+    """
+    out = normals(skin, faces[:11144])
+    if out[lm[30], 2] < 0:
+        out = -out
+    q = skin[lm]
+    hole, centre = nostril(skin, out, q)
+    # The long way, then across, then into the nose.
+    axes = np.linalg.svd(skin[hole] - centre)[2]
+    p = skin.copy()
+    for side in (1, -1):
+        flip = np.array([side, 1, 1])
+        gap = (skin - centre * flip) * flip @ axes.T
+        near = np.exp(-((away(skin, skin[hole] * flip) / 1.5) ** 2))
+        # Not below the nose, where it would sharpen the columns of the lip.
+        near *= smooth(q[33, 1] - 1.5, q[33, 1] + 2.5, skin[:, 1])
+        shift = gap[:, :2] * [SLIT[1], SLIT[0]] @ axes[:2]
+        p -= near[:, None] * shift * flip
+    was, now = (np.ptp((s[hole] - centre) @ axes.T, axis=0) for s in (skin, p))
+    print(
+        "Nostril wall, long way and across, mm:",
+        was[:2].round(2).tolist(),
+        "to",
+        now[:2].round(2).tolist(),
+        flush=True,
+    )
+    return p
 
 
 def child(skin, faces, lm):
@@ -391,15 +474,7 @@ def child(skin, faces, lm):
         p += out * (LOBE * np.exp(-((away(skin, beside[None]) / 5.0) ** 2)))[:, None]
         wing = q[69] * [side, 1, 1] + [-1.5 * side, 1.0, 2.0]
         p += out * (WINGS * np.exp(-((away(skin, wing[None]) / 5.5) ** 2)))[:, None]
-    box = np.flatnonzero(
-        (x > 1.5) & (x < 15) & (y > base[1] - 3) & (y < tip[1] + 4) & (z > base[2] - 12)
-    )
-    middle = np.array([0.0, (tip[1] + base[1]) / 2, base[2] - 6])
-    off = skin[box] - middle
-    hole = box[
-        (out[box] * off / np.linalg.norm(off, axis=1, keepdims=True)).sum(1) < -0.1
-    ]
-    centre = skin[hole].mean(0)
+    _, centre = nostril(skin, out, q)
     for side in (1, -1):
         gap = skin - centre * [side, 1, 1]
         # Not below the nose, where it would sharpen the columns of the lip.
@@ -520,6 +595,7 @@ def details(skin, faces, lm):
         out = -out
     q = skin[lm]
     add = relief(skin, q)
+    down = np.zeros(len(skin))
     for start, outer, inner in LIDS:
         loop = refine.loop(faces[:11144], *start)
         ends = q[[inner, outer]]
@@ -528,9 +604,13 @@ def details(skin, faces, lm):
             t = np.clip((skin[ring, 0] - ends[0, 0]) / span, 0, 1)
             line = ends[0, 1] + (ends[1, 1] - ends[0, 1]) * t
             upper = skin[ring, 1] > line
-            add[ring] += np.sin(np.pi * t) ** 0.7 * np.where(upper, UPPER[k], LOWER[k])
+            along = np.sin(np.pi * t) ** 0.7
+            add[ring] += along * np.where(upper, UPPER[k], LOWER[k])
+            down[ring] += along * upper * HANG[k]
     print("Details: largest", abs(add).max().round(2), "mm", flush=True)
-    return skin + out * add[:, None]
+    moved = skin + out * add[:, None]
+    moved[:, 1] -= down
+    return slits(moved, faces, lm)
 
 
 def fair(skin, faces, lm):
@@ -810,38 +890,53 @@ def shares(head, lm, faces, camera):
     }
 
 
-def corners(head, faces, config, camera):
+def corners(head, faces, config, cameras):
     """Each eye opens as wide as it is drawn.
 
     A lid margin lies on its traced line, but its two end points may sit
-    anywhere along the line, and they stop short of the drawn corners. Both
-    eyes get the mean of what the two drawn eyes ask.
+    anywhere along the line, and they stop short of the drawn corners. The
+    front drawing and the three-quarter one do not agree on where the corners
+    are, and her two eyes are not drawn alike. So the outer corners take the
+    one place that suits all four drawn eyes best, and the inner corners
+    theirs, with the three-quarter drawing at the weight ENDS.
     """
     skin = head[:SKIN]
-    turn = face.rotation(*camera[:3])[:2, :2] * camera[3] * [[1], [-1]]
-    asked = []
+    turned = {
+        line["lid"]: line["three"] for line in config["soft"]["line"] if "lid" in line
+    }
+    asked, spots = {"outer": [], "inner": []}, {}
     for (start, _, _), key in zip(LIDS, ("right", "left")):
         loop = refine.loop(faces[:11144], *start)
-        image = face.project(skin[loop], camera)
-        trace = np.array(config["outlines"]["lids"]["front"][key][1], float)
-        ends = [(image[:, 0].argmin(), trace[:, 0].argmin())]
-        ends.append((image[:, 0].argmax(), trace[:, 0].argmax()))
-        for at, to in ends:
-            move = np.linalg.solve(turn, trace[to] - image[at])
-            asked.append((skin[loop[at]], move))
+        side = -1 if key == "right" else 1
+        front = face.project(skin[loop], cameras[0])
+        # Her right eye's outer corner is the left end of it in the picture.
+        ends = {
+            "outer" if side < 0 else "inner": (int(front[:, 0].argmin()), np.argmin),
+            "inner" if side < 0 else "outer": (int(front[:, 0].argmax()), np.argmax),
+        }
+        traces = ((0, config["outlines"]["lids"]["front"][key][1], 1.0),)
+        traces += ((1, turned[key], ENDS),)
+        for view, trace, weight in traces:
+            trace = np.array(trace, float)
+            image = face.project(skin[loop], cameras[view])
+            across = face.rotation(*cameras[view][:3])[:2] * [side, 1, 1]
+            for kind, (at, end) in ends.items():
+                gap = (trace[end(trace[:, 0])] - image[at]) * [1, -1]
+                asked[kind].append((weight * across, weight * gap / cameras[view][3]))
+                if side > 0:
+                    spots[kind] = skin[loop[at]]
     field = np.zeros((SKIN, 3))
-    for point, move in asked:
+    for kind, rows in asked.items():
+        a = np.vstack([row for row, _ in rows])
+        b = np.concatenate([gap for _, gap in rows])
+        move = np.linalg.solve(a.T @ a + np.diag(DEPTH), a.T @ b)
+        print(
+            "Eye corners,", kind, "moved by", move.round(2).tolist(), "mm", flush=True
+        )
         for side in (1, -1):
-            w = np.exp(
-                -((np.linalg.norm(skin - point * [side, 1, 1], axis=1) / 3.5) ** 2)
-            )
-            field[:, :2] += 0.5 * w[:, None] * move * [side, 1]
-    print(
-        "Eye corners moved by up to",
-        np.linalg.norm(field, axis=1).max().round(2),
-        "mm",
-        flush=True,
-    )
+            flip = np.array([side, 1, 1])
+            gap = np.linalg.norm(skin - spots[kind] * flip, axis=1)
+            field += np.exp(-((gap / 3.5) ** 2))[:, None] * move * flip
     out = head.copy()
     out[:SKIN] += field
     return out
@@ -1030,7 +1125,7 @@ def main():
     traced = soft.lines(config, faces, out, lm)
     final = soft.fit(out, traced, config, cameras, face)
     if not args.present:
-        final = corners(final, faces, config, cameras[0])
+        final = corners(dome(final), faces, config, cameras)
         final = ears(final, faces, lm, config, cameras)
     below = first[:SKIN, 1] < -97
     final[:SKIN][below] = first[:SKIN][below]
