@@ -1,5 +1,9 @@
 # The plan
 
+## Scope
+
+The game follows one family from 1612 to the modern age. **We are building generation one**, the first character's life, and every milestone below belongs to it. The rest is designed in [generations.md](story/generations.md) so that nothing here closes a door on it. Two parts of that file affect work today: [what generation one must record](story/generations.md#what-generation-one-must-record) and [what we must not do now](story/generations.md#what-we-must-not-do-now).
+
 ## Shape
 
 | Part | What it is | Rule |
@@ -11,7 +15,7 @@
 | `crates/rpg_studio` | The visual scenario builder and debugger, on LeptosKit | Uses the same scenario files and control protocol as the CLI |
 | `crates/rpg_assets` | Fetch, check, convert, pack and credit assets, and voice lines | Every asset has a source, a licence and a hash, or it does not ship |
 
-The simulation, the CLI and the studio share one **scenario** format: a place, a time, a cast, quest state and a seed. "Step in at any point" means loading a scenario, and a saved game is one too.
+The simulation, the CLI and the studio share one **scenario** format: a place, a time, a cast, quest state and a seed. "Step in at any point" means loading a scenario, and a saved game is one too. The family's record has to outlast any one scenario, version or era, so it needs [a life of its own](story/generations.md#what-a-save-must-be) in the save. None of it exists yet.
 
 ## Milestones
 
@@ -20,10 +24,10 @@ The simulation, the CLI and the studio share one **scenario** format: a place, a
 3. **The fight.** A small arena with the grown hero: punch, roll, dodge, spear and bow against two kinds of enemy, with hits that land, blood, and a camera that sells it. Built beside the village rather than after the whole prologue, because combat is the riskiest thing to get right and everything later depends on it.
 4. **The beach and the ship.** Exploring, stowing away, and the voyage.
 5. **Lisbon.** The first district, the first lessons, and firearms.
-6. **The return.** Founding a village: resources, trade, standing, machines, and defending it.
+6. **The return.** Founding a village: resources, trade, standing, machines, and defending it. Marriage, children, and [the awakening at the Spring](story/generations.md#the-awakening).
 7. **Living characters.** AI-driven conversation and missions.
 
-Quality before quantity: one place that looks real is worth more than five that nearly do. Milestone 4 does not start until the owner is happy with how the village looks and how the fight feels.
+Quality before quantity: one place that looks real is worth more than five that nearly do. Milestone 4 does not start until the owner is happy with how the village looks and how the fight feels. No later generation starts until the first one is finished. Each era will then download as [its own pack](story/generations.md#one-game-many-eras-how-it-is-delivered).
 
 The story behind these milestones starts in [world.md](story/world.md), which links to the rest.
 

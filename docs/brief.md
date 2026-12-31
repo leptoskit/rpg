@@ -4,6 +4,10 @@ This is the owner's vision, written down so every contributor works from the sam
 
 ## The story
 
+**One family, many generations.** The game starts with one boy in 1612 and follows his line into the modern age. The choices he makes shape his children, their children, and how Africa develops. **The point of the whole game is to show how the choices you make affect the lives of your progeny.** Once he is home and grown, he drinks from a special spring and sees his family tree open up. A child raised by someone absent or unhappy can't become all they might have been. There are chances to go back, inhabit an ancestor, and do better. [generations.md](story/generations.md) is the design.
+
+**Generation one is the present scope.** Everything below is the first character's life, and it is all we are building now.
+
 **Prologue: the village.** The hero is about eight when we meet him, in a village on the Nigerian coast. He plays with his friends and runs small errands: collect a herb for the village elder, go and speak to your mum, go and speak to your dad. These missions teach the controls and make the player love the place.
 
 **The danger.** The village is not safe. Early on he meets a wild animal he cannot fight, and has to run. When he comes back as a grown man he meets that danger again, and the player feels how far he has come. His strength then comes from joining both his educations, the village's and Lisbon's, and not from Europe alone.
@@ -18,9 +22,9 @@ This is the owner's vision, written down so every contributor works from the sam
 
 **The premise.** What if someone with a strategic mind had been there at first contact and helped Africa speed up its own development, the way Japan later did?
 
-**Travel.** Once the real game begins, the player moves between Africa and Europe freely, and to other countries over time.
+**Travel.** Once the real game begins, the player moves between Africa and Europe freely, and to other countries over time. He may marry one person or several, in Africa and in Portugal.
 
-**The fighting.** The world is open and dangerous. In Africa he learns the bow and the spear. In Lisbon he learns guns and cannons. Everywhere he can punch, roll and dodge. He also learns to build mechanical things that do work for him, and that skill carries into the strategy game.
+**The fighting.** The world is open and dangerous. In Africa he learns the bow and the spear. In Lisbon he learns guns and cannons. Everywhere he can punch, roll and dodge. He also learns to build mechanical things that do work for him, and that skill carries into the strategy game. Over the generations, fighting grows from wild animals to warfare. The player commands armies, plans how to win, and fights in the same battle, in Europe's big wars as well as at home.
 
 ## What it must be
 
@@ -31,6 +35,7 @@ This is the owner's vision, written down so every contributor works from the sam
 - **Fast.** Great looks that miss the frame budget do not count.
 - **Voiced.** Full voice acting with ElevenLabs. The game is in English. Lisbon's people have authentic Portuguese accents and the village has authentic West African ones.
 - **Playable everywhere.** Web and desktop first, Xbox controllers, and mobile web.
+- **Several RPGs in one.** It is a large game. Generation one comes first, and each later era downloads as its own pack. Updates never break a family's save.
 - **Alive.** Later, each character can be given autonomy through an AI agent (DeepSeek), talk off the cuff, and help invent missions. Not now, but nothing we build may rule it out.
 - **Debuggable.** Step in at any point in the game, watch characters interact, and set up any scenario: with a visual tool for people, and with a CLI for agents.
 - **Self-tested.** Agents must be able to play the game and prove that it plays.
@@ -41,6 +46,7 @@ This is the owner's vision, written down so every contributor works from the sam
 2. **The game's name.** "RPG" for now.
 3. **The period.** The working answer is Lisbon in the 1600s, a coast no European ship has charted, and the prologue in 1612, as [world.md](story/world.md) proposes. Portuguese ships really reached the West African coast in the mid to late 1400s, so the uncharted coast is *fictional*.
 4. **The story choices still waiting.** They are in the table [Decisions for the owner](story/world.md#decisions-for-the-owner). Each has a recommendation, and none is decided yet.
+5. **The generations.** How often a player can go back, what can't be changed, and more, are in [the open questions](story/generations.md#open-questions-for-the-owner) of generations.md.
 
 ## Decided
 
@@ -59,6 +65,9 @@ This is the owner's vision, written down so every contributor works from the sam
 | The world has many points of interaction | 29 December 2026 |
 | The sky in our Blender pictures is the sky to keep | 29 December 2026 |
 | Village life is harsh, and people are lost to illness, injury and animals. Lisbon's medicine visibly advances, with some inventions pulled forward in time | 29 December 2026 |
+| The game spans many generations, into the modern age. Its point is how your choices affect your progeny | 31 December 2026 |
+| Only the first generation is being built now | 31 December 2026 |
+| It is a large game, several RPGs in one, and each era downloads as its own pack | 31 December 2026 |
 
 ## How we treat the subject
 
