@@ -43,9 +43,9 @@ when = ["quest q1 done"]
 beats = [
   { quest = "q2", step = "home" },
   { light = "golden_hour" },
-  { order = "mum", route = ["west_wall"], look = "painted_wall", doing = "painting, white to the elbow", why = "To finish one wall, exactly as she sees it, before the rains take it." },
-  { order = "uyai", enters = "under_the_paint", route = ["under_the_paint"], look = "mum", doing = "sitting against the wall with a painted nose", why = "It is the best place to watch from." },
-  { order = "dad", enters = "by_the_net", route = ["by_the_net"], look = "gift", doing = "carving something long, with his thumb along the wood", why = "It was promised for yesterday." },
+  { order = "mum", route = ["west_wall"], look = "painted_wall", pose = "paint", doing = "painting, white to the elbow", why = "To finish one wall, exactly as she sees it, before the rains take it." },
+  { order = "uyai", enters = "under_the_paint", route = ["under_the_paint"], look = "mum", pose = "sit", doing = "sitting against the wall with a painted nose", why = "It is the best place to watch from." },
+  { order = "dad", enters = "by_the_net", route = ["by_the_net"], look = "gift", pose = "carve", doing = "carving something long, with his thumb along the wood", why = "It was promised for yesterday." },
   { order = "efiong", enters = "efiong_canoe", route = ["path_bend", "shed_turn", "shed_corner", "home_south_east", "home_south_west", "nearly_home", "by_the_root", "past_the_rack", "path_home", "by_the_net", "end_of_the_rack", "dad_seat", "efiong_canoe"], doing = "singing, off key", why = "Nobody has ever told him." },
 ]
 
@@ -78,10 +78,10 @@ beats = [
   # one end of it and then the other as she talks, and he has the paint. If he falls behind, her
   # brush runs dry and she stops. He can look at any mark, and ask about it by looking.
   { holds = "mum 2" },
-  { order = "mum", route = ["door_end_of_the_wall"], look = "mark_that_wanders", doing = "going over the first marks again, and dipping behind her without looking", why = "The bowl had better be there." },
+  { order = "mum", route = ["door_end_of_the_wall"], look = "mark_that_wanders", pose = "paint", doing = "going over the first marks again, and dipping behind her without looking", why = "The bowl had better be there." },
   { line = "Q2-070", who = "hero", says = "What does it say?" },
   { line = "Q2-080", who = "mum", says = "It says, mind your own business." },
-  { order = "mum", route = ["bare_end_of_the_wall"], look = "bare_wall", doing = "starting on the bare end, and dipping behind her without looking", why = "The bowl had better be there." },
+  { order = "mum", route = ["bare_end_of_the_wall"], look = "bare_wall", pose = "paint", doing = "starting on the bare end, and dipping behind her without looking", why = "The bowl had better be there." },
   { line = "Q2-090", who = "hero", says = "That's a lot of wall, for that." },
   { line = "Q2-100", who = "mum", says = "You ask a lot of questions." },
   { choice = "q2_which_mark", prompt = "Ask her:", options = [
@@ -169,7 +169,7 @@ id = "q2_the_palm"
 when = ["quest q2 palm", "near hero mum 4"]
 holds = "mum 5"
 beats = [
-  { order = "mum", route = ["west_wall"], look = "wall_clay", doing = "going back to the wet end of the wall", why = "There is one thing it still needs." },
+  { order = "mum", route = ["west_wall"], look = "wall_clay", pose = "paint", doing = "going back to the wet end of the wall", why = "There is one thing it still needs." },
   { line = "Q2-140", who = "mum", says = "Come. Give me the clean one." },
   { wait = "q2_to_the_wall", until = ["near hero wall_beside_mum 0.5", "near mum west_wall 0.6"] },
   # From here until she has wiped it, she has hold of his hand.
@@ -188,7 +188,7 @@ beats = [
   { line = "Q2-190", who = "mum", says = "Now the wall knows you." },
   { line = "Q2-200", who = "hero", says = "Won't the rain wash it off?" },
   { line = "Q2-210", who = "mum", says = "The rain can try." },
-  { order = "uyai", enters = "under_the_paint", route = ["see_the_prints", "wall_beside_him"], pace = "run", look = "wall_clay", doing = "holding up her own hand", why = "He has one. She hasn't." },
+  { order = "uyai", enters = "under_the_paint", route = ["see_the_prints", "wall_beside_him"], pace = "run", look = "wall_clay", pose = "look_hand", doing = "holding up her own hand", why = "He has one. She hasn't." },
   { line = "Q2-212", who = "uyai", says = "Me." },
   { line = "Q2-214", who = "mum", says = "And you. Flat hand. No, not the tongue." },
   # A second print beside his, half the size.
@@ -204,10 +204,10 @@ beats = [
   { line = "Q2-250", who = "mum", says = "Tell him, the goat is still on the roof." },
   { line = "Q2-260", who = "hero", says = "We've got a goat on the roof?" },
   { line = "Q2-270", who = "mum", says = "Say it just like that." },
-  { order = "uyai", look = "south_trees", doing = "pointing at the trees", why = "There is something in them. She has said so." },
+  { order = "uyai", look = "south_trees", pose = "point", doing = "pointing at the trees", why = "There is something in them. She has said so." },
   { line = "Q2-272", who = "uyai", says = "Goat.", how = "pointing at the trees" },
   { line = "Q2-274", who = "hero", says = "There isn't a goat, Uyai." },
-  { order = "mum", look = "hero", doing = "holding out a leaf parcel", why = "His father forgets to eat when he is cutting wood." },
+  { order = "mum", look = "hero", carries = "parcel", doing = "holding out a leaf parcel", why = "His father forgets to eat when he is cutting wood." },
 ]
 
 # Only if he has looked up. The roof is empty.
@@ -255,7 +255,7 @@ beats = [
   { line = "Q2-350", who = "hero", says = "That's not even the way!" },
   { line = "Q2-360", who = "mum", says = "Then it will be easy." },
   { quest = "q2", step = "carry" },
-  { order = "mum", look = "painted_wall", doing = "painting, and listening for him to be gone", why = "She has said what she had to say." },
+  { order = "mum", look = "painted_wall", pose = "paint", doing = "painting, and listening for him to be gone", why = "She has said what she had to say." },
   # By the time he is back, the other goat will be up there. She goes round behind, where nobody looks.
   { order = "goat", enters = "behind_home", route = ["spring_edge", "path_bend", "shed_turn", "behind_home", "roof_back"], pace = "trot", look = "south_trees", doing = "getting as high up as a goat can", why = "There is something in the trees." },
 ]
@@ -495,7 +495,7 @@ id = "q2_in_pieces"
 when = ["quest q2 word", "near hero dad 4", "flag fish_in_pieces"]
 holds = "dad 6"
 beats = [
-  { order = "dad", look = "hero", doing = "looking into the parcel, and then at the boy", why = "He knows what a fish looks like." },
+  { order = "dad", look = "hero", carries = "parcel", doing = "looking into the parcel, and then at the boy", why = "He knows what a fish looks like." },
   { line = "Q2-455", who = "dad", says = "This was a fish, when she gave it to you?" },
 ]
 
@@ -531,7 +531,7 @@ beats = [
   { line = "Q2-530", who = "hero", says = "To do what?" },
   { line = "Q2-540", who = "dad", says = "To come down." },
   { quest = "q2", step = "log" },
-  { order = "dad", route = ["end_of_the_rack", "dad_seat"], look = "hero", doing = "sitting on the log, and patting the place beside him", why = "The boy never sits." },
+  { order = "dad", route = ["end_of_the_rack", "dad_seat"], look = "hero", pose = "carve", doing = "sitting on the log, and patting the place beside him", why = "The boy never sits." },
 ]
 
 # He says it as the boy comes over, so that the question is already in the air when he sits.
@@ -596,7 +596,7 @@ beats = [
   { holds = "dad 7" },
   { line = "Q2-650", who = "dad", says = "Say your names for me." },
   { line = "Q2-660", who = "hero", says = "Now?" },
-  { order = "dad", look = "hero", doing = "eating, and listening", why = "He forgets to, when he is cutting wood." },
+  { order = "dad", look = "hero", pose = "eat", doing = "eating, and listening", why = "He forgets to, when he is cutting wood." },
   { line = "Q2-670", who = "dad", says = "While I eat." },
   { line = "Q2-680", who = "hero", says = "I'm the son of Inyang. Inyang, son of Etim. Etim, son of Edet.", how = "sing-song, fast" },
   { line = "Q2-690", who = "hero", says = "Edet, son of... son of..." },
@@ -635,7 +635,7 @@ beats = [
   { line = "Q2-790", who = "dad", says = "Good. If you are ever lost, say those." },
   { line = "Q2-800", who = "dad", says = "Somebody will know one of them." },
   # He looks into the empty parcel, and finds one piece he has "missed".
-  { order = "dad", look = "hero", doing = "holding out one piece of fish", why = "He must have missed it." },
+  { order = "dad", look = "hero", carries = "missed_fish", doing = "holding out one piece of fish", why = "He must have missed it." },
   { wait = "q2_one_piece", until = ["near hero dad 1.8"] },
   { give = "missed_fish" },
   { line = "Q2-810", who = "dad", says = "Go on. One more day. Just like that." },
@@ -650,7 +650,7 @@ id = "q2_dad_packs_up"
 when = ["quest q2 back", "not near hero dad 15"]
 beats = [
   { take = "missed_fish" },
-  { order = "dad", route = ["path_home", "past_the_rack", "by_the_root", "nearly_home"], look = "home", doing = "walking home with an empty parcel", why = "The light is going." },
+  { order = "dad", route = ["path_home", "past_the_rack", "by_the_root", "nearly_home"], look = "home", carries = "parcel", doing = "walking home with an empty parcel", why = "The light is going." },
 ]
 
 # Whatever he throws comes down on somebody.
@@ -669,7 +669,7 @@ when = ["quest q2 back", "near hero mum 3.5"]
 holds = "mum 8"
 beats = [
   { order = "goat", enters = "roof_back", route = ["roof_corner", "roof_edge"], pace = "trot", look = "south_trees", doing = "standing on the roof, staring at the trees", why = "Something is in there, and it is not coming up here." },
-  { order = "uyai", enters = "under_the_paint", route = ["under_the_paint"], pace = "run", look = "hero", doing = "leaning on the wall", why = "Something is about to happen." },
+  { order = "uyai", enters = "under_the_paint", route = ["under_the_paint"], pace = "run", look = "hero", pose = "lean", doing = "leaning on the wall", why = "Something is about to happen." },
   { line = "Q2-900", who = "hero", says = "He said, the goat needs one more day." },
   # Everybody on the path can hear this, and one of them starts to run.
   { order = "dad", enters = "nearly_home", route = ["nearly_home", "last_turn", "end_of_the_wall"], pace = "run", look = "mum", doing = "standing where the wall ends, and looking at anything but the boy", why = "She is asking about the goat. He would like it not to be about the goat." },
@@ -685,14 +685,14 @@ beats = [
   { line = "Q2-940", who = "hero", says = "...That goat?", seconds = 2 },
   { line = "Q2-950", who = "mum", says = "...Yes. That goat.", how = "a long pause, and great dignity", seconds = 4.5 },
   { line = "Q2-955", who = "uyai", says = "*Goat.*", how = "to her brother, kindly" },
-  { order = "dad", enters = "end_of_the_wall", route = ["under_the_roof"], pace = "run", look = "goat", doing = "pulling at a goat that would rather fall than come down", why = "Somebody has to." },
+  { order = "dad", enters = "end_of_the_wall", route = ["under_the_roof"], pace = "run", look = "goat", pose = "pull", doing = "pulling at a goat that would rather fall than come down", why = "Somebody has to." },
   { line = "Q2-960", who = "mum", says = "GET OFF MY ROOF!" },
   # It doesn't. It would rather fall than come down.
   { order = "mum", look = "goat", doing = "clapping at a goat", why = "It is her roof." },
   { wait = "q2_dad_pulls", until = ["near dad under_the_roof 0.6"], seconds = 2, nudge = { when = ["flag hen_on_the_roof"], seconds = 0.2, turns = [
     [{ line = "Q2-965", who = "mum", says = "And the *hen*!" }],
   ] } },
-  { order = "uyai", look = "south_trees", doing = "pointing at the trees again", why = "She isn't afraid of it. She thinks it is a cat." },
+  { order = "uyai", look = "south_trees", pose = "point", doing = "pointing at the trees again", why = "She isn't afraid of it. She thinks it is a cat." },
   { line = "Q2-970", who = "uyai", says = "Cat.", how = "pointing at the same place" },
   { line = "Q2-980", who = "hero", says = "We haven't got a cat." },
   # Nobody else heard her.

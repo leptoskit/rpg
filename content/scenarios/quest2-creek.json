@@ -18,6 +18,7 @@
         "look": "painted_wall",
         "order": {
           "look": "painted_wall",
+          "pose": "paint",
           "doing": "painting, white to the elbow",
           "why": "To finish one wall, exactly as she sees it, before the rains take it."
         }
@@ -35,6 +36,7 @@
         "look": "hero",
         "order": {
           "look": "hero",
+          "pose": "carve",
           "doing": "sitting on the log, and patting the place beside him",
           "why": "The boy never sits."
         }

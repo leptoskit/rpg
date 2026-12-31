@@ -8,7 +8,7 @@ use std::sync::Arc;
 use leptoskit_game::glam::{Quat, Vec3};
 use leptoskit_game::leptoskit_3d::Asset;
 use leptoskit_game::{Character, Entity, Mesh3d, Part3d, Parts3d, Transform3d, World};
-use rpg_core::HERO;
+use rpg_core::{HERO, Pose};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -34,6 +34,7 @@ pub(crate) const PREVIEW: [&str; 7] = [
 struct Placement {
     origin_xy: [f64; 2],
     height_above_landing_m: f64,
+    anchors: BTreeMap<String, [f32; 3]>,
     thing_nodes: BTreeMap<String, String>,
     wall_materials: BTreeMap<String, Maps>,
 }
@@ -48,6 +49,7 @@ struct Maps {
 pub(crate) struct Home {
     entity: Entity,
     place: Transform3d,
+    roof_edge: Vec3,
     bowl: String,
     base: Vec3,
     brush: Vec3,
@@ -77,8 +79,13 @@ impl Home {
         for node in walls.values().filter(|node| *node != WALL) {
             *parts.part(node) = Part3d::HIDDEN;
         }
+        let roof_edge = Vec3::from(*placement.anchors.get("roof_edge").ok_or("no roof_edge in placement.json")?);
         let entity = world.spawn((place, Mesh3d::new(Arc::new(model)), parts));
-        Ok(Self { entity, place, bowl, base, brush, walls })
+        Ok(Self { entity, place, roof_edge, bowl, base, brush, walls })
+    }
+
+    pub(crate) fn roof_edge_local(&self) -> Vec3 {
+        self.roof_edge
     }
 
     pub(crate) fn elevation(&self) -> f32 {
@@ -171,11 +178,8 @@ impl Home {
 pub(crate) fn working_at(rules: &Rules) -> Option<rpg_core::Vec3> {
     let state = &rules.scenario.state;
     let mum = state.cast.get(MUM)?;
-    let target = mum.order.as_ref().and_then(|order| order.look.as_deref());
-    if mum.going.is_some()
-        || state.in_hand(MUM).is_some()
-        || !matches!(target, Some("painted_wall" | "mark_that_wanders" | "bare_wall" | "wall_clay"))
-    {
+    let painting = mum.order.as_ref().is_some_and(|order| order.pose == Some(Pose::Paint));
+    if mum.going.is_some() || state.in_hand(MUM).is_some() || !painting {
         return None;
     }
     let wall = rules.content.place(state).things.get(WALL)?.at;

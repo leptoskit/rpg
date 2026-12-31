@@ -116,6 +116,41 @@ size = 1.6
 nodes = "verge"
 size = 1.5
 
+[[detail.exception]]
+nodes = "stepping_stones"
+size = 0.34
+max_level = 2
+
+[[detail.exception]]
+nodes = "seed_pod"
+size = 0.17
+max_level = 2
+
+[[detail.exception]]
+nodes = "split_pod"
+size = 0.17
+max_level = 2
+
+[[detail.exception]]
+nodes = "white_fluff"
+size = 0.17
+max_level = 2
+
+[[detail.exception]]
+nodes = "burnt_stick"
+size = 0.17
+max_level = 2
+
+[[detail.exception]]
+nodes = "tide_twig"
+size = 0.17
+max_level = 2
+
+[[detail.exception]]
+nodes = "planted_leaf"
+size = 0.17
+max_level = 2
+
 # --- The eleven landmarks. `radius` is how close counts as being there. ---
 
 [[landmark]]

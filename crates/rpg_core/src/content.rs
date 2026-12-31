@@ -742,7 +742,8 @@ impl Content {
     /// its route.
     pub(crate) fn check_order(&self, order: &crate::Order) -> Result<(), String> {
         order.look.as_ref().map_or(Ok(()), |what| self.check_findable(what))?;
-        order.follow.as_ref().map_or(Ok(()), |whom| self.check_person(whom))
+        order.follow.as_ref().map_or(Ok(()), |whom| self.check_person(whom))?;
+        order.carries.as_ref().map_or(Ok(()), |what| self.check_holdable(what))
     }
 
     /// Whether something can ever be like this.

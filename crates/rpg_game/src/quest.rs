@@ -8,7 +8,7 @@
 //! sealed meshes, morph keys, clips and recorded hand grips.
 
 pub(crate) mod arms;
-mod shapes;
+pub(crate) mod shapes;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -410,7 +410,7 @@ impl Objects {
             .cast
             .get(DAD)
             .and_then(|dad| dad.order.as_ref())
-            .is_some_and(|order| order.doing.contains("one piece of fish"))
+            .is_some_and(|order| order.carries.as_deref() == Some("missed_fish"))
     }
 
     pub(crate) fn follow(
@@ -434,21 +434,20 @@ impl Objects {
         let boy_has_fish = state.cast.get(HERO).is_some_and(|h| h.carrying.iter().any(|c| c.item == "missed_fish"));
         let dad_offers_fish = Self::dad_offers_fish(state);
         let q2 = state.quests.get("q2").map(String::as_str);
-        let mum_holds = state.scene.as_ref().is_some_and(|scene| scene.scene == "q2_the_parcel")
-            || state
-                .cast
-                .get(MUM)
-                .and_then(|mum| mum.order.as_ref())
-                .is_some_and(|order| order.doing.contains("leaf parcel"));
-        let dad_at_home = state
+        let mum_holds = state
+            .cast
+            .get(MUM)
+            .and_then(|mum| mum.order.as_ref())
+            .is_some_and(|order| order.carries.as_deref() == Some("parcel"));
+        let dad_carries_meal = state
             .cast
             .get(DAD)
             .and_then(|dad| dad.order.as_ref())
-            .is_some_and(|order| order.doing.contains("pulling at a goat") || order.doing.contains("wall ends"));
+            .is_some_and(|order| matches!(order.carries.as_deref(), Some("parcel" | "missed_fish")));
 
         let owner = if boy_has_parcel {
             Some(Carrier::Boy)
-        } else if matches!(q2, Some("word" | "log" | "listen")) || (q2 == Some("back") && !dad_at_home) {
+        } else if matches!(q2, Some("word" | "log" | "listen")) || (q2 == Some("back") && dad_carries_meal) {
             Some(Carrier::Father)
         } else if mum_holds {
             Some(Carrier::Mother)
