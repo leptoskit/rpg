@@ -13,6 +13,16 @@ blender -b -t 3 --factory-startup -P art/motion/film.py -- \
 
 [sources.toml](../art/motion/sources.toml) pins every file by address and SHA-256. [clips.toml](../art/motion/clips.toml) says which stretch of which take becomes which clip. The build also writes `child_dressed.glb`, which is the boy with these clips in place of his own. It is for looking, not for the game.
 
+The game keeps `child_10.glb` intact and loads just the revised `flinch` from a separate file. With the pinned captures in `out/motion/raw`, build it in a scratch folder so the shared library stays in place. The game checks the SHA-256 in [people.rs](../crates/rpg_game/src/people.rs). This build used Python 3.13, NumPy 2.6.0, SciPy 1.18.1 and ezc3d 1.7.3 on Apple silicon.
+
+```sh
+work=$(mktemp -d)
+ln -s "$PWD/out/motion/raw" "$work/raw"
+python art/motion/build.py child flinch --art out/art/boy-real --out "$work"
+sha256sum "$work/child.glb"
+cp -n "$work/child.glb" out/motion/ready/child_flinch_1.glb
+```
+
 ## What a clip is
 
 - One GLB for each set of people: the skeleton at rest and its clips, with no mesh.
@@ -78,7 +88,7 @@ Kinder-Gator 2.0 is an optical capture at 120 Hz with toe joints. We read the ta
 | `idle_look`, loop | adult Female 1, Ohio State | 15.50 s | on the spot | 0.2 / 0.1 mm | 89.1 kB |
 | `idle_scratch_arm`, loop | child 005, the scratching by hand | 6.50 s | on the spot | 0.1 / 0.1 mm | 64.9 kB |
 | `idle_scratch_leg`, loop | adult Female 1, Ohio State | 5.60 s | on the spot | 0.3 / 0.2 mm | 77.0 kB |
-| `flinch` | child 006 | 0.90 s | on the spot | 0.1 / 0.0 mm | 18.3 kB |
+| `flinch` | child 006 | 0.90 s | on the spot | 0.1 / 0.1 mm | 18.1 kB |
 
 The slide is that of a flat foot on his skin, read back from the file. No sole goes more than 2.7 mm under the floor.
 
@@ -89,7 +99,7 @@ The five idles all start and end where `stop` ends. Play `idle` most of the time
 **What is made by hand.** No recording has these, so they are ours:
 
 - the breath in every idle;
-- nearly all of `flinch`. His sister pinches his left side: his hips jump 3 cm away from her, his shoulders and hands come up, he looks down at the place, and he stands as in `stop` again. Only the small movements of a child who stands are recorded. The pinch is at 0 s, and he looks down from 0.24 to 0.42 s;
+- nearly all of `flinch`. When Uyai closes her fingers on his wrapper, he shrugs, lifts his chin and pulls his hips 3 cm away. His left hand goes to his side and the right hangs loose. After 0.18 s the game turns his eyes and head towards hers. The clip leaves that turn to the game. Only the small movements of a standing child are recorded.
 - the whole arm scratch in `idle_scratch_arm`, both arms and the look down at it. Child 005 only stands and shifts;
 - where the hands land in `idle_scratch_leg`, and the strokes. The person in the recording bends down to her foot with both hands;
 - the feet in `sit`: the left one swings twice, then the right one moves a little;

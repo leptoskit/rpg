@@ -730,7 +730,7 @@ mod tests {
     }
 
     /// Captures full-size 1920x1080 engine stills of Uyai beside her brother at Mum's wall
-    /// (`engine_uyai_wall.png`, `engine_uyai_wall_sit.png`) and pinching his wrapper (`engine_uyai_pinch.png`).
+    /// and through the pinch, recoil and turn in the yard.
     #[test]
     #[ignore = "needs sealed art, GPU, and RPG_OUT"]
     fn uyai_stills_at_wall_and_pinch() {
@@ -760,10 +760,12 @@ mod tests {
                 game.camera.look_from(from, at);
             }
             // Settle TAA frames so edges and thin hairs converge cleanly.
+            let start = std::time::Instant::now();
             let mut rgba = Vec::new();
             for _ in 0..12 {
                 rgba = renderer.render_frame(world, None, w, h).expect("render");
             }
+            println!("{file} mean render and readback {:.1} ms/frame", start.elapsed().as_secs_f64() * 1000.0 / 12.0);
             let img = image::RgbaImage::from_raw(w, h, rgba).expect("rgba");
             img.save(out.join(file)).expect("save");
             println!("wrote {}", out.join(file).display());
@@ -853,54 +855,93 @@ mod tests {
             }
             let uyai_e = app.world().get::<Game>().expect("game").people.drawn(UYAI).expect("uyai");
             let boy_e = app.world().get::<Game>().expect("game").people.drawn(HERO).expect("boy");
-            let (eye_e, mut shot_before, mut shot_flinch, mut shot_glance) =
-                (app.world().get::<Game>().expect("game").eye_entity(), false, false, false);
+            let eye_e = app.world().get::<Game>().expect("game").eye_entity();
+            let mut rest = None;
+            // First two phases are Uyai's. The rest are the boy's, including the two original review frames.
+            let mut shots = [
+                (0.30, "1_before"),
+                (crate::boy::PINCH_CLOSES_PHASE, "closure"),
+                (0.14, "peak"),
+                (0.18, "2_flinch"),
+                (0.37, "3_glance"),
+                (0.80, "settled"),
+            ]
+            .into_iter()
+            .peekable();
             for _ in 0..540 {
                 app.step_fixed();
-                let (uyai_motion, uyai_phase, boy_motion, boy_phase, uyai_tf, boy_tf) = {
-                    let w = app.world();
-                    let uc = w.get_component::<Character>(uyai_e).expect("uyai");
-                    let bc = w.get_component::<Character>(boy_e).expect("boy");
-                    (
-                        uc.motion().map(str::to_owned),
-                        uc.phase(),
-                        bc.motion().map(str::to_owned),
-                        bc.phase(),
-                        *w.get_component::<Transform3d>(uyai_e).expect("uyai tf"),
-                        *w.get_component::<Transform3d>(boy_e).expect("boy tf"),
-                    )
-                };
-                if uyai_motion.as_deref() != Some("pinch") {
+                let w = app.world();
+                let uc = w.get_component::<Character>(uyai_e).expect("uyai");
+                let bc = w.get_component::<Character>(boy_e).expect("boy");
+                if uc.motion() != Some("pinch") {
                     continue;
+                }
+                let uyai_tf = *w.get_component::<Transform3d>(uyai_e).expect("uyai tf");
+                let boy_tf = *w.get_component::<Transform3d>(boy_e).expect("boy tf");
+                let Some(&(phase, name)) = shots.peek() else { break };
+                let ready = match name {
+                    "1_before" | "closure" => uc.phase() >= phase,
+                    _ => bc.motion() == Some("flinch") && bc.phase() >= phase,
+                };
+                if !ready {
+                    continue;
+                }
+                shots.next();
+                // Compare model-space head directions to his own Stand pose, including the live gaze.
+                let head = bc.bone("Head").expect("head").rotation;
+                let face = head * rest.get_or_insert(head).inverse() * Vec3::Z;
+                let yaw = face.x.atan2(face.z).to_degrees();
+                let pitch = face.y.asin().to_degrees();
+                println!(
+                    "pinch {name} uyai={:.3} boy={:?}@{:.3} head yaw={yaw:.1} pitch={pitch:.1}",
+                    uc.phase(),
+                    bc.motion(),
+                    bc.phase()
+                );
+                match name {
+                    "closure" => assert_eq!(bc.motion(), Some("Stand")),
+                    "peak" | "2_flinch" => {
+                        assert!(yaw.abs() < 10.0 && pitch > 5.0, "he should startle before turning");
+                        let left = bc.bone("hand_l").expect("left wrist").translation;
+                        let right = bc.bone("hand_r").expect("right wrist").translation;
+                        assert!(left.y > right.y + 0.05, "only the left hand reaches up");
+                    }
+                    "3_glance" => assert!(yaw > 20.0 && pitch > -15.0, "he should turn without bowing"),
+                    "settled" => assert!((60.0..90.0).contains(&yaw) && pitch < -10.0, "he should face his sister"),
+                    _ => {}
                 }
                 let forward = (boy_tf.rotation * Vec3::Z).with_y(0.0).normalize();
                 let left = (boy_tf.rotation * Vec3::X).with_y(0.0).normalize();
                 let mid = uyai_tf.translation.lerp(boy_tf.translation, 0.5) + Vec3::Y * 0.68;
                 let from = mid + forward * 2.05 + left * 0.32 + Vec3::Y * 0.14;
-                if !shot_before && uyai_phase >= 0.30 {
-                    println!("pinch 1 (before): uyai={uyai_phase:.3} boy={boy_motion:?}@{boy_phase:.3}");
-                    shoot(&mut renderer, app.world_mut(), eye_e, from, mid, 38.0, "engine_uyai_pinch_1_before.png");
-                    shot_before = true;
-                }
-                if !shot_flinch && boy_motion.as_deref() == Some("flinch") && boy_phase >= 0.18 {
-                    println!("pinch 2 (flinch peak): uyai={uyai_phase:.3} boy={boy_motion:?}@{boy_phase:.3}");
-                    shoot(&mut renderer, app.world_mut(), eye_e, from, mid, 38.0, "engine_uyai_pinch_2_flinch.png");
+                shoot(&mut renderer, app.world_mut(), eye_e, from, mid, 38.0, &format!("engine_uyai_pinch_{name}.png"));
+                if matches!(name, "closure" | "2_flinch") {
                     let grip = uyai_tf.translation.lerp(boy_tf.translation, 0.55) + Vec3::Y * 0.62;
                     let close_from = grip + forward * 0.82 + left * 0.18 + Vec3::Y * 0.06;
-                    shoot(&mut renderer, app.world_mut(), eye_e, close_from, grip, 32.0, "engine_uyai_pinch_close.png");
-                    shot_flinch = true;
-                }
-                if !shot_glance && boy_motion.as_deref() == Some("flinch") && boy_phase >= 0.37 {
-                    println!("pinch 3 (look down): uyai={uyai_phase:.3} boy={boy_motion:?}@{boy_phase:.3}");
-                    shoot(&mut renderer, app.world_mut(), eye_e, from, mid, 38.0, "engine_uyai_pinch_3_glance.png");
-                    shot_glance = true;
-                    break;
+                    let file = if name == "closure" {
+                        "engine_uyai_pinch_close.png"
+                    } else {
+                        "engine_uyai_pinch_close_late.png"
+                    };
+                    shoot(&mut renderer, app.world_mut(), eye_e, close_from, grip, 32.0, file);
                 }
             }
-            assert!(
-                shot_before && shot_flinch && shot_glance,
-                "failed to capture all 3 pinch stills: before={shot_before} flinch={shot_flinch} glance={shot_glance}"
-            );
+            assert!(shots.peek().is_none(), "missing pinch shot {:?}", shots.peek());
+
+            // Walking away mid-look must break both one-shots, even before Uyai releases the cue.
+            use leptoskit_game::winit::keyboard::KeyCode;
+            let game = app.world_mut().get_mut::<Game>().expect("game");
+            // All stills are finished. Return the movement keys to the player.
+            game.camera.is_free = false;
+            game.hands.press(KeyCode::KeyW, true);
+            for _ in 0..3 {
+                app.step_fixed();
+            }
+            let world = app.world();
+            let people = &world.get::<Game>().expect("game").people;
+            assert!(!people.is_uyai_pinching());
+            assert!(!people.boy.as_ref().expect("boy").looks_at_uyai());
+            assert_eq!(world.get_component::<Character>(boy_e).expect("boy").motion(), Some("walk"));
         }
     }
 }

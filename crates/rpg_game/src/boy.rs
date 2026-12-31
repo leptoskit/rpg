@@ -53,6 +53,9 @@ const SHY_LEAF: &str = "shy_leaf";
 /// (`close = smooth((t - 0.32) / 0.09)` reaches `1.0` at `t = 0.41` = `0.656 s`, `art/blender/people/uyai_clips.py`).
 pub(crate) const PINCH_CLOSES_PHASE: f32 = 0.41;
 
+/// The first fifth of the 900 ms clip is his involuntary recoil.
+const RECOIL_END: f32 = 0.20;
+
 /// Short blend into `flinch` so the sudden jolt at `t = 0` is not smoothed away.
 const FLINCH_BLEND: f32 = 0.06;
 
@@ -126,8 +129,25 @@ enum Act {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PinchFlinch {
     Ready,
-    Playing,
+    Recoiling,
+    Looking,
     Done,
+}
+
+impl PinchFlinch {
+    fn at(phase: f32) -> Self {
+        if phase < RECOIL_END {
+            Self::Recoiling
+        } else if phase < 1.0 {
+            Self::Looking
+        } else {
+            Self::Done
+        }
+    }
+
+    const fn plays_clip(self) -> bool {
+        matches!(self, Self::Recoiling | Self::Looking)
+    }
 }
 
 pub(crate) struct Boy {
@@ -172,14 +192,9 @@ impl Boy {
         !matches!(self.act, Act::Free | Act::Sits(_))
     }
 
-    /// Whether he is mid-`flinch` from Uyai's pinch (its clip authors his head whip and downward glance).
-    pub(crate) const fn is_flinching(&self) -> bool {
-        matches!(self.flinch, PinchFlinch::Playing)
-    }
-
-    /// Whether he has already flinched from the current pinch (so he does not look down before her fingers close).
-    pub(crate) const fn flinched_pinch(&self) -> bool {
-        !matches!(self.flinch, PinchFlinch::Ready)
+    /// The clip owns the recoil. Only then may the engine turn his eyes and head to Uyai.
+    pub(crate) const fn looks_at_uyai(&self) -> bool {
+        matches!(self.flinch, PinchFlinch::Looking | PinchFlinch::Done)
     }
 
     /// The way his body faces, or is about to, where that is not the way the rules have him face: he sits with his back
@@ -581,36 +596,17 @@ impl Boy {
 
     /// Triggers `flinch` once on the frame Uyai's fingers close on his left side, and ends it cleanly.
     fn step_flinch(&mut self, world: &World, is_going: bool, pinch_phase: Option<f32>) {
-        if is_going || !matches!(self.act, Act::Free) {
+        let Some(phase) = pinch_phase.filter(|_| !is_going && matches!(self.act, Act::Free)) else {
             self.flinch = PinchFlinch::Ready;
             return;
-        }
-        let Some(phase) = pinch_phase else {
-            if self.flinch == PinchFlinch::Playing {
-                let done = world
-                    .get_component::<Character>(self.entity)
-                    .is_none_or(|c| c.motion() == Some("flinch") && c.is_finished());
-                if done {
-                    self.flinch = PinchFlinch::Ready;
-                }
-            } else {
-                self.flinch = PinchFlinch::Ready;
-            }
-            return;
         };
-        match self.flinch {
-            PinchFlinch::Ready if phase >= PINCH_CLOSES_PHASE => {
-                self.flinch = PinchFlinch::Playing;
-            }
-            PinchFlinch::Playing => {
-                let done = world
-                    .get_component::<Character>(self.entity)
-                    .is_some_and(|c| c.motion() == Some("flinch") && c.is_finished());
-                if done {
-                    self.flinch = PinchFlinch::Done;
-                }
-            }
-            PinchFlinch::Ready | PinchFlinch::Done => {}
+        if self.flinch == PinchFlinch::Ready && phase >= PINCH_CLOSES_PHASE {
+            self.flinch = PinchFlinch::Recoiling;
+        } else if self.flinch.plays_clip()
+            && let Some(clip) = world.get_component::<Character>(self.entity)
+            && clip.motion() == Some("flinch")
+        {
+            self.flinch = PinchFlinch::at(clip.phase());
         }
     }
 
@@ -628,7 +624,7 @@ impl Boy {
             }
             Act::Free => match self.turn {
                 Some((clip, _)) => Cue::new(clip).over(BLEND),
-                None if self.flinch == PinchFlinch::Playing => Cue::new("flinch").over(FLINCH_BLEND),
+                None if self.flinch.plays_clip() => Cue::new("flinch").over(FLINCH_BLEND),
                 None if stand_still => Cue::new("Stand").over(0.20),
                 None => Cue::new(self.rest.choose(character, seconds)).over(BLEND),
             },
@@ -721,6 +717,25 @@ mod tests {
     use crate::play::TICK;
     use crate::play::tests::yard;
     use crate::rules::Who;
+
+    #[test]
+    fn uyai_pinch_waits_for_closure_and_movement_cancels_the_look() {
+        let mut world = World::new();
+        let mut boy = Boy::new(world.spawn((Transform3d::IDENTITY,)), 0.0);
+        boy.step_flinch(&world, false, Some(0.40));
+        assert_eq!(boy.flinch, PinchFlinch::Ready);
+        boy.step_flinch(&world, false, Some(PINCH_CLOSES_PHASE));
+        assert!(boy.flinch.plays_clip());
+        assert!(!boy.looks_at_uyai());
+        for (phase, looks, plays) in [(0.19, false, true), (0.20, true, true), (1.0, true, false)] {
+            boy.flinch = PinchFlinch::at(phase);
+            assert_eq!(boy.looks_at_uyai(), looks);
+            assert_eq!(boy.flinch.plays_clip(), plays);
+            boy.step_flinch(&world, true, Some(0.75));
+            assert!(!boy.looks_at_uyai());
+            assert!(!boy.flinch.plays_clip());
+        }
+    }
 
     /// Regression test: playing `quest2-wall` through `q2_the_wall` and `q2_the_palm` to `Q2-310`
     /// must keep `Boy`'s drawn position synced to `State` (no lag while walking, and no parking

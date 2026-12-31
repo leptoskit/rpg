@@ -174,9 +174,10 @@ take = "kinder/bvh/child/POSE-child006-idle-001.bvh"
 start = 1.4
 end = 2.3
 rest = "stop"
-glance = [{ start = 0.24, end = 0.42, into = 0.2, off = 0.42, yaw = 34, pitch = -36 }]
-struck = [{ at = 0.0, roll = 11, yaw = 7, pitch = -5, whip = 0.2, left = -0.03, down = 0.012, shrug = 17, lasts = 0.85 }]
-hold = [{ hands = "l", on = "air", start = 0.2, end = 0.32, into = 0.18, off = 0.5, at = [0.125, 0.735, 0.16], thick = 0.03, inward = 22, rise = 0, tilt = 75, curl = 0.45 }, { hands = "r", on = "air", start = 0.17, end = 0.2, into = 0.17, off = 0.6, at = [-0.175, 0.65, 0.12], thick = 0.03, inward = 15, rise = -35, tilt = 90, curl = 0.45 }]
+# The game turns his eyes and head to his sister after the recoil.
+struck = [{ at = 0.0, roll = -7, pitch = 9, whip = 0.2, left = -0.03, down = 0.012, shrug = 17, lasts = 0.85 }]
+loose.r = [{ start = 0.0, end = 0.32, much = -0.6, turn = -8 }]
+hold = [{ hands = "l", on = "air", start = 0.23, end = 0.29, into = 0.21, off = 0.36, at = [0.121, 0.698, 0.145], thick = 0.01, inward = 43, rise = -36, tilt = 90, curl = 0.14 }]
 
 [who.child006]
 stand = "kinder/bvh/child/POSE-child006-idle-001.bvh"

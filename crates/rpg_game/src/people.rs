@@ -69,6 +69,11 @@ const CHILD: &str = "../motion/ready/child_10.glb";
 const CHILD_SHA256: (&str, &str) =
     ("motion/ready/child_10.glb", "d910daad8e7b32f7ee928758d535b01ab7150b1bcd8da8886ffae347e8052c54");
 
+/// The reaction is built separately so the rest of the sealed child library stays byte-identical.
+const FLINCH: &str = "../motion/ready/child_flinch_1.glb";
+const FLINCH_SHA256: (&str, &str) =
+    ("motion/ready/child_flinch_1.glb", "3b46c3b5a5a2fe132a0d97b107ca70537e5ff08f9970cf4f8be8100653a23019");
+
 /// Dad's shared movements (`out/motion/ready/adult_5.glb`, PR #126) and his carving pack (`people-skin/dad`).
 pub(crate) const ADULT: &str = "../motion/ready/adult_5.glb";
 const ADULT_SHA256: (&str, &str) =
@@ -86,7 +91,7 @@ pub(crate) const WALKERS: [Walks; 4] = [
         file: "people-skin/boy/boy_L0.glb",
         clips: CHILD,
         clips_sha256: Some(CHILD_SHA256),
-        extra_clips: None,
+        extra_clips: Some(FLINCH),
         moves: &[
             Move::loops("walk"),
             Move::loops("run"),
@@ -113,7 +118,7 @@ pub(crate) const WALKERS: [Walks; 4] = [
             Move::once("kneel_scoop"),
             Move::once("kneel_up"),
             Move::loops("carry_cupped"),
-            Move::once("flinch"),
+            Move::extra_once("flinch"),
         ],
     },
     Walks {
@@ -471,7 +476,7 @@ impl People {
         }
         // He watches what his hands do. The clip has that in it.
         let is_busy = match who {
-            HERO => self.boy.as_ref().is_some_and(|boy| boy.is_busy() || boy.is_flinching()),
+            HERO => self.boy.as_ref().is_some_and(Boy::is_busy),
             UYAI => self.uyai.is_busy() || self.walkers.iter().any(|walker| walker.who == who && walker.is_taking),
             _ => self.walkers.iter().any(|walker| walker.who == who && walker.is_taking),
         };
@@ -487,17 +492,12 @@ impl People {
 
         if let Some(character) = world.get_component_mut::<Character>(entity) {
             if who == HERO {
-                // Startled blink right as Uyai's fingers close, plus downward eye glance during `flinch`.
-                let blink = pinch_phase.map_or(0.0, |phase| {
-                    let dist = (phase - boy::PINCH_CLOSES_PHASE).abs();
-                    if dist < 0.07 { 1.0 - dist / 0.07 } else { 0.0 }
-                });
-                let down = pinch_phase.map_or(0.0, |phase| if (0.50..=0.72).contains(&phase) { 0.25 } else { 0.0 });
+                // No anticipation. Blink at closure and let the gaze solver own both eyes after that.
+                let blink = pinch_phase
+                    .filter(|phase| *phase >= boy::PINCH_CLOSES_PHASE)
+                    .map_or(0.0, |phase| (1.0 - (phase - boy::PINCH_CLOSES_PHASE) / 0.07).max(0.0));
                 for shape in ["eyeBlink_L", "eyeBlink_R"] {
                     character.set_face(shape, blink, 0.04);
-                }
-                for shape in ["eyeLookDown_L", "eyeLookDown_R"] {
-                    character.set_face(shape, down, 0.12);
                 }
             }
             match gaze {
@@ -544,7 +544,7 @@ impl Walks {
         let (model, body) = labelled(&art.join(self.file), &[], None)?;
         let (_, mover) = labelled(&art.join(self.clips), &steps, self.clips_sha256)?;
         let extra = match self.extra_clips {
-            Some(path) => Some(labelled(&art.join(path), &[], None)?.1),
+            Some(path) => Some(labelled(&art.join(path), &[], (path == FLINCH).then_some(FLINCH_SHA256))?.1),
             None => None,
         };
         let mut motions = Motions::new();
