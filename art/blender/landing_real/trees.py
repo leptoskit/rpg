@@ -319,10 +319,12 @@ def forest(out, level, bank_mesh):
                 habit = mangrove.OLD if shoulder == 11 else mangrove.LOW if shoulder % 2 else mangrove.TALL
                 placed = np.array(Matrix.LocRotScale((x, y, z), Euler((0, lean, rot)), size))
                 trunks[shoulder] = mangrove.stem(habit) @ placed[:3, :3].T + placed[:3, 3]
-                # The tree behind the shelter carries the boughs that frame the gable, so it is a mesh of its own.
-                framing = gable_boughs(trunks[shoulder], placed) if shoulder == GABLE else ()
-                for limb in mangrove.frame(habit, mangrove.scaffold(habit)[0], framing):
-                    boughs.append(limb.path @ placed[:3, :3].T + placed[:3, 3])
+                framing = ()
+                if shoulder == GABLE:
+                    # It carries the boughs that frame the gable, so it is a mesh of its own.
+                    framing = gable_boughs(trunks[shoulder], placed)
+                    for limb in mangrove.frame(habit, mangrove.scaffold(habit)[0], framing):
+                        boughs.append(limb.path @ placed[:3, :3].T + placed[:3, 3])
                 key = habit, shoulder == GABLE
             if key not in crowns:
                 if oil:
@@ -558,7 +560,7 @@ def overhang(out, level):
 def rosette(twigs, leaves, base, tip, rng, level):
     # Opposed pairs on a woody tip. A thin turned rim gives each blade an
     # underside. Preserve a pale central rib even when the sun is behind it.
-    twigs.tube([base, (base + tip) * 0.5 + UP * 0.008, tip], [0.008, 0.005, 0.0016], [0.56, 0.43, 0.31], 5)
+    twigs.tube([base, (base + tip) * 0.5 + UP * 0.008, tip], [0.008, 0.005, 0.0016], [0.56, 0.43, 0.31], 3, caps=False)
     a0 = math.atan2(*(tip - base)[1::-1])
     for j in range(6):
         a = a0 + (1 if j % 2 else -1) * (1.3 - 0.17 * j) + rng.normal(0, 0.19)
@@ -632,7 +634,7 @@ def near_sprays(bark, green, level, boughs):
                 a = k * 2.4 + i
                 p = tip + unit(a) * rng.uniform(0.09, 0.25) + UP * rng.uniform(-0.144, 0.234)
                 start = tip + (bend - tip) * (k % 3) * 0.34
-                if level == 0:
+                if level == 0 and p[2] < 2.95:  # Within reach of the eye, a twig bends.
                     elbow = (start + p) * 0.5 + unit(a + 1.8) * 0.012 + UP * 0.012
                     b.tube([start, elbow, p], [0.006, 0.0038, 0.0018], [0.32, 0.24, 0.17], 3, caps=False)
                 else:
@@ -642,9 +644,37 @@ def near_sprays(bark, green, level, boughs):
     leaves.make("rear spray leaves", green)
 
 
+# Trees that stand in the creek are wet to their first limbs, and darker for it.
+CREEK, SHOOT = np.array([0.43, 0.36, 0.28]), np.array([0.38, 0.29, 0.21])
+
+
+def wood(points, widths, step=0.08, crook=None, **more):
+    """A branch through `points`, as thick at each as `widths` says, that bends without corners.
+
+    With `crook` it also turns a little at every pair of leaves it ever dropped, each limb in its own way.
+    """
+    import mangrove
+    from place.limbs import Branch
+
+    points = np.asarray(points, float)
+    line = spline(points, step) if crook is None else mangrove.crooked(points, crook, step)
+    reach = np.r_[0, np.cumsum(np.linalg.norm(np.diff(points, axis=0), axis=1))]
+    along = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
+    return Branch(line, np.interp(along * reach[-1] / along[-1], reach, widths), **more)
+
+
+def nearest(branch, point):
+    return float(branch.along[np.argmin(np.linalg.norm(branch.path - point, axis=1))])
+
+
 def mooring_limb(fork, bark, green, level):
-    """A low, rooted limb over the deep water beyond the hull."""
-    wood, leaves = Batch(), Batch()
+    """A low, rooted limb over the deep water beyond the hull. It is one skin with the two roots it has dropped."""
+    import mangrove
+    from place.habit import DETAIL, lumps
+    from place.limbs import Side, Skin
+
+    detail = min(3, level + 1)
+    skin, leaves = Skin(DETAIL[detail], lambda p: 0.4 * lumps(p)), Batch()
     path = np.array(
         [
             fork,
@@ -660,20 +690,13 @@ def mooring_limb(fork, bark, green, level):
             [2.24, 24.28, 1.19],
         ]
     )
-    wood.tube(
-        path,
-        [0.15, 0.128, 0.116, 0.098, 0.108, 0.087, 0.068, 0.047, 0.039, 0.023, 0.011],
-        [0.43, 0.34, 0.26],
-        7,
-        rough=0.084,
-    )
+    girth = [0.15, 0.128, 0.116, 0.098, 0.108, 0.087, 0.068, 0.047, 0.039, 0.023, 0.011]
+    limb = wood(path, girth, crook=5, tint=CREEK)
     # The second root must arch east of the low sun crossing the long
     # canoe before turning down. At y = 25 the last ray clears x = 7.13.
     for i, side in [(3, 1), (4, -1)]:
-        root = path[i] + np.array(
+        arch = path[i] + np.array(
             [
-                [0, 0, 0],
-                [0.48, 0.21 * side, -0.062],
                 [0.86, 0.57 * side, -0.26],
                 [1.09, 0.81 * side, -0.62],
                 [1.18, 0.96 * side, -1.12],
@@ -682,7 +705,13 @@ def mooring_limb(fork, bark, green, level):
                 [1.43, 1.19 * side, -3.62],
             ]
         )
-        wood.tube(root, [0.079, 0.076, 0.071, 0.062, 0.058, 0.045, 0.036, 0.027], [0.34, 0.28, 0.205], 6)
+        # It comes through the bark on the limb's flank, then arches as a root does.
+        s = nearest(limb, path[i])
+        start = limb.at(s)
+        clear = start + mangrove.leave(limb, s, arch[0], 1.8) * 0.3
+        root = wood([start, clear, *arch], [0.079, 0.077, 0.071, 0.062, 0.058, 0.045, 0.036, 0.027], even=True)
+        root.tint = CREEK * 0.86
+        limb.kids.append(Side(s, root))
     rng = np.random.default_rng(131)
     for i, count in [(3, 2), (5, 3), (6, 2), (8, 5), (10, 4)]:
         for j in range(count):
@@ -691,21 +720,36 @@ def mooring_limb(fork, bark, green, level):
             )
             if i == 8 and j == 3:
                 offset[1] = 0.77
-            tip = path[i] + offset
-            wood.tube([path[i], path[i] + offset * 0.57 + UP * 0.067, tip], [0.021, 0.013, 0.006], [0.4, 0.31, 0.19], 4)
+            # Shoots stand a hand apart along the limb, and clear of the root at its third bend.
+            s = nearest(limb, path[i]) + 0.16 * (j - (count - 1) / 2) + (0.5 if i == 3 else 0)
+            start = limb.at(min(s, limb.length - 0.03))
+            tip = start + offset
+            shoot = [start, start + offset * 0.57 + UP * 0.067, tip]
+            if j == 0 and detail < 2 and limb.width(s) > 0.06:
+                limb.kids.append(Side(s, wood(shoot, [0.021, 0.013, 0.006], tint=SHOOT)))
+            else:
+                skin.twig(shoot, 0.014, SHOOT, blunt=level == 0)
             for k in range(4):
                 angle = 2.4 * k + j
                 bud = tip + unit(angle) * rng.uniform(0.09, 0.243) + UP * rng.uniform(-0.18, 0.117)
-                wood.tube([tip, bud], [0.007, 0.002], [0.32, 0.24, 0.16], 3, caps=False)
+                if detail < 3:
+                    skin.twig([tip, bud], 0.005, SHOOT, 1.3)
                 spray(leaves, bud, angle, 1.47, min(3, level + 1), rng, count=7)
-    wood.make("rooted limb", bark)
+    skin.grow(limb, mangrove.waist(skin, limb, detail), 0)
+    mangrove.stain(skin, WATER)
+    skin.make("rooted limb", bark)
     leaves.make("mooring leaves", green)
 
 
 def reflections(island, bark, green, level):
-    """Leaning limbs from the two outer trees at the second mooring."""
+    """Leaning limbs from the two outer trees at the second mooring. Each is one skin with its thicker shoots."""
+    import mangrove
+    from place.habit import DETAIL, lumps
+    from place.limbs import Side, Skin
+
     rng = np.random.default_rng(311)
-    stems, blades = Batch(), Batch()
+    detail = min(3, level + 1)
+    skin, blades = Skin(DETAIL[detail], lambda p: 0.4 * lumps(p)), Batch()
     # The island leader rises clear of the low light on the overturned
     # hull before bending over the berth. Its gaps reflect in both prints.
     west = [
@@ -717,18 +761,28 @@ def reflections(island, bark, green, level):
         [-0.94, 27.17, 4.12],
     ]
     east = [[9.48, 27.11, 1.13], [7.77, 28.32, 2.39], [5.85, 29.68, 2.69]]
-    for path in (west, east):
-        elbow, tip = np.array(path[-2:])
-        stems.tube(path, np.linspace(0.136, 0.022, len(path)), [0.41, 0.36, 0.28], 6)
+    for crook, path in enumerate((west, east)):
+        limb = wood(path, np.linspace(0.136, 0.022, len(path)), crook=crook, tint=CREEK)
+        elbow = nearest(limb, path[-2])
+        joined = []
         for k in range(22):
-            t = rng.uniform(0.26, 1)
-            p = elbow * (1 - t) + tip * t
+            s = elbow + rng.uniform(0.26, 1) * (limb.length - elbow)
+            p = limb.at(s)
             a = k * 2.4
             q = p + unit(a) * rng.uniform(0.39, 0.97) + UP * rng.uniform(-0.46, 0.58)
-            stems.tube([p, q], [0.032, 0.007], [0.37, 0.28, 0.22], 4, caps=False)
+            # Half a metre of limb has room for one shoot in its skin. The rest stand on it.
+            w = limb.width(s)
+            if detail < 2 and w > 0.03 and all(abs(s - other) > 0.5 for other in joined):
+                joined.append(s)
+                shoot = wood([p, (p + q) / 2 + UP * 0.03, q], [min(0.028, 0.7 * w), 0.014, 0.007], tint=SHOOT)
+                limb.kids.append(Side(s, shoot))
+            elif detail < 3:
+                skin.twig([p, (p + q) / 2 + UP * 0.03, q], 0.016, SHOOT)
             for i in range(7):
                 v = q + unit(i * 2.4) * rng.uniform(0.16, 0.48) + UP * rng.uniform(-0.27, 0.34)
-                stems.tube([q, v], [0.009, 0.003], [0.31, 0.24, 0.18], 3, caps=False)
+                if detail < 2:
+                    skin.twig([q, v], 0.006, SHOOT, 1.3)
                 spray(blades, v, a, 1.48, min(3, level + 2), rng, count=6)
-    stems.make("low branches at the mooring", bark)
+        skin.grow(limb, mangrove.waist(skin, limb, detail), 0)
+    skin.make("low branches at the mooring", bark)
     blades.make("low crowns at the mooring", green)
