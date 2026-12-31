@@ -1,5 +1,6 @@
 """Reusable forest edge. A fan, pinnate frond and pleated blade share one cutout."""
 
+import hashlib
 import math
 
 import bpy
@@ -8,6 +9,7 @@ from kit import srgb
 
 from . import materials
 from .geometry import Batch, link, unit
+from .surface import ONE_SIDED
 
 UP = np.array([0.0, 0.0, 1.0])
 FAN = (0, 512, 512, 1024)
@@ -15,9 +17,12 @@ SPRAY = (0, 256, 256, 512)
 BLADE = (512, 192, 704, 680)
 FERN = (256, 0, 512, 512)
 FROND = (704, 0, 1024, 1024)
+ROUGH = {"palm leaflets": 0.30}  # A palm leaflet is waxed, and shines more than a leaf of the forest edge.
 
 
 def foliage(out, name="backlit leaves", rough=0.43):
+    """Leaves that wear the leaf sheet. A name in `surface.ONE_SIDED` is a leaf whose two sides are two
+    sheets, back to back: each shows from its own side only, and light passes through both as through one."""
     if name in bpy.data.materials:
         return bpy.data.materials[name]
     m = materials.material(name, rough=rough)
@@ -30,21 +35,26 @@ def foliage(out, name="backlit leaves", rough=0.43):
     l.new(base, shader.inputs["Base Color"])
     leaf = next(t for t in n if t.type == "BSDF_TRANSLUCENT")
     l.new(base, leaf.inputs[0])
-    cutout(tree, tex.outputs["Alpha"])
+    if name in ONE_SIDED:
+        m.use_backface_culling = True
+        cutout(tree, n.new("ShaderNodeNewGeometry").outputs["Backfacing"], hide=True)
+    else:
+        cutout(tree, tex.outputs["Alpha"])
     return m
 
 
-def cutout(tree, alpha):
-    """Clip the pigment and transmission together, also for shadows."""
+def cutout(tree, alpha, *, hide=False):
+    """Clip the pigment and transmission together, also for shadows. With `hide`, `alpha` says where the
+    surface is not there at all, as the back of a one-sided sheet is not."""
     n, l = tree.nodes, tree.links
     clip = n.new("ShaderNodeMath")
     clip.operation = "ROUND"
     l.new(alpha, clip.inputs[0])
     cut = n.new("ShaderNodeMixShader")
     l.new(clip.outputs[0], cut.inputs[0])
-    l.new(n.new("ShaderNodeBsdfTransparent").outputs[0], cut.inputs[1])
     out_socket = n["Material Output"].inputs[0]
-    l.new(out_socket.links[0].from_socket, cut.inputs[2])
+    l.new(n.new("ShaderNodeBsdfTransparent").outputs[0], cut.inputs[2 if hide else 1])
+    l.new(out_socket.links[0].from_socket, cut.inputs[1 if hide else 2])
     l.new(cut.outputs[0], out_socket)
 
 
@@ -298,29 +308,58 @@ def vine(b, g, p, size, seed, level, support=None):
 FRUIT = np.array([0.16, -0.17, 7.89])
 
 
+def fingerprint(mesh):
+    """What a mesh is, whatever it is called: its corners, everything stored on it, and what it wears."""
+    found = hashlib.sha256(repr([m.name for m in mesh.materials]).encode())
+    corners = np.empty(len(mesh.loops), np.int32)
+    mesh.loops.foreach_get("vertex_index", corners)
+    sizes = np.empty(len(mesh.polygons), np.int32)
+    mesh.polygons.foreach_get("loop_total", sizes)
+    found.update(corners.tobytes() + sizes.tobytes())
+    for attribute in sorted(mesh.attributes, key=lambda a: a.name):
+        if attribute.is_internal or not len(attribute.data):
+            continue
+        field = next(name for name in ("vector", "color", "value") if hasattr(attribute.data[0], name))
+        values = np.empty(len(attribute.data) * np.size(getattr(attribute.data[0], field)), np.float32)
+        attribute.data.foreach_get(field, values)
+        found.update(f"{attribute.name} {attribute.domain} {attribute.data_type}".encode() + values.tobytes())
+    return found.digest()
+
+
 class Grove:
     """Build once per species and seed. Place the same mesh on any bank."""
 
     def __init__(self, out, level, *, bark=None):
         self.bark = bark or materials.material("forest bark", out, materials.BARK, smooth_bark=True)
+        self.out = out
         self.green = foliage(out)
         self.fruit = materials.material("oil fruit", rough=0.36)
         self.level = level
         self.cache = {}
+        self.meshes = {}
 
     def put(self, species, name, base, seed=41, scale=1, turn=0, distance=0, *, bark=None):
-        """`bark` is what this species wears, if not the grove's. A species may say where its `fruit` hangs."""
+        """`bark` is what this species wears, if not the grove's. A species may say where its `fruit` hangs,
+        and what its leaves `wear` at a level."""
         level = min(3, self.level + distance)
         key = species, seed, level
         hang = getattr(species, "fruit", FRUIT)
         if key not in self.cache:
             parts = species(level, seed)
             templates = []
-            for index, (batch, mat) in enumerate(zip(parts, (bark or self.bark, self.green, self.fruit))):
+            wear = getattr(species, "wear", lambda level: None)(level)
+            green = foliage(self.out, wear, ROUGH[wear]) if wear else self.green
+            for index, (batch, mat) in enumerate(zip(parts, (bark or self.bark, green, self.fruit))):
                 label = f"{species.__name__}_{seed}_{level}_{index}"
                 o = batch.make(label, mat, hang if index == 2 else None)
-                templates.append(o.data)
+                # Two species may come out the same in one part: two palms that keep the same leaves, each on
+                # a stem with its own shaded side. The same mesh under two names would be stored twice.
+                made = o.data
+                data = self.meshes.setdefault(fingerprint(made), made)
+                templates.append(data)
                 bpy.data.objects.remove(o, do_unlink=True)
+                if data is not made:
+                    bpy.data.meshes.remove(made)
             self.cache[key] = templates
         for i, data in enumerate(self.cache[key]):
             o = link(name + ("_stem", "_leaves", "_fruit")[i], data)

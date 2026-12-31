@@ -1,8 +1,43 @@
 """Test the exporter checks without Blender or a full scene."""
 
+import sys
 import unittest
+from pathlib import Path
 
 from .surface import check_normal_scales, normal_scales
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+import gpu_textures
+
+
+class ImageRoles(unittest.TestCase):
+    @staticmethod
+    def doc(*materials):
+        return {
+            "textures": [{"source": 0}, {"source": 0}],
+            "materials": [
+                {"alphaMode": mode, "pbrMetallicRoughness": {"baseColorTexture": {"index": index}}, **more}
+                for index, (mode, more) in enumerate(materials)
+            ],
+        }
+
+    def test_a_solid_surface_may_wear_a_clipped_sheet(self):
+        """Modelled leaflets wear the sheet that leaf cutouts clip. It is packed once, for the clip."""
+        clip = "colour", 0.5 / 0.999
+        for order in ((("MASK", {}), ("OPAQUE", {})), (("OPAQUE", {}), ("MASK", {}))):
+            with self.subTest(first=order[0][0]):
+                self.assertEqual(gpu_textures.image_roles(self.doc(*order)), {0: clip})
+        self.assertEqual(gpu_textures.image_roles(self.doc(("OPAQUE", {}), ("OPAQUE", {}))), {0: ("colour", None)})
+
+    def test_two_clips_or_two_uses_need_two_sheets(self):
+        with self.assertRaisesRegex(ValueError, "separate textures"):
+            gpu_textures.image_roles(self.doc(("MASK", {}), ("MASK", {"alphaCutoff": 0.3})))
+        with self.assertRaisesRegex(ValueError, "separate textures"):
+            gpu_textures.image_roles(self.doc(("MASK", {}), ("BLEND", {})))
+        normal = self.doc(("OPAQUE", {}), ("OPAQUE", {}))
+        normal["materials"][1] = {"normalTexture": {"index": 1}}
+        with self.assertRaisesRegex(ValueError, "separate textures"):
+            gpu_textures.image_roles(normal)
 
 
 class NormalScales(unittest.TestCase):

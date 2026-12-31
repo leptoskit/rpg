@@ -64,8 +64,15 @@ def image_roles(document):
             if slot is None:
                 continue
             index = textures[slot["index"]]["source"]
-            if roles.setdefault(index, (role, threshold)) != (role, threshold):
-                raise ValueError(f"Image {index} needs separate textures for different filters or cutoffs")
+            known, clip = roles.setdefault(index, (role, threshold))
+            if (known, clip) == (role, threshold):
+                continue
+            # A solid surface reads no alpha, so it may wear a sheet that another surface clips. The sheet is
+            # packed for the clip, and a texel with no alpha has no colour then: the solid one keeps off those.
+            if known == role == "colour" and None in (clip, threshold):
+                roles[index] = role, threshold if clip is None else clip
+                continue
+            raise ValueError(f"Image {index} needs separate textures for different filters or cutoffs")
     return roles
 
 
