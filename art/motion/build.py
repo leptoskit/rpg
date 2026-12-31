@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 from feet import contacts, flat_turn, floors, hinges, legs, levelled, plant, runs
 from glb import RATE, dress, write
-from hands import grips, held, stoop, touch
+from hands import grips, held, loosened, stoop, touch
 from kneel import Kneeling, bowed, lingering, over, tip_over
 from layers import borne, laid, layer, tight
 from loads import Load, crowned, poised, steady
@@ -386,6 +386,7 @@ def build(spec, body, people, group, poses=None):
         turns = armed(pose, body, turns, times, *ends, spec.get("home"))
     holds = spec.get("hold", [])
     bend = grips(holds, times, spec.get("curl", 0.38))
+    loosened(body, turns, bend, spec.get("loose", {}), times)
     resting = np.zeros((len(times), 2), bool)
     for k, s in enumerate(SIDES):
         for _, share in held(holds, s, times):

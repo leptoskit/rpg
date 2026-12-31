@@ -899,6 +899,7 @@ end = 38.5
 loop = true
 rest = "stop"
 breaths = 1 # a grown-up at rest takes one in four or five seconds
+loose.l = [{ start = 1.4, end = 4.0, much = 0.4, turn = 9 }] # her free hand while she paints; the right one holds the brush
 
 [[clip]]
 set = "mum"
