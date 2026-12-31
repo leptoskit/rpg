@@ -473,8 +473,8 @@ class Skin:
             ring = new
         self.close(ring, centre - axis * 0.3 * r, deep)
 
-    def twig(self, path, radius, tint, foot=1.5):
-        """A three-sided shoot that swells where it leaves its limb and ends in a point."""
+    def twig(self, path, radius, tint, foot=1.5, blunt=False):
+        """A three-sided shoot that swells where it leaves its limb. It ends in a point, or `blunt` as a live twig does."""
         path = np.asarray(path, float)
         axis = normal(path[1] - path[0])
         side = normal(np.cross(axis, [0.31, 0.17, 0.93]))
@@ -482,13 +482,16 @@ class Skin:
         way = np.array([math.cos(a) * side + math.sin(a) * other for a in np.arange(3) * math.tau / 3])
         u = np.column_stack([np.arange(3), np.arange(1, 4)]) / 3
         ring, v = None, np.zeros(3)
-        for k, p in enumerate(path[:-1]):
+        for k, p in enumerate(path if blunt else path[:-1]):
             r = radius * (foot if k == 0 else 1 - 0.55 * k / (len(path) - 1))
             new = self.ring(p + way * r, tint, u, v + np.linalg.norm(p - path[0]) / STRIP)
             if ring:
                 self.bridge(ring, new)
             ring = new
-        self.close(ring, path[-1], tint)
+        if blunt:
+            self.tri(tuple(ring.ids), tuple(zip(ring.u[:, 0], ring.v)))
+        else:
+            self.close(ring, path[-1], tint)
 
     # --- output
 
