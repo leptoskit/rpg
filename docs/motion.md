@@ -30,7 +30,7 @@ A clip stores each bone's turn inside its parent, so it fits any body with the s
 3. **Close the loop.** The end of the stride turns gradually into the stride before it, which runs into the first frame. Nothing is stretched to fit. Legs and upper body can have different shares, `settle` and `settle_upper`: a child who still gains speed needs short ones for the legs.
 4. **Carry over.** Limbs follow the captured directions. Back, neck and head follow how far the person leaves their own way of standing. Collarbones drop to the height the person's have while their arms hang: our rest pose holds the arms half up, and would shrug in every frame. That needs a joint at the end of the collarbone. The rigs of Ohio State and our own fit to the markers of Notre Dame have theirs elsewhere, up to 40° off, so for those people `collar` sets them 7.65° below our own rest pose, by hand. Counted from the rest pose, it fits bodies whose shoulder joints sit at different heights.
 5. **Look ahead.** In a loop, hips, chest and head face along the path on average. A child who glanced aside once would otherwise do it for ever, and the engine takes the average of the hips as the way he goes. `look` sets how far up or down a head looks on average, and `level` takes out a head held aside.
-6. **Rest the hands.** Markers give the hand a direction but hardly any roll. A free hand hangs in line with the forearm with its palm to the thigh, and keeps a third of the captured wrist's movement. The fingers lie together, half closed, the little finger most. This is `free` and `curl` in `clips.toml`, and every clip with idle hands uses it.
+6. **Rest the hands.** Markers give the hand a direction but hardly any roll. A free hand hangs in line with the forearm with its palm to the thigh, and keeps a third of the captured wrist's movement. The fingers lie together, half closed, the little finger most. This is `free` and `curl` in `clips.toml`, and every clip with idle hands uses it. `loose` is for a hand that people look at: each finger hangs a little more closed than the one before, the thumb lies beside the first finger, and now and then the hand closes a little and opens again.
 7. **Plant the feet.** Heel and ball are down when the captured ones are slow and low. A planted part is fixed to one spot. A foot that swivels is held at the heel or the ball it swivels on. The captured shoe is longer than our bare foot, so ours rolls up a little further to lift the ankle as high. `stay` holds a heel down for a least time. `closed` stands the feet of someone in a tight wrapper closer together, and turns the knees out to match.
 8. **Reach.** The knees are solved from hip to ankle. Where a leg would not reach, the hips come down a few millimetres.
 9. **Sit on our seat.** The recorded people sit on a chair that is never seen. The hips come down to the seat of this world instead, `seat` in `clips.toml`: 0.30 m for the boy, 0.41 m for a grown-up. The recordings stop when the seat takes the weight, so the last part, where he straightens up, is ours.
@@ -78,6 +78,7 @@ Kinder-Gator 2.0 is an optical capture at 120 Hz with toe joints. We read the ta
 | `idle_look`, loop | adult Female 1, Ohio State | 15.50 s | on the spot | 0.2 / 0.1 mm | 89.1 kB |
 | `idle_scratch_arm`, loop | child 005, the scratching by hand | 6.50 s | on the spot | 0.1 / 0.1 mm | 64.9 kB |
 | `idle_scratch_leg`, loop | adult Female 1, Ohio State | 5.60 s | on the spot | 0.3 / 0.2 mm | 77.0 kB |
+| `flinch` | child 006 | 0.90 s | on the spot | 0.1 / 0.0 mm | 18.3 kB |
 
 The slide is that of a flat foot on his skin, read back from the file. No sole goes more than 2.7 mm under the floor.
 
@@ -88,6 +89,7 @@ The five idles all start and end where `stop` ends. Play `idle` most of the time
 **What is made by hand.** No recording has these, so they are ours:
 
 - the breath in every idle;
+- nearly all of `flinch`. His sister pinches his left side: his hips jump 3 cm away from her, his shoulders and hands come up, he looks down at the place, and he stands as in `stop` again. Only the small movements of a child who stands are recorded. The pinch is at 0 s, and he looks down from 0.24 to 0.42 s;
 - the whole arm scratch in `idle_scratch_arm`, both arms and the look down at it. Child 005 only stands and shifts;
 - where the hands land in `idle_scratch_leg`, and the strokes. The person in the recording bends down to her foot with both hands;
 - the feet in `sit`: the left one swings twice, then the right one moves a little;
@@ -391,7 +393,7 @@ We looked through Ohio State, Zenodo and figshare. The one large set with falls 
 | `walk`, loop | Female 1 | yes | 1.17 s | 1.28 m, 1.09 m/s | 1.0 / 0.5 mm | 13.9 kB |
 | `set_off` | Female 1 | yes | 2.27 s | 1.24 m | 0.6 / 0.2 mm | 20.0 kB |
 | `stop` | Female 1 | yes | 2.18 s | 0.97 m | 0.7 / 0.3 mm | 19.4 kB |
-| `idle`, loop | Female 1 | yes | 5.60 s | on the spot | 0.1 / 0.1 mm | 36.8 kB |
+| `idle`, loop | Female 1 | yes | 5.60 s | on the spot | 0.1 / 0.1 mm | 56.8 kB |
 | `idle_look`, loop | Female 1 | yes | 7.50 s | on the spot | 0.1 / 0.1 mm | 46.8 kB |
 | `turn_left`, 180° | AB09 | not known | 3.60 s | 0.05 m | 1.0 / 0.2 mm | 28.2 kB |
 | `turn_right`, 180° | AB09 | not known | 2.70 s | 0.06 m | 0.7 / 0.5 mm | 22.9 kB |
@@ -416,6 +418,7 @@ We looked through Ohio State, Zenodo and figshare. The one large set with falls 
 - her feet in `sit_down`, `sit`, `sit_look` and `get_up`, 7 cm closer together than recorded. Her ankles are 19 cm apart and the middles of her knees 11 cm;
 - how far down she looks in `turn_left` and `turn_right`. The recorded person watched the floor the whole way round;
 - her head at the end of `stop`, which the recorded woman held 14° aside;
+- the fingers of her left hand in `idle`, which hang loose and close a little once in every round. The right hand is as before, because it holds the brush when she paints;
 - a deeper bend in `pick_up` and `put_down`, with nearly straight legs as in the recording.
 
 **What still looks wrong**, worst first:

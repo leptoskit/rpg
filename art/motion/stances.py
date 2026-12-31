@@ -110,8 +110,8 @@ def struck(body, turns, middle, blows, clock):
     """A body that takes a blow: it starts at once, the head comes after, and it swings back.
 
     Each blow has `at`, degrees of `pitch` (up), `yaw` and `roll` (to his left),
-    the `whip` of the head on top, how far the hips go `back` and `down` in
-    metres, and the seconds it `lasts`.
+    the `whip` of the head on top, how far the hips go `back`, `down` and `left`
+    in metres, the degrees both shoulders `shrug`, and the seconds it `lasts`.
     """
     level = turns["pelvis"] @ body.rot("pelvis").T
     face = about_y(yaw(level))
@@ -130,6 +130,12 @@ def struck(body, turns, middle, blows, clock):
                 part = part + blow.get("whip", 0.0) * jolt(since, blow["lasts"])
             around = np.einsum("nij,j->ni", face, way) * part[:, None]
             turns[name] = Rotation.from_rotvec(around).as_matrix() @ turns[name]
-        push = np.array([0, -blow.get("down", 0.0), -blow.get("back", 0.0)])
+        lift = np.radians(blow.get("shrug", 0.0)) * jolt(since, blow["lasts"])
+        chest = turns["spine_03"] @ body.rot("spine_03").T
+        for name, way in (("clavicle_l", 1), ("clavicle_r", -1)):
+            around = chest[:, :, 2] * (way * lift)[:, None]
+            turns[name] = Rotation.from_rotvec(around).as_matrix() @ turns[name]
+        push = np.array([blow.get(k, 0.0) for k in ("left", "down", "back")])
+        push *= [1, -1, -1]
         middle += (face @ push) * jolt(since - 0.02, blow["lasts"])[:, None]
     return middle
