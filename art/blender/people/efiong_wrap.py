@@ -60,6 +60,10 @@ KNOT = 0.12
 # much it leans to the slope of his shoulder, which falls away to the outside.
 # Level and higher, there was 3 to 4 cm of air under its outer side.
 KNOT_RESTS = (0.002, 0.2)
+# It is a loose wad, not a neat coil: how big its turns are, how much bigger
+# one of them is than the one across from it, and how broad and how thick the
+# bunched cloth is.
+KNOT_WAD = (0.0145, 0.22, (0.0185, 0.0155))
 # The top edge of each panel is its selvedge. Distances along it, and how many
 # degrees off upright it runs from each: down across him from the knot, then
 # nearly level round under his left arm.
@@ -73,15 +77,16 @@ NECK = (
 )
 # The end of each panel falls from the knot. Distances along it, and how many
 # degrees off upright it runs from each: down inside the crease of his arm,
-# out close under the armpit, then round his side, where the front panel laps
-# over the back one down to the roll.
+# out close under the armpit, then down his side, where the front panel laps
+# over the back one down to the roll. Run further round him, the end of the
+# front panel showed on his back as a flap with a corner.
 SIDE = (
     (0.0, 8.0),
     (0.14, 8.0),
     (0.21, 52.0),
     (0.26, 52.0),
-    (0.36, 22.0),
-    (0.90, 22.0),
+    (0.36, 8.0),
+    (0.90, 8.0),
 )
 # The panels end at this height, under the roll, and the roll's own bone carries them there.
 FLOOR = 0.95
@@ -95,7 +100,7 @@ ROLL = ((0.150, 0.111), -0.022, (0.955, 1.07))
 WOVEN = 48
 # One panel at each distance: ribs that leave the knot, this many to a pleat
 # from the top edge round to the end, and rings across them.
-PLEAT_RIBS = (5, 3, 1, 1)
+PLEAT_RIBS = (8, 5, 2, 2)
 PANEL_RINGS = (26, 13, 7, 4)
 # The rings lie closest at the knot, where the cloth is gathered: this share
 # of them in even steps, and the rest in steps that grow. The first is this
@@ -124,14 +129,21 @@ TRUNK = (
 # deeper than this share of the breadth each has where it is. Each rises to
 # its crest over this share of its breadth and falls to the next crease over
 # the rest, and where it runs across him it sags over the fold below by this
-# share of its depth. A distance too far to show them keeps none, and stands
-# the cloth this share of their depth off him.
-FOLDS = 9
+# share of its depth, and by no more than this share of the way to the
+# crease it falls to: past that it folds over the valley in a pocket at every
+# ring, and each pocket shows as a black dash. At the roll
+# they keep this share of their depth, from this height up to that one, or he
+# has a paunch from the side. A distance too far to show them keeps none, and
+# stands the cloth this share of their depth off him.
+FOLDS = 5
 FOLD_FIRST = 14.0
-FOLD_DEPTH = 0.040
+FOLD_DEPTH = 0.048
 FOLD_STEEP = 0.70
 FOLD_CREST = 2 / 3
-FOLD_SAG = 0.8
+FOLD_VALLEY = 1.5
+FOLD_SAG = 0.55
+FOLD_LEAN = 0.6
+FOLD_WAIST = (0.45, 1.10, 1.30)
 FOLD_KEPT = (1.0, 1.0, 0.0, 0.0)
 FOLD_MEAN = 0.45
 # No two pleats are alike. Each crease but the border's lies up to this share
@@ -139,8 +151,16 @@ FOLD_MEAN = 0.45
 # of the full depth, and about this share of them fade to this much of
 # their depth as they fall.
 FOLD_STRAY = 0.28
-FOLD_LEAST = 0.6
-FOLD_SHORT = (0.35, 0.35)
+FOLD_LEAST = 0.8
+FOLD_SHORT = (0.2, 0.6)
+# The end of each panel, round his right arm, is no cut line on his ribs. From
+# the knot down to his armpit it hangs this far off him, and its edge rolls
+# under: this far back into the cloth, and this far down towards him. The
+# pleat beside it is whole above the second of these heights and gone by the
+# first, so it dies away down his side and does not end in a point at his
+# armpit.
+ARMHOLE = (0.016, 0.006, 0.010)
+ARMHOLE_PLEAT = (1.22, 1.36)
 # The end of the back panel falls from the knot over the back of his right
 # shoulder, and lies on the back and the outside of that arm to below the
 # elbow, as the drawing has it. The bones of the arm above the elbow, and how
@@ -158,14 +178,14 @@ FOLD_SHORT = (0.35, 0.35)
 # on itself).
 ARM = ("upperarm_r", "upperarm_twist_01_r")
 ARM_TWISTS = -33.0
-CAPE_ROUND = ((15.0, 115.0), (20.0, 105.0))
-CAPE_ALONG = (-0.045, 0.16, 0.25, 0.33, 0.27)
+CAPE_ROUND = ((-5.0, 128.0), (20.0, 105.0))
+CAPE_ALONG = (-0.045, 0.16, 0.30, 0.37, 0.31)
 CAPE_LONGEST = 0.6
 CAPE_ROOM = (0.008, 0.018)
-CAPE_GRID = ((24, 22), (9, 10), (5, 6), (3, 4))
+CAPE_GRID = ((30, 24), (9, 10), (5, 6), (3, 4))
 CAPE_NECK = (4, 3, 2, 1)
 CAPE_FOLDS = (3, 3, 0, 0)
-CAPE_FOLD_DEPTH = (0.016, 0.030)
+CAPE_FOLD_DEPTH = (0.016, 0.032)
 CAPE_LAPS = (1.2, 0.8)
 # His bead: how high it hangs at the hollow of his collarbones and how far to
 # his left of the middle, its size, and its ochre. Its cord: how high it lies
@@ -971,10 +991,13 @@ def swell(part):
     """How far up its fold a crossing stands, by its place from one crease to the next.
 
     A long round rise to the crest, then a short fall to the next crease.
+    Both leave a crease gently. Left as steep as they are higher up, the
+    valley between two folds is a slit 50 degrees wide, and each of its
+    faces shows as a black dash.
     """
     rise = np.sin(np.pi / 2 * np.clip(part / FOLD_CREST, 0, 1))
     fall = 1 - np.clip((part - FOLD_CREST) / (1 - FOLD_CREST), 0, 1) ** 1.3
-    return np.where(part < FOLD_CREST, rise, fall)
+    return np.where(part < FOLD_CREST, rise, fall) ** FOLD_VALLEY
 
 
 def pleats(facing):
@@ -1082,20 +1105,36 @@ def pleated(place, top, room, chart, facing, level, floor):
     reach = np.hypot(right - KNOT, top - up)
     lasting = lasting[which] + (1 - lasting[which]) * smooth(0.42, 0.20, reach)
     ridge = swell(rib % per / per) * deep[which] * lasting
+    ridge = np.where(which == FOLDS - 1, ridge * smooth(*ARMHOLE_PLEAT, up), ridge)
     ridge = kept * ridge + (1 - kept) * FOLD_MEAN * np.sin(
         np.pi * rib / (len(chart) - 1)
     )
     depth = np.minimum(FOLD_DEPTH, FOLD_STEEP * breadth)
-    # None where the roll draws the cloth in, little where one panel lies on
-    # the other, and none where an arm hangs against his side.
+    least, waist, chest = FOLD_WAIST
+    depth = depth * (least + (1 - least) * smooth(waist, chest, low[..., 2]))
+    # None where the roll draws the cloth in, none where one panel lies on
+    # the other, or the end of the upper one stands off the folds under it as
+    # a stiff flap, and none where an arm hangs against his side.
     edge = floor(low[..., 0], low[..., 1]) + TUCKED
     depth = depth * smooth(edge + 0.005, edge + 0.065, low[..., 2])
-    depth = depth * (1 - 0.75 * lapped(right, up)) * smooth(0.165, 0.125, abs(right))
+    depth = depth * (1 - lapped(right, up)) * smooth(0.165, 0.125, abs(right))
     crest = depth * ridge
     # A fold that runs across him hangs over the one below it.
     down = -np.sign(across[..., 2])[..., None] * across
     sag = FOLD_SAG * abs(across[..., 2]) * crest
-    return low + crest[..., None] * out + sag[..., None] * down, keep, crest
+    falls = np.where(across[..., 2] < 0, (per - rib % per) % per, rib % per)
+    sag = np.minimum(sag, FOLD_LEAN * falls * breadth / per)
+    grid = low + crest[..., None] * out + sag[..., None] * down
+    # The last pleat does not come down to his ribs at the armhole, where no
+    # arm lies on it, and the edge itself turns under.
+    away, back, under = ARMHOLE
+    open_to_air = smooth(0.05, 0.11, reach) * smooth(0.21, 0.12, reach)
+    open_to_air = open_to_air * smooth(1.26, 1.31, up)
+    open_to_air = open_to_air * smooth(0.165, 0.125, abs(right))
+    nearing = smooth(0.0, 0.6, (rib - (len(chart) - 1 - per)) / per)
+    grid += (away * nearing * open_to_air)[..., None] * out
+    grid[-1] -= open_to_air[-1][:, None] * (back * across[-1] + under * out[-1])
+    return grid, keep, crest
 
 
 def gathered(right, up, top):
@@ -1136,7 +1175,7 @@ def panels(body, level, under, floor):
 
         def room(right, up, front=facing < 0):
             # The front panel lies outside the back one where they lap.
-            return 0.007 + 0.006 * front * lapped(right, up)
+            return 0.007 + 0.0045 * front * lapped(right, up)
 
         chart, threads = fan(level, *woven(place, top, room), floor, facing)
         # Every line of crossings keeps the length it has with the folds standing.
@@ -1415,10 +1454,12 @@ def knot(material, level, seat):
     import boy_cloth
 
     t = np.linspace(-0.41, 2 * np.pi + 0.63, (48, 28, 16, 10)[level])
+    turn, uneven, (broad, thick) = KNOT_WAD
+    loose = turn * (1 + uneven * np.cos(t - 2.2))
     centre = seat + np.stack(
         (
-            0.013 * (np.sin(t) + 2 * np.sin(2 * t)),
-            0.013 * (np.cos(t) - 2 * np.cos(2 * t)),
+            loose * (np.sin(t) + 2 * np.sin(2 * t)),
+            loose * (np.cos(t) - 2 * np.cos(2 * t)),
             0.013 * np.sin(3 * t),
         ),
         1,
@@ -1426,7 +1467,7 @@ def knot(material, level, seat):
     lift, lean = KNOT_RESTS
     centre[:, 2] += lift + lean * (centre[:, 0] - seat[0])
     sides = (20, 10, 6, 4)[level]
-    piece = boy_cloth.tube("Knot", centre, 0.0165, 0.014, material, 0.51, sides)
+    piece = boy_cloth.tube("Knot", centre, broad, thick, material, 0.51, sides)
     piece.modifiers.clear()
     mesh = piece.data
     uv = np.empty((len(mesh.loops), 2), dtype="f")
@@ -1509,7 +1550,11 @@ def cape(arm, tree, over, material, level, seat):
         thick[:, 1:-1] = np.maximum(
             thick[:, 1:-1], 0.5 * (thick[:, :-2] + thick[:, 2:])
         )
-    off = thick + np.interp(down, (0, 1), CAPE_ROOM)
+    # Its front edge lies on his shoulder as it comes from under the knot, or
+    # the sky shows between them from his front and right.
+    hugging = smooth(0.12, 0.0, part) * smooth(0.25, 0.05, down)
+    rooms = 0.006 - 0.0045 * hugging
+    off = thick + np.interp(down, (0, 1), CAPE_ROOM) * (1 - 0.8 * hugging)
     off = off + np.interp(down, (0, 1), CAPE_FOLD_DEPTH) * crest
     lying = shoulder + reach[..., None] * bound + off[..., None] * way
     # Out of the back of the knot, as a bunch that the first row opens from.
@@ -1517,6 +1562,11 @@ def cape(arm, tree, over, material, level, seat):
     # From the outside of the arm to its back is from his right to his left.
     bunch = root + np.outer(0.07 * (part - 0.5), (1.0, 0.0, 0.0))
     bunch = bunch + np.outer(0.012 * crest[0], back)
+    # The knot rests on him, and the bunch is no higher over him than it is.
+    for point in bunch:
+        hit = tree.ray_cast((point[0], point[1], point[2] + 0.1), (0, 0, -1), 0.3)[0]
+        if hit is not None:
+            point[2] = min(point[2], hit[2] + 0.012)
     grid = np.empty((neck + rows + 1, cols + 1, 3))
     grid[neck:] = lying
     for j in range(neck):
@@ -1530,7 +1580,8 @@ def cape(arm, tree, over, material, level, seat):
         [list(v.co) for v in over.data.vertices],
         [tuple(f.vertices) for f in over.data.polygons],
     )
-    least = lay(tree, grid, flat, 0.006, panels)
+    rooms = np.concatenate((np.repeat(rooms[:1], neck, 0), rooms))
+    least = lay(tree, grid, flat, rooms, panels)
     broad = np.linalg.norm(np.diff(lying[-1], axis=0), axis=1).sum()
     print(
         f"Cloth over his arm ends {front:.2f} to {rear:.2f} m from his shoulder,",
