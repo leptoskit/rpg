@@ -45,6 +45,9 @@ const TOO_CLOSE: f32 = 0.6;
 /// How far apart two people can be and still be in one picture as they talk, in metres.
 const FAR_TO_TALK: f32 = 4.5;
 
+/// How far ahead the camera keeps a speaking or approached parent clear of posts, in metres.
+const FAR_TO_SEE: f32 = 11.0;
+
 /// Lifts what is in shade. Off for now: it was fitted to pictures whose shade is dark, and the engine lets the whole sky in
 /// under a roof. Shade there is too bright already, and with this it goes flat. `LocalExposure::natural()` once it doesn't.
 const LIFT: Option<LocalExposure> = None;
@@ -128,6 +131,7 @@ impl Game {
             partner: None,
             near: None,
             work: None,
+            hands: None,
             low: None,
             high: None,
         });
@@ -238,6 +242,19 @@ impl Game {
                 let to = (*at - self.feet).with_y(0.0);
                 to.length() < 3.5 && to.normalize_or_zero().dot(facing) > 0.5 && low.is_none()
             });
+            let hands = partner.and_then(|head| {
+                self.quest
+                    .as_ref()
+                    .and_then(|q| q.exchange_point(world))
+                    .filter(|pt| pt.distance(self.feet) < FAR_TO_TALK)
+                    .or_else(|| {
+                        self.people
+                            .boy
+                            .as_ref()
+                            .and_then(Boy::gives)
+                            .map(|_| (self.feet + Vec3::Y * 0.95).lerp(head - Vec3::Y * 0.55, 0.5))
+                    })
+            });
             let high = self.goat.as_ref().and_then(|g| g.head).filter(|head| {
                 head.y > self.feet.y + 2.0 && matches!(&hero.look, Some(rpg_core::Heading::Toward(id)) if id == GOAT)
             });
@@ -248,6 +265,7 @@ impl Game {
                 partner,
                 near,
                 work,
+                hands,
                 low,
                 high,
             };
@@ -333,18 +351,45 @@ impl Game {
         }
     }
 
-    /// The top of the listener's head, while they are talking and not far apart.
+    /// The top of the listener's head, while they are talking or handing something over and close enough for a two-shot.
+    /// Stays active through choices and brief pauses in a scene so the exchange camera does not drift.
     fn partner(&self) -> Option<Vec3> {
-        let who = self.rules.view.scene.as_ref()?.who.as_deref()?;
-        matches!(who, HERO | DAD | MUM).then(|| self.near())?
+        let scene = self.rules.view.scene.as_ref();
+        if let Some(who) = scene.and_then(|s| s.who.as_deref()) {
+            if matches!(who, DAD | MUM) {
+                return self.people.head_of(who).filter(|head| head.distance(self.feet) < FAR_TO_TALK);
+            }
+            if who != HERO {
+                return None;
+            }
+            return self.near_within(FAR_TO_TALK);
+        }
+        let in_scene = scene.is_some() || self.rules.scenario.state.scene.is_some();
+        let handing = self.people.boy.as_ref().is_some_and(|boy| boy.gives().is_some())
+            || self.quest.as_ref().is_some_and(crate::quest::Objects::is_handing_over);
+        (in_scene || handing).then(|| self.near_within(FAR_TO_TALK)).flatten()
     }
 
-    /// The nearest parent in speaking distance.
+    /// The nearest parent to keep clear of posts: within `FAR_TO_SEE` while a scene with them is active
+    /// (such as calling out across the shelter), or within `7.5 m` when walking up to them.
     fn near(&self) -> Option<Vec3> {
+        let scene = self.rules.view.scene.as_ref();
+        if let Some(who) = scene.and_then(|s| s.who.as_deref())
+            && matches!(who, DAD | MUM)
+            && let Some(head) = self.people.head_of(who)
+            && head.distance(self.feet) < FAR_TO_SEE
+        {
+            return Some(head);
+        }
+        let range = if scene.is_some() || self.rules.scenario.state.scene.is_some() { FAR_TO_SEE } else { 7.5 };
+        self.near_within(range)
+    }
+
+    fn near_within(&self, range: f32) -> Option<Vec3> {
         [DAD, MUM]
             .into_iter()
             .filter_map(|id| self.people.head_of(id))
-            .filter(|head| head.distance(self.feet) < FAR_TO_TALK)
+            .filter(|head| head.distance(self.feet) < range)
             .min_by(|a, b| a.distance(self.feet).total_cmp(&b.distance(self.feet)))
     }
 
@@ -479,9 +524,12 @@ pub(crate) fn app(
     game.home = Some(home);
     game.lods = lods;
     game.update_lods(app.world_mut());
-    game.quest = Some(crate::quest::Objects::new(app.world_mut(), art, &game.map, &game.ground, water_level)?);
+    game.quest = Some(crate::quest::Objects::new(app.world_mut(), art, &game.map, &mut game.ground, water_level)?);
     game.has_panel = has_panel;
     game.not_drawn = place.not_drawn();
+    game.not_drawn.push(
+        "The spring is not built yet; outside the Landing and Home the ground ends in open sea.".to_owned(),
+    );
     game.not_drawn.push(format!(
         "He can move stones, mangoes, the paint bowl and parts of {}. Only the slip beside Mum keeps prints.",
         MOVES.join(", ")
@@ -806,6 +854,7 @@ pub(crate) mod tests {
                         partner: None,
                         near: None,
                         work: None,
+                        hands: None,
                         low: None,
                         high: None,
                     };
@@ -1028,5 +1077,440 @@ pub(crate) mod tests {
         let (across, down) = game.on_screen(far, 1.5).expect("it is ahead");
         assert!((across - 0.5).abs() < 1e-3 && (down - 0.5).abs() < 1e-3);
         assert_eq!(game.on_screen(game.camera.eye - game.camera.ahead(), 1.5), None);
+    }
+
+    #[test]
+    #[ignore = "needs the sealed Landing, Home and quest objects"]
+    fn the_camera_never_enters_solid_or_hides_a_speaker() {
+        use rpg_core::Shape;
+
+        let art =
+            std::env::var_os("RPG_ART").map_or_else(rpg_look::nearest_art, |folder| Ok(folder.into())).expect("art");
+        let place = Place::read(crate::LANDING, Some(&art)).expect("place");
+        let lib = library();
+        let template_scenario = lib.scenario("quest2-parcel").expect("parcel");
+        let map = Map::new(lib.content.place(&template_scenario.state), MODEL).expect("map");
+        let mut ground = Ground::new(place.model()).expect("ground");
+        let mut scratch = World::new();
+        let _home = crate::home::Home::new(&mut scratch, &art, &map, &mut ground).expect("home");
+        let _objects =
+            crate::quest::Objects::new(&mut scratch, &art, &map, &mut ground, place.water_level()).expect("objects");
+        let seat = crate::carving::seat(&place).expect("seat");
+
+        // Solid circular trunks in village.toml — fail immediately if the camera ever enters their hollow interior.
+        let trunks: Vec<(String, Vec3, f64)> = lib
+            .content
+            .place(&template_scenario.state)
+            .obstacles
+            .iter()
+            .filter(|obs| !obs.water)
+            .filter_map(|obs| match obs.shape {
+                Shape::Circle { centre, radius } if radius >= 0.25 => Some((
+                    obs.name.clone(),
+                    map.point(rpg_core::Vec3::new(centre[0], centre[1], 0.0)),
+                    radius,
+                )),
+                _ => None,
+            })
+            .collect();
+
+        // Discover every scenario in content/scenarios/ and pair with every Player::all route (matching `rpg autoplay --all`).
+        let scenarios_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/scenarios");
+        let mut scenarios: Vec<String> = std::fs::read_dir(&scenarios_dir)
+            .expect("scenarios dir")
+            .filter_map(|e| {
+                let name = e.ok()?.file_name().to_string_lossy().into_owned();
+                name.strip_suffix(".json").map(str::to_owned)
+            })
+            .collect();
+        scenarios.sort();
+        let players = Player::all(&lib.content);
+        assert!(!scenarios.is_empty() && !players.is_empty());
+
+        let mut routes_checked = 0_usize;
+        let mut total_modelled_ticks = 0_usize;
+        let mut max_speaker_hidden = 0_u32;
+        let mut max_partner_hidden = 0_u32;
+        let mut worst_speaker = String::new();
+        let mut worst_partner = String::new();
+        let mut max_near_lens = 0_u32;
+        let mut worst_near_lens = String::new();
+        let mut violations: Vec<String> = Vec::new();
+
+        // First run the full drawn GameApp on the exact 35 s film route (`quest2-palm`, Careful) with live skinned actors.
+        let palm = lib.scenario("quest2-palm").expect("palm");
+        let careful = Player { picks: std::collections::BTreeSet::new(), style: Style::Careful };
+        let rules = Rules::new(lib.content.clone(), palm, Who::Player(careful));
+        let finish = Finish { edges: AntiAliasing::OverTime, visibility: None, has_contact_shadows: true };
+        let mut full_app = app(rules, &place, &art, false, finish).expect("game");
+        let mut full_speaker_hidden = 0_u32;
+        let mut full_max_speaker_hidden = 0_u32;
+        let mut full_max_hands_hidden = 0_u32;
+        let mut full_hands_hidden = 0_u32;
+        let mut worst_full_hands = String::new();
+        let mut film_near_lens = 0_u32;
+        let mut worst_film_near_lens = String::new();
+        let mut film_near_run = 0_u32;
+        let mut min_film_dist = f32::INFINITY;
+        let mut min_film_dist_at = String::new();
+        while !at(&mut full_app).rules.is_over() && at(&mut full_app).rules.scenario.state.tick < 20_000 {
+            full_app.step_fixed();
+            let world = full_app.world();
+            let game = world.get::<Game>().expect("game");
+            if game.ground.floor(game.feet).is_none() {
+                full_speaker_hidden = 0;
+                full_hands_hidden = 0;
+                continue;
+            }
+            let tick = game.rules.scenario.state.tick;
+            if game.ground.touches_hard(game.camera.eye, 0.08) {
+                violations.push(format!("full quest2-palm tick {tick}: touches HARD at {:?}", game.camera.eye));
+                break;
+            }
+            if let Some(who) = game.rules.view.scene.as_ref().and_then(|s| s.who.as_deref()) {
+                let face = match who {
+                    DAD | MUM => game
+                        .people
+                        .head_of(who)
+                        .filter(|h| h.distance(game.feet) < FAR_TO_SEE)
+                        .map(|h| h - Vec3::Y * 0.12),
+                    HERO if game.partner().is_some() => Some(game.feet + Vec3::Y * 1.15),
+                    _ => None,
+                };
+                if let Some(face) = face {
+                    if game.ground.blocked(game.camera.eye, face).is_some() {
+                        full_speaker_hidden += 1;
+                        full_max_speaker_hidden = full_max_speaker_hidden.max(full_speaker_hidden);
+                    } else {
+                        full_speaker_hidden = 0;
+                    }
+                } else {
+                    full_speaker_hidden = 0;
+                }
+            } else {
+                full_speaker_hidden = 0;
+            }
+            if game.partner().is_some()
+                && let Some(hands) = game
+                    .quest
+                    .as_ref()
+                    .and_then(|q| q.exchange_point(world))
+                    .filter(|pt| pt.distance(game.feet) < FAR_TO_TALK)
+            {
+                if game.ground.blocked(game.camera.eye, hands).is_some() {
+                    full_hands_hidden += 1;
+                    if full_hands_hidden > full_max_hands_hidden {
+                        full_max_hands_hidden = full_hands_hidden;
+                        worst_full_hands = format!(
+                            "tick {tick} ({:.1}s) eye={:?} hands={:?} partner={:?} hero={:?}",
+                            tick as f32 * TICK,
+                            game.camera.eye,
+                            hands,
+                            game.partner(),
+                            game.rules.scenario.state.cast[HERO].at
+                        );
+                    }
+                } else {
+                    full_hands_hidden = 0;
+                }
+            } else {
+                full_hands_hidden = 0;
+            }
+            if (3720..=5820).contains(&tick) {
+                let d = game.camera.distance();
+                if d < min_film_dist {
+                    min_film_dist = d;
+                    min_film_dist_at = format!(
+                        "film {:.1}s (tick {tick}) eye={:?} hero={:?}",
+                        (tick - 3720) as f32 * TICK,
+                        game.camera.eye,
+                        game.rules.scenario.state.cast[HERO].at
+                    );
+                }
+                if game.ground.near_lens(game.camera.eye, game.camera.rotation(), 0.60, 0.165) {
+                    film_near_run += 1;
+                    if film_near_run > film_near_lens {
+                        film_near_lens = film_near_run;
+                        worst_film_near_lens = format!(
+                            "film {:.1}s (tick {tick}) eye={:?} hero={:?}",
+                            (tick - 3720) as f32 * TICK,
+                            game.camera.eye,
+                            game.rules.scenario.state.cast[HERO].at
+                        );
+                    }
+                } else {
+                    film_near_run = 0;
+                }
+            }
+        }
+        println!(
+            "full quest2-palm done: speaker hidden max {full_max_speaker_hidden} ticks ({:.2} s), hands hidden max {full_max_hands_hidden} ticks ({:.2} s) [{worst_full_hands}], film near_lens max {film_near_lens} ticks [{worst_film_near_lens}], min film dist={min_film_dist:.2}m [{min_film_dist_at}]",
+            full_max_speaker_hidden as f32 * TICK,
+            full_max_hands_hidden as f32 * TICK,
+        );
+
+        for scenario_name in &scenarios {
+            for (p_idx, player) in players.iter().enumerate() {
+                let scenario = lib.scenario(scenario_name).expect("scenario");
+                let mut rules = Rules::new(lib.content.clone(), scenario, Who::Player(player.clone()));
+                let mut hands = Hands::default();
+                let hero_start = rules.scenario.state.cast[HERO].at;
+                let mut feet = stand(&map, &ground, hero_start, f32::NAN, TICK);
+                let mut dad_at = rules
+                    .scenario
+                    .state
+                    .cast
+                    .get(DAD)
+                    .map(|p| stand(&map, &ground, p.at, f32::NAN, TICK))
+                    .unwrap_or(Vec3::NAN);
+                let mut mum_at = rules
+                    .scenario
+                    .state
+                    .cast
+                    .get(MUM)
+                    .map(|p| stand(&map, &ground, p.at, f32::NAN, TICK))
+                    .unwrap_or(Vec3::NAN);
+                let mut camera = Camera::new(Subject {
+                    at: feet,
+                    facing: map.direction(rules.scenario.state.cast[HERO].facing),
+                    leads: true,
+                    partner: None,
+                    near: None,
+                    work: None,
+                    hands: None,
+                    low: None,
+                    high: None,
+                });
+
+                let mut speaker_hidden = 0_u32;
+                let mut partner_hidden = 0_u32;
+                let mut near_lens_run = 0_u32;
+                let mut pivot_blocked_run = 0_u32;
+
+                while !rules.is_over() && rules.scenario.state.tick < 60_000 {
+                    let _ = rules.step(&mut hands, &camera, &map, &ground);
+                    let hero = &rules.scenario.state.cast[HERO];
+                    feet = stand(&map, &ground, hero.at, feet.y, TICK);
+
+                    let dad_sits = crate::people::sits(&rules);
+                    if let Some(dad) = rules.scenario.state.cast.get(DAD) {
+                        let aim = if dad_sits {
+                            seat.translation
+                        } else {
+                            stand(&map, &ground, dad.at, dad_at.y, TICK)
+                        };
+                        dad_at = if dad_at.is_finite() { dad_at.move_towards(aim, 2.0 * TICK) } else { aim };
+                    }
+                    if let Some(mum) = rules.scenario.state.cast.get(MUM) {
+                        let at = crate::home::working_at(&rules).unwrap_or(mum.at);
+                        let aim = stand(&map, &ground, at, mum_at.y, TICK);
+                        mum_at = if mum_at.is_finite() { mum_at.move_towards(aim, 2.0 * TICK) } else { aim };
+                    }
+
+                    let head_of = |who: &str| -> Option<Vec3> {
+                        match who {
+                            DAD if dad_at.is_finite() => {
+                                Some(dad_at + Vec3::Y * if dad_sits { 1.4 } else { 1.85 })
+                            }
+                            MUM if mum_at.is_finite() => Some(mum_at + Vec3::Y * 1.67),
+                            _ => None,
+                        }
+                    };
+                    let near_range =
+                        if rules.view.scene.is_some() || rules.scenario.state.scene.is_some() { FAR_TO_SEE } else { 7.5 };
+                    let near = [DAD, MUM]
+                        .into_iter()
+                        .filter_map(head_of)
+                        .filter(|h| h.distance(feet) < near_range)
+                        .min_by(|a, b| a.distance(feet).total_cmp(&b.distance(feet)));
+                    let near_talk = [DAD, MUM]
+                        .into_iter()
+                        .filter_map(head_of)
+                        .filter(|h| h.distance(feet) < FAR_TO_TALK)
+                        .min_by(|a, b| a.distance(feet).total_cmp(&b.distance(feet)));
+
+                    let scene = rules.view.scene.as_ref();
+                    let partner = if let Some(who) = scene.and_then(|s| s.who.as_deref()) {
+                        if matches!(who, DAD | MUM) {
+                            head_of(who).filter(|h| h.distance(feet) < FAR_TO_TALK)
+                        } else if who == HERO {
+                            near_talk
+                        } else {
+                            None
+                        }
+                    } else if scene.is_some() || rules.scenario.state.scene.is_some() {
+                        near_talk
+                    } else {
+                        None
+                    };
+
+                    let facing = map.direction(hero.facing).with_y(0.0).normalize_or(camera.ahead());
+                    let others: Vec<Vec3> = [dad_at, mum_at].into_iter().filter(|v| v.is_finite()).collect();
+                    let exchange_hands =
+                        partner.map(|head| (feet + Vec3::Y * 0.95).lerp(head - Vec3::Y * 0.55, 0.5));
+                    let subject = Subject {
+                        at: feet,
+                        facing,
+                        leads: true,
+                        partner,
+                        near,
+                        work: None,
+                        hands: exchange_hands,
+                        low: None,
+                        high: None,
+                    };
+                    camera.turn(Vec2::ZERO, TICK);
+                    camera.follow(subject, &ground, &others, TICK);
+
+                    // Skip unbuilt areas (the Spring is open water, listed in `not_drawn`).
+                    if ground.floor(feet).is_none() {
+                        speaker_hidden = 0;
+                        partner_hidden = 0;
+                        near_lens_run = 0;
+                        pivot_blocked_run = 0;
+                        continue;
+                    }
+                    total_modelled_ticks += 1;
+                    let tick = rules.scenario.state.tick;
+
+                    // 1. Camera must NEVER touch or enter solid geometry.
+                    if ground.touches_hard(camera.eye, 0.08) {
+                        violations.push(format!(
+                            "{scenario_name} p{p_idx} ({:?}) tick {tick}: camera touches HARD at {:?} (hero={:?})",
+                            player.style, camera.eye, hero.at
+                        ));
+                        break;
+                    }
+                    for (trunk_id, center, radius) in &trunks {
+                        let horiz = f64::from((camera.eye - *center).with_y(0.0).length());
+                        if horiz < (*radius - 0.06).max(0.0) && camera.eye.y < center.y + 6.0 {
+                            // Confirm camera is actually enclosed (not merely hovering above a short root).
+                            if ground.blocked(feet + Vec3::Y * 1.0, camera.eye).is_some() {
+                                violations.push(format!(
+                                    "{scenario_name} p{p_idx} ({:?}) tick {tick}: camera inside trunk '{trunk_id}' (d={horiz:.3} < r={radius:.3}) at {:?}",
+                                    player.style, camera.eye
+                                ));
+                                break;
+                            }
+                        }
+                    }
+                    if !violations.is_empty() && violations.len() > 20 {
+                        break;
+                    }
+
+                    // Verify the boy's head is not stuck behind a solid obstacle (a low root arch may briefly cross his waist).
+                    let boy_head = feet + Vec3::Y * 1.15;
+                    if ground.blocked(boy_head, camera.eye).is_some() && !ground.touches_hard(boy_head, 0.18) {
+                        pivot_blocked_run += 1;
+                        if pivot_blocked_run > 15 {
+                            violations.push(format!(
+                                "{scenario_name} p{p_idx} ({:?}) tick {tick}: camera behind solid from boy head for {pivot_blocked_run} ticks at {:?} (hero={:?})",
+                                player.style, camera.eye, hero.at
+                            ));
+                            break;
+                        }
+                    } else {
+                        pivot_blocked_run = 0;
+                    }
+
+                    // 2. Speaker face must never stay hidden for more than 0.5 s (30 ticks), even calling across the shelter.
+                    let speaker_face = scene.and_then(|s| s.who.as_deref()).and_then(|who| match who {
+                        DAD | MUM => head_of(who)
+                            .filter(|h| h.distance(feet) < FAR_TO_SEE)
+                            .map(|h| h - Vec3::Y * 0.12),
+                        HERO if partner.is_some() => Some(feet + Vec3::Y * 1.15),
+                        _ => None,
+                    });
+                    if let Some(face) = speaker_face {
+                        if ground.blocked(camera.eye, face).is_some() {
+                            speaker_hidden += 1;
+                            if speaker_hidden > max_speaker_hidden {
+                                max_speaker_hidden = speaker_hidden;
+                                worst_speaker = format!(
+                                    "{scenario_name} p{p_idx} ({:?}) tick {tick} who={:?} eye={:?} face={:?}",
+                                    player.style,
+                                    scene.and_then(|s| s.who.as_deref()),
+                                    camera.eye,
+                                    face
+                                );
+                            }
+                        } else {
+                            speaker_hidden = 0;
+                        }
+                    } else {
+                        speaker_hidden = 0;
+                    }
+
+                    if let Some(head) = partner {
+                        if ground.blocked(camera.eye, head - Vec3::Y * 0.12).is_some() {
+                            partner_hidden += 1;
+                            if partner_hidden > max_partner_hidden {
+                                max_partner_hidden = partner_hidden;
+                                worst_partner = format!(
+                                    "{scenario_name} p{p_idx} ({:?}) tick {tick} eye={:?} partner={:?}",
+                                    player.style, camera.eye, head
+                                );
+                            }
+                        } else {
+                            partner_hidden = 0;
+                        }
+                    } else {
+                        partner_hidden = 0;
+                    }
+
+                    if ground.near_lens(camera.eye, camera.rotation(), 0.60, 0.165) {
+                        near_lens_run += 1;
+                        if near_lens_run > max_near_lens {
+                            max_near_lens = near_lens_run;
+                            worst_near_lens = format!(
+                                "{scenario_name} p{p_idx} ({:?}) tick {tick} eye={:?} hero={:?}",
+                                player.style, camera.eye, hero.at
+                            );
+                        }
+                    } else {
+                        near_lens_run = 0;
+                    }
+                }
+                routes_checked += 1;
+            }
+            println!(
+                "  scenario {scenario_name} done ({routes_checked} routes, {total_modelled_ticks} ticks, violations={}, max_speaker={max_speaker_hidden})",
+                violations.len()
+            );
+        }
+
+        println!(
+            "Checked {routes_checked} autoplay routes ({total_modelled_ticks} modelled ticks) + full quest2-palm:\n\
+             - solid violations: {}\n\
+             - max speaker hidden: {max_speaker_hidden} ticks ({:.2} s) [{worst_speaker}]\n\
+             - max partner hidden: {max_partner_hidden} ticks ({:.2} s) [{worst_partner}]\n\
+             - max near_lens (0.6 m): {max_near_lens} ticks ({:.2} s) [{worst_near_lens}]\n\
+             - full quest2-palm: speaker hidden max {full_max_speaker_hidden} ticks ({:.2} s), hands hidden max {full_max_hands_hidden} ticks ({:.2} s) [{worst_full_hands}]\n\
+             - film window (62..97s) max near_lens: {film_near_lens} ticks ({:.2} s) [{worst_film_near_lens}]",
+            violations.len(),
+            max_speaker_hidden as f32 * TICK,
+            max_partner_hidden as f32 * TICK,
+            max_near_lens as f32 * TICK,
+            full_max_speaker_hidden as f32 * TICK,
+            full_max_hands_hidden as f32 * TICK,
+            film_near_lens as f32 * TICK,
+        );
+        for v in &violations {
+            println!("  VIOLATION: {v}");
+        }
+
+        assert!(violations.is_empty(), "camera entered solid geometry:\n{}", violations.join("\n"));
+        assert!(
+            max_speaker_hidden <= 30,
+            "speaker face hidden for {max_speaker_hidden} ticks (> 30 = 0.5 s): {worst_speaker}"
+        );
+        assert!(
+            full_max_speaker_hidden <= 30,
+            "full quest2-palm speaker face hidden for {full_max_speaker_hidden} ticks (> 30 = 0.5 s)"
+        );
+        assert!(
+            full_max_hands_hidden <= 30,
+            "full quest2-palm exchange hands hidden for {full_max_hands_hidden} ticks (> 30 = 0.5 s)"
+        );
     }
 }

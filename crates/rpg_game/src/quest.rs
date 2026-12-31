@@ -286,7 +286,7 @@ impl Objects {
         world: &mut World,
         art: &Path,
         map: &Map,
-        ground: &Ground,
+        ground: &mut Ground,
         water_level: Option<f32>,
     ) -> Result<Self, String> {
         let folder = art.join(DIRECTORY);
@@ -340,16 +340,14 @@ impl Objects {
         ));
         show(world, shy_leaf, false);
 
-        // 4. Hollow silk-cotton root on the path home.
+        // 4. Hollow silk-cotton root on the path home (its trunk and buttresses also block the camera).
         let root_asset = shapes::read(&folder, "hollow_root_lod0.glb")?;
         let root_pos =
             map.point(rpg_core::Vec3::new(root_spec.east_north[0], root_spec.east_north[1], root_spec.landing_height));
         let root_rot = east_heading_rotation(map, root_spec.yaw_from_east_rad);
-        let hollow_root = world.spawn((
-            Transform3d { translation: root_pos, rotation: root_rot, ..Transform3d::IDENTITY },
-            Mesh3d::new(root_asset),
-            shapes::pose("hollow_root", 0.0),
-        ));
+        let root_place = Transform3d { translation: root_pos, rotation: root_rot, ..Transform3d::IDENTITY };
+        ground.add_solid(&root_asset, root_place)?;
+        let hollow_root = world.spawn((root_place, Mesh3d::new(root_asset), shapes::pose("hollow_root", 0.0)));
 
         // 5. Fallen leaf boat / goat's bitten half leaf.
         let boat_asset = shapes::read(&folder, "fallen_leaf_lod0.glb")?;
@@ -388,6 +386,22 @@ impl Objects {
             Carrier::Mother => &self.grips.mum.parcel,
             Carrier::Father => &self.grips.dad.parcel,
         }
+    }
+
+    /// Whether the parcel handover animation between Boy and Dad is currently in progress.
+    pub(crate) fn is_handing_over(&self) -> bool {
+        self.handover.is_some()
+    }
+
+    /// World position of the parcel or offered fish during an exchange, so the camera keeps the hands clear of posts.
+    pub(crate) fn exchange_point(&self, world: &World) -> Option<Vec3> {
+        if self.handover.is_some() || self.owner.is_some() {
+            return world.get_component::<Transform3d>(self.parcel).map(|tf| tf.translation);
+        }
+        if matches!(self.fish_state, FishState::DadOffers | FishState::BoyHolds) {
+            return world.get_component::<Transform3d>(self.fish).map(|tf| tf.translation);
+        }
+        None
     }
 
     /// Whether Dad is currently offering the last missed piece of smoked fish to the boy.

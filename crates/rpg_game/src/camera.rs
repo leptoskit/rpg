@@ -47,6 +47,16 @@ const HIGHEST: f32 = 0.6;
 /// How close it comes to anything, in metres. The engine draws nothing nearer than 0.1.
 const CLEAR: f32 = 0.22;
 
+/// Radius of the swept camera sphere against solid walls, trunks and fence rails, in metres.
+const SWEEP: f32 = CLEAR * 0.75;
+
+/// Anything (fence rails, posts, grass blades, foliage) within this distance in front of the lens
+/// is kept out of the way by moving the camera rather than dithering in the shader.
+const LENS_CLEAR: f32 = 0.65;
+
+/// Maximum gentle vertical lift to rise above waist-high grass blades when stepping in is not enough, in metres.
+const MAX_LIFT: f32 = 0.72;
+
 /// How far from the middle of somebody the camera keeps, in metres.
 const ELBOWS: f32 = 0.5;
 
@@ -68,7 +78,7 @@ const CHEST: f32 = 0.5;
 
 /// How much each quarter of somebody that is hidden behind a post counts against a place, in radians that it would rather
 /// turn.
-const HIDDEN: f32 = 0.3;
+const HIDDEN: f32 = 2.6;
 
 /// How much each metre that it would have to be nearer to him counts against a place, in the same.
 const TIGHT: f32 = 0.8;
@@ -91,10 +101,24 @@ pub(crate) struct Subject {
     pub(crate) near: Option<Vec3>,
     /// The work he is watching. Leave room for the hands as well as the face.
     pub(crate) work: Option<Vec3>,
+    /// Where an item changes hands during a talk or handover, so posts never block the hands either.
+    pub(crate) hands: Option<Vec3>,
     /// What he bends down for. It looks down far enough to see it.
     pub(crate) low: Option<Vec3>,
     /// A target above him that he has chosen to look at.
     pub(crate) high: Option<Vec3>,
+}
+
+/// Framing chosen once at the start of a talk or handover and held steady so the camera does not drift across posts.
+#[derive(Clone, Copy, Debug)]
+struct Exchange {
+    yaw: f32,
+    side: f32,
+    distance: f32,
+    anchor: Vec3,
+    partner: Vec3,
+    /// Ticks remaining before re-checking whether the locked framing was invalidated.
+    hold: u8,
 }
 
 #[derive(Debug)]
@@ -107,6 +131,10 @@ pub(crate) struct Camera {
     /// How far from behind him it wants to be, and for how many more steps it doesn't ask again.
     round: f32,
     settled: u8,
+    /// Locked side, angle and distance for the current conversation or handover.
+    exchange: Option<Exchange>,
+    /// Gentle vertical lift used to clear waist-high grass blades in front of the lens.
+    lift: f32,
     /// What it turns about, a little behind where he is.
     pivot: Vec3,
     /// How fast it goes after him, in metres a second.
@@ -140,6 +168,8 @@ impl Camera {
             swing: 0.0,
             round: 0.0,
             settled: 0,
+            exchange: None,
+            lift: 0.0,
             pivot: subject.at + Vec3::Y * PIVOT,
             pace: Vec3::ZERO,
             distance: BEHIND,
@@ -183,157 +213,556 @@ impl Camera {
 
     /// Turns by hand, left and up.
     pub(crate) fn turn(&mut self, by: Vec2, seconds: f32) {
-        self.since = if by.length() > 1e-4 { 0.0 } else { self.since + seconds };
+        if by.length() > 1e-4 {
+            self.since = 0.0;
+            self.exchange = None;
+        } else {
+            self.since += seconds;
+        }
         self.yaw += by.x;
         self.pitch = (self.pitch + by.y).clamp(LOWEST, HIGHEST);
     }
 
     /// Follows him for one step.
     pub(crate) fn follow(&mut self, subject: Subject, ground: &Ground, others: &[Vec3], seconds: f32) {
-        self.swing_behind(subject, ground, others, seconds);
         let pivot = subject.at + Vec3::Y * PIVOT;
         self.pace += ((pivot - self.pivot) * TRAILS - self.pace) * (1.0 - (-TRAILS * seconds).exp());
         self.pivot = pivot + (self.pivot - pivot) * (-TRAILS * seconds).exp();
 
-        // He was put somewhere else.
-        if self.pivot.distance(pivot) > 1.0 {
+        // He was put somewhere else, or the trailing pivot crossed a trunk or wall.
+        if self.pivot.distance(pivot) > 1.0 || ground.swept_blocked(pivot, self.pivot, SWEEP * 0.6).is_some() {
             (self.pivot, self.pace) = (pivot, Vec3::ZERO);
         }
 
+        self.swing_behind(subject, pivot, ground, others, seconds);
+
         let ease = |from: f32, to: f32, rate: f32| to + (from - to) * (-rate * seconds).exp();
         let rotation = self.rotation();
-        // It comes a little after him, through posts that he walks round. There is no room to be seen from inside one.
-        let from = if ground.blocked(pivot, self.pivot).is_some() { pivot } else { self.pivot };
+        // If the boy stands close enough to a low root buttress or edge tree that `self.pivot` touches `HARD`,
+        // nudge the ray origin clear along the surface normal or slightly upward so `room()` does not collapse to 0.
+        let from = if let Some(normal) = ground.hard_normal(self.pivot, SWEEP) {
+            [
+                self.pivot + normal * (SWEEP + 0.04),
+                self.pivot + Vec3::Y * 0.35,
+                self.pivot + Vec3::Y * 0.65,
+                self.pivot + normal * (SWEEP + 0.04) + Vec3::Y * 0.35,
+            ]
+            .into_iter()
+            .find(|&pt| !ground.touches_hard(pt, SWEEP))
+            .unwrap_or(self.pivot)
+        } else {
+            self.pivot
+        };
         let room = |side: f32| room(ground, others, from, rotation, side);
-        self.room_for = if room(1.0) > ENOUGH { self.room_for + seconds } else { 0.0 };
+        let ahead = pivot + self.pace.with_y(0.0) * (AHEAD * 2.2);
+        let right_now = room(1.0);
+        let left_now = room(-1.0);
+        let right_soon = self::room(ground, others, ahead, rotation, 1.0);
+        let left_soon = self::room(ground, others, ahead, rotation, -1.0);
+        let right_wall_soon = right_soon < 1.9 && !passes(ground, ahead, rotation, 1.0, right_soon);
+        let right_ok = right_now > ENOUGH && !right_wall_soon;
+        let left_ok = left_now > ENOUGH && left_soon > ENOUGH;
+        self.room_for = if right_ok { self.room_for + seconds } else { 0.0 };
 
-        // Over the other shoulder if there is something at this one, and back once that has been gone for a while.
-        if self.side > 0.0 && self.room_for == 0.0 && room(-1.0) > ENOUGH {
+        // During a conversation or handover the shoulder is locked once at the start of the exchange.
+        // While walking, switch shoulders early when a trunk or wall is about to close off the right shoulder.
+        if let Some(ex) = self.exchange {
+            self.side = ex.side;
+        } else if self.side > 0.0 && self.room_for == 0.0 && (left_ok || left_now > right_now + 0.5) {
             self.side = -1.0;
-        } else if self.side < 0.0 && (self.room_for > PATIENCE || room(-1.0) < ENOUGH && self.room_for > 0.0) {
+        } else if self.side < 0.0 && (self.room_for > PATIENCE || !left_ok && self.room_for > 0.0) {
             self.side = 1.0;
         }
 
-        self.aside = ease(self.aside, self.side, 5.0);
-        let (back, wide) = subject.partner.map_or((BEHIND, 1.0), |head| self.fit(head));
+        let partner_blocked = subject
+            .partner
+            .is_some_and(|head| ground.blocked(self.eye, head - Vec3::Y * FACE).is_some());
+        let current_room = room(self.aside);
+        let aside_rate = if self.exchange.is_some() && partner_blocked {
+            11.0
+        } else if current_room < 0.9 && room(self.side) > 1.2 {
+            16.0
+        } else if self.exchange.is_some() || current_room < ENOUGH {
+            8.0
+        } else {
+            5.0
+        };
+        self.aside = ease(self.aside, self.side, aside_rate);
+        // Never collapse inside the boy's body while swinging around a trunk when the target shoulder is open.
+        if room(self.aside) < 0.75 && room(self.side) > 1.1 {
+            for t in [0.35_f32, 0.65, 1.0] {
+                let try_aside = self.aside + (self.side - self.aside) * t;
+                if room(try_aside) >= 0.85 {
+                    self.aside = try_aside;
+                    break;
+                }
+            }
+        }
+        let (fit_back, wide) = subject.partner.map_or((BEHIND, 1.0), |head| self.fit(head));
+        let back = self.exchange.map_or(fit_back, |ex| ex.distance);
         self.wide = ease(self.wide, wide, 2.0);
 
         let free = room(self.aside);
         // Where he will be in a moment. A post that is about to come between them is worth moving for now.
-        let ahead = pivot + self.pace.with_y(0.0) * AHEAD;
-        let soon = self::room(ground, others, ahead, rotation, self.aside);
-        // What is as narrow as a post can go by between it and him. Behind a wall it is never.
+        let ahead_near = pivot + self.pace.with_y(0.0) * AHEAD;
+        let soon = self::room(ground, others, ahead_near, rotation, self.aside);
+        // What is as narrow as a post can go by between it and him while walking. Never during a talk or behind a wall.
         let beside = [-1.0, 1.0].into_iter().any(|side| room(self.aside + side) > free + 0.5);
         let is_post = passes(ground, from, rotation, self.aside, free);
         let is_narrow = beside || is_post;
-        // Give a passing post a moment. A post beside the lens fills the picture
-        // sooner, so start coming in as soon as it lies on the predicted path.
+        // Give a passing post a moment when walking freely. Never let a post obscure a conversation.
         let centre = from + rotation * line(self.aside) * back;
         self.obscured =
             if is_narrow && ground.blocked(pivot, centre).is_some() { self.obscured + seconds } else { 0.0 };
-        let may_pass = self.obscured < 0.18;
+        let may_pass = subject.partner.is_none() && self.exchange.is_none() && self.obscured < 0.18;
         let free_for =
             |room: f32, is_post: bool| if is_post && may_pass && room < back - 0.7 { room.max(PAST) } else { room };
-        let near = free_for(free, is_post).min(free_for(soon, passes(ground, ahead, rotation, self.aside, soon)));
-        let target = self.clear_view(ground, others, near.min(back));
+        let near = free_for(free, is_post).min(free_for(soon, passes(ground, ahead_near, rotation, self.aside, soon)));
+        let allow_passing_post = is_post && may_pass;
+        let (target, want_lift) =
+            self.clear_view(ground, others, from, near.min(back), allow_passing_post, subject);
         self.in_for = if target < self.distance - 0.02 { 0.0 } else { self.in_for + seconds };
         // Out again only once whatever it was has gone by, or it would go in and out along a row of posts.
-        let waits = self.in_for < PATIENCE / 2.0 && self.distance > ENOUGH;
+        let waits = self.in_for < PATIENCE / 2.0 && self.distance > ENOUGH && self.exchange.is_none();
         let rate = if target < self.distance {
-            6.0
+            if partner_blocked { 11.0 } else { 6.0 }
         } else if waits {
             0.0
+        } else if self.exchange.is_some() {
+            4.5
         } else {
             2.5
         };
         let distance = ease(self.distance, target, rate);
-        let eye = self.pivot + rotation * line(self.aside) * distance;
+        let eye = from + rotation * line(self.aside) * distance;
         let is_in_somebody = others.iter().any(|person| (*person - eye).with_y(0.0).length() < ELBOWS);
-        let is_past_it = may_pass && is_narrow && !is_in_somebody && distance > free + 0.7;
+        let is_past_it = may_pass
+            && is_narrow
+            && !is_in_somebody
+            && !ground.touches_hard(eye, SWEEP)
+            && distance > free + 0.7;
         self.distance = if is_past_it { distance } else { distance.min(free) };
-        self.eye = self.pivot + rotation * line(self.aside) * self.distance;
+
+        let lift_rate = if want_lift > self.lift { 10.0 } else { 2.5 };
+        self.lift = ease(self.lift, want_lift, lift_rate);
+
+        let base_eye = from + rotation * line(self.aside) * self.distance;
+        let lift = if self.lift > 1.0e-3 {
+            ground.swept_blocked(base_eye, base_eye + Vec3::Y * self.lift, SWEEP).unwrap_or(self.lift)
+        } else {
+            0.0
+        };
+        self.eye = base_eye + Vec3::Y * lift;
 
         if let Some(floor) = ground.height(self.eye) {
-            self.eye.y = self.eye.y.max(floor + CLEAR);
+            let lifted = self.eye.y.max(floor + CLEAR);
+            if lifted > self.eye.y {
+                let up = lifted - self.eye.y;
+                let allowed = ground.swept_blocked(self.eye, self.eye + Vec3::Y * up, SWEEP).unwrap_or(up);
+                self.eye.y += allowed;
+            }
+        }
+
+        // Final invariant: never leave the lens inside or grazing solid geometry (`HARD`).
+        if ground.touches_hard(self.eye, SWEEP * 0.7) || (!is_past_it && ground.blocked(pivot, self.eye).is_some()) {
+            let to = self.eye - from;
+            if let Some(hit) = ground.swept_blocked(from, self.eye, SWEEP) {
+                let dir = to.normalize_or_zero();
+                let safe = (hit - 0.02).max(0.0);
+                self.eye = from + dir * safe;
+                self.distance = (safe / line(self.aside).length()).min(self.distance);
+            }
+            // Iteratively push out along any remaining contact normal (catches oblique grazing surfaces).
+            for _ in 0..4 {
+                let Some(normal) = ground.hard_normal(self.eye, SWEEP * 0.75) else {
+                    break;
+                };
+                self.eye += normal * 0.08;
+            }
+            if ground.touches_hard(self.eye, SWEEP * 0.7) {
+                let dir = (rotation * line(self.aside)).normalize_or_zero();
+                let right = rotation * Vec3::X;
+                let candidates = [
+                    self.eye + Vec3::Y * 0.30,
+                    self.eye + Vec3::Y * 0.60,
+                    from + Vec3::Y * 0.45,
+                    from + Vec3::Y * 0.85,
+                    from + right * 0.45 + Vec3::Y * 0.30,
+                    from - right * 0.45 + Vec3::Y * 0.30,
+                    from - dir * 0.45 + Vec3::Y * 0.30,
+                    from + dir * 0.45 + Vec3::Y * 0.30,
+                    from + dir * 0.90 + Vec3::Y * 0.30,
+                    from + dir * 1.40 + Vec3::Y * 0.30,
+                    from + right * 1.10 + Vec3::Y * 0.35,
+                    from - right * 1.10 + Vec3::Y * 0.35,
+                    from - dir * 1.10 + Vec3::Y * 0.35,
+                    from + (dir + right).normalize_or_zero() * 1.25 + Vec3::Y * 0.35,
+                    from + (dir - right).normalize_or_zero() * 1.25 + Vec3::Y * 0.35,
+                    from + Vec3::Y * 1.15,
+                    from + Vec3::Y * 1.65,
+                ];
+                if let Some(clear) = candidates
+                    .into_iter()
+                    .find(|&pt| !ground.touches_hard(pt, SWEEP) && ground.blocked(pivot, pt).is_none())
+                    .or_else(|| {
+                        candidates.into_iter().find(|&pt| {
+                            !ground.touches_hard(pt, SWEEP) && ground.blocked(pivot + Vec3::Y * 0.3, pt).is_none()
+                        })
+                    })
+                    .or_else(|| candidates.into_iter().find(|&pt| !ground.touches_hard(pt, SWEEP * 0.75)))
+                {
+                    self.eye = clear;
+                }
+            }
         }
     }
 
-    /// Nearer if there would be a net or somebody right in front of it. From further away they are only in the picture.
-    fn clear_view(&self, ground: &Ground, others: &[Vec3], back: f32) -> f32 {
-        const STEP: f32 = 0.25;
-        const NEAREST: f32 = 0.8;
+    /// Nearer (or gently lifted over waist-high grass) if a net, person, fence rail or brush would sit within
+    /// `LENS_CLEAR` (0.6 m) of the lens. Moving the camera avoids shader dithering and keeps shadows consistent.
+    fn clear_view(
+        &self,
+        ground: &Ground,
+        others: &[Vec3],
+        from: Vec3,
+        back: f32,
+        allow_passing_post: bool,
+        subject: Subject,
+    ) -> (f32, f32) {
+        const STEP: f32 = 0.14;
+        const NEAREST: f32 = 0.75;
         let rotation = self.rotation();
-        let mut near = back;
 
-        while near > NEAREST && is_filled(ground, others, self.pivot, rotation, line(self.aside) * near) {
-            near -= STEP;
+        let blocked_at = |dist: f32, lift: f32| {
+            let offset = line(self.aside) * dist;
+            let eye = from + rotation * offset + Vec3::Y * lift;
+            if is_filled(ground, others, from + Vec3::Y * lift, rotation, offset) {
+                return true;
+            }
+            if let Some(head) = subject.partner
+                && ground.blocked(eye, head - Vec3::Y * FACE).is_some()
+            {
+                return true;
+            }
+            if let Some(at) = subject.hands
+                && ground.blocked(eye, at).is_some()
+            {
+                return true;
+            }
+            if allow_passing_post {
+                ground.touches_hard(eye, SWEEP) || ground.brush_near_lens(eye, rotation, LENS_CLEAR)
+            } else {
+                ground.near_lens(eye, rotation, LENS_CLEAR, SWEEP)
+            }
+        };
+
+        // First try keeping the current distance if only waist-high grass (`BRUSH`) enters the 0.6 m cone.
+        if !blocked_at(back, 0.0) {
+            return (back, 0.0);
+        }
+        let eye_back = from + rotation * (line(self.aside) * back);
+        if ground.brush_near_lens(eye_back, rotation, LENS_CLEAR) && !ground.touches_hard(eye_back, SWEEP) {
+            for lift in [0.18_f32, 0.36, 0.52, MAX_LIFT] {
+                if ground.swept_blocked(eye_back, eye_back + Vec3::Y * lift, SWEEP).is_none()
+                    && !blocked_at(back, lift)
+                {
+                    return (back, lift);
+                }
+            }
         }
 
-        // It is like that all the way to him. Then it may as well see all of him.
-        if near > NEAREST { near } else { back }
+        let mut near = back;
+        while near > NEAREST && blocked_at(near, 0.0) {
+            near = (near - STEP).max(NEAREST);
+            if near <= NEAREST {
+                break;
+            }
+        }
+        if !blocked_at(near, 0.0) {
+            return (near, 0.0);
+        }
+        // Try combining stepped-in distance with a gentle lift over waist-high grass.
+        for lift in [0.24_f32, 0.48, MAX_LIFT] {
+            let mut try_d = back;
+            while try_d > NEAREST {
+                let eye = from + rotation * (line(self.aside) * try_d);
+                if ground.swept_blocked(eye, eye + Vec3::Y * lift, SWEEP).is_none() && !blocked_at(try_d, lift) {
+                    return (try_d, lift);
+                }
+                try_d -= STEP;
+            }
+        }
+        // If waist-high grass still reaches the lower edge at every step, stay raised over the tips rather than sinking into them.
+        if ground.brush_near_lens(eye_back, rotation, LENS_CLEAR)
+            && ground.swept_blocked(eye_back, eye_back + Vec3::Y * MAX_LIFT, SWEEP).is_none()
+            && !ground.touches_hard(eye_back + Vec3::Y * MAX_LIFT, SWEEP)
+        {
+            return (back, MAX_LIFT);
+        }
+        // It is obstructed all the way to him; stay clear of `HARD` at least.
+        (back, 0.0)
     }
 
     /// How far back, and how wide, to have all of a head in the picture.
     fn fit(&self, head: Vec3) -> (f32, f32) {
-        const STEP: f32 = 0.1;
-        let from = self.rotation().inverse() * (head - self.pivot);
-        // Behind the camera there is no picture to be in.
-        if from.z > FURTHEST - 0.5 {
-            return (BEHIND, 1.0);
-        }
-
-        let is_inside = |back: f32, wide: f32| {
-            let half = (back - from.z) * LENS * wide;
-            let across = from.x - line(self.side).x * back;
-            half > 0.0 && across.abs() < half * ASPECT * INSIDE.x && from.y < half * INSIDE.y
-        };
-        let mut back = BEHIND;
-
-        while back < FURTHEST && !is_inside(back, 1.0) {
-            back += STEP;
-        }
-
-        (back, if is_inside(back, 1.0) { 1.0 } else { WIDEST })
+        fit_for(self.pivot, self.rotation(), self.side, head)
     }
 
     /// Swings round behind him like a weight on a spring, without going past.
-    fn swing_behind(&mut self, subject: Subject, ground: &Ground, others: &[Vec3], seconds: f32) {
+    /// During a talk or handover, chooses a clear side and angle once at the start and holds steady without drifting.
+    fn swing_behind(&mut self, subject: Subject, pivot: Vec3, ground: &Ground, others: &[Vec3], seconds: f32) {
         if !subject.leads || self.since < PATIENCE {
             self.swing = 0.0;
+            self.exchange = None;
             return;
         }
 
-        let mut left = turn_between(self.yaw, yaw_of(subject.facing));
+        let target_yaw = if let Some(partner) = subject.partner {
+            let ex = match self.exchange {
+                Some(mut ex) if ex.hold > 0 => {
+                    ex.hold -= 1;
+                    ex
+                }
+                Some(mut ex) if self.exchange_still_clear(ex, subject, pivot, partner, ground, others) => {
+                    ex.hold = LOOKS;
+                    ex
+                }
+                _ => self.choose_exchange(subject, pivot, partner, ground, others),
+            };
+            self.exchange = Some(ex);
+            ex.yaw
+        } else {
+            self.exchange = None;
+            let base = yaw_of(subject.facing);
+            if self.settled == 0 {
+                let soon = self.pivot + self.pace.with_y(0.0) * FORESEES;
+                self.round = self.way_round((subject, soon), ground, others, base);
+                self.settled = LOOKS;
+            }
+            self.settled -= 1;
+            base + self.round
+        };
 
-        // Somebody who talks with him pulls it part of the way round to them.
-        if let Some(partner) = subject.partner {
-            let to = turn_between(yaw_of(subject.facing), yaw_of(partner - subject.at));
-            left += (to * 0.5).clamp(-0.9, 0.9);
-        }
-
-        if self.settled == 0 {
-            let soon = self.pivot + self.pace.with_y(0.0) * FORESEES;
-            self.round = self.way_round((subject, soon), ground, others, self.yaw + left);
-            self.settled = LOOKS;
-        }
-
-        self.settled -= 1;
-        left += self.round;
-        self.swing += (SWING * SWING * left - 2.0 * SWING * self.swing) * seconds;
+        let left = turn_between(self.yaw, target_yaw);
+        // Constant spring rate during a locked exchange guarantees critical damping with zero overshoot or drift.
+        let spring = if self.exchange.is_some() {
+            6.0
+        } else if subject.near.is_some() {
+            3.0
+        } else {
+            SWING
+        };
+        self.swing += (spring * spring * left - 2.0 * spring * self.swing) * seconds;
         self.yaw += self.swing * seconds;
+
         // What he bends for is inside the lower half of the picture.
         let low = subject.low.map_or(PITCH, |low| {
             let to = low - self.eye;
             to.y.atan2(to.with_y(0.0).length()) + (LENS * self.wide * INSIDE.y).atan()
         });
+        let lift_tilt = if subject.high.is_none() && self.lift > 1.0e-3 {
+            -(self.lift / self.distance.max(1.0)).atan() * 0.6
+        } else {
+            0.0
+        };
         let pitch = subject.high.map_or_else(
-            || low.clamp(DOWN, PITCH),
+            || (low + lift_tilt).clamp(DOWN, PITCH),
             |high| {
                 let to = high - self.eye;
                 (to.y.atan2(to.with_y(0.0).length()) - 0.12).clamp(PITCH, HIGHEST)
             },
         );
         self.pitch += (pitch - self.pitch) * (1.0 - (-SWING * 1.5 * seconds).exp());
+    }
+
+    /// Checks whether the framing chosen at the start of an exchange still keeps both faces, the hands, and the lens clear.
+    fn exchange_still_clear(
+        &self,
+        ex: Exchange,
+        subject: Subject,
+        pivot: Vec3,
+        partner: Vec3,
+        ground: &Ground,
+        others: &[Vec3],
+    ) -> bool {
+        if subject.at.distance(ex.anchor) > 0.75 || partner.distance(ex.partner) > 1.2 {
+            return false;
+        }
+        let rotation = Quat::from_euler(EulerRot::YXZ, ex.yaw, PITCH, 0.0);
+        let max_room = room(ground, others, pivot, rotation, ex.side);
+        if max_room + 0.05 < ex.distance {
+            return false;
+        }
+        let back = line(ex.side) * ex.distance;
+        let eye = pivot + rotation * back;
+        if ground.touches_hard(eye, SWEEP)
+            || ground.blocked(pivot, eye).is_some()
+            || ground.near_lens(eye, rotation, LENS_CLEAR, SWEEP)
+            || is_filled(ground, others, pivot, rotation, back)
+        {
+            return false;
+        }
+        let boy_face = subject.at + Vec3::Y * EAR;
+        let partner_face = partner - Vec3::Y * FACE;
+        if ground.blocked(eye, partner_face).is_some() || ground.blocked(eye, boy_face).is_some() {
+            return false;
+        }
+        if let Some(hands) = subject.hands
+            && ground.blocked(eye, hands).is_some()
+        {
+            return false;
+        }
+        let seen = rotation.inverse() * (partner - eye);
+        seen.z < -0.2 && (seen.x / (-seen.z * LENS * WIDEST * ASPECT)).abs() < INSIDE.x
+    }
+
+    /// Picks one unobstructed shoulder, yaw and distance for the start of a talk or handover,
+    /// keeping both faces, the hands and the 0.6 m lens cone clear of shelter posts and fences.
+    fn choose_exchange(
+        &self,
+        subject: Subject,
+        pivot: Vec3,
+        partner: Vec3,
+        ground: &Ground,
+        others: &[Vec3],
+    ) -> Exchange {
+        let base_facing = yaw_of(subject.facing);
+        let to_partner = turn_between(base_facing, yaw_of(partner - subject.at));
+        let base = base_facing + (to_partner * 0.5).clamp(-0.9, 0.9);
+        let boy_head = subject.at + Vec3::Y * (EAR + FACE);
+        let default_hands = (subject.at + Vec3::Y * 0.95).lerp(partner - Vec3::Y * CHEST, 0.5);
+        let hands = subject.hands.unwrap_or(default_hands);
+
+        let mut best =
+            Exchange { yaw: base, side: self.side, distance: BEHIND, anchor: subject.at, partner, hold: 18 };
+        let mut best_cost = f32::INFINITY;
+
+        // 16 angles around the circle (22.5° steps), prioritising angles close to the over-the-shoulder baseline.
+        const STEPS: i32 = 16;
+        for side in [self.side, -self.side] {
+            for step in 0..STEPS {
+                let signed = if step == 0 {
+                    0
+                } else if step % 2 == 1 {
+                    (step + 1) / 2
+                } else {
+                    -(step / 2)
+                };
+                let yaw = base + (signed as f32) * (std::f32::consts::TAU / STEPS as f32);
+                let rotation = Quat::from_euler(EulerRot::YXZ, yaw, PITCH, 0.0);
+                let max_room = room(ground, others, pivot, rotation, side);
+                if max_room < 0.85 {
+                    continue;
+                }
+                let (fit_back, _) = fit_for(pivot, rotation, side, partner);
+                let raw_candidates = [fit_back.min(max_room), BEHIND.min(max_room), 1.60_f32.min(max_room)];
+                let across_vec = rotation * Vec3::X * FACE;
+
+                let mut prev_dist = -1.0_f32;
+                for dist in raw_candidates {
+                    if dist < 0.85 || (dist - prev_dist).abs() < 0.12 {
+                        continue;
+                    }
+                    prev_dist = dist;
+                    let back = line(side) * dist;
+                    let eye = pivot + rotation * back;
+                    let mut cost = 0.0_f32;
+
+                    if ground.touches_hard(eye, SWEEP) || ground.blocked(pivot, eye).is_some() {
+                        cost += 200.0;
+                    }
+                    if ground.near_lens(eye, rotation, LENS_CLEAR, SWEEP)
+                        || is_filled(ground, others, pivot, rotation, back)
+                    {
+                        cost += 35.0;
+                    }
+
+                    // Partner face (center + cheeks + chest) must be clear of posts.
+                    let partner_face = partner - Vec3::Y * FACE;
+                    if ground.blocked(eye, partner_face).is_some() {
+                        cost += 45.0;
+                    }
+                    for offset in [across_vec, -across_vec] {
+                        if ground.blocked(eye, partner_face + offset).is_some() {
+                            cost += 12.0;
+                        }
+                    }
+                    if ground.blocked(eye, partner - Vec3::Y * CHEST).is_some() {
+                        cost += 4.0;
+                    }
+
+                    // Boy face (center + cheeks) must be clear of posts.
+                    let boy_face = boy_head - Vec3::Y * FACE;
+                    if ground.blocked(eye, boy_face).is_some() {
+                        cost += 45.0;
+                    }
+                    for offset in [across_vec, -across_vec] {
+                        if ground.blocked(eye, boy_face + offset).is_some() {
+                            cost += 10.0;
+                        }
+                    }
+
+                    // Hands / parcel / fish exchange point must be clear of posts.
+                    if ground.blocked(eye, hands).is_some() {
+                        cost += 28.0;
+                    }
+
+                    // Both faces and hands framed cleanly without the boy overlapping his partner.
+                    let screen_x = |pt: Vec3| {
+                        let seen = rotation.inverse() * (pt - eye);
+                        (seen.z < -0.2).then(|| seen.x / (-seen.z * LENS * ASPECT))
+                    };
+                    let partner_seen = rotation.inverse() * (partner - eye);
+                    let half = -partner_seen.z * LENS * WIDEST;
+                    let partner_in_frame = partner_seen.z < -0.2
+                        && partner_seen.x.abs() < half * ASPECT * INSIDE.x
+                        && partner_seen.y < half * INSIDE.y;
+                    if !partner_in_frame {
+                        cost += 26.0;
+                    }
+                    let separated = screen_x(partner).zip(screen_x(subject.at + Vec3::Y)).is_some_and(|(px, bx)| {
+                        (px - bx) * side > 0.34
+                    });
+                    if !separated {
+                        cost += 18.0;
+                    }
+                    if let Some(hx) = screen_x(hands) {
+                        if hx.abs() > INSIDE.x * WIDEST {
+                            cost += 8.0;
+                        }
+                    } else {
+                        cost += 12.0;
+                    }
+
+                    // Prefer angles where the partner's face is turned toward the camera (over the boy's shoulder or
+                    // a clear side two-shot) rather than behind the partner's back.
+                    let partner_front = (subject.at - partner).with_y(0.0).normalize_or_zero();
+                    let to_eye = (eye - partner).with_y(0.0).normalize_or_zero();
+                    let facing_dot = to_eye.dot(partner_front);
+                    if facing_dot < 0.0 {
+                        cost += 14.0 + (-facing_dot) * 10.0;
+                    } else if facing_dot < 0.25 {
+                        cost += (0.25 - facing_dot) * 8.0;
+                    }
+
+                    // Tie-breakers: smooth transition from current camera, natural over-shoulder framing, comfortable distance.
+                    cost += turn_between(self.yaw, yaw).abs() * 0.45;
+                    cost += turn_between(base, yaw).abs() * 0.35;
+                    if (side - self.side).abs() > 0.5 {
+                        cost += 0.35;
+                    }
+                    cost += (fit_back.min(FURTHEST) - dist).abs() * 0.28;
+                    if dist < 1.5 {
+                        cost += (1.5 - dist) * 2.5;
+                    }
+
+                    if cost < best_cost {
+                        best_cost = cost;
+                        best = Exchange { yaw, side, distance: dist, anchor: subject.at, partner, hold: 18 };
+                    }
+                }
+            }
+        }
+        best
     }
 
     /// How much further to turn for the best place: with room behind him, nothing right in front of it, whoever he talks
@@ -348,37 +777,45 @@ impl Camera {
             let rotation = Quat::from_euler(EulerRot::YXZ, yaw + turn, PITCH, 0.0);
             let room = |side: f32| room(ground, others, self.pivot, rotation, side);
             let here = room(self.side);
+            let ahead_here = self::room(ground, others, soon, rotation, self.side);
             let back = line(self.side) * here.min(BEHIND);
             let eye = self.pivot + rotation * back;
+            let eye_soon = soon + rotation * (line(self.side) * ahead_here.min(BEHIND));
             let sees = |head: Vec3| {
                 let seen = rotation.inverse() * (head - eye);
                 // He is a third of the way to one edge. They have the middle, and the rest of the other half.
                 seen.z < 0.0 && (0.0..INSIDE.x).contains(&(seen.x * self.side / (-seen.z * LENS * ASPECT)))
             };
-            let no_room = match here > ENOUGH {
+            let no_room = match here.min(ahead_here) > ENOUGH {
                 true => 0.0,
                 false if room(-self.side) > ENOUGH => 4.0,
                 false => 9.0,
             };
             let filled = if is_filled(ground, others, self.pivot, rotation, back) { 4.0 } else { 0.0 };
+            let close_lens = if ground.near_lens_cone(eye, rotation, LENS_CLEAR, SWEEP) { 9.0 } else { 0.0 }
+                + if ground.near_lens_cone(eye_soon, rotation, LENS_CLEAR, SWEEP) { 5.0 } else { 0.0 };
             let unseen = subject.partner.is_some_and(|head| !sees(head))
                 || subject.work.is_some_and(|hands| !sees(hands) || subject.near.is_some_and(|head| !sees(head)));
             let unseen = if unseen { talks } else { 0.0 };
             let across = rotation * Vec3::X * FACE;
-            let hidden = |pivot: Vec3, head: Vec3| {
+            let hidden = |pivot: Vec3, head: Vec3, weight: f32| {
                 let eye = pivot + rotation * back;
                 let points = [head - Vec3::Y * FACE, head - Vec3::Y * FACE + across, head - Vec3::Y * FACE - across];
                 let points = points.into_iter().chain([head - Vec3::Y * CHEST]);
-                points.map(|point| if ground.blocked(eye, point).is_some() { HIDDEN } else { 0.0 }).sum::<f32>()
+                points.map(|point| if ground.blocked(eye, point).is_some() { weight } else { 0.0 }).sum::<f32>()
             };
             let faces = |pivot: Vec3| {
-                let his = hidden(pivot, pivot + Vec3::Y * (EAR + FACE - PIVOT));
-                his + subject.near.map_or(0.0, |head| hidden(pivot, head))
+                let his = hidden(pivot, pivot + Vec3::Y * (EAR + FACE - PIVOT), 0.3);
+                let theirs = subject.near.map_or(0.0, |head| hidden(pivot, head, HIDDEN));
+                let hands = subject.hands.map_or(0.0, |at| {
+                    if ground.blocked(pivot + rotation * back, at).is_some() { HIDDEN * 2.0 } else { 0.0 }
+                });
+                his + theirs + hands
             };
             let tight = (BEHIND - here).max(0.0) * TIGHT;
             let low = subject.low.is_some_and(|low| ground.blocked(eye, low + Vec3::Y * FACE).is_some());
             let low = if low { HIDDEN * 4.0 } else { 0.0 };
-            let bad = no_room + filled + unseen + tight + low;
+            let bad = no_room + filled + close_lens + unseen + tight + low;
             bad + faces(self.pivot) + faces(soon) + turn.abs() * dear + (turn - self.round).abs() * 0.5
         };
         let costs = TURNS.map(|turn| (turn, cost(turn)));
@@ -400,31 +837,57 @@ impl Camera {
     }
 }
 
+/// How far back, and how wide, to have all of a head in the picture for a given pivot, rotation and shoulder.
+fn fit_for(pivot: Vec3, rotation: Quat, side: f32, head: Vec3) -> (f32, f32) {
+    const STEP: f32 = 0.1;
+    let from = rotation.inverse() * (head - pivot);
+    // Behind the camera there is no picture to be in.
+    if from.z > FURTHEST - 0.5 {
+        return (BEHIND, 1.0);
+    }
+
+    let is_inside = |back: f32, wide: f32| {
+        let half = (back - from.z) * LENS * wide;
+        let across = from.x - line(side).x * back;
+        half > 0.0 && across.abs() < half * ASPECT * INSIDE.x && from.y < half * INSIDE.y
+    };
+    let mut back = BEHIND;
+
+    while back < FURTHEST && !is_inside(back, 1.0) {
+        back += STEP;
+    }
+
+    (back, if is_inside(back, 1.0) { 1.0 } else { WIDEST })
+}
+
 /// Where it is for each metre behind him, as it sees that: over a shoulder, which is 1 for the right one.
 fn line(side: f32) -> Vec3 {
     Vec3::new(side * ASIDE / BEHIND, 0.0, 1.0)
 }
 
-/// How far back it can be from `pivot`. Looks along a few lines, because a post is narrower than what the camera sees.
+/// How far back it can be from `pivot`. Sweeps a sphere so thin rays cannot slip between open fence rails or into bark.
 fn room(ground: &Ground, others: &[Vec3], pivot: Vec3, rotation: Quat, side: f32) -> f32 {
-    let around = [Vec3::ZERO, Vec3::X, Vec3::NEG_X, Vec3::Y, Vec3::NEG_Y];
     let way = line(side);
-    let nearest = around.into_iter().filter_map(|around| {
-        ground.blocked(pivot, pivot + rotation * (way * (FURTHEST + CLEAR) + around * CLEAR * 0.7))
-    });
-    let people = others.iter().filter_map(|person| meets(*person, pivot, rotation * way.normalize()));
-    let nearest = nearest.chain(people).fold(f32::INFINITY, f32::min) / way.length();
-    (nearest.min(FURTHEST + CLEAR) - CLEAR).max(0.0)
+    let end = pivot + rotation * (way * (FURTHEST + CLEAR));
+    let solid = ground.swept_blocked(pivot, end, SWEEP).map(|d| (d - 0.02).max(0.0));
+    let people = others
+        .iter()
+        .filter_map(|person| meets(*person, pivot, rotation * way.normalize()))
+        .map(|d| (d - CLEAR).max(0.0));
+    let nearest = solid.into_iter().chain(people).fold(f32::INFINITY, f32::min) / way.length();
+    nearest.min(FURTHEST)
 }
 
 /// Whether what ends the room at `free` is only a post: past it on both sides, the camera would see him.
 fn passes(ground: &Ground, pivot: Vec3, rotation: Quat, side: f32, free: f32) -> bool {
-    const WIDE: f32 = 0.45;
+    const WIDE: f32 = 0.55;
     let way = rotation * line(side);
     free < BEHIND
         && [-WIDE, WIDE].into_iter().all(|aside| {
             let from = pivot + rotation * Vec3::X * aside;
-            ground.blocked(from, from + way * BEHIND).is_none_or(|far| far / way.length() > free + CLEAR + 0.5)
+            ground
+                .swept_blocked(from, from + way * BEHIND, SWEEP)
+                .is_none_or(|far| far / way.length() > free + CLEAR + 0.5)
         })
 }
 
@@ -482,7 +945,17 @@ mod tests {
     const STEP: f32 = 1.0 / 60.0;
 
     fn at(at: Vec3, facing: Vec3) -> Subject {
-        Subject { at, facing, leads: true, partner: None, near: None, work: None, low: None, high: None }
+        Subject {
+            at,
+            facing,
+            leads: true,
+            partner: None,
+            near: None,
+            work: None,
+            hands: None,
+            low: None,
+            high: None,
+        }
     }
 
     #[test]
@@ -691,5 +1164,56 @@ mod tests {
     fn the_short_way_round_is_never_more_than_half() {
         assert!((turn_between(3.0, -3.0) - 0.283).abs() < 1e-3);
         assert!((turn_between(-3.0, 3.0) + 0.283).abs() < 1e-3);
+    }
+
+    #[test]
+    fn an_exchange_clears_a_post_and_holds_steady() {
+        // A shelter post stands directly between the starting camera and Dad's face / parcel hands.
+        let ground = yard_with(Some((Vec3::new(0.25, 1.0, 1.25), Vec3::new(0.18, 2.2, 0.18))));
+        let dad_head = Vec3::new(0.0, 1.4, -1.2);
+        let hands = Vec3::new(0.0, 0.85, -0.6);
+        let subject = Subject {
+            partner: Some(dad_head),
+            near: Some(dad_head),
+            hands: Some(hands),
+            ..at(Vec3::ZERO, Vec3::NEG_Z)
+        };
+        let mut camera = Camera::new(subject);
+        let mut hidden = 0_u32;
+        let mut locked_yaw = None;
+
+        for tick in 0_u32..300 {
+            camera.turn(Vec2::ZERO, STEP);
+            camera.follow(subject, &ground, &[dad_head.with_y(0.0)], STEP);
+            assert!(!ground.touches_hard(camera.eye, 0.08), "tick {tick}: inside post");
+            if ground.blocked(camera.eye, dad_head - Vec3::Y * FACE).is_some() {
+                hidden += 1;
+            }
+            if tick == 90 {
+                locked_yaw = Some(camera.yaw);
+            } else if let Some(yaw) = locked_yaw {
+                assert!(turn_between(yaw, camera.yaw).abs() < 0.02, "drifted after locking at tick {tick}");
+            }
+        }
+        assert!(hidden <= 30, "speaker hidden for {hidden} ticks (> 0.5 s)");
+        assert!(ground.blocked(camera.eye, dad_head - Vec3::Y * FACE).is_none());
+        assert!(ground.blocked(camera.eye, Vec3::Y * EAR).is_none());
+        assert!(ground.blocked(camera.eye, hands).is_none());
+    }
+
+    #[test]
+    fn it_keeps_a_close_rail_out_of_the_lens() {
+        // A horizontal fence rail 0.35 m in front of the starting lens.
+        let ground = yard_with(Some((Vec3::new(0.6, 1.15, 2.35), Vec3::new(2.0, 0.08, 0.08))));
+        let subject = Subject { leads: false, ..at(Vec3::ZERO, Vec3::NEG_Z) };
+        let mut camera = Camera::new(subject);
+        for _ in 0..90 {
+            camera.follow(subject, &ground, &[], STEP);
+        }
+        assert!(
+            !ground.near_lens(camera.eye, camera.rotation(), LENS_CLEAR, SWEEP),
+            "rail stayed within {LENS_CLEAR} m of lens at {}",
+            camera.eye
+        );
     }
 }
