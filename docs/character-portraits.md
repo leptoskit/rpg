@@ -740,12 +740,45 @@ so that the two sides of a web cannot fold past each other.
 
 [silver.py](../art/blender/people/silver.py) builds his hair, because
 grey hair shows its shape by the shade between curls and not by its
-outline alone. A bed of painted springs carries the mass, open sprays
-stand out of it, and single hairs finish the edge. White, grey and dark
-strands keep their own colour in the picture. The tint on each vertex
-only shades them. Hair that faces the sky gives up some blue, or the
-crown turns blue in open shade. From the far temple you look under the
-front of the bed, so a lining closes it there.
+outline alone. From across a table his coils are not fibres. They are
+rounded clumps 8 to 15 mm across, pale on top, with shade between them.
+So each clump is a solid, lumpy dome
+([clumps.py](../art/blender/people/clumps.py)) that carries a picture of
+coils, and a low bed between the domes is the shade. Cards are only for
+hair that is loose: sprays that stand 7 mm (`HALO`) past the domes, out
+to the outline, and single curls along the edge. The body of his beard
+is built the same way, and its domes are bound to the skin under them so
+that a smile carries them. White, grey and dark strands keep their own
+colour in the picture. The tint on each vertex only shades them. Hair
+that faces the sky gives up some blue, or the crown turns blue in open
+shade. From the far temple you look under the front of the bed, so a
+lining closes it there.
+
+A coat made only of cards showed curls in Cycles and grey speckle in the
+engine: the coils were finer than the engine can hold at 400 pixels a
+head. Judge his hair in the engine at 400 and at 130 pixels, beside the
+drawing, and not in Cycles. What the solid clumps taught:
+
+- **Matching tones is not enough.** Measure the 10th, 50th and 90th
+  percentile of the hair's brightness against the drawing's. The first
+  domes met all three and were pale dots on a dark cap. The drawing's
+  contrast is at 3 to 5 mm, the size of one curl, and from clump to clump
+  it changes only a little. So the contrast belongs in the picture of
+  coils, and the domes and the bed stay close in tone.
+- **The engine already shades the gaps.** Darken the foot of a dome a
+  little and no more.
+- **Keep the solid mass under the loose hair.** Domes that reached the
+  traced outline pushed it out by 4 mm. Their tops stop 7 mm short of it.
+- **A dome takes its picture from inside the body's tile.** A material
+  that is not cut out cannot share the sheet with one that is, so the
+  domes use the same cut-out material as the cards, at full cover.
+
+In the open shade of the test light the far side of his head is near
+black, in Cycles as in the engine. That is the light. It is open to one
+side only, with 6% of the sky on the other and nothing that bounces: a
+plain grey ball reads 0.51 from the open side and 0.07 from the closed
+one, and plain grey hair on his head reads the same 0.06 there. Before
+changing hair that looks too dark, render that ball beside it.
 
 His hairline and the outline of his hair are traced from the drawing.
 `SCALP_EDGE` in `etebom.py` is the hairline on a flat map of the crown,
@@ -755,12 +788,11 @@ outline in the front and profile views. The three-quarter view draws
 his head about 10 mm further back than the other two, so its outline
 cannot be met.
 
-Keep the bed under half the height of the hair. The sprays stand on it
-and reach the outline, and each is at least 6.5 mm long however short
-the hair. When the hair looks like felt, build it with each part in its
-own colour: if the bed is nearly all you see, the sprays are buried.
-Along the edge, loose curls lie on the skin. A third of them stand, so
-the edge still shows where you look along the scalp.
+The sprays stand on the domes and reach the outline, and each is at
+least 6.5 mm long however short the hair. When the hair looks wrong,
+build it with each part in its own colour and see which part you are
+looking at. Along the edge, loose curls lie on the skin. A third of them
+stand, so the edge still shows where you look along the scalp.
 
 His age is in the clay and the normal map, not in colour.
 [etebom_creases.toml](../art/blender/people/etebom_creases.toml) holds
@@ -768,20 +800,39 @@ the creases traced on the front of the drawing, in millimetres from the
 eyes. `age_lines.relief` stamps them and `etebom.contour` presses the
 deep ones into the clay. The stamp reaches only the front of the head.
 The folds down the side of the neck are a pattern in `age_lines.skin`,
-and the long neck muscle is in `relax_collar`.
+and the long neck muscle is in `relax_collar`. A crease fades towards
+both ends of its trace. Trace a long line as one path and carry it past
+the drawn ends: two paths end to end leave a gap where they meet, and
+the line looks half as long as it was drawn.
+
+His face at rest is mild. `REST` lifts the inner ends of his brows by a
+fifth of their travel. The fold above his lid is shallow (`LID_RELIEF`)
+and the roll that hangs over the outer lid in `contour` is light: a
+heavy one shades the whole socket, and a mild man looks stern. Measure
+the opening of his eyes at the lid landmarks, in the head's own space,
+against the same landmarks cast from the drawing on to the head. His
+head is tipped in the drawing, so heights read off the front picture
+are short. His brows are broad grey hairs: at 400 pixels a brow is a
+soft bar, and thin hairs far apart in tone are a few white scratches.
 
 He smiles with closed lips, and his teeth show only in speech.
-`etebom.POSES` holds his own smile and surprise. Play those on him
-before the shared table in `expression.py`. `TOOTH_WIDTH` closes the
-gaps between his teeth, which read as a jagged dark row at 800 pixels.
+`etebom.POSES` holds his own smile, surprise, anger and grief. Play
+those on him before the shared table in `expression.py`. The shared
+anger opens the eyes, which on him is only alert, and the shared grief
+is mostly a lift of the inner brow, which his rest already has a little
+of. Put rest, anger and grief side by side at 400 pixels and check that
+each can be named. `TOOTH_WIDTH` closes the gaps between his teeth,
+which read as a jagged dark row at 800 pixels. He has a tongue, as
+every head does unless its profile sets `TONGUE` to false: without one
+an open mouth is a black space behind the teeth.
 
 The three mip rules in `alphaTiles`, `alphaRidge` and the sheet's own
 contrast keep the curls as lines at a distance. Without them they join
 into flat plates. Both must appear in the extras of the `Fibre density`
 image in the exported file. Bind both halves of a beard tuft at the same point on
 the neutral face, so a smile carries the entire curl. The lids rest
-19% closed (`BLINK`), and `blink_travel` gives that part back so a blink
-still shuts. Check the seam of the lips at 800 pixels: a gap of half a
+8% closed (`BLINK`) on top of the fit, and `blink_travel` gives that part
+back so a blink still shuts. Check the seam of the lips at 800 pixels: a gap of half a
 millimetre shows the teeth.
 
 ```sh

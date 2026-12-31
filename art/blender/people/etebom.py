@@ -14,7 +14,6 @@ BODY = dad.BODY
 HEAD_SCALE = 1.0
 BEARD = True
 HAIR = "tight_coils"
-TONGUE = False
 TOOTH_WIDTH = 1.045
 ENAMEL = (0.33, 0.24, 0.15)
 NAIL_EDGE = (0.33, 0.19, 0.107)
@@ -27,15 +26,19 @@ IRIS_VEIL = 0.42
 IRIS_COLOUR = (0.275, 0.202, 0.142)
 IRIS_LIMBUS = 0.36
 # A slight shadow in the skin of the socket. The folds make the rest.
-EYE_STAIN = 0.22
+EYE_STAIN = 0.12
 LASH_TINT = 0.16
 LASH_SCATTER = 0.50
 SCLERA_SHADOW = 0.71
 # The listener is sitting a little lower, on the other side of the board.
 GAZE = (0.0, -1.6, -0.228)
-# The loose upper lid rests low. The drawing opens 6.5 mm at the pupil.
-BLINK = 0.19
-LID_RELIEF = {"crease_height": 6.3, "lid_depth": 0.70}
+# The loose upper lid rests low. The drawing opens 6.5 mm at the pupil, and
+# the fold that hangs over the lid has already taken a millimetre of that.
+BLINK = 0.08
+# A shallow fold above the lid. A deep one reads as a scowl.
+LID_RELIEF = {"crease_height": 6.3, "crease_depth": 1.25, "lid_depth": 0.70}
+# His brows rest a little raised at their inner ends: a mild face.
+REST = {"browInnerUp": 0.22}
 
 PROFILE_FIT = "etebom_fit.toml"
 CREASES = "etebom_creases.toml"
@@ -68,6 +71,39 @@ POSES = {
         "eyeWide_R": 0.31,
         "jawOpen": 0.05,
         "mouthClose": 0.05,
+    },
+    # His anger is quiet: the brows come down, the eyes narrow and the lips
+    # press together. The shared one opens the eyes, and on him that is only
+    # alert. More of a sneer than this parts his lips.
+    "anger": {
+        "browDown_L": 1.0,
+        "browDown_R": 0.96,
+        "eyeSquint_L": 0.55,
+        "eyeSquint_R": 0.55,
+        "cheekSquint_L": 0.20,
+        "cheekSquint_R": 0.20,
+        "noseSneer_L": 0.26,
+        "noseSneer_R": 0.22,
+        "mouthPress_L": 0.85,
+        "mouthPress_R": 0.85,
+        "mouthShrugLower": 0.32,
+        "mouthFrown_L": 0.42,
+        "mouthFrown_R": 0.42,
+    },
+    # In grief the inner brows go right up, the lids sink and the mouth
+    # turns down. His rest has a little of the first, so it needs the rest.
+    "grief": {
+        "browInnerUp_L": 1.0,
+        "browInnerUp_R": 1.0,
+        "eyeBlink_L": 0.24,
+        "eyeBlink_R": 0.24,
+        "cheekRaiser_L": 0.16,
+        "cheekRaiser_R": 0.16,
+        "mouthFrown_L": 0.78,
+        "mouthFrown_R": 0.84,
+        "mouthShrugLower": 0.42,
+        "mouthPress_L": 0.15,
+        "mouthPress_R": 0.15,
     },
 }
 FOLD_STRENGTH = 1.0
@@ -296,17 +332,18 @@ def contour(mm):
     def roll(line, width):
         return np.exp(-(((y - line) / width) ** 2))
 
-    # Let the outer fold hang over the lid. Give the loose lower skin
-    # a continuous convex surface down to the tear trough.
+    # Let the outer fold hang over the lid, but lightly: a heavy roll there
+    # shades the whole socket and makes a mild man stern. Give the loose
+    # lower skin a continuous convex surface down to the tear trough.
     overhang = smooth(24, 44, u)
     arch = 10.1 - 0.013 * (u - 32) ** 2 - 2.7 * overhang
     z += socket * (
         2.55 * roll(trough + 4.4, 4.6)
         - 0.95 * roll(trough - 0.6, 2.8)
-        + (3.4 + 2.75 * overhang) * roll(arch, 4.1)
+        + (2.5 + 2.0 * overhang) * roll(arch, 4.1)
     )
     y -= socket * (
-        (0.90 + 2.36 * overhang) * roll(arch, 4.8)
+        (0.70 + 1.70 * overhang) * roll(arch, 4.8)
         + 1.45 * form(46, -1, 8, 6)
         + 0.85 * roll(-9, 4.1)
     )

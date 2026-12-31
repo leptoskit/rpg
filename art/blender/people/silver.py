@@ -1,9 +1,9 @@
-"""Grey hair for an elder: a dense body, tufts that stand in it and loose hairs.
+"""Grey hair for an elder: solid clumps of curl on a low bed, and loose hairs.
 
-The picture on every card is rendered here from coiled strands, seen from
-above for the body and from the side for the tufts. The body closes the
-gap between the scalp and the surface at every angle. Tufts carry the
-soft edge beyond it, and single hairs dissolve the outline.
+The picture on every surface is rendered here from coiled strands, seen
+from above for the body and from the side for the tufts. The clumps carry
+the mass and hold their shape at any distance. Tufts carry the soft edge
+beyond them, and single hairs dissolve the outline.
 
 A card has two faces, a fraction of a millimetre apart. A game engine
 turns the normal around on the back of a two-sided face, which puts out
@@ -14,6 +14,7 @@ import hashlib
 import inspect
 
 import bpy
+import clumps
 import coils
 import numpy as np
 import OpenImageIO as oiio
@@ -44,6 +45,11 @@ DARK = np.array([0.060, 0.042, 0.031])
 HEADROOM = 0.8
 # How much of each channel a card that faces the sky gives up.
 WARMTH = np.array([0.0, 0.07, 0.20])
+# Loose curls stand this far beyond the solid clumps, out to the outline.
+HALO = 0.007
+# Triangles in the whole groom. Solid clumps cost about 9,000 more than a
+# coat made only of cards.
+LIMIT = 24000
 
 
 def pigments(rng, count, dark, grey):
@@ -76,12 +82,12 @@ def coil_paths(rng, count, reach, radius, pitch, spread, steps=40, *, tip=0.0):
 
 
 def locks():
-    """Centres of the tufts in one repeat, unevenly spaced about 9 mm apart."""
+    """Centres of the tufts in one repeat, unevenly spaced about 5 mm apart."""
     rng = np.random.default_rng(88)
     kept = []
-    for point in rng.uniform(0, 1, (900, 2)):
+    for point in rng.uniform(0, 1, (3000, 2)):
         gap = [abs(point - q) for q in kept]
-        if all(np.hypot(*np.minimum(d, 1 - d)) > 0.145 for d in gap):
+        if all(np.hypot(*np.minimum(d, 1 - d)) > 0.088 for d in gap):
             kept.append(point)
     return np.array(kept)
 
@@ -98,7 +104,7 @@ def body_strands(rng):
     """Four beds of springs over one repeat, the lowest almost lost in shade."""
     out = []
     for bed in range(4):
-        count = (260, 250, 190, 120)[bed]
+        count = (260, 250, 230, 200)[bed]
         path = coil_paths(
             rng,
             count,
@@ -122,8 +128,8 @@ def body_strands(rng):
         path[:, :, :2] += rng.uniform(0, PERIOD, (count, 1, 2))
         # Pull the springs together into locks, with a valley between them.
         pull = PERIOD * nearest_lock(path[:, :1, :2] / PERIOD)
-        path[:, :, :2] += pull * (0.04 + 0.05 * bed)
-        lift = np.exp(-((np.linalg.norm(pull, axis=2) / 0.0042) ** 2))
+        path[:, :, :2] += pull * (0.46 + 0.12 * bed)
+        lift = np.exp(-((np.linalg.norm(pull, axis=2) / 0.0024) ** 2))
         path[:, :, 2] += 0.0022 * lift * bed / 3
         colour = pigments(
             rng, count, (0.22, 0.14, 0.06, 0.02)[bed], (0.70, 0.62, 0.30, 0.12)[bed]
@@ -254,7 +260,7 @@ def render(sheet, samples):
     # One Blender unit is the sheet. Lift every subject clear of the bed.
     k = REPEAT / SIZE / PERIOD
     path, colour = body_strands(rng)
-    lay("Body", path * k + [GUTTER / SIZE, GUTTER / SIZE, 0], colour, 0.00020 * k)
+    lay("Body", path * k + [GUTTER / SIZE, GUTTER / SIZE, 0], colour, 0.00028 * k)
     for corner in CROWN_TUFTS + BEARD_TUFTS:
         path, colour = tuft_strands(rng, corner in BEARD_TUFTS)
         size = TUFT / SIZE
@@ -351,7 +357,7 @@ def atlas(folder):
     # between two curls is a hole in it. Level the body at both sizes. What
     # is left is the contrast from one fibre to the next.
     middle = slice(GUTTER, GUTTER + REPEAT)
-    for reach, power in ((34, 0.6), (7, 0.62)):
+    for reach, power in ((34, 0.6),):
         tone = rgb[middle, middle].mean(axis=2)
         level = (tone.mean() / soften(tone, reach)) ** power
         rgb[:BODY, :BODY] *= np.pad(level, GUTTER, mode="wrap")[:, :, None]
@@ -362,7 +368,9 @@ def atlas(folder):
     # Whole tufts survive to the very edge. Seen from across a room, single
     # fibres blur away, and only the tufts can still break up the line.
     y, x = (np.mgrid[:BODY, :BODY] + 0.5 - GUTTER) / REPEAT
-    crest = smooth(0.105, 0.02, np.linalg.norm(nearest_lock(np.dstack((x, y))), axis=2))
+    crest = smooth(
+        0.060, 0.012, np.linalg.norm(nearest_lock(np.dstack((x, y))), axis=2)
+    )
     alpha[:BODY, :BODY] = 0.16 + 0.84 * (0.70 * fibre + 0.30 * crest)
     # Roots stand in the shade of their neighbours, which this sheet lacks.
     for corners, size, floor in (
@@ -435,7 +443,18 @@ class Groom:
         self.count += n
 
     def cards(
-        self, base, up, side, tiles, size, normal, tint, sky, bind=None, sides=(1, -1)
+        self,
+        base,
+        up,
+        side,
+        tiles,
+        size,
+        normal,
+        tint,
+        sky,
+        bind=None,
+        sides=(1, -1),
+        cover=CUTOFF / EDGE,
     ):
         """Stand one picture on each root, with a separate face for each side.
 
@@ -462,7 +481,7 @@ class Groom:
                 tex[:, order],
                 np.repeat(normal, 4, axis=0),
                 np.repeat(tint, 4),
-                CUTOFF / EDGE,
+                cover,
                 np.repeat(np.broadcast_to(sky, n), 4),
                 None if bind is None else np.repeat(bind, 4, axis=0),
             )
@@ -498,6 +517,37 @@ def layer(groom, p, f, n, share, ranks, tint, sky, seed, bind=None):
         coverage(ranks, share)[ids],
         np.broadcast_to(sky, len(p))[ids],
         None if bind is None else bind[ids],
+    )
+
+
+def clump(groom, rng, seat, axis, facing, radius, height, tone, foot, bind=None):
+    """Solid clumps of curl, each with its own piece of the body's picture.
+
+    The foot is how much of its colour a clump keeps where it meets the next.
+    """
+    points, normals, faces, down, flat = clumps.domes(
+        rng, seat, axis, radius, height, 6
+    )
+    count, each = down.shape
+    # The head is one cushion in the light, and each clump only a swell on it.
+    normals = norm(0.40 * normals + 0.60 * facing[:, None])
+    # Each takes a piece that lies wholly inside the body's picture.
+    flat = flat / PERIOD
+    edge = abs(flat).max(axis=(1, 2), keepdims=True) - GUTTER / REPEAT + 0.01
+    middle = edge + (1 - 2 * edge) * rng.random((count, 1, 2))
+    uv = (GUTTER + REPEAT * (middle + flat)) / SIZE
+    faces = (faces + each * np.arange(count)[:, None, None]).reshape(-1, 3)
+    # Pale on top. The foot stands in the shade of its neighbours.
+    lit = np.interp(down, [0, 0.5, 1], [1.0, 0.96, foot])
+    groom.add(
+        points.reshape(-1, 3),
+        faces,
+        uv.reshape(-1, 2)[faces],
+        normals.reshape(-1, 3),
+        (tone[:, None] * lit).ravel(),
+        1.0,
+        np.interp(down, [0, 0.5, 1], [1.0, 0.95, 0.85]).ravel(),
+        None if bind is None else np.repeat(bind, each, axis=0),
     )
 
 
@@ -587,11 +637,37 @@ def mane(groom, S, mask, length, eye, ranks, rng):
         * smooth(0.004, 0.040, d)
         * (1 + 0.10 * wave + lump)
     )
-    # The bed stays low. It is the dark behind the curls, and they are the hair.
-    bed = p + n * (0.0004 + 0.42 * rise + 0.25 * (rise - 0.016).clip(0))[:, None]
-    tint = 0.86 * shade(p) * (0.93 + 0.13 * wave)
+    # The bed is the shade between the clumps. Where the hair is too short to
+    # clump, the bed is the hair, and keeps its own colour.
+    dense = smooth(0.50, 0.80, mask) * smooth(0.0045, 0.0085, loft)
+    stands = dense[near]
+    low = 0.42 * rise + 0.25 * (rise - 0.016).clip(0)
+    low = np.maximum(low, (loft[near] - HALO - 0.0030) * stands)
+    bed = p + n * (0.0004 + low)[:, None]
+    tint = (0.86 - 0.16 * stands) * shade(p) * (0.93 + 0.13 * wave)
     share = np.minimum(1.75 * grown**1.8, 1)
     layer(groom, bed, f, n, share, ranks, tint, 0.80, 0)
+    # Clumps of curl are the body. Each is solid, so it holds at any distance.
+    grain = np.sin(S[0] @ [131, -77, 59]) * np.sin(S[0] @ [-49, 113, 97])
+    room = 0.0086 + 0.0018 * grain
+    seat, facing, mix = spaced(rng, S, dense, room, 700)
+    m = len(seat)
+    radius = (0.84 * mix(room) * rng.uniform(0.72, 1.16, m)).clip(0.0042, 0.0075)
+    radius *= 0.6 + 0.4 * mix(dense)
+    top = (mix(loft) - HALO * rng.uniform(0.7, 1.2, m)).clip(0.0025)
+    height = np.minimum(0.62 * radius, top - 0.0005)
+    clump(
+        groom,
+        rng,
+        seat + facing * (top - height)[:, None],
+        norm(facing + rng.normal(0, 0.22, (m, 3))),
+        facing,
+        radius,
+        height,
+        shade(seat) * rng.uniform(0.76, 1.22, m),
+        0.74,
+    )
+    print("Clumps on the scalp", m, flush=True)
     # Past the brow of the head you look under the hem. Give it a lining
     # without holes, or the sky shows between the curls. Start it where the
     # coat is full, because it throws a solid shadow. Light comes through hair,
@@ -609,7 +685,7 @@ def mane(groom, S, mask, length, eye, ranks, rng):
         0.0026 + 0.0020 * smooth(0.0, 0.02, depth),
         1500,
     )
-    lean = rng.random(len(root)) < 0.50
+    lean = rng.random(len(root)) < 0.35
     for flat in (True, False):
         pick = lean == flat
         q, m = root[pick], int(pick.sum())
@@ -637,16 +713,17 @@ def mane(groom, S, mask, length, eye, ranks, rng):
             np.array(CROWN_TUFTS)[rng.integers(0, len(CROWN_TUFTS), m)],
             TUFT,
             norm(facing + 0.14 * up),
-            shade(q) * rng.uniform(0.88, 1.08, m),
-            0.90,
+            shade(q) * rng.uniform(1.05, 1.25, m),
+            0.95,
             sides=(1,) if flat else (1, -1),
+            cover=0.5,
         )
     # Loose curls all along the edge thin out to nothing. Those that lie on
     # the skin read from in front. The rest stand, and read where you look
     # along the skin, which is where a flat curl has no size at all.
     band = smooth(0.0, 0.10, mask) * smooth(1.0, 0.55, mask)
     root, normal, mix = spaced(
-        rng, S, band, 0.0027 + 0.0022 * smooth(0.30, 0.03, mask), 1000
+        rng, S, band, 0.0027 + 0.0022 * smooth(0.30, 0.03, mask), 800
     )
     stand = rng.random(len(root)) < 0.36
     for flat in (True, False):
@@ -715,6 +792,8 @@ def whiskers(groom, S, mask, length, landmarks, ranks, rng):
     seat = 0.2 + 0.8 * smooth(0.002, 0.014, d)
     chin = smooth(0.007, 0.018, reach)
     thin = 1 - 0.45 * moustache[near]
+    # Where the beard is long enough to stand off the jaw, its body is clumps.
+    full = mask * smooth(0.0060, 0.0105, length) * (1 - moustache)
     for i, (at, share, sky) in enumerate(((0.22, 0.96, 0.78), (0.56, 0.90, 0.86))):
         share = share * smooth(0.10, 0.92, mask[near]) * smooth(0, 0.009, d)
         share = share * thin * (0.60 + 0.40 * chin)
@@ -730,13 +809,35 @@ def whiskers(groom, S, mask, length, landmarks, ranks, rng):
             3 + i,
             bind=p,
         )
+    seat_at, facing, mix = spaced(rng, S, full, np.full(len(S[0]), 0.0072), 260)
+    reach, m = mix(length), len(seat_at)
+    radius = 0.0056 * rng.uniform(0.85, 1.15, m)
+    top = 0.62 * reach * (0.2 + 0.8 * smooth(0.002, 0.014, mix(depth)))
+    height = np.minimum(0.80 * radius, top - 0.0005).clip(0.0015)
+    axis = fall(seat_at, facing, reach)
+    pale = smooth(0.007, 0.016, reach)
+    under = smooth(0.020, 0.010, abs(seat_at[:, 0]))
+    under *= smooth(-0.088, -0.078, seat_at[:, 2] - eye[2])
+    clump(
+        groom,
+        rng,
+        seat_at + axis * (top - height).clip(0)[:, None],
+        norm(axis + rng.normal(0, 0.20, (m, 3))),
+        norm(facing + 0.3 * axis),
+        radius,
+        height,
+        (0.80 + 0.42 * pale) * rng.uniform(0.94, 1.06, m) * (1 - 0.55 * under),
+        0.92,
+        bind=seat_at,
+    )
+    print("Clumps in the beard", m, flush=True)
     long = smooth(0.0065, 0.013, length)
     root, normal, mix = spaced(
         rng,
         S,
         mask * np.maximum(long, 1.6 * moustache),
         np.full(len(S[0]), 0.0029),
-        560,
+        420,
     )
     reach, m = mix(length), len(root)
     seat = 0.2 + 0.8 * smooth(0.002, 0.014, mix(depth))
@@ -776,6 +877,7 @@ def whiskers(groom, S, mask, length, landmarks, ranks, rng):
         tint * (1 - 0.30 * comb) * (1 - 0.55 * patch),
         0.92,
         bind=root,
+        cover=0.5,
     )
     # Single hairs carry the thin edge on the cheek and the whole moustache.
     over = S[0][:, 2] - np.interp(S[0][:, 0], lip[:, 0], lip[:, 2])
@@ -846,8 +948,13 @@ def sampled(name, count, cuts, rng):
     return paths[choose][:, steps]
 
 
-def brows(groom, landmarks, rng, *, count=200, cuts=5):
-    """Curled tufts, thick at the inner end, that droop over the outer end."""
+def brows(groom, landmarks, rng, *, count=220, cuts=5):
+    """Curled tufts, thick at the inner end, that droop over the outer end.
+
+    At the size of a face in the game a brow is a soft grey bar. Thin hairs
+    far apart in tone read there as a few white scratches, so the hairs are
+    broad and most of them are grey.
+    """
     path = sampled("hair_brows", 4 * count, 4, rng)
     # A last few roots lie out on the temple, where they read as scratches.
     path = path[abs(path[:, 0, 0]) < 0.049]
@@ -883,11 +990,11 @@ def brows(groom, landmarks, rng, *, count=200, cuts=5):
     high = rng.uniform(0.0008, 0.0030, n)[:, None] * np.sin(np.pi * 0.62 * t)
     bend = flat[:, :, 0], form(flat[:, :, 0], flat[:, :, 1]) @ skin, flat[:, :, 1]
     path = np.stack((bend[0], bend[1] - 0.0004 - high, bend[2]), -1) + landmarks[27]
-    width = rng.uniform(0.00024, 0.00040, (n, 1)) * np.linspace(1.0, 0.35, cuts + 1)
+    width = rng.uniform(0.00036, 0.00058, (n, 1)) * np.linspace(1.0, 0.35, cuts + 1)
     # The same three pigments as the head, as fractions of the white strip.
     kind = rng.random(n) + 0.10 * lean
-    dark = 0.46 - 0.20 * out
-    tint = np.where(kind < dark, 0.09, np.where(kind < dark + 0.30, 0.21, 0.47))
+    dark = 0.28 - 0.12 * out
+    tint = np.where(kind < dark, 0.11, np.where(kind < dark + 0.40, 0.25, 0.43))
     ribbons(groom, path, width, tint, BROW, landmarks[27])
 
 
@@ -913,4 +1020,4 @@ def build(skin_object, landmarks, folder, growth):
     lashes(groom, landmarks, rng)
     skin = coils.material((image, relief), "Curls and fibres", CUTOFF, 0.14)
     skin.use_backface_culling = True
-    return coils.assemble(groom.parts, [skin])
+    return coils.assemble(groom.parts, [skin], limit=LIMIT)

@@ -79,6 +79,56 @@ class Cards(unittest.TestCase):
         self.assertGreater(colour[1, 1], colour[1, 2])
 
 
+class Clumps(unittest.TestCase):
+    def setUp(self):
+        self.count = 40
+        rng = np.random.default_rng(5)
+        self.seat = np.column_stack(
+            (rng.uniform(0, 0.1, (self.count, 2)), np.zeros(self.count))
+        )
+        up = np.tile([0, 0, 1.0], (self.count, 1))
+        # As large as a clump gets on a head, and as small.
+        radius = np.linspace(0.0025, 0.0075, self.count)
+        self.groom = silver.Groom()
+        silver.clump(
+            self.groom,
+            rng,
+            self.seat,
+            silver.norm(up + rng.normal(0, 0.22, (self.count, 3))),
+            up,
+            radius,
+            0.62 * radius,
+            np.ones(self.count),
+            0.74,
+            bind=self.seat,
+        )
+        (self.part,) = self.groom.parts
+
+    def test_a_clump_is_solid_from_outside(self):
+        points, faces = self.part[:2]
+        corner = points[faces - faces.min()]
+        out = np.cross(corner[:, 1] - corner[:, 0], corner[:, 2] - corner[:, 0])
+        seat = np.repeat(self.seat, len(faces) // self.count, axis=0)
+        self.assertTrue((((corner.mean(axis=1) - seat) * out).sum(axis=1) > 0).all())
+        # Nothing is cut out of it: a hole in a clump is a dark fleck.
+        self.assertGreater(self.part[4][:, 3].min(), silver.CUTOFF / silver.EDGE)
+
+    def test_its_picture_stays_inside_the_body(self):
+        uv = self.part[2].reshape(-1, 2) * silver.SIZE
+        self.assertGreater(uv.min(), 0)
+        self.assertLess(uv.max(), silver.BODY)
+
+    def test_a_clump_follows_one_skin_point(self):
+        bind = self.part[-1].reshape(self.count, -1, 3)
+        np.testing.assert_array_equal(
+            bind, np.repeat(self.seat[:, None], bind.shape[1], axis=1)
+        )
+
+    def test_the_foot_is_in_shade(self):
+        tint = self.part[4][:, :3].max(axis=1).reshape(self.count, -1)
+        self.assertTrue((tint[:, 0] > tint[:, -1]).all())
+
+
 class Pictures(unittest.TestCase):
     def test_tiles_do_not_overlap(self):
         used = np.zeros((silver.SIZE, silver.SIZE), int)
