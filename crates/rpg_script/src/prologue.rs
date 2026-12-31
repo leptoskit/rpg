@@ -31,18 +31,9 @@ struct Row {
     id: String,
     speaker: String,
     says: String,
-    how: How,
+    how: Option<String>,
     /// Where the words and the direction are in the text.
     at: Range<usize>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum How {
-    /// At the end, or not at all, as in the quests.
-    Said(Option<String>),
-    /// In the middle of the line, where only a page can put it. The quests say
-    /// the same in other words.
-    Between,
 }
 
 impl Prologue {
@@ -100,15 +91,6 @@ impl Prologue {
             return Err(format!("The page and the quests have to agree about {} before it changes. {problem}", old.id));
         }
 
-        if row.how == How::Between {
-            return Err(format!(
-                "{place}: {} has its direction in the middle of its words, and only a person can say where it goes now. \
-                 Write the row like the others first: {}",
-                old.id,
-                words(&old.says, old.how.as_deref())
-            ));
-        }
-
         let words = words(&new.says, new.how.as_deref());
         let page = Self::parse([&self.text[..row.at.start], &words, &self.text[row.at.end..]].concat());
         // Words that look like a part of the row would be read as one.
@@ -153,25 +135,17 @@ impl Prologue {
 
         // "Boy" is the boy, and "Nkoyo" is Mma Nkoyo.
         let is_the_speaker = name.split(' ').any(|word| word.eq_ignore_ascii_case(&row.speaker));
-        let is_said_so = match &row.how {
-            How::Said(how) => *how == line.how,
-            How::Between => true,
-        };
 
-        if is_the_speaker && is_said_so && row.says == line.says {
+        if is_the_speaker && row.says == line.says && row.how == line.how {
             return None;
         }
 
-        let theirs = match &row.how {
-            How::Said(how) => words(&row.says, how.as_deref()),
-            How::Between => row.says.clone(),
-        };
-
         Some(format!(
-            "{NAME}:{}: {} is {}: {theirs}\n    In the quests it is {name}: {}",
+            "{NAME}:{}: {} is {}: {}\n    In the quests it is {name}: {}",
             row.number,
             line.id,
             row.speaker,
+            words(&row.says, row.how.as_deref()),
             words(&line.says, line.how.as_deref())
         ))
     }
@@ -206,7 +180,7 @@ fn read_rows(number: usize, start: usize, line: &str) -> Vec<Row> {
         id: id.to_owned(),
         speaker: speaker.to_owned(),
         says: String::new(),
-        how: How::Said(None),
+        how: None,
         at: start..start,
     };
     let mut now = row(first, place);
@@ -226,11 +200,9 @@ fn read_rows(number: usize, start: usize, line: &str) -> Vec<Row> {
 
         now.at.end = end;
 
-        if let Some((how, more)) = part.strip_prefix('(').and_then(|part| part.split_once(')')) {
-            now.how = if more.is_empty() { How::Said(Some(how.to_owned())) } else { How::Between };
-            now.says.push_str(more);
-        } else {
-            now.says.push_str(part);
+        match part.strip_prefix('(').and_then(|part| part.strip_suffix(')')) {
+            Some(how) => now.how = Some(how.to_owned()),
+            None => now.says.push_str(part),
         }
     }
 
@@ -242,27 +214,22 @@ fn read_rows(number: usize, start: usize, line: &str) -> Vec<Row> {
 mod tests {
     use super::*;
 
-    fn row(line: &str) -> Vec<(String, String, How)> {
+    fn row(line: &str) -> Vec<(String, String, Option<String>)> {
         read_rows(1, 0, line).into_iter().map(|row| (row.id, row.says, row.how)).collect()
     }
 
     #[test]
     fn it_reads_every_way_that_the_page_writes_a_line() {
-        let said = |how: Option<&str>| How::Said(how.map(str::to_owned));
-        let line = |id: &str, says: &str, how: How| (id.to_owned(), says.to_owned(), how);
+        let line = |id: &str, says: &str, how: Option<&str>| (id.to_owned(), says.to_owned(), how.map(str::to_owned));
 
-        assert_eq!(row("- `Q2-410` · **Dad** · A net."), [line("Q2-410", "A net.", said(None))]);
+        assert_eq!(row("- `Q2-410` · **Dad** · A net."), [line("Q2-410", "A net.", None)]);
         assert_eq!(
             row("- `Q2-112` · **Mum** · ...It's a handsome pot. · (softer)"),
-            [line("Q2-112", "...It's a handsome pot.", said(Some("softer")))]
-        );
-        assert_eq!(
-            row("- `Q2-131` · **Mum** · With those hands? · (then, thinking) Hm. With those hands."),
-            [line("Q2-131", "With those hands? Hm. With those hands.", How::Between)]
+            [line("Q2-112", "...It's a handsome pot.", Some("softer"))]
         );
         assert_eq!(
             row("- `Q2-730` · **Boy** · Udo? · / · `Q2-731` · Umo?"),
-            [line("Q2-730", "Udo?", said(None)), line("Q2-731", "Umo?", said(None))]
+            [line("Q2-730", "Udo?", None), line("Q2-731", "Umo?", None)]
         );
         assert_eq!(row("- **Uyai** follows him."), []);
     }
