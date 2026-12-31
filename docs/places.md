@@ -162,7 +162,7 @@ A circle of radius `roots` about `at` holds the whole cage of a mangrove, so the
 | --- | --- | --- |
 | `ground` | The clay he walks on and the banks beyond it: every tile of `landing_ground`, and `inland clay`, `creek shelf` and `deep green`. | Stays above it. |
 | `solid` | Trunks, limbs, roots, posts, walls, roofs and hulls. | Stops at it. |
-| `brush` | Leaves, grass and the flat crowns far off. | Sees through it from a distance, and keeps its lens out of it. |
+| `brush` | Leaves, grass and the flat crowns far off. The young palms' modelled leaflets, `palm leaflets`, are leaves too. | Sees through it from a distance, and keeps its lens out of it. |
 | `net` | The fishing nets: on the two racks, on the spear and stowed in the canoe. They wear `tied meshes`. | Sees through it from a distance, and keeps its lens out of its meshes. |
 | `debris` | Litter, fruit, cords and tools. | Takes no notice of it. |
 

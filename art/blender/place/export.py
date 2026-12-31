@@ -8,7 +8,7 @@ import kit
 import scene
 
 from . import tints
-from .surface import CUTOUTS, check_normal_scales, leaf_transmission, specular
+from .surface import CUTOUTS, ONE_SIDED, check_normal_scales, leaf_transmission, specular
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import gpu_textures
@@ -40,7 +40,7 @@ def pbr(mat, out, tile=None, *, compact=False):
             cut.operation = "ROUND"
             l.new(tex.outputs["Alpha"], cut.inputs[0])
             l.new(cut.outputs[0], shader.inputs["Alpha"])
-        m.use_backface_culling = False
+        m.use_backface_culling = mat.name in ONE_SIDED
         return m
     if not textures:
         return scene.flat(

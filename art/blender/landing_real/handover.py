@@ -63,6 +63,7 @@ CAMERA = {
         "creek crowns",
         "creek leaves",
         "gable leaves",
+        "palm leaflets",
         "tree profiles",
         "wax leaf",
     ),

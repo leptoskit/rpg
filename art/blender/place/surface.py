@@ -14,12 +14,15 @@ TRANSLUCENCY = {
     "gable leaves": 0.65,
     "creek leaves": 0.42,
     "backlit leaves": 0.42,
+    "palm leaflets": 0.42,
     "tree profiles": 0.4,
     "creek crowns": 0.4,
     "broad leaves": 0.46,
 }
 CUTOUTS = ("backlit leaves", "tree profiles", "creek crowns", "spent leaves")
-LEAVES = (*CUTOUTS, "broad leaves", "gable leaves", "creek leaves", "dried palm", "wax leaf")
+# A leaf whose two sides are two sheets, back to back. Each is drawn from its own side only.
+ONE_SIDED = ("palm leaflets",)
+LEAVES = (*CUTOUTS, *ONE_SIDED, "broad leaves", "gable leaves", "creek leaves", "dried palm", "wax leaf")
 DIFFUSE_TRANSMISSION = "KHR_materials_diffuse_transmission"
 SPECULAR_EXTENSION = "KHR_materials_specular"
 

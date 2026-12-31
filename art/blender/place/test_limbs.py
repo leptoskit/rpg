@@ -1,11 +1,13 @@
 """Run with Blender's Python: Blender -b -P art/blender/place/test_limbs.py"""
 
+import math
 import sys
 import unittest
 from collections import Counter
 from pathlib import Path
 from unittest import mock
 
+import bpy
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
@@ -13,7 +15,7 @@ sys.path[:0] = [str(HERE.parent / "landing_real"), str(HERE.parent), str(HERE.pa
 import mango
 import mangrove
 import trees
-from place import oilpalm
+from place import oilpalm, plants, sight
 from place.geometry import Batch
 from place.habit import PIPE
 from place.limbs import Branch, Detail, Side, Skin
@@ -145,7 +147,10 @@ class BushMango(unittest.TestCase):
 
 
 class OilPalms(unittest.TestCase):
-    PALMS = ((oilpalm.TALL, (15_000, 7_000, 1_700, 560)), (oilpalm.YOUNG, (14_100, 4_700, 1_100, 420)))
+    # Near the eye a grown palm spends on its bare stem: ledges, roots, ferns and fibre. A young one spends on
+    # its leaflets, each of which is two sheets.
+    PALMS = ((oilpalm.TALL, (17_500, 7_100, 1_700, 560)), (oilpalm.YOUNG, (19_500, 4_700, 1_100, 420)))
+    WALK = np.array([[2.0, y, 1.3] for y in np.arange(-6, 6.01, 0.25)])  # A path two metres from a palm's foot.
 
     def test_every_level_fits_its_budget(self):
         for habit, most in self.PALMS:
@@ -155,7 +160,8 @@ class OilPalms(unittest.TestCase):
                     count = len(skin.f) + len(leaves.f) + len(oilpalm.bunch(habit, level, 41).f)
                     self.assertLessEqual(count, limit)
                     self.assertTrue(np.isfinite(skin.p).all())
-                    self.assertLessEqual(np.max(skin.c), 1, "a tint brighter than the scan")
+                    # Lichen is the one thing on a stem paler than the scan. The export moves it into the sheet.
+                    self.assertLessEqual(np.max(skin.c), oilpalm.LICHEN.max(), "a tint paler than lichen")
                     # Every point of a leaf knows how far it is from the leaf's foot, or it would not sway with it.
                     self.assertEqual(len(leaves.reach), len(leaves.v))
 
@@ -182,6 +188,143 @@ class OilPalms(unittest.TestCase):
         far = oilpalm.grow(oilpalm.YOUNG, 3, 41)[1]
         self.assertEqual(cutouts(far), len(far.v))
 
+    def test_leaflets_are_ragged(self):
+        """No leaf is a comb. By turns its leaflets stand up from the rib and hang under it, no two neighbours
+        are as long, and a few are torn short."""
+        habit = oilpalm.YOUNG
+        trunk = oilpalm.column(habit, 0)
+        torn = total = 0
+        for index, (_, *leaf, age) in enumerate(oilpalm.crown(habit, 0, trunk, np.random.default_rng([41, 97]))):
+            _, path, reach, _ = oilpalm.stalk(habit, 0, *leaf)
+            every = list(oilpalm.leaflets(path, reach, habit, habit.pairs[0], np.random.default_rng([41, index, 7])))
+            torn += sum(one.torn for one in every)
+            total += len(every)
+            for hand in (-1, 1):
+                side = sorted((one for one in every if one.hand == hand), key=lambda one: one.along)
+                way = np.array([one.way for one in side])
+                size = np.array([one.size for one in side])
+                # The angle between each leaflet and the next. On a comb it is the bend of the rib and no more.
+                apart = np.arccos(np.clip(np.einsum("ij,ij->i", way[:-1], way[1:]), -1, 1))
+                with self.subTest(leaf=index, hand=hand):
+                    self.assertGreater(np.median(apart), 0.12)
+                    self.assertGreater(np.median(np.abs(np.diff(size)) / size[:-1]), 0.04)
+        self.assertGreater(torn, 0.03 * total)
+        self.assertLess(torn, 0.12 * total)
+
+    def test_a_near_leaflet_has_two_sides(self):
+        """Its upper side and its underside are two sheets on one outline, each seen from its own side only. So
+        the faces of a near palm's leaves look every way in equal measure, and a far palm's sheets do not."""
+
+        def lopsided(leaves):
+            p, f = np.array(leaves.v), np.array(leaves.f)
+            area = np.cross(p[f[:, 1]] - p[f[:, 0]], p[f[:, 2]] - p[f[:, 0]])
+            return np.linalg.norm(area.sum(0)) / np.linalg.norm(area, axis=1).sum()
+
+        self.assertLess(lopsided(oilpalm.grow(oilpalm.YOUNG, 0, 41)[1]), 0.01)
+        self.assertGreater(lopsided(oilpalm.grow(oilpalm.YOUNG, 1, 41)[1]), 0.05)
+        self.assertEqual(oilpalm.young.wear(0), "palm leaflets")
+        self.assertIn(oilpalm.young.wear(0), oilpalm.ONE_SIDED)
+        self.assertIsNone(oilpalm.young.wear(1))
+        self.assertIsNone(oilpalm.tall.wear(0))
+
+    def test_two_palms_share_what_comes_out_the_same(self):
+        """Each palm has its own shaded side, so its stem is its own. Their leaves are one mesh, and so are
+        two stems too far off for the shade to show. The grove stores a mesh once, whatever it is called."""
+        wears = bpy.data.materials.new("worn by a test")
+
+        def prints(level, lee, cut=frozenset()):
+            found = []
+            for part, name in zip(oilpalm.grow(oilpalm.TALL, level, 41, cut, lee), ("stem", "leaves")):
+                made = part.make(f"{name} {lee}", wears)
+                found.append(plants.fingerprint(made.data))
+                bpy.data.meshes.remove(made.data)
+            return found
+
+        (stem, leaves), (other_stem, other_leaves) = prints(0, 0.3), prints(0, 2.1)
+        self.assertNotEqual(stem, other_stem)
+        self.assertEqual(leaves, other_leaves)
+        self.assertNotEqual(leaves, prints(0, 0.3, frozenset({2}))[1])
+        self.assertEqual(prints(3, 0.3), prints(3, 2.1))
+        self.assertNotEqual(prints(3, 0.3)[0], stem)
+
+    def test_a_leaf_across_the_walk_is_lopped(self):
+        """People cut the leaves that hang in their way. What is left of one is a stub, at every level."""
+        habit = oilpalm.YOUNG
+        cut = oilpalm.lopped(habit, 41, self.WALK)
+        self.assertTrue(cut)
+        self.assertLess(len(cut), habit.leaves)
+        self.assertFalse(oilpalm.lopped(habit, 41, self.WALK + [8, 0, 0]))
+        self.assertFalse(oilpalm.lopped(habit, 41, None))
+
+        def clear(leaves):
+            return np.linalg.norm(np.array(leaves.v)[:, None] - self.WALK[None], axis=-1).min()
+
+        whole, kept = (oilpalm.grow(habit, 0, 41, some)[1] for some in (frozenset(), cut))
+        self.assertLess(clear(whole), sight.CLEAR)
+        self.assertGreater(clear(kept), sight.CLEAR - 0.15)  # A leaflet hangs a little outside its leaf's outline.
+        for level in range(4):
+            with self.subTest(level=level):
+                self.assertLess(len(oilpalm.grow(habit, level, 41, cut)[1].f), len(oilpalm.grow(habit, level, 41)[1].f))
+        # A palm is told where the walk is in its own metres, and cuts the same leaves whenever it is asked.
+        palm = oilpalm.Palm(habit, "by the walk", self.WALK)
+        self.assertEqual(palm.cut(41), cut)
+        self.assertIs(palm.cut(41), palm.cut(41))
+
+    def test_a_grown_stem_is_ledged_stained_and_rooted(self):
+        """Below its leaf bases a grown palm is a stack of ledges, darker than the scan but for its lichen,
+        green on the side the afternoon sun never reaches, with a mound of roots at the clay. A young palm has
+        none of it."""
+        habit = oilpalm.TALL
+        low, high = habit.bare
+        lee = 1.0
+        skin, _ = oilpalm.grow(habit, 0, 41, lee=lee)
+        trunk = oilpalm.column(habit, 0)
+
+        def band(skin):
+            p, c = np.array(skin.p), np.array(skin.c)
+            angle, z = oilpalm.about(trunk, p)
+            far = np.hypot(
+                p[:, 0] - np.interp(z, trunk.path[:, 2], trunk.path[:, 0]),
+                p[:, 1] - np.interp(z, trunk.path[:, 2], trunk.path[:, 1]),
+            )
+            # The stem itself, and not the roots or leaf bases that stand on it.
+            on = (z > low + 0.2) & (z < high - 0.6) & (far < 0.32)
+            return angle[on], z[on], c[on]
+
+        angle, z, c = band(skin)
+        self.assertGreater(len(np.unique(np.round(z, 3))), (high - low - 0.8) / oilpalm.LEDGE)
+        # All round the stem the lip of a ledge stands out of the pocket above it, by a finger's breadth or more
+        # where the ledge is whole.
+        ring = np.array([[0.2 * math.cos(a), 0.2 * math.sin(a), 1.5] for a in np.linspace(0, math.tau, 48)])
+        lip, pocket = (oilpalm.knobs(trunk, {"side": side, "ledge": 3})(ring) for side in (1, -1))
+        self.assertGreater((lip - pocket).min(), 0)
+        self.assertGreater((lip - pocket).max(), 0.08)
+        pale = c.max(axis=1) > oilpalm.STEM.max()
+        self.assertLess(c[~pale].mean(), 0.45)
+        self.assertTrue(0.1 < pale.mean() < 0.4, "lichen lies in crusts: neither a speck nor a coat")
+        away = np.cos(angle - lee)
+        green = c[:, 1] - c[:, 0]
+        self.assertGreater(green[away > 0.5].mean(), green[away < -0.5].mean() + 0.02)
+        self.assertGreater(green.max(), 0.05)
+        roots = [f for f in skin.f if max(skin.p[i][2] for i in f) < habit.boss + 0.05]
+        self.assertGreater(len(roots), 3 * habit.roots)
+        # The mound: the foot is half as wide again as the stem a stride up.
+        self.assertGreater(trunk.width(oilpalm.along(trunk, 0)), 1.5 * trunk.width(oilpalm.along(trunk, 0.8)))
+        young, _ = oilpalm.grow(oilpalm.YOUNG, 0, 41)
+        self.assertLess(len(young.f), len(skin.f) / 2)
+
+    def test_what_lodges_behind_the_old_leaf_bases(self):
+        """Ferns and rags of fibre, between a man's reach and where no eye can tell them from leaves."""
+        fern, frond = ([c / 1024 for c in cell] for cell in (oilpalm.plants.FERN, oilpalm.plants.FROND))
+        leaves = oilpalm.grow(oilpalm.TALL, 0, 41)[1]
+        p, (u, v) = np.array(leaves.v), np.array(leaves.uv).T
+        ferns = (u > fern[0]) & (u < fern[2]) & (v > fern[1]) & (v < fern[3])
+        self.assertGreater(ferns.sum(), 0)
+        self.assertGreater(p[ferns, 2].min(), 1.0)
+        self.assertLess(p[ferns, 2].max(), 5.8)
+        rags = (u > frond[0]) & (u < frond[2]) & (v > frond[1]) & (v < frond[3]) & (p[:, 2] < 5.2)
+        self.assertGreater(rags.sum(), 0)
+
     @staticmethod
     def volume(skin):
         p, f = np.array(skin.p), np.array(skin.f)
@@ -194,6 +337,9 @@ class Mangroves(Closed):
         (mangrove.OLD, (18_496, 7_388, 3_090, 1_822), 1.6),
         (mangrove.LOW, (14_684, 6_436, 2_966, 1_874), 1.6),
         (mangrove.TALL, (14_684, 6_436, 2_966, 1_874), 1.5),
+        # The three behind the log have a wider cage, inside the same allowance.
+        (mangrove.WIDE[mangrove.LOW], (14_684, 6_436, 2_966, 1_874), 1.6),
+        (mangrove.WIDE[mangrove.TALL], (14_684, 6_436, 2_966, 1_874), 1.6),
     )
 
     def test_roots_and_limbs_are_one_closed_skin(self):
