@@ -63,6 +63,30 @@ def grips(holds, times, usual):
     return out
 
 
+def loosened(body, turns, bend, plan, times):
+    """Let a hand hang at rest, and now and then close a little and open again.
+
+    `plan` has the stirs of each hand. `much` is how far the fingers close, as a
+    share of how they hang, the little finger first. `turn` is the degrees the
+    hand rolls inward meanwhile.
+    """
+    for s, stirs in plan.items():
+        shape, roll = np.ones((len(times), len(FINGERS))), np.zeros(len(times))
+        for stir in stirs:
+            long = stir["end"] - stir["start"]
+            for n in range(len(FINGERS)):
+                late = stir["start"] + 0.08 * (len(FINGERS) - 1 - n)
+                part = np.clip((times - late) / long, 0, 1)
+                shape[:, n] += stir["much"] * np.sin(np.pi * part) ** 2
+            part = np.clip((times - stir["start"]) / long, 0, 1)
+            roll += np.radians(stir.get("turn", 0.0)) * np.sin(np.pi * part) ** 2
+        bend["loose_" + s] = shape
+        name, inward = "hand_" + s, 1 if s == "l" else -1
+        along = turns[name] @ body.rot(name).T @ palm_of(body, s)[0]
+        about = Rotation.from_rotvec(along * (inward * roll)[:, None])
+        turns[name] = about.as_matrix() @ turns[name]
+
+
 def palm_point(body, side):
     """The middle of the palm's skin from the wrist, in the bind pose."""
     _, palm, _ = palm_of(body, side)

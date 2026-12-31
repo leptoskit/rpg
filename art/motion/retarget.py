@@ -410,6 +410,18 @@ def rest_hands(body, turns, free, kept=0.35):
     return turns
 
 
+# How a hand hangs when nobody thinks of it, in degrees for each joint: every
+# finger a little more closed than the one before, the tips hardly at all.
+LOOSE = {
+    "thumb": [4, 14, 18],
+    "index": [13, 25, 10],
+    "middle": [19, 30, 12],
+    "ring": [25, 34, 14],
+    "pinky": [30, 34, 15],
+}
+THUMB_IN = 16  # degrees the thumb of a loose hand lies back toward the first finger
+
+
 # How far the joints of each finger bend in a tight fist, in degrees.
 FIST = [92, 108, 70]
 
@@ -471,10 +483,13 @@ def curl(body, turn, amounts, gather=0.9):
     `amounts` is 0 for the bind pose, 1 for a closed hand and 2 for a tight
     fist with the thumb across it, for each hand and frame.
     `thumb_l` and `thumb_r` can give the thumbs their own. Below 0 they open.
+    `loose_l` and `loose_r` are for a hand at rest instead: 1 for `LOOSE`, more
+    for a hand that closes a little further, with one column for each finger.
     """
     most, tight = np.radians([74, 88, 52]), np.radians(FIST)
     for s in SIDES:
         amount, thumb = amounts[s], amounts.get("thumb_" + s, amounts[s])
+        loose = amounts.get("loose_" + s)
         hand = body.index["hand_" + s]
         along, palm, across = palm_of(body, s)
         axis, fan = np.cross(along, palm), aside_of(body, s)
@@ -501,6 +516,8 @@ def curl(body, turn, amounts, gather=0.9):
                             palm - 0.8 * across,
                         )
                     )
+                if loose is not None:
+                    angle = np.radians(LOOSE[finger][k - 1]) * loose[:, n]
                 bend = about * angle[:, None]
                 if finger == "thumb" and laid is not None:
                     bend += (laid[k - 1] - bend) * over[:, None]
@@ -508,8 +525,12 @@ def curl(body, turn, amounts, gather=0.9):
                 if k == 1:
                     aside = (fan["middle"] - fan[finger]) * gather
                     if finger == "thumb":
-                        aside = aside * 0.4 * (1 - over[:, None])
+                        near = 0.4 if loose is None else 0.8
+                        aside = aside * near * (1 - over[:, None])
                     bend = bend @ Rotation.from_rotvec(palm * aside).as_matrix()
+                    if finger == "thumb" and loose is not None:
+                        back = Rotation.from_rotvec(-axis * np.radians(THUMB_IN))
+                        bend = back.as_matrix() @ bend
                 rest = body.rest[above].T @ bend @ body.rest[i]
                 turn[:, i] = turn[:, above] @ rest
                 above = i
