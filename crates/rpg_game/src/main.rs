@@ -13,6 +13,7 @@ mod goat;
 mod ground;
 mod handover;
 mod hands;
+mod hens;
 mod home;
 mod lod;
 mod map;
@@ -20,8 +21,10 @@ mod people;
 mod play;
 mod quest;
 mod rules;
+mod shore;
 mod things;
 mod time;
+mod uyai;
 mod words;
 
 use std::path::PathBuf;

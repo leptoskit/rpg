@@ -51,6 +51,29 @@ struct RawLod {
     tris: BTreeMap<String, usize>,
 }
 
+/// Screen-size LOD selector for a standalone prop asset (`lod0` .. `lodN`) using `[detail]` in `village.toml`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PropDetail {
+    rule: Rule,
+    max_level: u8,
+    hysteresis: f32,
+}
+
+impl PropDetail {
+    pub(crate) fn for_node(detail: &Detail, node: &str, diameter: f32) -> Self {
+        let default_screen = detail.screen.unwrap_or([0.075, 0.04, 0.02]).map(as_f32);
+        let exception = matching_exception(detail, node);
+        let max_level = exception.and_then(|e| e.max_level).unwrap_or(3).min(3);
+        let rule = build_rule(diameter, default_screen, exception);
+        Self { rule, max_level, hysteresis: as_f32(detail.hysteresis) }
+    }
+
+    pub(crate) fn choose(self, distance: f32, fov_y: f32, current: u8) -> u8 {
+        let view_scale = 2.0 * (fov_y * 0.5).tan().max(1e-4);
+        choose_level(self.rule, distance, view_scale, current, self.hysteresis).min(self.max_level)
+    }
+}
+
 /// One static place model's four LOD entities and switchable nodes.
 pub(crate) struct LevelSet {
     entities: [Option<Entity>; LEVELS],

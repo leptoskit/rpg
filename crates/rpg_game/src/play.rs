@@ -25,7 +25,7 @@ use crate::goat::{GOAT, Goat};
 use crate::ground::{Ground, top};
 use crate::hands::{Does, Hands};
 use crate::map::Map;
-use crate::people::{DAD, MUM, People, put, stand};
+use crate::people::{DAD, MUM, People, UYAI, put, stand};
 use crate::rules::{Rules, Who};
 use crate::things::{MOVES, Things};
 use crate::time::{Part, Timing};
@@ -67,10 +67,12 @@ pub(crate) struct Game {
     ground: Ground,
     pub(crate) people: People,
     things: Things,
-    home: Option<crate::home::Home>,
+    pub(crate) home: Option<crate::home::Home>,
     lods: Vec<crate::lod::LevelSet>,
     pub(crate) goat: Option<Goat>,
+    pub(crate) hens: Option<crate::hens::Hens>,
     pub(crate) quest: Option<crate::quest::Objects>,
+    pub(crate) shore: Option<crate::shore::Shore>,
     attention: Attention,
     pub(crate) camera: Camera,
     eye: Entity,
@@ -145,7 +147,9 @@ impl Game {
             home: None,
             lods: Vec::new(),
             goat: None,
+            hens: None,
             quest: None,
+            shore: None,
             attention: Attention::default(),
             camera,
             eye,
@@ -203,7 +207,7 @@ impl Game {
 
         self.attention.follow(&self.rules.view, TICK);
 
-        for who in [HERO, DAD, MUM] {
+        for who in [HERO, DAD, MUM, UYAI] {
             self.people.look(world, who, self.gaze(who), &mut self.attention);
         }
 
@@ -276,6 +280,12 @@ impl Game {
         if let Some(goat) = &mut self.goat {
             goat.follow(world, &self.rules, &events, &self.map, &self.ground, (&self.camera, fov));
         }
+        if let Some(hens) = &mut self.hens {
+            hens.follow(world, &self.rules, &self.map, &self.ground);
+        }
+        if let Some(shore) = &mut self.shore {
+            shore.follow(world, &self.rules, &self.map, &self.ground, self.camera.eye, fov);
+        }
         let is_seen = self.beside.is_some() || self.camera.is_free || self.camera.distance() > TOO_CLOSE;
         self.people.show_boy(world, is_seen);
 
@@ -343,6 +353,16 @@ impl Game {
             let order = self.rules.scenario.state.cast.get(MUM)?.order.as_ref()?;
             return self.place_of(order.look.as_deref()?).map(Gaze::at);
         }
+        if who == UYAI && attention.is_none() {
+            let order = self.rules.scenario.state.cast.get(UYAI)?.order.as_ref()?;
+            if let Some(target) = order.look.as_deref() {
+                return self.people.drawn(target).map(Gaze::at).or_else(|| self.place_of(target).map(Gaze::at));
+            }
+            if order.follow.as_deref() == Some(HERO) {
+                return self.people.drawn(HERO).map(Gaze::at);
+            }
+            return None;
+        }
         match attention? {
             // About where the eyes of somebody who is not drawn would be.
             Sees::Person(id) => self.people.drawn(&id).map(Gaze::at).or_else(|| self.place_of(&id).map(Gaze::at)),
@@ -356,7 +376,7 @@ impl Game {
     fn partner(&self) -> Option<Vec3> {
         let scene = self.rules.view.scene.as_ref();
         if let Some(who) = scene.and_then(|s| s.who.as_deref()) {
-            if matches!(who, DAD | MUM) {
+            if matches!(who, DAD | MUM | UYAI) {
                 return self.people.head_of(who).filter(|head| head.distance(self.feet) < FAR_TO_TALK);
             }
             if who != HERO {
@@ -375,7 +395,7 @@ impl Game {
     fn near(&self) -> Option<Vec3> {
         let scene = self.rules.view.scene.as_ref();
         if let Some(who) = scene.and_then(|s| s.who.as_deref())
-            && matches!(who, DAD | MUM)
+            && matches!(who, DAD | MUM | UYAI)
             && let Some(head) = self.people.head_of(who)
             && head.distance(self.feet) < FAR_TO_SEE
         {
@@ -386,11 +406,13 @@ impl Game {
     }
 
     fn near_within(&self, range: f32) -> Option<Vec3> {
-        [DAD, MUM]
-            .into_iter()
-            .filter_map(|id| self.people.head_of(id))
-            .filter(|head| head.distance(self.feet) < range)
-            .min_by(|a, b| a.distance(self.feet).total_cmp(&b.distance(self.feet)))
+        let closest = |ids: &[&str]| {
+            ids.iter()
+                .filter_map(|id| self.people.head_of(id))
+                .filter(|head| head.distance(self.feet) < range)
+                .min_by(|a, b| a.distance(self.feet).total_cmp(&b.distance(self.feet)))
+        };
+        closest(&[DAD, MUM]).or_else(|| closest(&[UYAI]))
     }
 
     /// Where the faces are in the picture, his and Dad's: the left, the top, the right and the bottom of each, from 0 to 1.
@@ -399,11 +421,14 @@ impl Game {
         const LONG: f32 = 0.34;
         let right = self.camera.rotation() * Vec3::X * HALF;
         let boy = Some(self.feet + Vec3::Y * 1.3);
-        [boy, self.people.head_of(DAD), self.people.head_of(MUM)].into_iter().flatten().filter_map(move |head| {
-            let (left, top) = self.on_screen(head - right, aspect)?;
-            let (right, bottom) = self.on_screen(head + right - Vec3::Y * LONG, aspect)?;
-            Some([left, top, right, bottom])
-        })
+        [boy, self.people.head_of(DAD), self.people.head_of(MUM), self.people.head_of(UYAI)]
+            .into_iter()
+            .flatten()
+            .filter_map(move |head| {
+                let (left, top) = self.on_screen(head - right, aspect)?;
+                let (right, bottom) = self.on_screen(head + right - Vec3::Y * LONG, aspect)?;
+                Some([left, top, right, bottom])
+            })
     }
 
     /// The boy in the picture: his left, his right, and his head, from 0 to 1.
@@ -429,6 +454,11 @@ impl Game {
         if id == GOAT {
             return self.goat.as_ref()?.head;
         }
+        if id == UYAI
+            && let Some(head) = self.people.head_of(UYAI)
+        {
+            return Some(head - Vec3::Y * 0.15);
+        }
         if let Some(person) = state.cast.get(id) {
             return Some(stand(&self.map, &self.ground, person.at, f32::NAN, TICK) + Vec3::Y * 1.1);
         }
@@ -437,6 +467,21 @@ impl Game {
         let node = self.nodes.get(id).filter(|node| node.with_y(0.0).distance(at.with_y(0.0)) < AT_HOME);
         let on_ground = || at.with_y(self.ground.height(at).unwrap_or(self.feet.y) + at.y + 0.2);
         Some(node.copied().unwrap_or_else(on_ground))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn map_direction(&self, vector: rpg_core::Vec3) -> Vec3 {
+        self.map.direction(vector)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn ground_floor(&self, at: Vec3) -> Option<f32> {
+        self.ground.floor(at)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn eye_entity(&self) -> Entity {
+        self.eye
     }
 
     /// Where a point is in the picture, across and down from 0 to 1. `None` behind the camera.
@@ -521,10 +566,12 @@ pub(crate) fn app(
     if game.rules.scenario.state.cast.contains_key(GOAT) {
         game.goat = Some(Goat::new(app.world_mut(), art, home.elevation())?);
     }
+    game.hens = Some(crate::hens::Hens::new(app.world_mut(), art, home.place(), home.roof_edge_local())?);
     game.home = Some(home);
     game.lods = lods;
     game.update_lods(app.world_mut());
     game.quest = Some(crate::quest::Objects::new(app.world_mut(), art, &game.map, &mut game.ground, water_level)?);
+    game.shore = Some(crate::shore::Shore::new(app.world_mut(), art, &game.rules, &game.map, &game.ground)?);
     game.has_panel = has_panel;
     game.not_drawn = place.not_drawn();
     game.not_drawn.push(
@@ -568,6 +615,7 @@ fn run(app: &mut GameApp, game: Game) {
     app.add_fn(Stage::FixedUpdate, "tick", |world| with(world, Game::tick));
     app.add_fn(Stage::FixedPostUpdate, "in hand", |world| {
         with(world, |game, world| {
+            game.people.settle(world);
             if let Some(quest) = &game.quest {
                 quest.settle(world, &game.people, game.goat.as_ref());
             }

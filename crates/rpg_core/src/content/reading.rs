@@ -14,7 +14,7 @@ use crate::copy::Copied;
 use crate::geometry::Shape;
 use crate::scene::{Beat, Choice, Hold, Line, Nudge, Pick, Wait};
 use crate::verb::{REACH, Verb};
-use crate::{Order, Pace, Ripple, TimeOfDay, Vec3, ticks};
+use crate::{Order, Pace, Pose, Ripple, TimeOfDay, Vec3, ticks};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -258,6 +258,8 @@ pub(super) struct BeatEntry {
     pace: Option<Pace>,
     look: Option<String>,
     follow: Option<String>,
+    carries: Option<String>,
+    pose: Option<Pose>,
     doing: Option<String>,
     why: Option<String>,
     radius: f64,
@@ -670,6 +672,10 @@ impl BeatEntry {
             return Err("`to` is for `take`".to_owned());
         }
 
+        if (self.carries.is_some() || self.pose.is_some()) && self.order.is_none() {
+            return Err("`carries` and `pose` are for `order`".to_owned());
+        }
+
         if let Some(id) = self.line {
             let says = need(self.says, "says")?;
             let ticks = self.seconds.map_or_else(|| time_to_say(&says), ticks).max(1);
@@ -698,6 +704,8 @@ impl BeatEntry {
                 pace: self.pace.unwrap_or(Pace::Walk),
                 look: self.look,
                 follow: self.follow,
+                carries: self.carries,
+                pose: self.pose,
                 doing: need(self.doing, "doing")?,
                 why: need(self.why, "why")?,
             };
