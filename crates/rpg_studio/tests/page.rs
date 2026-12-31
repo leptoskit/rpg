@@ -2,13 +2,15 @@
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use leptoskit::prelude::*;
 use leptoskit::reactive::Owner;
 use leptoskit::remember::ScreenState;
 use leptoskit_testing::{Finder, WidgetTester};
-use rpg_script::{Library, Lines, Part, Refusal, Saved, Script};
-use rpg_studio::ask::Ask;
+use rpg_moment::mark::{Group, Kind, Mark, MarkId, Source, at_line};
+use rpg_script::{Change, Comparison, Library, Lines, Part, Refusal, Saved, Script, Words};
+use rpg_studio::ask::{Answer, Ask, Papers, Preview};
 use rpg_studio::page::{Desk, Page};
 
 const MUM: &str = "Q2-310";
@@ -21,6 +23,8 @@ struct Bench {
     tester: WidgetTester,
     desk: Desk,
     script: Script,
+    compared: Option<Comparison>,
+    marks: Vec<Group>,
     asked: Arc<Mutex<Vec<Ask>>>,
     _owner: Owner,
 }
@@ -28,6 +32,13 @@ struct Bench {
 impl Bench {
     /// Opened at the quest with [`MUM`] in it.
     fn new(width: f32) -> Self {
+        let mut bench = Self::open_with(width, None, Vec::new());
+        bench.tap(&bench.script.quests[1].title.clone());
+
+        bench
+    }
+
+    fn open_with(width: f32, compared: Option<Comparison>, marks: Vec<Group>) -> Self {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content");
         let library = Library::open(Some(folder)).expect("the content");
         let script = Script::read(&library, &Lines::default()).expect("a script");
@@ -40,7 +51,7 @@ impl Bench {
 
             Desk::new(move |_, ask| asked.lock().expect("nothing has panicked").push(ask))
         };
-        desk.read(script.clone());
+        desk.read(papers(&script, compared.as_ref(), &marks));
 
         let screen = owner.with(ScreenState::new);
         owner.with(|| screen.provide());
@@ -49,10 +60,12 @@ impl Bench {
 
             WidgetTester::new(move || owner.with(|| screen.build(|| Page(desk.clone()))), width, TALL)
         };
-        let mut bench = Self { tester: tester.expect("a page"), desk, script, asked, _owner: owner };
-        bench.tester.tap(&Finder::text(&bench.script.quests[1].title)).expect("the second quest");
 
-        bench
+        Self { tester: tester.expect("a page"), desk, script, compared, marks, asked, _owner: owner }
+    }
+
+    fn tap(&mut self, text: &str) {
+        self.tester.tap(&Finder::text(text)).expect(text);
     }
 
     fn press(&mut self, id: &str, key: &str) {
@@ -71,6 +84,13 @@ impl Bench {
     fn write(&mut self, says: &str) {
         self.desk.words().write(says);
         self.tester.pump();
+    }
+
+    /// The tester draws the page again after every event, and a browser doesn't.
+    /// So a field that forgets what is typed in it still passes here: look at
+    /// it in a browser.
+    fn fill(&mut self, label: &str, text: &str) {
+        self.tester.enter_text(&Finder::label(label), text).expect(label);
     }
 
     fn asked(&self) -> Vec<Ask> {
@@ -93,11 +113,21 @@ impl Bench {
         self.script.quests[1].revision.clone()
     }
 
-    fn answer(&mut self, answer: Result<Option<Saved>, Refusal>) {
+    fn answer(&mut self, answer: Result<Answer, Refusal>) {
         let ask = self.asked().pop().expect("something was asked");
-        self.desk.read(self.script.clone());
+        self.desk.read(papers(&self.script, self.compared.as_ref(), &self.marks));
         self.desk.answer(&ask, answer);
         self.tester.pump();
+    }
+}
+
+fn papers(script: &Script, compared: Option<&Comparison>, marks: &[Group]) -> Papers {
+    Papers {
+        script: script.clone(),
+        compared: compared.cloned(),
+        marks: marks.to_vec(),
+        problems: Vec::new(),
+        sends: true,
     }
 }
 
@@ -148,10 +178,19 @@ fn enter_saves_what_was_written() {
     assert_eq!(bench.asked().len(), 1);
 
     line(&mut bench.script, MUM).says.clone_from(&says);
-    bench.answer(Ok(Some(saved(&says))));
+    bench.answer(Ok(Answer::Saved(saved(&says))));
     assert!(!bench.is_open());
     assert!(bench.is_shown(&says));
     assert!(bench.is_shown("Q2-310 is saved, and it is yours."));
+}
+
+#[test]
+fn how_a_line_is_said_can_be_written_too() {
+    let mut bench = Bench::new(1000.0);
+    bench.open(MUM);
+    bench.fill("How it is said", "without turning round");
+    bench.tester.press_key(&Finder::label("How it is said"), KeyPress::new("Enter")).expect("a field");
+    assert!(matches!(&bench.asked()[..], [Ask::Save { how, .. }] if how == "without turning round"));
 }
 
 #[test]
@@ -214,14 +253,14 @@ fn a_locked_line_is_unlocked_before_it_is_changed() {
     assert_eq!(bench.asked(), [lock]);
 
     line(&mut bench.script, MUM).locked = true;
-    bench.answer(Ok(None));
+    bench.answer(Ok(Answer::Done));
     bench.open(MUM);
     assert!(!bench.is_open(), "there is nothing to write in");
 
     bench.tester.tap(&Finder::text("Unlock")).expect("a way to unlock it");
     assert_eq!(bench.asked().last(), Some(&Ask::Unlock { line: MUM.to_owned() }));
     line(&mut bench.script, MUM).locked = false;
-    bench.answer(Ok(None));
+    bench.answer(Ok(Answer::Done));
     assert!(bench.is_open());
 }
 
@@ -251,5 +290,199 @@ fn nothing_is_wider_than_a_phone() {
     for button in ["Save", "Put it back", "Lock", "Next draft"] {
         let frame = bench.tester.find(&Finder::text(button)).expect(button).frame;
         assert!(frame.x >= 0.0 && frame.x + frame.width <= 400.0, "{button}: {frame:?}");
+    }
+}
+
+/// Marks about these lines, a group for each.
+fn marks(lines: &[(&str, usize)]) -> Vec<Group> {
+    let library =
+        Library::open(Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content"))).expect("the content");
+    let mark = |line: &str, second: usize| {
+        let moment = at_line(line, &library.files, &library.content, "abc1234").expect("a line");
+        let mut mark = Mark::new(Source::Owner, Kind::Text, moment, Duration::from_secs(second as u64));
+        mark.note = format!("{line} is wrong, {second}");
+
+        mark
+    };
+
+    lines.iter().map(|(line, many)| Group { marks: (0..*many).map(|nth| mark(line, nth)).collect() }).collect()
+}
+
+fn ids(groups: &[Group]) -> Vec<MarkId> {
+    groups.iter().flat_map(|group| &group.marks).map(|mark| mark.id.clone()).collect()
+}
+
+#[test]
+fn a_line_that_nobody_likes_is_marked() {
+    let mut bench = Bench::new(1000.0);
+    bench.press(MUM, "d");
+    bench.fill("What don't you like about it?", "too clever for a boy of eight");
+    bench
+        .tester
+        .press_key(&Finder::label("What don't you like about it?"), KeyPress::new("Enter"))
+        .expect("the same field");
+    let note = "too clever for a boy of eight".to_owned();
+    assert_eq!(bench.asked(), [Ask::Dislike { line: MUM.to_owned(), note }]);
+
+    bench.marks = marks(&[(MUM, 1)]);
+    bench.answer(Ok(Answer::Done));
+    assert!(bench.is_shown("Q2-310 is marked. It waits under Marks."));
+    assert!(!bench.is_shown("What don't you like about it?"));
+    assert!(bench.is_shown("Marks (1)"));
+
+    // From a line that is open too, without losing what is written in it.
+    bench.open(MUM);
+    bench.write("Something else.");
+    bench.tap("I don't like this");
+    bench.tap("Never mind");
+    assert!(bench.is_open());
+    bench.press_in_words("Enter");
+    assert!(matches!(bench.asked().last(), Some(Ask::Save { says, .. }) if says == "Something else."));
+}
+
+#[test]
+fn marks_are_sorted_with_the_keyboard_alone() {
+    let mut bench = Bench::open_with(1000.0, None, marks(&[(MUM, 2), ("Q2-340", 1)]));
+    bench.tap("Marks (3)");
+    let ids = ids(&bench.marks);
+    let (first, second, third) = (ids[0].as_str(), ids[1].as_str(), ids[2].as_str());
+    assert!(bench.is_shown("3 marks about 2 things. What stops the game comes first."));
+
+    bench.press(first, "ArrowDown");
+    bench.press(second, "o");
+    assert_eq!(bench.asked().pop(), Some(Ask::Split { mark: ids[1].clone() }));
+    bench.answer(Err(Refusal::Wrong("no".to_owned())));
+    assert!(bench.is_shown("no. Nothing was saved."));
+
+    bench.press(first, "j");
+    assert!(bench.is_shown("Go to the group that this belongs with, and press J."));
+    bench.press(first, "Escape");
+    assert!(!bench.is_shown("Go to the group that this belongs with, and press J."));
+    bench.press(first, "j");
+    bench.press(third, "j");
+    assert_eq!(bench.asked().pop(), Some(Ask::Join { mark: ids[0].clone(), with: ids[2].clone() }));
+    bench.answer(Ok(Answer::Done));
+
+    // Enter opens the words that are there.
+    bench.tester.tap(&Finder::test_id(first)).expect("a mark");
+    let field = Finder::label("What is wrong with it?");
+    bench.fill("What is wrong with it?", "shorter");
+    bench.tester.press_key(&field, KeyPress::new("Enter")).expect("a field");
+    assert_eq!(bench.asked().pop(), Some(Ask::Note { mark: ids[0].clone(), note: "shorter".to_owned() }));
+    bench.answer(Ok(Answer::Done));
+
+    bench.press(third, "Delete");
+    assert_eq!(bench.asked().pop(), Some(Ask::Throw { mark: ids[2].clone() }));
+    bench.marks.pop();
+    bench.answer(Ok(Answer::Done));
+    assert!(bench.is_shown("2 marks about one thing."));
+}
+
+#[test]
+fn nothing_is_sent_before_it_is_shown() {
+    let mut bench = Bench::open_with(1000.0, None, marks(&[(MUM, 1)]));
+    bench.tap("Marks (1)");
+    let id = ids(&bench.marks)[0].clone();
+    assert!(!bench.is_shown("Send it, for anybody to read"));
+    bench.press(id.as_str(), "s");
+    assert_eq!(bench.asked(), [Ask::Preview { mark: id.clone() }]);
+
+    let preview = Preview {
+        mark: id.clone(),
+        issue: None,
+        title: "Q2-310, Mum".to_owned(),
+        labels: vec!["mark".to_owned(), "text".to_owned()],
+        posts: vec!["All of it, word for word".to_owned()],
+        digest: "abc".to_owned(),
+    };
+    bench.answer(Ok(Answer::Preview(preview)));
+    assert!(bench.is_shown("All of it, word for word"));
+    assert!(bench.is_shown("This would be a new issue. Anybody can read it."));
+    bench.tap("Send it, for anybody to read");
+    assert_eq!(bench.asked().last(), Some(&Ask::Send { mark: id, digest: "abc".to_owned() }));
+
+    bench.marks.clear();
+    bench.answer(Ok(Answer::Sent(12)));
+    assert!(bench.is_shown("It is in https://github.com/leptoskit/rpg/issues/12"));
+    assert!(!bench.is_shown("All of it, word for word"));
+}
+
+/// [`MUM`] and another line, which say something else than they did.
+fn compared(script: &Script) -> Comparison {
+    let words = |says: &str| Some(Words { who: "mum".to_owned(), says: says.to_owned(), how: None, by: None });
+    let now = |id: &str| script.lines().find(|line| line.id == id).map(Words::from);
+
+    Comparison {
+        with: "origin/main".to_owned(),
+        changes: vec![
+            Change { line: MUM.to_owned(), old: words("What she said."), new: now(MUM) },
+            Change { line: "Q2-340".to_owned(), old: words("What she said then."), new: now("Q2-340") },
+            Change { line: "Q2-999".to_owned(), old: words("What nobody says."), new: None },
+        ],
+    }
+}
+
+#[test]
+fn only_what_differs_is_shown_and_it_is_kept_put_back_or_edited() {
+    let script = Bench::new(1000.0).script;
+    let mut bench = Bench::open_with(1000.0, Some(compared(&script)), Vec::new());
+    assert!(bench.is_shown("3 lines differ from origin/main."));
+    assert!(bench.is_shown("What she said.") && bench.is_shown(&bench.says()));
+    assert!(bench.is_shown("Now: Q2-999 has gone."));
+    let another = script.quests[1].lines()[0].id.clone();
+    assert!(bench.tester.find(&Finder::test_id(&another)).is_err(), "{another} is the same");
+
+    bench.press(MUM, "k");
+    assert!(!bench.is_shown("What she said."));
+    assert!(bench.is_shown("Changes (2)"));
+    assert_eq!(bench.asked(), [], "the new words are there already");
+
+    bench.press("Q2-340", "p");
+    let revision = bench.revision();
+    assert_eq!(bench.asked(), [Ask::PutBack { line: "Q2-340".to_owned(), revision }]);
+    bench.compared.as_mut().expect("a comparison").changes.remove(1);
+    bench.answer(Ok(Answer::Saved(saved("What she said then."))));
+    assert!(bench.is_shown("Q2-340 says what it said before."));
+    assert!(bench.is_shown("Changes (1)"));
+
+    // What is kept comes back when it changes again.
+    line(&mut bench.script, MUM).says = "And now this.".to_owned();
+    let new = compared(&bench.script).changes.swap_remove(0);
+    bench.compared.as_mut().expect("a comparison").changes[0] = new;
+    bench.desk.read(papers(&bench.script, bench.compared.as_ref(), &[]));
+    bench.tester.pump();
+    assert!(bench.is_shown("And now this."));
+    bench.tester.tap(&Finder::label("Edit: Q2-310")).expect("a way to edit it");
+    assert!(bench.is_open());
+}
+
+#[test]
+fn the_new_pages_are_no_wider_than_a_phone() {
+    let script = Bench::new(400.0).script;
+    let mut bench = Bench::open_with(400.0, Some(compared(&script)), marks(&[(MUM, 2), ("Q2-340", 1)]));
+    let narrow = |finders: &[Finder]| {
+        for finder in finders {
+            let frame = bench.tester.find(finder).unwrap_or_else(|error| panic!("{finder:?}: {error:?}")).frame;
+            assert!(frame.x >= 0.0 && frame.x + frame.width <= 400.0, "{finder:?}: {frame:?}");
+        }
+    };
+
+    narrow(&[
+        Finder::test_id(MUM),
+        Finder::label("Keep: Q2-310"),
+        Finder::label("Put back: Q2-310"),
+        Finder::label("Edit: Q2-310"),
+        Finder::text("Marks (3)"),
+    ]);
+    bench.tap("Marks (3)");
+    let id = ids(&bench.marks)[0].clone();
+    bench.tester.tap(&Finder::test_id(id.as_str())).expect("a mark");
+    let frame = bench.tester.find(&Finder::label("What is wrong with it?")).expect("a field").frame;
+    assert!(frame.x >= 0.0 && frame.x + frame.width <= 400.0, "{frame:?}");
+
+    for text in ["See what is sent", "Join with…", "Go to the line", "On its own", "Throw away", "Mark it"] {
+        let found = bench.tester.find_all(&Finder::text(text));
+        assert!(!found.is_empty(), "{text}");
+        assert!(found.iter().all(|it| it.frame.x >= 0.0 && it.frame.x + it.frame.width <= 400.0), "{text}: {found:?}");
     }
 }

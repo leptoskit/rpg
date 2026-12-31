@@ -108,6 +108,13 @@ pub fn earlier(library: &Library, line: &str) -> Result<Vec<Earlier>, String> {
     Ok(found)
 }
 
+/// The commit that a content folder is at, in seven digits or more. `"unknown"`
+/// when Git doesn't know.
+#[must_use]
+pub fn version(folder: &Path) -> String {
+    git(folder, &["rev-parse", "--short=7", "HEAD"]).unwrap_or_else(|_| "unknown".to_owned())
+}
+
 impl From<&Line> for Words {
     fn from(line: &Line) -> Self {
         Self { who: line.who.clone(), says: line.says.clone(), how: line.how.clone(), by: line.by }

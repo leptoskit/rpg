@@ -2,7 +2,7 @@
 
 How the owner dives into any line or any scene, says what is wrong with it, and gets it fixed. How early players do the same while they play. And how a fix reaches them without a large download.
 
-This is a plan. **Nothing in it is built yet**, except where [section 7](#7-what-already-exists) says so.
+This is a plan, and part of it is built. **Slices 1, 2 and most of 3** say so where [section 8](#8-the-order-of-work) describes them, with what came out differently. Everything after them is still only a plan.
 
 Asked for by the owner on 31 December 2026. Proposed here: the shape of each part, the order, and what to leave out. Read on the same day: this repository at `ecc0bed`, LeptosKit at `822814b2e` on `feat/rpg-engine`, monochange at `3c065d38`, and Canvist at `81dc14e`.
 
@@ -287,15 +287,26 @@ What is needed is smaller than the name: **one record, one list, and one way to 
 
 | Field | |
 | --- | --- |
-| `id` | Made where the mark is made, so it exists with no network |
+| `version` | 1 |
+| `id` | Sixteen of `0-9a-f`. Made where the mark is made, so it exists with no network |
 | `from` | `owner`, `player` or `check` |
-| `kind` | `audio`, `lips`, `picture`, `text`, `bug` or `idea` |
-| `note` | Their words. May be empty |
-| `moment` | Section 2 |
-| `on` | Desktop or web, the system, the graphics card's name, and the drawing size. For `picture` and `bug` only |
-| `check` | For `from = check`: the command that failed and its last lines |
+| `kind` | `audio`, `lips`, `picture`, `text`, `bug` or `idea`. In the game, the number keys 1 to 6 |
+| `note` | Their words. Left out when there are none |
+| `moment` | Section 2. The rectangle, the camera and what it is on are in there |
+| `on` | `surface` (`desktop` or `web`), `system` (such as `linux`), `gpu` and `size`, in pixels. For `picture` and `bug` only, and it may be left out |
+| `check` | `command` and `said`: what failed, and its last lines. There when `from` is `check`, and only then |
+| `made` | When, in seconds since 1970. It puts them in order. It may be left out, and it is never made public |
 
-**State isn't in it.** Whether it is accepted, being worked on or done belongs to the list, below. A record never changes once it is made.
+It is one JSON file, `out/marks/<id>.json`, with `out/` beside the content folder. A field that isn't in the table is refused. The type is `rpg_moment::mark::Mark`:
+
+```json
+{ "version": 1, "id": "3f9c0a1b2c3d4e5f", "from": "owner", "kind": "picture",
+  "note": "the hand goes through the cup", "moment": {…},
+  "on": { "surface": "desktop", "system": "linux", "gpu": "…", "size": [1920, 1080] },
+  "made": 1798700000 }
+```
+
+**State isn't in it.** Whether it is accepted, being worked on or done belongs to the list, below. Its words can be changed while it waits here. Once it is sent, nothing in it changes.
 
 **A failed check is feedback too.** `rpg autoplay --all` that gets stuck knows the tick and the state, so it can write a moment. So can a frame that took too long, and the checks in `art/blender/people/` when skin comes through cloth. They come out as marks that open in the game like any other.
 
@@ -519,7 +530,7 @@ Rules for all nine: read `CLAUDE.md` first. Branch from `origin/main`. Run `carg
 
 > **Built,** in https://github.com/leptoskit/rpg/pull/143 and the pull request after it. How to run it is in [its README](../crates/rpg_studio/README.md). What is different from the plan below:
 >
-> - **`--compare` isn't built.** It is part of slice 3 now.
+> - **`--compare` isn't in it.** It came with slice 3.
 > - **Saving a line changes three files, or none:** the quest, `content/lines.toml`, and the line's row in `docs/story/prologue.md`. That last one is the only file outside `content/` that the studio and `rpg script` may write. Without it, `rpg check` failed after every edit until somebody changed the row by hand.
 > - **A row that can't be changed safely stops the save,** and the owner is told which one. Two are like that today: `Q2-131` and `Q2-493` have their direction in the middle of the words, where the quests have no place for it. Writing those two rows like the others would end it.
 > - **A lock covers how a line is said** as well as its words.
@@ -561,6 +572,26 @@ Rules for all nine: read `CLAUDE.md` first. Branch from `origin/main`. Run `carg
 - **Return:** the output, pictures of the three examples in section 2 as the game draws them, the seconds from the command to the picture, and one moment drawn both from its snapshot and from the start, with the differences listed.
 
 ### Slice 3: mark it, send it, prove it
+
+> **Built, apart from what needs a GPU and a screen,** in https://github.com/leptoskit/rpg/pull/150. How to use it is in [the command's README](../crates/rpg_cli/README.md#marks) and [the studio's](../crates/rpg_studio/README.md#marks). The owner has decided: marks become public issues in this repository.
+>
+> **There now:** the record and the grouping (`crates/rpg_moment/src/mark.rs`), the folder, the search for anything private and the sending (`crates/rpg_mark`, new), `rpg mark`, `rpg autoplay --mark`, `rpg script compare`, and in the studio the page of marks, *I don't like this*, and `--compare`. Criteria 2, 3 and 4 below have tests, with a list of issues that isn't GitHub's.
+>
+> **Left for the game:**
+>
+> - **`N`, the rectangle and the number keys.** Put the rectangle, the camera and what it is on in the moment, make a `Mark::new`, and give it to `rpg_mark::Tray::beside(content).add(&mark)`. That writes the record above. Criterion 1 is about this.
+> - **A true pair of pictures.** `rpg mark prove` runs `rpg-game shot --moment` in both checkouts and joins what comes out. It has never run with a GPU. Without the game or a GPU it says so, and fails. Criterion 5 is about this.
+> - **A real issue.** None has been made. The first one also makes the labels.
+>
+> **What is different from the plan:**
+>
+> - **`send` has to be told `--public`,** and the studio has to be started with it. Neither has a default. Only a person decides that.
+> - **Anything private stops the sending.** It isn't crossed out, because what is left could still say too much. It looks for places of files, e-mail addresses, keys, links to anywhere but our own repositories, network addresses, and the names that this computer, its user and Git have. It looks at all of the text, and at every field of the record. It can't know the name of a friend, so `--dry-run` and the studio show everything first.
+> - **A mark on something that has an open issue goes under it,** as a comment. When that issue is closed, it makes a new one: the fault has come back.
+> - **Only the comments of people who can change the repository are read as marks.** Anybody can write under a public issue.
+> - **`prove` shows words for a `text` mark,** which needs no GPU, and refuses an `audio` one until slice 4. It never posts anything.
+> - **`--compare` starts from where the branches parted,** as a pull request does. Otherwise a line that somebody changed on `main` since then would look like a change made here.
+> - **`rpg mark` can do all that the page can:** `add`, `note`, `join`, `split` and `throw` came along.
 
 - **Repository:** `leptoskit/rpg`. No engine change. **Decide first:** that marks become public issues ([question 1](#open-questions-for-the-owner)). Needs a GPU and a screen.
 - **Goal:** the owner sees a fault, marks it in five seconds, and later looks at the same place before and after.

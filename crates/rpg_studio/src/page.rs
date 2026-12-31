@@ -4,23 +4,37 @@ use std::sync::Arc;
 
 use leptoskit::native::{FocusIndicator, Live, Role};
 use leptoskit::prelude::*;
-use rpg_script::{Author, Fork, Line, Part, Quest, Refusal, Saved, Scene, Script, Way, warning};
+use rpg_script::{Author, Change, Comparison, Fork, Line, Part, Quest, Refusal, Scene, Script, Way, warning};
 
-use crate::ask::Ask;
+use crate::ask::{Answer, Ask, Papers};
+use crate::marks::Pile;
 use crate::words::Words;
+use crate::{compare, marks};
 
-const QUIET: &str = "text-sm leading-5 text-stone-600";
-const BUTTON: &str = "px-3 min-h-10 rounded-md text-sm font-semibold border border-stone-400 bg-white text-stone-900 \
+pub(crate) const QUIET: &str = "text-sm leading-5 text-stone-600";
+pub(crate) const BUTTON: &str = "px-3 min-h-10 rounded-md text-sm font-semibold border border-stone-400 bg-white text-stone-900 \
                       hover:bg-stone-100 active:bg-stone-200 disabled:opacity-50";
-const FIRST_BUTTON: &str = "px-3 min-h-10 rounded-md text-sm font-semibold border border-teal-900 bg-teal-900 \
+pub(crate) const FIRST_BUTTON: &str = "px-3 min-h-10 rounded-md text-sm font-semibold border border-teal-900 bg-teal-900 \
                             text-white hover:bg-teal-800 active:bg-teal-950 disabled:opacity-50";
-const FIELD: &str = "w-full min-h-10 px-3 py-2 rounded-md border border-stone-400 bg-white text-base text-stone-900";
+pub(crate) const FIELD: &str =
+    "w-full min-h-10 px-3 py-2 rounded-md border border-stone-400 bg-white text-base text-stone-900";
+
+/// What the page shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Tab {
+    /// One quest.
+    Quest(usize),
+    /// The lines that differ from another version.
+    Changes,
+    /// What was marked.
+    Marks,
+}
 
 /// The line that is open.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Open {
+pub(crate) struct Open {
     /// Its id.
-    line: String,
+    pub(crate) line: String,
     /// What it said when it was opened.
     says: String,
     /// How it was said then.
@@ -29,22 +43,22 @@ struct Open {
 
 /// What the page tells the owner.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct News {
-    /// The line it is about, which it is shown under. Anything else is shown at
-    /// the top.
-    line: Option<String>,
+pub(crate) struct News {
+    /// The id of the line or the mark it is about, which it is shown under.
+    /// Anything else is shown at the top.
+    about: Option<String>,
     tone: Tone,
     text: String,
 }
 
 impl News {
-    fn is_waiting(&self) -> bool {
+    pub(crate) fn is_waiting(&self) -> bool {
         self.tone == Tone::Waiting
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Tone {
+pub(crate) enum Tone {
     /// An answer is on its way, and nothing else can be asked until then.
     Waiting,
     Good,
@@ -57,21 +71,29 @@ type Courier = Arc<dyn Fn(&Desk, Ask) + Send + Sync>;
 /// Everything the page knows, and what can be done on it.
 #[derive(Clone)]
 pub struct Desk {
-    script: RwSignal<Option<Script>>,
-    /// Which quest is shown.
-    quest: RwSignal<usize>,
-    open: RwSignal<Option<Open>>,
+    pub(crate) script: RwSignal<Option<Script>>,
+    /// The lines that differ from another version, and those that are kept.
+    pub(crate) compared: RwSignal<Option<Comparison>>,
+    pub(crate) kept: RwSignal<Vec<Change>>,
+    pub(crate) pile: Pile,
+    tab: RwSignal<Tab>,
+    pub(crate) open: RwSignal<Option<Open>>,
     /// The editor for the words of the open line, and what it says.
     words: Words,
     says: RwSignal<String>,
     how: RwSignal<String>,
     /// The line that the keyboard is on, or was before it was opened.
-    here: RwSignal<Option<String>>,
-    to_here: FocusRequest,
+    pub(crate) here: RwSignal<Option<String>>,
+    pub(crate) to_here: FocusRequest,
     to_unlock: FocusRequest,
     /// Changes when the keyboard has to go to the words.
     to_words: RwSignal<u32>,
-    news: RwSignal<Option<News>>,
+    /// The id of the line or the mark that a few words are being written about,
+    /// and the words.
+    pub(crate) writing: RwSignal<Option<String>>,
+    pub(crate) note: RwSignal<String>,
+    pub(crate) to_note: FocusRequest,
+    pub(crate) news: RwSignal<Option<News>>,
     to_news: Reveal,
     courier: Courier,
 }
@@ -85,7 +107,10 @@ impl Desk {
 
         Self {
             script: RwSignal::new(None),
-            quest: RwSignal::new(0),
+            compared: RwSignal::new(None),
+            kept: RwSignal::new(Vec::new()),
+            pile: Pile::new(),
+            tab: RwSignal::new(Tab::Quest(0)),
             open: RwSignal::new(None),
             words: Words::new(move |text| says.set(text)),
             says,
@@ -94,8 +119,13 @@ impl Desk {
             to_here: FocusRequest::new(),
             to_unlock: FocusRequest::new(),
             to_words: RwSignal::new(0),
+            writing: RwSignal::new(None),
+            note: RwSignal::new(String::new()),
+            to_note: FocusRequest::new(),
             news: RwSignal::new(Some(News {
-                line: None, tone: Tone::Waiting, text: "Reading the quests…".to_owned()
+                about: None,
+                tone: Tone::Waiting,
+                text: "Reading the quests…".to_owned(),
             })),
             to_news: Reveal::new(),
             courier: Arc::new(send),
@@ -114,8 +144,10 @@ impl Desk {
         self.to_words
     }
 
-    /// Shows the script as it is now. What is being written stays.
-    pub fn read(&self, script: Script) {
+    /// Shows everything as it is now. What is being written stays.
+    pub fn read(&self, papers: Papers) {
+        let Papers { script, compared, marks, problems, sends } = papers;
+        let is_first = self.script.with_untracked(Option::is_none);
         let open = self.open.get_untracked();
         let is_gone = open.is_some_and(|open| !script.lines().any(|line| line.id == open.line));
 
@@ -124,25 +156,38 @@ impl Desk {
         }
 
         self.script.set(Some(script));
+        self.pile.read(marks, problems);
+        self.pile.sends.set(sends);
+
+        // Who asked for a comparison wants to see that.
+        if is_first && compared.is_some() {
+            self.tab.set(Tab::Changes);
+        }
+
+        self.compared.set(compared);
+
+        if is_first {
+            self.start();
+        }
 
         if is_gone {
             self.open.set(None);
             let text =
                 format!("That line isn't in the quests any more. You had written: {}", self.says.get_untracked());
             self.tell(None, Tone::Bad, text);
-        } else if self.news.with_untracked(|news| news.as_ref().is_some_and(|news| news.line.is_none())) {
+        } else if self.news.with_untracked(|news| news.as_ref().is_some_and(|news| news.about.is_none())) {
             self.news.set(None);
         }
     }
 
     /// Says that something has gone wrong which isn't an answer.
     pub fn fail(&self, why: &str) {
-        let line = self.news.get_untracked().and_then(|news| news.line);
-        self.tell(line, Tone::Bad, why.to_owned());
+        let about = self.news.get_untracked().and_then(|news| news.about);
+        self.tell(about, Tone::Bad, why.to_owned());
     }
 
-    fn tell(&self, line: Option<String>, tone: Tone, text: String) {
-        self.news.set(Some(News { line, tone, text }));
+    pub(crate) fn tell(&self, about: Option<String>, tone: Tone, text: String) {
+        self.news.set(Some(News { about, tone, text }));
         self.to_news.request();
     }
 
@@ -150,41 +195,93 @@ impl Desk {
         self.news.get_untracked().is_some_and(|news| news.is_waiting())
     }
 
-    /// Takes the answer to `ask`. [`Desk::read`] comes first, with the script
-    /// as it is after it.
-    pub fn answer(&self, ask: &Ask, answer: Result<Option<Saved>, Refusal>) {
-        let (Ask::Save { line, .. } | Ask::Lock { line, .. } | Ask::Unlock { line }) = ask;
-        let is_gone = self.open.with_untracked(Option::is_none) && self.line(line).is_none();
-        let (tone, text) = match (answer, ask) {
-            (Err(refusal), _) => (Tone::Bad, format!("{}. Nothing was saved.", refusal.why())),
-            (Ok(_), Ask::Save { .. }) => {
-                self.close();
+    /// Takes the answer to `ask`. [`Desk::read`] comes first, with everything as
+    /// it is after it.
+    pub fn answer(&self, ask: &Ask, answer: Result<Answer, Refusal>) {
+        let about = ask.about();
+        let answer = match answer {
+            Ok(answer) => answer,
+            Err(refusal) => {
+                let nothing = match ask {
+                    Ask::Preview { .. } | Ask::Send { .. } => "Nothing was sent",
+                    _ => "Nothing was saved",
+                };
+                // What was written in a line that has gone is on the page already.
+                let is_gone = matches!(ask, Ask::Save { .. })
+                    && self.open.with_untracked(Option::is_none)
+                    && self.line(about).is_none();
 
-                (Tone::Good, format!("{line} is saved, and it is yours."))
-            }
-            (Ok(_), Ask::Lock { .. }) => {
-                self.close();
+                if !is_gone {
+                    self.tell(Some(about.to_owned()), Tone::Bad, format!("{}. {nothing}.", refusal.why()));
+                }
 
-                (Tone::Good, format!("{line} is locked. Nobody changes it until you unlock it."))
+                return;
             }
-            (Ok(_), Ask::Unlock { .. }) => {
+        };
+        let good = |text: String| self.tell(Some(about.to_owned()), Tone::Good, text);
+        // The mark isn't where it was, so what is said about it is at the top.
+        let gone = |text: String| {
+            self.pile.leave();
+            self.tell(None, Tone::Good, text);
+            self.pile.to_here.request();
+        };
+
+        match ask {
+            Ask::Save { line, .. } => {
+                self.close();
+                good(format!("{line} is saved, and it is yours."));
+            }
+            Ask::Lock { line, .. } => {
+                self.close();
+                good(format!("{line} is locked. Nobody changes it until you unlock it."));
+            }
+            Ask::Unlock { line } => {
                 // The words are where the button was.
                 if self.open.with_untracked(Option::is_some) {
                     self.to_words.update(|times| *times += 1);
                 }
 
-                (Tone::Good, format!("{line} is unlocked."))
+                good(format!("{line} is unlocked."));
             }
-        };
+            Ask::PutBack { line, .. } => {
+                self.start();
+                self.to_here.request();
+                self.tell(None, Tone::Good, format!("{line} says what it said before."));
+            }
+            Ask::Dislike { line, .. } => {
+                self.stop_writing();
+                good(format!("{line} is marked. It waits under Marks."));
+            }
+            Ask::Note { .. } => {
+                self.stop_writing();
+                good("It says so now.".to_owned());
+            }
+            Ask::Join { .. } => {
+                self.pile.to_here.request();
+                good("They are together.".to_owned());
+            }
+            Ask::Split { .. } => {
+                self.pile.to_here.request();
+                good("It is on its own.".to_owned());
+            }
+            Ask::Throw { mark } => gone(format!("It is thrown away. It is still in out/marks/thrown/{mark}.json.")),
+            Ask::Preview { .. } => {
+                self.news.set(None);
 
-        // What was written in a line that has gone is on the page already.
-        if !is_gone {
-            self.tell(Some(line.clone()), tone, text);
+                if let Answer::Preview(preview) = answer {
+                    self.pile.show(preview);
+                }
+            }
+            Ask::Send { .. } => {
+                if let Answer::Sent(issue) = answer {
+                    gone(format!("It is in https://github.com/leptoskit/rpg/issues/{issue}"));
+                }
+            }
         }
     }
 
     /// The line with this id, and the revision of its quest.
-    fn line(&self, id: &str) -> Option<(Line, String)> {
+    pub(crate) fn line(&self, id: &str) -> Option<(Line, String)> {
         self.script.with_untracked(|script| {
             script.iter().flat_map(|script| &script.quests).find_map(|quest| {
                 let line = quest.lines().into_iter().find(|line| line.id == id)?;
@@ -205,7 +302,7 @@ impl Desk {
 
     /// Whether something else can be done now. If words would be lost, it says
     /// so, and goes back to them.
-    fn is_free(&self) -> bool {
+    pub(crate) fn is_free(&self) -> bool {
         if self.is_waiting() {
             return false;
         }
@@ -221,7 +318,7 @@ impl Desk {
         true
     }
 
-    fn open(&self, id: &str) {
+    pub(crate) fn open(&self, id: &str) {
         let Some((line, _)) = self.line(id).filter(|_| self.is_free()) else {
             return;
         };
@@ -231,6 +328,7 @@ impl Desk {
         self.says.set(line.says.clone());
         self.how.set(how.clone());
         self.here.set(Some(line.id.clone()));
+        self.writing.set(None);
         self.open.set(Some(Open { line: line.id, says: line.says, how }));
         self.news.set(None);
 
@@ -277,57 +375,117 @@ impl Desk {
         self.ask(if line.locked { Ask::Unlock { line: line.id } } else { Ask::Lock { line: line.id, revision } });
     }
 
-    fn ask(&self, ask: Ask) {
+    pub(crate) fn ask(&self, ask: Ask) {
         if !self.is_waiting() {
-            let (Ask::Save { line, .. } | Ask::Lock { line, .. } | Ask::Unlock { line }) = &ask;
-            self.tell(Some(line.clone()), Tone::Waiting, "Checking that the story still works…".to_owned());
+            let text = match ask {
+                Ask::Save { .. } | Ask::PutBack { .. } => "Checking that the story still works…",
+                Ask::Preview { .. } => "Asking GitHub what is there already…",
+                Ask::Send { .. } => "Sending it…",
+                _ => "One moment…",
+            };
+            self.tell(Some(ask.about().to_owned()), Tone::Waiting, text.to_owned());
             (self.courier)(self, ask);
         }
     }
 
-    /// Goes to the line this many below, in the quest that is shown.
+    /// Says what is wrong with a line, or starts to.
+    fn dislike(&self, id: &str) {
+        if !self.is_waiting() {
+            self.here.set(Some(id.to_owned()));
+            self.write_about(id, "");
+        }
+    }
+
+    /// Asks for a few words about a line or a mark.
+    pub(crate) fn write_about(&self, id: &str, words: &str) {
+        self.note.set(words.to_owned());
+        self.writing.set(Some(id.to_owned()));
+        self.news.set(None);
+        self.to_note.request();
+    }
+
+    /// Goes back to where that was asked.
+    pub(crate) fn stop_writing(&self) {
+        self.writing.set(None);
+        self.news.set(None);
+
+        if self.tab.get_untracked() == Tab::Marks {
+            self.pile.to_here.request();
+        } else if self.open.with_untracked(Option::is_some) {
+            self.to_words.update(|times| *times += 1);
+        } else {
+            self.to_here.request();
+        }
+    }
+
+    /// The lines that are shown, in order.
+    fn shown(&self) -> Vec<Line> {
+        match self.tab.get_untracked() {
+            Tab::Quest(place) => self.script.with_untracked(|script| {
+                let quest = script.as_ref().and_then(|script| script.quests.get(place));
+
+                quest.into_iter().flat_map(Quest::lines).cloned().collect()
+            }),
+            Tab::Changes => {
+                self.changes().iter().filter_map(|change| self.line(&change.line)).map(|(line, _)| line).collect()
+            }
+            Tab::Marks => Vec::new(),
+        }
+    }
+
+    /// Goes to the line this many below.
     fn step(&self, from: &str, by: isize) {
-        let next = self.shown(|quest| {
-            let lines = quest.lines();
-            let place = lines.iter().position(|line| line.id == from)?.checked_add_signed(by)?;
+        let lines = self.shown();
+        let place = lines.iter().position(|line| line.id == from).and_then(|place| place.checked_add_signed(by));
 
-            lines.get(place).map(|line| line.id.clone())
-        });
-
-        self.go(next);
+        self.go(place.and_then(|place| lines.get(place)));
     }
 
     /// Goes to the next line that nobody has passed, and round to the top.
     fn next_draft(&self) {
         let here = self.here.get_untracked();
-        let next = self.shown(|quest| {
-            let lines = quest.lines();
-            let place = lines.iter().position(|line| Some(&line.id) == here.as_ref()).map_or(0, |place| place + 1);
-            let (before, after) = lines.split_at(place);
+        let lines = self.shown();
+        let place = lines.iter().position(|line| Some(&line.id) == here.as_ref()).map_or(0, |place| place + 1);
+        let (before, after) = lines.split_at(place);
 
-            after.iter().chain(before).find(|line| line.by.is_none()).map(|line| line.id.clone())
-        });
-
-        self.go(next);
+        self.go(after.iter().chain(before).find(|line| line.by.is_none()));
     }
 
-    fn go(&self, to: Option<String>) {
-        if to.is_some() {
-            self.here.set(to);
+    fn go(&self, to: Option<&Line>) {
+        if let Some(line) = to {
+            self.here.set(Some(line.id.clone()));
             self.to_here.request();
         }
     }
 
-    fn shown<T>(&self, look: impl FnOnce(&Quest) -> Option<T>) -> Option<T> {
-        self.script.with_untracked(|script| script.as_ref()?.quests.get(self.quest.get_untracked()).and_then(look))
+    /// Puts the keyboard's place on the line after this one, which is about to
+    /// go, or else on the one before.
+    pub(crate) fn leave(&self, line: &str) {
+        let lines = self.shown();
+        let place = lines.iter().position(|other| other.id == line).unwrap_or(0);
+        let next = lines.get(place + 1).or_else(|| lines.get(place.checked_sub(1)?));
+
+        self.here.set(next.map(|line| line.id.clone()));
     }
 
-    fn show(&self, quest: usize) {
+    /// Puts the keyboard's place on a line that is shown.
+    fn start(&self) {
+        let lines = self.shown();
+        let is_shown = self.here.with_untracked(|here| lines.iter().any(|line| Some(&line.id) == here.as_ref()));
+
+        if !is_shown {
+            self.here.set(lines.first().map(|line| line.id.clone()));
+        }
+    }
+
+    pub(crate) fn show(&self, tab: Tab) {
         if self.is_free() {
             self.open.set(None);
+            self.writing.set(None);
+            self.pile.leave();
             self.news.set(None);
-            self.quest.set(quest);
-            self.here.set(self.shown(|quest| quest.lines().first().map(|line| line.id.clone())));
+            self.tab.set(tab);
+            self.start();
         }
     }
 }
@@ -336,7 +494,12 @@ impl Desk {
 #[component]
 pub fn Page(desk: Desk) -> Element {
     let script = desk.script.get();
-    let shown = script.as_ref().and_then(|script| script.quests.get(desk.quest.get()));
+    let tab = desk.tab.get();
+    let quest = script.as_ref().and_then(|script| match tab {
+        Tab::Quest(place) => script.quests.get(place),
+        Tab::Changes | Tab::Marks => None,
+    });
+    let compared = desk.compared.get().filter(|_| tab == Tab::Changes);
 
     View().class("w-full min-h-screen bg-stone-100").child(
         View()
@@ -344,22 +507,41 @@ pub fn Page(desk: Desk) -> Element {
             .class("w-full max-w-3xl mx-auto gap-5 px-4 sm:px-8 py-5 sm:py-8")
             .child(Heading(1, "The script").class("text-2xl font-bold text-stone-900"))
             .children(script.as_ref().map(|script| tabs(&desk, script)))
-            .children(shown.map(|quest| progress(&desk, quest)))
+            .children(quest.map(|quest| progress(&desk, quest)))
             .children(news(&desk, None))
-            .children(shown.into_iter().flat_map(|quest| &quest.scenes).map(|scene| self::scene(&desk, scene))),
+            .children(compared.map(|compared| compare::page(&desk, &compared)))
+            .children((script.is_some() && tab == Tab::Marks).then(|| marks::page(&desk)))
+            .children(quest.into_iter().flat_map(|quest| &quest.scenes).map(|scene| self::scene(&desk, scene))),
     )
 }
 
 fn tabs(desk: &Desk, script: &Script) -> Element {
-    let shown = desk.quest.get();
-    let tabs = script.quests.iter().enumerate().map(|(place, quest)| {
+    let shown = desk.tab.get();
+    let tab = |label: String, tab: Tab| {
         let desk = desk.clone();
-        let class = if place == shown { FIRST_BUTTON } else { BUTTON };
+        let class = if tab == shown { FIRST_BUTTON } else { BUTTON };
 
-        Button(quest.title.clone()).class(class).aria_pressed(place == shown).on_press(move || desk.show(place))
-    });
+        // With nothing left to be on, the keyboard comes back here.
+        let is_empty = match tab {
+            Tab::Quest(_) | Tab::Changes => desk.shown().is_empty(),
+            Tab::Marks => desk.pile.groups.with(Vec::is_empty),
+        };
+        let to_here = if tab == Tab::Marks { desk.pile.to_here } else { desk.to_here };
+        let button = Button(label).class(class).aria_pressed(tab == shown).on_press(move || desk.show(tab));
 
-    View().role(Role::Group).aria_label("Quests").class("flex-row flex-wrap gap-2").children(tabs)
+        if tab == shown && is_empty { button.focus_on(to_here) } else { button }
+    };
+    let quests = script.quests.iter().enumerate().map(|(place, quest)| tab(quest.title.clone(), Tab::Quest(place)));
+    let changes = desk.compared.with(Option::is_some).then(|| format!("Changes ({})", desk.changes().len()));
+    let marks = desk.pile.groups.with(|groups| groups.iter().map(|group| group.marks.len()).sum::<usize>());
+
+    View()
+        .role(Role::Group)
+        .aria_label("What to read")
+        .class("flex-row flex-wrap gap-2")
+        .children(changes.map(|label| tab(label, Tab::Changes)))
+        .children(quests)
+        .child(tab(format!("Marks ({marks})"), Tab::Marks))
 }
 
 /// How much of it the owner has passed, and how to get to the rest.
@@ -385,14 +567,14 @@ fn progress(desk: &Desk, quest: &Quest) -> Element {
                 .child(Button("Next draft").class(BUTTON).enabled(drafts > 0).on_press(next)),
         )
         .child(
-            Text("Enter opens a line. ↑ and ↓ move, N goes to the next draft, and L locks. In a line, Enter saves and Esc puts it back.")
+            Text("Enter opens a line. ↑ and ↓ move, N goes to the next draft, L locks, and D says that you don't like it. In a line, Enter saves and Esc puts it back.")
                 .class(QUIET),
         )
 }
 
-/// What there is to say about a line, or about nothing in particular.
-fn news(desk: &Desk, line: Option<&str>) -> Option<Element> {
-    let news = desk.news.get().filter(|news| news.line.as_deref() == line)?;
+/// What there is to say about a line or a mark, or about nothing in particular.
+pub(crate) fn news(desk: &Desk, about: Option<&str>) -> Option<Element> {
+    let news = desk.news.get().filter(|news| news.about.as_deref() == about)?;
     let boxed = "w-full px-3 py-2 my-1 rounded-md border text-sm leading-5 font-semibold";
 
     let shown = match news.tone {
@@ -429,13 +611,20 @@ fn heading(scene: &str) -> String {
     letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
 }
 
-fn part(desk: &Desk, part: &Part) -> Element {
+pub(crate) fn part(desk: &Desk, part: &Part) -> Element {
     match part {
         Part::Line(line) => {
             let open = desk.open.get().filter(|open| open.line == line.id);
             let shown = open.map_or_else(|| row(desk, line), |open| editor(desk, line, &open));
 
-            View().key(&line.id).class("w-full").child(shown).children(news(desk, Some(&line.id)))
+            let is_written = desk.writing.with(|writing| writing.as_ref() == Some(&line.id));
+            let note = is_written.then(|| {
+                let id = line.id.clone();
+
+                desk.note("What don't you like about it?", move |note| Ask::Dislike { line: id.clone(), note })
+            });
+
+            View().key(&line.id).class("w-full").child(shown).children(note).children(news(desk, Some(&line.id)))
         }
         Part::Fork(fork) => self::fork(desk, fork),
         Part::Stage(happens) => Text(happens.clone()).class(format!("{QUIET} py-1 px-2 italic")),
@@ -507,6 +696,9 @@ fn row(desk: &Desk, line: &Line) -> Element {
                     desk.next_draft();
                 }
                 "l" | "L" => desk.turn(&id),
+                "d" | "D" => desk.dislike(&id),
+                "k" | "K" if desk.tab.get_untracked() == Tab::Changes => desk.keep(&id),
+                "p" | "P" if desk.tab.get_untracked() == Tab::Changes => desk.revert(&id),
                 _ => return EventOutcome::Unhandled,
             }
 
@@ -555,7 +747,8 @@ fn locked(desk: &Desk, line: &Line, panel: Element) -> Element {
             View()
                 .class("flex-row flex-wrap gap-2")
                 .child(Button("Unlock").class(FIRST_BUTTON).focus_on(desk.to_unlock).on_press(unlock))
-                .child(put_back(desk, "Close")),
+                .child(put_back(desk, "Close"))
+                .child(dislike(desk, line)),
         )
 }
 
@@ -647,8 +840,16 @@ fn unlocked(desk: &Desk, line: &Line, open: &Open, panel: Element) -> Element {
                 .class("flex-row flex-wrap gap-2")
                 .child(Button("Save").class(FIRST_BUTTON).enabled(!is_waiting).on_press(save))
                 .child(put_back(desk, "Put it back"))
-                .child(Button("Lock").class(BUTTON).enabled(!is_waiting).on_press(lock)),
+                .child(Button("Lock").class(BUTTON).enabled(!is_waiting).on_press(lock))
+                .child(dislike(desk, line)),
         )
+}
+
+fn dislike(desk: &Desk, line: &Line) -> Element {
+    let is_waiting = desk.news.get().is_some_and(|news| news.is_waiting());
+    let (desk, id) = (desk.clone(), line.id.clone());
+
+    Button("I don't like this").class(BUTTON).enabled(!is_waiting).on_press(move || desk.dislike(&id))
 }
 
 fn put_back(desk: &Desk, label: &'static str) -> Element {

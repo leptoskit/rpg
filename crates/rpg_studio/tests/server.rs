@@ -3,20 +3,58 @@
 use std::fs;
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::{Arc, Mutex};
 
 use leptoskit_axum::axum;
 use leptoskit_axum::tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use leptoskit_axum::tokio::net::{TcpListener, TcpStream};
 use leptoskit_axum::tokio::{self, spawn};
-use rpg_script::{Refusal, Saved, Script};
-use rpg_studio::ask::{Ask, SCRIPT};
-use rpg_studio::server::{Gate, router};
+use rpg_mark::{Forge, Issue};
+use rpg_moment::mark::MarkId;
+use rpg_script::Refusal;
+use rpg_studio::ask::{Answer, Ask, DESK, Papers, Preview};
+use rpg_studio::server::{self, Gate, router};
 
 const QUEST: &str = "quests/q2_the_goat_on_the_roof.toml";
+
+/// A list of issues that is only here.
+#[derive(Clone, Default)]
+struct Paper(Arc<Mutex<Vec<Issue>>>);
+
+impl Paper {
+    fn count(&self) -> usize {
+        self.0.lock().expect("nothing has panicked").len()
+    }
+}
+
+impl Forge for Paper {
+    fn issues(&self) -> Result<Vec<Issue>, String> {
+        Ok(self.0.lock().expect("nothing has panicked").clone())
+    }
+
+    fn prepare(&self) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn create(&self, title: &str, _: &[String], text: &str) -> Result<u64, String> {
+        let mut issues = self.0.lock().expect("nothing has panicked");
+        let number = issues.len() as u64 + 1;
+        let (title, state, body) = (title.to_owned(), "OPEN".to_owned(), text.to_owned());
+        issues.push(Issue { number, title, state, body, ..Issue::default() });
+
+        Ok(number)
+    }
+
+    fn comment(&self, issue: u64, _: &[String], _: &str) -> Result<(), String> {
+        Err(format!("nothing here goes under {issue}"))
+    }
+}
 
 /// A server of its own for one test.
 struct Studio {
     content: PathBuf,
+    issues: Paper,
     port: u16,
     /// Where the page is, without the host: `/token/`.
     root: String,
@@ -30,6 +68,14 @@ struct Reply {
 
 impl Studio {
     async fn open(name: &str) -> Self {
+        Self::open_with(name, false).await
+    }
+
+    async fn open_with(name: &str, sends: bool) -> Self {
+        Self::serve(name, sends, None).await
+    }
+
+    async fn serve(name: &str, sends: bool, compare: Option<&str>) -> Self {
         let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let desk = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
 
@@ -55,22 +101,34 @@ impl Studio {
         fs::write(desk.join("secret.txt"), "a secret").expect("a file next to the page");
 
         let content = desk.join("content");
+
+        if let Some(branch) = compare {
+            commit(&desk, branch);
+        }
+
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.expect("a free port");
         let port = listener.local_addr().expect("an address").port();
         let gate = Gate::new(port).expect("random numbers");
         let root = gate.address().split_once(&format!(":{port}")).expect("a port").1.to_owned();
-        let router = router(gate, content.clone(), &desk.join("dist"));
+        let issues = Paper::default();
+        let studio = server::Studio {
+            content: content.clone(),
+            compare: compare.map(str::to_owned),
+            sends,
+            forge: Box::new(issues.clone()),
+        };
+        let router = router(gate, studio, &desk.join("dist"));
         spawn(async move { axum::serve(listener, router).await });
 
-        Self { content, port, root }
+        Self { content, issues, port, root }
     }
 
     fn host(&self) -> String {
         format!("127.0.0.1:{}", self.port)
     }
 
-    fn script(&self) -> String {
-        format!("{}{SCRIPT}", self.root)
+    fn desk(&self) -> String {
+        format!("{}{DESK}", self.root)
     }
 
     /// Sends exactly this, as anybody could.
@@ -104,18 +162,50 @@ impl Studio {
         let origin = format!("http://{}", self.host());
         let headers = [("Host", &*self.host()), ("Origin", &origin), ("Content-Type", "application/json")];
 
-        self.send("POST", &self.script(), &headers, &serde_json::to_string(ask).expect("JSON")).await
+        self.send("POST", &self.desk(), &headers, &serde_json::to_string(ask).expect("JSON")).await
     }
 
     async fn revision(&self) -> String {
-        let script: Script = serde_json::from_str(&self.get(&self.script()).await.body).expect("a script");
+        self.papers().await.script.quests[1].revision.clone()
+    }
 
-        script.quests[1].revision.clone()
+    async fn papers(&self) -> Papers {
+        serde_json::from_str(&self.get(&self.desk()).await.body).expect("everything")
+    }
+
+    async fn answer(&self, ask: &Ask) -> Answer {
+        let reply = self.ask(ask).await;
+        assert_eq!(reply.status, 200, "{ask:?}: {}", reply.body);
+
+        serde_json::from_str(&reply.body).expect("an answer")
     }
 
     fn quest(&self) -> String {
         fs::read_to_string(self.content.join(QUEST)).expect("a quest")
     }
+}
+
+/// Makes a folder a repository, with everything in it on one branch.
+fn commit(folder: &Path, branch: &str) {
+    let git = |arguments: &[&str]| {
+        let said = Command::new("git")
+            .arg("-C")
+            .arg(folder)
+            .args(arguments)
+            .envs(["AUTHOR", "COMMITTER"].map(|who| (format!("GIT_{who}_NAME"), "A test")))
+            .envs(["AUTHOR", "COMMITTER"].map(|who| (format!("GIT_{who}_EMAIL"), "test@example.invalid")))
+            .output()
+            .expect("git");
+        assert!(said.status.success(), "{arguments:?}: {}", String::from_utf8_lossy(&said.stderr));
+
+        String::from_utf8(said.stdout).expect("text").trim().to_owned()
+    };
+
+    git(&["init", "--quiet", &format!("--initial-branch={branch}")]);
+    git(&["add", "content"]);
+    let tree = git(&["write-tree"]);
+    let commit = git(&["commit-tree", &tree, "-m", "a test"]);
+    git(&["update-ref", &format!("refs/heads/{branch}"), &commit]);
 }
 
 fn save(says: &str, revision: String) -> Ask {
@@ -132,8 +222,8 @@ async fn it_serves_the_page_and_the_script_at_its_own_address() {
 
     let page = studio.get(&studio.root).await;
     assert_eq!((page.status, page.body.as_str()), (200, "the page"));
-    let script: Script = serde_json::from_str(&studio.get(&studio.script()).await.body).expect("a script");
-    assert_eq!(script.lines().count(), 202);
+    let papers = studio.papers().await;
+    assert_eq!((papers.script.lines().count(), papers.marks.len(), papers.compared), (202, 0, None));
 }
 
 #[tokio::test]
@@ -146,7 +236,7 @@ async fn it_refuses_a_request_without_the_token() {
     let wrong = format!("/{}/", "0".repeat(32));
 
     for root in ["/", "//", wrong.as_str(), &studio.root[..20], &studio.root.to_uppercase()] {
-        for path in [root.to_owned(), format!("{root}{SCRIPT}"), format!("{root}index.html")] {
+        for path in [root.to_owned(), format!("{root}{DESK}"), format!("{root}index.html")] {
             assert_eq!(studio.send("GET", &path, &headers, "").await.status, 403, "{path}");
             assert_eq!(studio.send("POST", &path, &headers, &ask).await.status, 403, "{path}");
         }
@@ -154,7 +244,7 @@ async fn it_refuses_a_request_without_the_token() {
 
     // It isn't enough to have it somewhere else.
     let token = studio.root.trim_matches('/');
-    let path = format!("/{SCRIPT}?token={token}");
+    let path = format!("/{DESK}?token={token}");
     assert_eq!(studio.send("GET", &path, &[&headers[..], &[("Cookie", token)]].concat(), "").await.status, 403);
     assert_eq!(studio.quest(), before);
 }
@@ -172,19 +262,19 @@ async fn it_refuses_a_request_from_another_website() {
     // Even with the token, if it ever got out.
     for origin in ["https://example.com", next_door, &not_quite, &secure, "null", ""] {
         let headers = [("Host", &*host), ("Origin", origin), ("Content-Type", "application/json")];
-        assert_eq!(studio.send("POST", &studio.script(), &headers, &ask).await.status, 403, "{origin}");
-        assert_eq!(studio.send("GET", &studio.script(), &headers, "").await.status, 403, "{origin}");
+        assert_eq!(studio.send("POST", &studio.desk(), &headers, &ask).await.status, 403, "{origin}");
+        assert_eq!(studio.send("GET", &studio.desk(), &headers, "").await.status, 403, "{origin}");
     }
 
     // A change that doesn't say where it comes from.
     let headers = [("Host", &*host), ("Content-Type", "application/json")];
-    assert_eq!(studio.send("POST", &studio.script(), &headers, &ask).await.status, 403);
+    assert_eq!(studio.send("POST", &studio.desk(), &headers, &ask).await.status, 403);
 
     // A name of theirs that leads here.
     let theirs = format!("example.com:{}", studio.port);
     let origin = format!("http://{theirs}");
     let headers = [("Host", &*theirs), ("Origin", &origin), ("Content-Type", "application/json")];
-    assert_eq!(studio.send("POST", &studio.script(), &headers, &ask).await.status, 403);
+    assert_eq!(studio.send("POST", &studio.desk(), &headers, &ask).await.status, 403);
     assert_eq!(studio.send("GET", &studio.root, &[("Host", &theirs)], "").await.status, 403);
 
     assert_eq!(studio.quest(), before);
@@ -209,8 +299,8 @@ async fn a_line_is_saved_as_the_owners_and_can_be_locked() {
 
     let reply = studio.ask(&save("You can have whatever he leaves.", read.clone())).await;
     assert_eq!(reply.status, 200, "{}", reply.body);
-    let saved: Option<Saved> = serde_json::from_str(&reply.body).expect("what was saved");
-    assert_eq!(saved.map(|saved| saved.says).as_deref(), Some("You can have whatever he leaves."));
+    let answer: Answer = serde_json::from_str(&reply.body).expect("what was saved");
+    assert!(matches!(answer, Answer::Saved(saved) if saved.says == "You can have whatever he leaves."));
     assert!(studio.quest().contains(r#"{ line = "Q2-310", who = "mum", says = "You can have whatever he leaves." },"#));
     let page = || fs::read_to_string(studio.content.join("../docs/story/prologue.md")).expect("the page");
     assert!(page().contains("- `Q2-310` · **Mum** · You can have whatever he leaves.\n"));
@@ -248,4 +338,128 @@ async fn a_line_is_saved_as_the_owners_and_can_be_locked() {
     assert_eq!(reply.status, 422);
     assert!(refusal(&reply).why().contains("docs/story/prologue.md:"), "{}", reply.body);
     assert_eq!((studio.quest(), page()), (quest, before));
+}
+
+fn dislike(line: &str, note: &str) -> Ask {
+    Ask::Dislike { line: line.to_owned(), note: note.to_owned() }
+}
+
+#[tokio::test]
+async fn a_line_that_nobody_likes_is_marked_and_sorted() {
+    let studio = Studio::open("marks").await;
+    let quest = studio.quest();
+
+    for note in ["too clever for a boy of eight", "  and too long\n"] {
+        assert_eq!(studio.answer(&dislike("Q2-310", note)).await, Answer::Done);
+    }
+
+    studio.answer(&dislike("Q2-340", "")).await;
+    let marks = studio.papers().await.marks;
+    assert_eq!(marks.iter().map(|group| group.marks.len()).collect::<Vec<_>>(), [2, 1]);
+    let (one, other) = (marks[0].marks[0].id.clone(), marks[1].marks[0].id.clone());
+    assert!(studio.content.join(format!("../out/marks/{one}.json")).is_file());
+    assert_eq!(studio.quest(), quest, "no words have changed");
+
+    studio.answer(&Ask::Split { mark: one.clone() }).await;
+    assert_eq!(studio.papers().await.marks.len(), 3);
+    studio.answer(&Ask::Join { mark: one.clone(), with: other.clone() }).await;
+    studio.answer(&Ask::Note { mark: other.clone(), note: "she wouldn't say that".to_owned() }).await;
+    let marks = studio.papers().await.marks;
+    let group = marks.iter().find(|group| group.marks.len() == 2).expect("the two together");
+    assert!(group.marks.iter().any(|mark| mark.id == other && mark.note == "she wouldn't say that"));
+    studio.answer(&Ask::Throw { mark: other.clone() }).await;
+    assert_eq!(studio.ask(&Ask::Throw { mark: other }).await.status, 422, "it has gone");
+    assert_eq!(studio.ask(&dislike("Q2-999", "")).await.status, 422);
+}
+
+#[tokio::test]
+async fn the_id_of_a_mark_is_never_a_path() {
+    let studio = Studio::open("path").await;
+    let secret = studio.content.join("../secret.txt");
+    let origin = format!("http://{}", studio.host());
+    let headers = [("Host", &*studio.host()), ("Origin", &origin), ("Content-Type", "application/json")];
+
+    for id in ["../../secret.txt", "../../../secret", "/etc/hostname", "", "0011223344556/ff"] {
+        for ask in [
+            format!(r#"{{"throw":{{"mark":"{id}"}}}}"#),
+            format!(r#"{{"note":{{"mark":"{id}","note":"x"}}}}"#),
+            format!(r#"{{"dislike":{{"line":"Q2-310","note":"x","file":"{id}"}}}}"#),
+        ] {
+            let status = studio.send("POST", &studio.desk(), &headers, &ask).await.status;
+            assert_eq!(status, 422, "{ask}");
+        }
+    }
+
+    assert!(secret.is_file() && !studio.content.join("../out").exists());
+}
+
+async fn preview(studio: &Studio, mark: &MarkId) -> Preview {
+    match studio.answer(&Ask::Preview { mark: mark.clone() }).await {
+        Answer::Preview(preview) => preview,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn nothing_is_sent_unless_it_was_started_to() {
+    let studio = Studio::open("quiet").await;
+    studio.answer(&dislike("Q2-310", "shorter")).await;
+    let papers = studio.papers().await;
+    let mark = papers.marks[0].marks[0].id.clone();
+    let digest = preview(&studio, &mark).await.digest;
+
+    let reply = studio.ask(&Ask::Send { mark, digest }).await;
+    assert_eq!((papers.sends, reply.status), (false, 422));
+    assert!(refusal(&reply).why().contains("without --public"));
+    assert_eq!((studio.issues.count(), studio.papers().await.marks.len()), (0, 1));
+}
+
+#[tokio::test]
+async fn only_what_was_read_is_sent() {
+    let studio = Studio::open_with("sends", true).await;
+    studio.answer(&dislike("Q2-310", "shorter")).await;
+    let mark = studio.papers().await.marks[0].marks[0].id.clone();
+    let read = preview(&studio, &mark).await;
+    assert_eq!((read.issue, &read.labels[..]), (None, &["mark".to_owned(), "text".to_owned()][..]));
+    assert!(read.posts[0].contains("shorter"));
+
+    // Somebody adds to it after that.
+    studio.answer(&dislike("Q2-310", "much shorter")).await;
+    let reply = studio.ask(&Ask::Send { mark: mark.clone(), digest: read.digest }).await;
+    assert_eq!((reply.status, studio.issues.count()), (409, 0));
+
+    studio.answer(&Ask::Note { mark: mark.clone(), note: "it is in /home/ada/notes".to_owned() }).await;
+    let reply = studio.ask(&Ask::Preview { mark: mark.clone() }).await;
+    assert_eq!(reply.status, 422);
+    assert!(refusal(&reply).why().contains("a file's place on a computer: /home/ada/notes"));
+
+    studio.answer(&Ask::Note { mark: mark.clone(), note: String::new() }).await;
+    let read = preview(&studio, &mark).await;
+    assert_eq!(studio.answer(&Ask::Send { mark, digest: read.digest }).await, Answer::Sent(1));
+    assert_eq!((studio.issues.count(), studio.papers().await.marks.len()), (1, 0));
+    assert_eq!(studio.issues.0.lock().expect("nothing has panicked")[0].body, read.posts[0]);
+}
+
+#[tokio::test]
+async fn a_line_that_was_rewritten_can_be_put_back() {
+    let studio = Studio::serve("compare", false, Some("before")).await;
+    let before = studio.quest();
+    let changes = async || studio.papers().await.compared.expect("a comparison").changes;
+    assert_eq!(changes().await, []);
+
+    studio.answer(&save("You can have whatever he leaves.", studio.revision().await)).await;
+    let found = changes().await;
+    assert_eq!(found.iter().map(|change| &*change.line).collect::<Vec<_>>(), ["Q2-310"]);
+
+    let line = "Q2-310".to_owned();
+    let stale = Ask::PutBack { line: line.clone(), revision: "another".to_owned() };
+    assert_eq!(studio.ask(&stale).await.status, 409);
+    let revision = studio.revision().await;
+    studio.answer(&Ask::PutBack { line: line.clone(), revision }).await;
+    assert_eq!((studio.quest(), changes().await), (before, Vec::new()));
+    let lines = fs::read_to_string(studio.content.join("lines.toml")).expect("entries");
+    assert!(lines.contains("[Q2-310]\nby = \"ai\""), "it isn't the owner's any more: {lines}");
+
+    let again = Ask::PutBack { line, revision: studio.revision().await };
+    assert_eq!(studio.ask(&again).await.status, 422);
 }

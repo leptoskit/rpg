@@ -6,14 +6,19 @@
 //! has to come from this page, and has to have been sent to this address: a
 //! website can point a name of its own at `127.0.0.1`.
 //!
-//! It has no rules of its own. [`rpg_script`] decides what may be written, and
-//! writes it: the quests and `lines.toml` in the content folder, and one file
-//! outside it, `docs/story/prologue.md`, which repeats the quests. No request
-//! can name a file.
+//! It has no rules of its own. [`rpg_script`] decides what may be written about
+//! a line, and writes it: the quests and `lines.toml` in the content folder,
+//! and `docs/story/prologue.md` beside it, which repeats the quests.
+//! [`rpg_mark`] keeps the marks, in `out/marks` beside it. No request can name
+//! a file: the id of a mark is sixteen hexadecimal digits or nothing.
+//!
+//! It makes a mark public only when it was started with leave to, and only what
+//! was shown first, word for word.
 
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use leptoskit_axum::axum::extract::{Request, State};
 use leptoskit_axum::axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
@@ -23,10 +28,12 @@ use leptoskit_axum::axum::routing::get;
 use leptoskit_axum::axum::{Json, Router};
 use leptoskit_axum::static_files;
 use leptoskit_axum::tokio::task::spawn_blocking;
-use rpg_script::{Author, Edit, Library, Lines, Refusal, Saved, Script, lock, set, unlock};
+use rpg_mark::{Forge, Private, To, Tray};
+use rpg_moment::mark::{Group, Kind, Mark, MarkId, Source, at_line};
+use rpg_script::{Author, Edit, Library, Lines, Refusal, Script, compare, lock, set, unlock, version};
 use subtle::ConstantTimeEq;
 
-use crate::ask::{Ask, SCRIPT};
+use crate::ask::{Answer, Ask, DESK, Papers, Preview};
 
 /// Who may talk to the server.
 #[derive(Clone, Debug)]
@@ -82,15 +89,27 @@ impl Gate {
     }
 }
 
-/// The content folder. One change at a time.
-type Folder = Arc<Mutex<PathBuf>>;
+/// What the server looks after.
+pub struct Studio {
+    /// The content folder.
+    pub content: PathBuf,
+    /// The version of the repository that the lines are compared with.
+    pub compare: Option<String>,
+    /// Whether a mark may be made public from here.
+    pub sends: bool,
+    /// Where that goes.
+    pub forge: Box<dyn Forge + Send + Sync>,
+}
+
+/// One change at a time.
+type Shared = Arc<Mutex<Studio>>;
 
 /// Everything the server answers. `page` is the folder that `leptoskit build`
 /// made.
-pub fn router(gate: Gate, content: PathBuf, page: &Path) -> Router {
+pub fn router(gate: Gate, studio: Studio, page: &Path) -> Router {
     let inside = Router::new()
-        .route(&format!("/{SCRIPT}"), get(read).post(change))
-        .with_state(Arc::new(Mutex::new(content)))
+        .route(&format!("/{DESK}"), get(read).post(change))
+        .with_state(Arc::new(Mutex::new(studio)))
         .fallback_service(static_files(page));
 
     // `nest` doesn't answer at the address itself, with its slash at the end.
@@ -110,38 +129,144 @@ async fn guard(State(gate): State<Gate>, request: Request, next: Next) -> Respon
     response
 }
 
-async fn read(State(folder): State<Folder>) -> Result<Json<Script>, Refused> {
-    let read = |folder: &Path| {
-        let library = Library::open(Some(folder.to_owned()))?;
-
-        Script::read(&library, &Lines::read(folder)?)
-    };
-
-    with(folder, move |folder| read(folder).map_err(Refusal::Failed)).await.map(Json)
+async fn read(State(studio): State<Shared>) -> Result<Json<Papers>, Refused> {
+    with(studio, |studio| studio.read().map_err(Refusal::Failed)).await.map(Json)
 }
 
-/// What a saved line has become, or nothing when only its lock has changed.
-async fn change(State(folder): State<Folder>, Json(ask): Json<Ask>) -> Result<Json<Option<Saved>>, Refused> {
-    let done = with(folder, move |folder| match ask {
-        Ask::Save { line, says, how, revision } => {
-            let edit = Edit { line, says: Some(says), how: Some(how), by: Author::Owner, unlock: false };
+async fn change(State(studio): State<Shared>, Json(ask): Json<Ask>) -> Result<Json<Answer>, Refused> {
+    with(studio, move |studio| studio.change(ask)).await.map(Json)
+}
 
-            set(folder, &edit, Some(&revision)).map(Some)
+impl Studio {
+    fn library(&self) -> Result<Library, String> {
+        Library::open(Some(self.content.clone()))
+    }
+
+    fn read(&self) -> Result<Papers, String> {
+        let library = self.library()?;
+        let waiting = Tray::beside(&self.content).read()?;
+
+        Ok(Papers {
+            script: Script::read(&library, &Lines::read(&self.content)?)?,
+            compared: self.compare.as_deref().map(|with| compare(&library, with)).transpose()?,
+            marks: waiting.groups,
+            problems: waiting.problems,
+            sends: self.sends,
+        })
+    }
+
+    fn change(&self, ask: Ask) -> Result<Answer, Refusal> {
+        let folder = &self.content;
+        let tray = Tray::beside(folder);
+        // The tray only refuses what isn't there any more, or never was.
+        let sorted = |done: Result<(), String>| done.map(|()| Answer::Done).map_err(Refusal::Wrong);
+
+        match ask {
+            Ask::Save { line, says, how, revision } => {
+                let edit = Edit { line, says: Some(says), how: Some(how), by: Author::Owner, unlock: false };
+
+                set(folder, &edit, Some(&revision)).map(Answer::Saved)
+            }
+            Ask::Lock { line, revision } => lock(folder, &line, Some(&revision)).map(|()| Answer::Done),
+            Ask::Unlock { line } => unlock(folder, &line).map(|()| Answer::Done),
+            Ask::PutBack { line, revision } => self.put_back(line, &revision),
+            Ask::Dislike { line, note } => self.dislike(&tray, &line, &note),
+            Ask::Note { mark, note } => sorted(tray.note(&mark, &note)),
+            Ask::Join { mark, with } => sorted(tray.join(&mark, &with)),
+            Ask::Split { mark } => sorted(tray.split(&mark)),
+            Ask::Throw { mark } => sorted(tray.throw(&mark)),
+            Ask::Preview { mark } => {
+                let (_, preview) = self.plan(&tray, mark)?;
+
+                Ok(Answer::Preview(preview))
+            }
+            Ask::Send { mark, digest } => self.send(&tray, mark, &digest),
         }
-        Ask::Lock { line, revision } => lock(folder, &line, Some(&revision)).map(|()| None),
-        Ask::Unlock { line } => unlock(folder, &line).map(|()| None),
-    });
+    }
 
-    done.await.map(Json)
+    fn put_back(&self, line: String, revision: &str) -> Result<Answer, Refusal> {
+        let with = self.compare.as_deref().ok_or_else(|| Refusal::Wrong("nothing is compared".to_owned()))?;
+        let compared = compare(&self.library().map_err(Refusal::Failed)?, with).map_err(Refusal::Failed)?;
+        let old = compared.changes.into_iter().find(|change| change.line == line).and_then(|change| change.old);
+        let old = old.ok_or_else(|| Refusal::Wrong(format!("{line} says the same as in {with}, or wasn't there")))?;
+        let edit = Edit {
+            line,
+            says: Some(old.says),
+            how: Some(old.how.unwrap_or_default()),
+            // Nobody has said who wrote a draft, and that is what "ai" means too.
+            by: old.by.unwrap_or(Author::Ai),
+            unlock: false,
+        };
+
+        set(&self.content, &edit, Some(revision)).map(Answer::Saved)
+    }
+
+    fn dislike(&self, tray: &Tray, line: &str, note: &str) -> Result<Answer, Refusal> {
+        let library = self.library().map_err(Refusal::Failed)?;
+        let moment =
+            at_line(line, &library.files, &library.content, &version(&self.content)).map_err(Refusal::Wrong)?;
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+        let mut mark = Mark::new(Source::Owner, Kind::Text, moment, now);
+        note.trim().clone_into(&mut mark.note);
+
+        tray.add(&mark).map(|_| Answer::Done).map_err(Refusal::Failed)
+    }
+
+    /// What sending the group of a mark would do.
+    fn plan(&self, tray: &Tray, mark: MarkId) -> Result<(rpg_mark::Plan, Preview), Refusal> {
+        let library = self.library().map_err(Refusal::Failed)?;
+        let groups = tray.read().map_err(Refusal::Failed)?.groups;
+        let is_in = |group: &Group| group.marks.iter().any(|other| other.id == mark);
+        let group = groups.into_iter().find(is_in);
+        let group = group.ok_or_else(|| Refusal::Wrong(format!("no mark called {mark} is waiting")))?;
+        let issues = self.forge.issues().map_err(Refusal::Failed)?;
+        let private = Private::here(library.files.values());
+        let plan = rpg_mark::plan(tray, &[group], &issues, &library.content, &private).map_err(Refusal::Failed)?;
+
+        if let Some(refused) = plan.refused.first() {
+            return Err(Refusal::Wrong(format!("It would make something private public. {}", refused.why)));
+        }
+
+        let parcel = plan.parcels.first().ok_or_else(|| Refusal::Wrong("it is in an issue already".to_owned()))?;
+        let preview = Preview {
+            mark,
+            issue: match parcel.to {
+                To::New => None,
+                To::Issue(number) => Some(number),
+            },
+            title: parcel.draft.title.clone(),
+            labels: parcel.draft.labels.clone(),
+            posts: parcel.draft.posts.iter().map(|post| post.text.clone()).collect(),
+            digest: parcel.digest(),
+        };
+
+        Ok((plan, preview))
+    }
+
+    fn send(&self, tray: &Tray, mark: MarkId, digest: &str) -> Result<Answer, Refusal> {
+        if !self.sends {
+            return Err(Refusal::Wrong("rpg-studio was started without --public, so it sends nothing".to_owned()));
+        }
+
+        let (plan, preview) = self.plan(tray, mark)?;
+
+        if preview.digest != digest {
+            return Err(Refusal::Stale("what would be sent has changed since you read it".to_owned()));
+        }
+
+        let sent = rpg_mark::send(tray, &plan, &*self.forge).map_err(Refusal::Failed)?;
+
+        sent.first().map(|sent| Answer::Sent(sent.issue)).ok_or_else(|| Refusal::Failed("nothing was sent".to_owned()))
+    }
 }
 
-/// Does something slow with the content, while nobody else touches it.
+/// Does something slow, while nobody else touches the files.
 async fn with<T: Send + 'static>(
-    folder: Folder,
-    work: impl FnOnce(&Path) -> Result<T, Refusal> + Send + 'static,
+    studio: Shared,
+    work: impl FnOnce(&Studio) -> Result<T, Refusal> + Send + 'static,
 ) -> Result<T, Refused> {
-    // The path is never changed, so a panic can't have left it half done.
-    let work = move || work(&folder.lock().unwrap_or_else(PoisonError::into_inner));
+    // Nothing in it is ever changed, so a panic can't have left it half done.
+    let work = move || work(&studio.lock().unwrap_or_else(PoisonError::into_inner));
 
     match spawn_blocking(work).await {
         Ok(done) => done.map_err(Refused),

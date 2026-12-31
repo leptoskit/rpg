@@ -112,10 +112,9 @@ pub(crate) enum MarkCommand {
 }
 
 #[derive(Args)]
-#[group(id = "about", required = true, args = ["line", "moment"])]
 pub(crate) struct AddArgs {
     /// Something about a line, wherever it is said, such as `Q2-310`.
-    #[arg(long, value_name = "LINE")]
+    #[arg(long, value_name = "LINE", required_unless_present = "moment", conflicts_with = "moment")]
     line: Option<String>,
     /// Something at a moment: a file, or its `/m1/...` short form.
     #[arg(long, value_name = "MOMENT")]
