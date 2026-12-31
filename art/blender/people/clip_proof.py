@@ -13,6 +13,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from close_hair import read
 
 
+def turned(doc):
+    """Names of the joints a library moves, and of every joint above one of them."""
+    parent = {c: i for i, n in enumerate(doc["nodes"]) for c in n.get("children", ())}
+    nodes = {c["target"]["node"] for a in doc["animations"] for c in a["channels"]}
+    for node in list(nodes):
+        while node in parent:
+            node = parent[node]
+            nodes.add(node)
+    return {doc["nodes"][i].get("name") for i in nodes}
+
+
 def stage(file, motion, output, names, *, scaled=False):
     """Copy only the requested tracks into a scratch GLB, remapping by joint name."""
     _, actor, mesh = read(file)
@@ -48,7 +59,12 @@ def stage(file, motion, output, names, *, scaled=False):
             source["pelvis"][1][12:15]
         )
         data = bytearray(data)
+    # A joint that no clip moves, and that carries none that one does, is the
+    # person's own: the jaw and eyes of each face, and the twist joints.
+    shared = turned(clips)
     for name, (_, inverse) in person.items():
+        if name not in shared:
+            continue
         if not np.allclose(inverse, factors * source[name][1], atol=1e-5):
             raise ValueError(f"Rest frame mismatch at {name}")
     tracks = [a for a in clips["animations"] if a["name"] in names]

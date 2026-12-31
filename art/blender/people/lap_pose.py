@@ -20,11 +20,11 @@ LENGTH = 0.85
 BONES = ["pelvis", "thigh_l", "thigh_r", "calf_l", "calf_r"]
 
 
-def pattern(columns, length=LENGTH):
+def pattern(columns):
     """Unroll a 28 cm overlap at the hem, with the free edge on his left."""
     from sculpt import smooth
 
-    rows = round(columns * length / WIDTH)
+    rows = round(columns * LENGTH / WIDTH)
     v, u = np.mgrid[0 : 1 : complex(rows + 1), 0 : 1 : complex(columns + 1)]
     taper = smooth(0, 0.23, v)
     spread = smooth(0.22, 0.83, v)
@@ -42,7 +42,7 @@ def pattern(columns, length=LENGTH):
         offset = 0.018 * (u[i] - 0.5)
         start[i, :, 0] = (rx[i] + offset) * np.sin(a)
         start[i, :, 1] = -0.017 + 0.032 * taper[i] - (ry[i] + offset) * np.cos(a)
-        start[i, :, 2] = 1.012 - 0.013 * np.cos(a) - length * v[i]
+        start[i, :, 2] = 1.012 - 0.013 * np.cos(a) - LENGTH * v[i]
     return start, u, v
 
 
@@ -63,7 +63,7 @@ def collider(arm, profile):
         original = joints.copy()
         work.reach(body, joints)
         work.sculpt(body, joints, landmarks)
-    work.fit_rig(joints, original, profile.BODY)
+    work.fit_rig(joints, original, getattr(profile, "FRAME", profile.BODY))
     body.modifiers.clear()
     bm = bmesh.new()
     try:
@@ -247,8 +247,6 @@ def place(person, pose, hands, *, start, uv, width, length):
 
 
 def main():
-    import sitting
-
     parser = argparse.ArgumentParser()
     parser.add_argument("actor", type=Path)
     parser.add_argument("motion", type=Path)
@@ -260,9 +258,6 @@ def main():
         "--save-placed", type=Path, help="Keep the first physics pass for fitting"
     )
     parser.add_argument("--profile", default="dad", help="Whose body the cloth is on")
-    parser.add_argument(
-        "--length", type=float, default=LENGTH, help="Metres of wrapper below the roll"
-    )
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
     os.environ["PEOPLE_SOURCES"] = str(
         args.actor.resolve().parent.parent / "people-study/downloads"
@@ -295,9 +290,12 @@ def main():
     else:
         import importlib
 
+        # bases reads PEOPLE_SOURCES when sitting first imports the model.
+        import sitting
+
         person = collider(arm, importlib.import_module(args.profile))
         sitting.block()
-        start, u, v = pattern(68, args.length)
+        start, u, v = pattern(68)
         # Put more of the original cut over the fronts of both thighs.
         # Catch the two layers inside the same fold beneath the belt.
         from sculpt import smooth
@@ -312,7 +310,7 @@ def main():
             start=start,
             uv=np.stack((u, v), 2),
             width=WIDTH,
-            length=args.length,
+            length=LENGTH,
         )
     actual = np.stack(
         [
@@ -332,14 +330,8 @@ def main():
     skin_pose = {
         b.name: b.matrix @ b.bone.matrix_local.inverted() for b in arm.pose.bones
     }
-    result = resting_lap.drape(skin, skin_pose, placed, (44, 75), args.length)
-    np.savez(
-        args.output,
-        positions=result[None],
-        matrices=actual[None],
-        bones=BONES,
-        length=args.length,
-    )
+    result = resting_lap.drape(skin, skin_pose, placed, (44, 75))
+    np.savez(args.output, positions=result[None], matrices=actual[None], bones=BONES)
 
 
 if __name__ == "__main__":

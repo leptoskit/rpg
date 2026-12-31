@@ -86,7 +86,7 @@ def main():
         import efiong_clay
 
         # He is never built without his cloth, whatever the picture is for.
-        work.fit_rig(joints, bind, efiong.BODY)
+        work.fit_rig(joints, bind, efiong.FRAME)
         arm, _ = rig.create(sc, out, joints, efiong, retarget=False)
         for piece in efiong_wrap.outfit(sc, arm, o, out, 0):
             piece.data.materials[0] = clay
@@ -95,7 +95,7 @@ def main():
     nails = hands.build(sc, o, joints, omit_nails=efiong_hands.OMIT)
     if len(nails) != 8:
         raise ValueError("Expected eight nail plates")
-    work.fit_rig(joints, bind, efiong.BODY)
+    work.fit_rig(joints, bind, efiong.FRAME)
     skin.masks(o.data, L, L[8, 2] - 0.060, efiong)
     p = np.array([v.co for v in o.data.vertices])
     efiong.bump_places(p, L)

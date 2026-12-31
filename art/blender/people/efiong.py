@@ -13,6 +13,9 @@ AGE = 17
 BODY = [-1.41, -0.88, 0.38, -0.62]
 # The same frame with the least on it that the shape space gives a man of his height.
 SPARE = [-1.9, -1.9, 0.2, -0.3]
+# His pivots are fitted to that body, the one he has below the collar. It is Dad's
+# frame, so the adult clips play on him as they are.
+FRAME = SPARE
 # How much narrower his ribs are, and how much thinner each upper arm and shoulder cap.
 RIBS, UPPER_ARM, SHOULDER_CAP = 0.07, 0.12, 0.10
 HEAD_SCALE = 1.0
@@ -47,8 +50,9 @@ IRIS_STROMA = (0.215, 0.13, 0.068)
 # The fold is traced in contour below.
 LID_RELIEF = {"crease_depth": 0, "lid_depth": 0}
 SKIN_TINT = (1.07, 0.79, 0.79)
-# His chest, back and arms against the same tint on his face, which is worked cooler.
-TRUNK_TONE = (1.0, 1.0, 1.0)
+# His chest, back and arms against the same tint on his face, which is worked cooler:
+# Dad's maps come out two degrees more orange than his face, so the green comes down.
+TRUNK_TONE = (1.0, 0.925, 1.0)
 # How far each wrist is from the midline in the bind pose, in metres. reach() measures it.
 WRIST = 0.56
 PORE_SPACING = 0.00084
@@ -272,15 +276,17 @@ LAUGH_WEIGHTS = WIDE_SMILE
 def physique(vertices, joints):
     """Seventeen and lean on a grown frame: spare below the collar, narrow in the ribs.
 
-    Works in the body's own axes, with y up. The skeleton, the neck, the
-    forearms and both hands stay as they were fitted.
+    Works in the body's own axes, with y up. The skeleton, the neck and both
+    hands stay as they were fitted. His forearms are as thick as Dad's, on
+    thinner upper arms: the work shows there first.
     """
     import bases
 
     side, height = abs(vertices[:, 0]), vertices[:, 1]
     below = np.maximum(smooth(1.45, 1.37, height), smooth(0.07, 0.12, side))
     amount = below * smooth(0.43, 0.36, side)
-    out = vertices + amount[:, None] * (bases.body(SPARE)[0] - vertices)
+    spare = bases.body(SPARE)[0]
+    out = vertices + amount[:, None] * (spare - vertices)
     ribs = smooth(1.06, 1.16, height) * smooth(1.34, 1.26, height)
     out[:, 0] *= 1 - RIBS * ribs * smooth(0.21, 0.17, side)
     for s in "lr":
@@ -298,6 +304,14 @@ def physique(vertices, joints):
         cap = smooth(0.095, 0.060, np.linalg.norm(reach, axis=1))
         cap *= smooth(0.0, 0.02, reach[:, 0] * np.sign(shoulder[0]))
         out -= (SHOULDER_CAP * cap)[:, None] * reach
+        span = joints[s + "_wrist"] - elbow
+        reach = out - elbow
+        along = reach @ span / (span @ span)
+        near = smooth(
+            0.075, 0.055, np.linalg.norm(reach - np.outer(along, span), axis=1)
+        )
+        worked = smooth(0.0, 0.14, along) * smooth(0.92, 0.74, along) * near
+        out += worked[:, None] * (spare - out)
     return out
 
 
