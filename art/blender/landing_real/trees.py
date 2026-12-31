@@ -4,6 +4,7 @@ import math
 
 import bpy
 import numpy as np
+import track
 from kit import smoothstep, srgb
 from layout import WATER
 from mathutils import Euler, Matrix
@@ -11,7 +12,7 @@ from place import blades, plants
 from place.geometry import Batch, link, unit
 from place.habit import spline
 from place.limbs import TILE
-from place.materials import BARK, MANGROVE, material
+from place.materials import MANGROVE, material
 
 UP = np.array([0.0, 0.0, 1.0])
 FORK = np.array([-0.04, 0, 1.73])
@@ -292,7 +293,9 @@ def forest(out, level, bank_mesh):
     land = bank_mesh.land
     rng = np.random.default_rng(270)
     bark = material("tidal bark", out, MANGROVE)
-    rough = material("palm bark", out, BARK)
+    # The trunks across the creek are mangroves and palms too far off to tell a sheet by. They wear the
+    # mangroves', whose colour is within a twentieth of the scan they wore before.
+    rough = material("palm bark", out, MANGROVE)
     green = material("wax leaf", rough=0.29)
     stems, crowns, mangoes, trunks = {}, {}, {}, {}
     boughs = [bough(0), bough(1)]  # The middles of the boughs that frame the gable, as they stand in the world.
@@ -312,6 +315,8 @@ def forest(out, level, bank_mesh):
         if shoulder in (3, 5, 8):
             sources = fruit_tree
             z += 0.11
+            if shoulder == BY_LOG and level == 0:
+                sources = fruit_tree[0], canopy_by_the_log(Matrix.LocRotScale((x, y, z), Euler((0, lean, rot)), size))
         else:
             if shoulder is None:
                 key = ("oil" if oil else "creek", lod, variant)
@@ -342,9 +347,25 @@ def forest(out, level, bank_mesh):
             o.rotation_euler.z = rot
             o.rotation_euler.y = lean
             o.scale = size
-            if sources is fruit_tree:
+            if shoulder in (3, 5, 8):
                 mangoes[shoulder] = list(mango.runners(np.array(o.matrix_basis), land))
         return np.array(o.location) + np.array(o.rotation_euler.to_matrix()) @ (FORK * size)
+
+    def canopy_by_the_log(placed):
+        """This bush mango hangs over the way from the net to the log, and he walks under it on ground higher than
+        its foot. So its sprays fold by how near his eye passes, and its leaves are a mesh of their own."""
+        placed = np.array(placed)
+        route = track.route()
+        route = route[np.linalg.norm(route - placed[:2, 3], axis=1) < 9]
+        eye = np.array([[x, y, land(x, y) + track.EYE] for x, y in route])
+
+        def near(p):
+            return np.linalg.norm(eye - (placed[:3, :3] @ p + placed[:3, 3]), axis=1).min()
+
+        crowns["by the log"] = mango.canopy(level, near).make(
+            "bush mango canopy by the log", fruit_tree[1].data.materials[0]
+        )
+        return crowns["by the log"]
 
     living = blades.material(out, "gable leaves", 0.37)
     grove = plants.Grove(out, level, bark=rough)
@@ -443,6 +464,7 @@ BOUGHS = (
     ((-6.34, 9.14, 1.94), (-2.7, 9.72, 1.82)),
 )
 GABLE = 10  # The shoulder that mangrove stands on.
+BY_LOG = 3  # The shoulder of the bush mango he walks under.
 
 
 def bend(start, finish):

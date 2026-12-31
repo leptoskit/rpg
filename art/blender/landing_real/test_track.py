@@ -22,6 +22,18 @@ class Track(unittest.TestCase):
         np.testing.assert_allclose(normal[:, 0], 0)
         self.assertTrue(np.all(normal[:, 2] > 0))
 
+    def test_his_route_passes_every_stop_he_walks_between(self):
+        route = track.route(0.25)
+        stops = {name: np.array([x, y]) for name, x, y in track.SPOTS}
+        for leg in track.LEGS:
+            for name in leg:
+                self.assertLess(np.linalg.norm(route - stops[name], axis=1).min(), 1e-9, name)
+        for y in track.STATIONS:
+            self.assertLess(np.linalg.norm(route - [track.trail(y), y], axis=1).min(), 1e-9, y)
+        # Within a leg no two points are further apart than the step. A longer gap is the way to the next leg.
+        gaps = np.linalg.norm(np.diff(route, axis=0), axis=1)
+        self.assertLessEqual(int((gaps > 0.25 + 1e-9).sum()), len(track.LEGS))
+
     def test_bend_between_corners(self):
         quads = np.array([[[2, -24], [2.6, -24], [2, -15], [2.6, -15]], [[4, -21], [5, -21], [4, -11], [5, -11]]])
         dx = track.setback(quads, 1.6)

@@ -1909,6 +1909,23 @@ use = "base"
 priority = "village-slice"
 
 [[asset]]
+id = "polyhaven-palm-bark"
+name = "Palm Bark"
+author = "Charlotte Baglioni (Poly Haven)"
+source_url = "https://polyhaven.com/a/palm_bark"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "asset-page"
+credit = "\"Palm Bark\" by Charlotte Baglioni (Poly Haven), CC0 1.0, https://polyhaven.com/a/palm_bark"
+format = ["JPEG"]
+notes = "Used on the oil palms beside the walk at the Landing: a palm trunk ringed with the ragged scars its leaves left. The four maps and their SHA-256 digests are in assets/landing-scans.json."
+category = "surface"
+style = "Grey-brown trunk ringed with ragged leaf scars."
+restyle = "light"
+use = "base"
+priority = "village-slice"
+
+[[asset]]
 id = "polyhaven-brown-mud-02"
 name = "Brown Mud 02"
 author = "Rob Tuytel (Poly Haven)"

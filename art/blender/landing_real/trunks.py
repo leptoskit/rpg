@@ -13,7 +13,7 @@ CHEST = 1.3  # Above the clay, in metres.
 REACH = (0.06, 0.25, 0.6, 1.0)  # Where the roots are measured. A stilt root stands widest at one of these.
 EDGE = -0.7  # Trees that stand lower than this are in the creek, out of reach.
 NEAR = np.array([[-24, -37], [24, 12]])  # Corners of the ground about the walk, x and z.
-BARK = ("bush mango bark", "tidal bark", "palm bark", "branch bark")
+BARK = ("bush mango bark", "tidal bark", "palm bark", "oil palm trunk", "branch bark")
 TREES = ("bush mango", "mangrove", "path palm_stem", "overhanging branch")
 CLAY = ("landing_ground", "footing clay", "clay beyond", "turning bank", "tidal fringe")
 

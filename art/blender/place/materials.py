@@ -22,6 +22,8 @@ PLATES = "bark_willow_02"
 MANGO = "mango_bark"
 FLAKES = "japanese_zelkova_bark"
 MANGROVE = "mangrove_bark"
+RINGS = "palm_bark"
+PALM = "palm_trunk"
 WOOD = "rough_wood"
 HULL = "adze"
 
@@ -36,7 +38,7 @@ def path(out, key, kind):
         return out / ("crumb_arm.jpg" if kind == "arm" else f"crumb_{kind}.png")
     if key == SILT and kind == "arm":
         return scan_path(out, MUD, kind)
-    if key in (HULL, MANGO, MANGROVE, SILT):
+    if key in (HULL, MANGO, MANGROVE, PALM, SILT):
         return out / f"{key}_{kind}.png"
     if key == CLAY and kind in ("diff", "disp", "nor_gl"):
         return out / f"compacted_{kind}.png"
@@ -51,6 +53,7 @@ def prepare(out, *, clay_tint=None):
         (WOOD, HULL, ("diff", "nor_gl", "arm"), adze, adze.carve),
         (PLATES, MANGO, ("diff", "nor_gl", "arm"), bark, bark.plates),
         (FLAKES, MANGROVE, ("diff", "nor_gl", "arm"), bark, bark.flakes),
+        (RINGS, PALM, ("diff", "nor_gl", "arm"), bark, bark.rings),
     ):
         stamp = out / f"{key}.ready"
         inputs = [Path(recipe.__file__), *[scan_path(out, source, k) for k in maps]]
