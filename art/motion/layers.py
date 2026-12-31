@@ -6,11 +6,11 @@ steps of a walk hardly moves over someone who stands.
 """
 
 import numpy as np
-from hands import in_air, solve
+from hands import in_air, lies, solve
 from loads import Load
 from measure import gaps
-from retarget import Y, about_y, assemble, curl, mean_turn, mix, palm_of, yaw
-from skeleton import FINGERS, frame, unit
+from retarget import about_y, assemble, curl, mean_turn, mix, yaw
+from skeleton import FINGERS
 
 ARM = ("clavicle_", "upperarm_", "lowerarm_", "hand_")
 
@@ -21,23 +21,9 @@ def bones(side, whole):
     return [b + side for b in ARM] * whole + fingers
 
 
-def lies(body, side, spec):
-    """How a hand that bears something is turned: `inward`, `rise` and `tilt` in degrees.
-
-    At `tilt` 0 the palm faces up, and at 90 to the middle of the body.
-    """
-    inner = np.array([-1.0 if side == "l" else 1.0, 0, 0])
-    a, b, c = (np.radians(spec.get(k, 0.0)) for k in ("inward", "rise", "tilt"))
-    level = np.array([0, 0, 1.0]) * np.cos(a) + inner * np.sin(a)
-    fingers = level * np.cos(b) + Y * np.sin(b)
-    palm = Y * np.cos(c) + inner * np.sin(c)
-    lead, rest, _ = palm_of(body, side)
-    return frame(unit(fingers), palm) @ frame(lead, rest).T
-
-
 def layer(body, spec, clip):
-    """The arm of `clip` brought to where it carries, with `swing` of its own swing left."""
-    side, whole = spec["hand"], "at" in spec
+    """The arm of `clip`, or both, brought to where it carries, with `swing` of its own swing left."""
+    sides, whole = spec["hand"], "at" in spec
     turn, _ = body.world(clip["local"], clip["hips"])
     turns = {
         name: turn[:, i] for name, i in body.index.items() if "_twist_" not in name
@@ -48,22 +34,25 @@ def layer(body, spec, clip):
         still = {k: mean_turn(v)[None] for k, v in turns.items()}
         ahead = about_y(yaw(still["spine_03"][0] @ rest))
         hips = clip["hips"].mean(0, keepdims=True) * [0, 1, 0]
-        one = ahead @ lies(body, side, spec)
-        still["hand_" + side] = (one @ body.rot("hand_" + side))[None]
-        world, at = body.world(body.local(assemble(body, still)), hips)
-        goal = in_air(body, world, side, {**spec, "at": ahead @ spec["at"]})
-        solve(
-            body,
-            still,
-            at,
-            side,
-            goal,
-            still["hand_" + side],
-            np.ones(1),
-            spec.get("elbow", 0.0),
-        )
+        for side in sides:
+            one = ahead @ lies(body, side, spec)
+            still["hand_" + side] = (one @ body.rot("hand_" + side))[None]
+            world, at = body.world(body.local(assemble(body, still)), hips)
+            aside = spec.get("apart", 0.0) / 2 * (1 if side == "l" else -1)
+            place = ahead @ (np.array(spec["at"]) + [aside, 0, 0])
+            goal = in_air(body, world, side, {"at": place, "thick": spec["thick"]})
+            solve(
+                body,
+                still,
+                at,
+                side,
+                goal,
+                still["hand_" + side],
+                np.ones(1),
+                spec.get("elbow", 0.0),
+            )
         count = len(chest)
-        for name in (b + side for b in ARM):
+        for name in (b + side for side in sides for b in ARM):
             against = chest.transpose(0, 2, 1) @ turns[name]
             sway = against @ mean_turn(against).T
             sway = mix(
@@ -83,7 +72,7 @@ def layer(body, spec, clip):
         "hips": clip["hips"],
         "step": clip["step"],
         "labels": [],
-        "only": bones(side, whole),
+        "only": [b for side in sides for b in bones(side, whole)],
     }
 
 
