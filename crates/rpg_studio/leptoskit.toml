@@ -1,0 +1,23 @@
+#:schema https://leptoskit.dev/schemas/leptoskit.v0.schema.json
+
+schema_version = 0
+
+[app]
+name = "rpg_studio_page"
+
+[build]
+client_package = "rpg_studio"
+features = ["csr"]
+
+# Only the owner's own machine ever loads it. Smaller files would save nothing,
+# and `wasm-opt` is one more thing to install.
+[bundle]
+wasm_opt = false
+precompress = false
+
+[lint]
+markup = "builder"
+
+[lint.rules]
+markup_style = "deny"
+component_attribute = "deny"

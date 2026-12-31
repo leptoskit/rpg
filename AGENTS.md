@@ -35,6 +35,8 @@ Read [docs/brief.md](docs/brief.md) and [docs/plan.md](docs/plan.md) first. This
 
 `crates/rpg_core` is the game with no graphics, `crates/rpg_cli` is the `rpg` command, and `content/` is the village, the cast, the quests and the scenarios. A line or a landmark changes there, with nothing to compile.
 
+**Change a line with `rpg script set <line> --says "…" --by ai`**, so that everybody can tell whose words they are. Never unlock a line that the owner has locked, unless they ask. [`rpg-studio`](crates/rpg_studio/README.md) is the same for them, in a browser.
+
 ```sh
 mbx build --release -p rpg_cli      # target/release/rpg
 rpg check                           # after any change to content/

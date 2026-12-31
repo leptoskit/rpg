@@ -5,16 +5,10 @@ use std::time::{Duration, Instant};
 
 use rpg_core::autoplay::{Player, Style};
 use rpg_core::{Action, Condition, Content, Event, HERO, Happened, Recording, Scenario, TICKS_PER_SECOND, ticks};
+use rpg_script::{BEGINNING, Empty, Library, Lines, Played, Prologue, find_boredom, play, read_text, style};
 use serde_json::{Value, json};
 
-use crate::files::{self, Library};
-use crate::{Command, Out, Span, map, models, words};
-
-/// How long the automatic player gets, in seconds of the game.
-const PATIENCE: f64 = 1800.0;
-
-/// How long he can go with nothing in reach before he is bored, in seconds.
-const BORED: f64 = 15.0;
+use crate::{Command, Out, Span, files, map, models, script, words};
 
 /// What a command found out.
 pub(crate) struct Answer {
@@ -82,6 +76,7 @@ pub(crate) fn run(command: Command, folder: Option<PathBuf>) -> Result<Answer, S
             autoplay(content, library.read(&scenario)?, &player, out.as_deref())
         }
         Command::Verbs => Ok(Answer::yes(json!(content.doings()), words::doings(content))),
+        Command::Script { command } => script::run(command, &library),
         Command::Bench => bench(content, &library.read("quest1-start")?),
     }
 }
@@ -102,11 +97,12 @@ fn list(library: &Library) -> Result<Answer, String> {
 fn check(folder: Option<PathBuf>, scenarios: Vec<String>) -> Result<Answer, String> {
     let library = match Library::open(folder) {
         Ok(library) => library,
-        Err(problems) => return Ok(checked(&[], vec![problems])),
+        Err(problems) => return Ok(checked(&[], &[problems], &[])),
     };
     let is_everything = scenarios.is_empty();
     let names = if is_everything { library.scenarios()?.into_keys().collect() } else { scenarios };
     let mut problems: Vec<String> = names.iter().filter_map(|name| library.read(name).err()).collect();
+    let mut notes = Vec::new();
 
     if is_everything && problems.is_empty() {
         let unnoticed = library.content.unnoticed().into_iter();
@@ -118,53 +114,37 @@ fn check(folder: Option<PathBuf>, scenarios: Vec<String>) -> Result<Answer, Stri
             format!("nobody can draw {id} when it is \"{how}\". Say what that looks like under its `shows`")
         }));
         problems.extend(unnoticed.map(|id| format!("nothing ever notices {id}. Let something ask `did hero {id} 1`")));
-    }
 
-    Ok(checked(&names, problems))
-}
+        match Prologue::read(&library.folder) {
+            Ok(page) => problems.extend(page.problems(&library.content)),
+            Err(problem) => problems.push(problem),
+        }
 
-/// Every stretch of the story that is too long with nothing in reach. Whoever
-/// touches nothing on the way has to pass all of it, and so does whoever has
-/// already touched everything.
-fn find_boredom(content: &Content, start: &Scenario) -> Vec<String> {
-    let mut problems: Vec<String> = Vec::new();
-
-    for player in Player::all(content) {
-        let mut scenario = start.clone();
-        let empty = play(content, &mut scenario, &player).empty;
-
-        if empty.ticks > u64::from(ticks(BORED)) {
-            problems.push(format!(
-                "a {} player has nothing in reach {}. {BORED} s is the most",
-                style(&player),
-                empty.words(content)
-            ));
+        match Lines::read(&library.folder) {
+            Ok(lines) => {
+                problems.extend(lines.problems(&library.content));
+                notes = lines.notes(&library.content);
+            }
+            Err(problem) => problems.push(problem),
         }
     }
 
-    problems.dedup();
-    problems
+    Ok(checked(&names, &problems, &notes))
 }
 
-fn style(player: &Player) -> &'static str {
-    match player.style {
-        Style::Careful => "careful",
-        Style::Curious => "curious",
-        Style::Hasty => "hasty",
-    }
-}
-
-fn checked(scenarios: &[String], problems: Vec<String>) -> Answer {
-    let text = if problems.is_empty() {
+/// Whether there are any problems. Notes are only worth knowing.
+fn checked(scenarios: &[String], problems: &[String], notes: &[String]) -> Answer {
+    let verdict = if problems.is_empty() {
         format!("The content and {} scenarios are good: {}", scenarios.len(), scenarios.join(", "))
     } else {
         problems.join("\n")
     };
+    let notes_too = notes.iter().map(|note| format!("Note: {note}"));
 
     Answer {
         yes: problems.is_empty(),
-        json: json!({ "ok": problems.is_empty(), "scenarios": scenarios, "problems": problems }),
-        text,
+        json: json!({ "ok": problems.is_empty(), "scenarios": scenarios, "problems": problems, "notes": notes }),
+        text: std::iter::once(verdict).chain(notes_too).collect::<Vec<_>>().join("\n"),
     }
 }
 
@@ -286,7 +266,7 @@ fn draw(content: &Content, scenario: &Scenario, around: Option<&str>, metres: f6
 fn replay(library: &Library, name: &str, file: &Path, out: Option<&Path>) -> Result<Answer, String> {
     let content = &library.content;
     let recording: Recording =
-        serde_json::from_str(&files::read_text(file)?).map_err(|error| format!("{}: {error}", file.display()))?;
+        serde_json::from_str(&read_text(file)?).map_err(|error| format!("{}: {error}", file.display()))?;
     let mut scenario = library.read(name)?;
     scenario.history = rpg_core::History::default();
 
@@ -327,66 +307,6 @@ fn assert(content: &Content, scenario: &Scenario, conditions: &[Condition]) -> R
     }
 
     Ok(Answer { yes, json: json!({ "ok": yes, "conditions": json }), text: text.join("\n") })
-}
-
-/// Where the whole story starts.
-const BEGINNING: &str = "quest1-start";
-
-/// A stretch of a game with nothing in reach.
-#[derive(Clone, Debug, Default)]
-struct Empty {
-    ticks: u64,
-    /// When it was over, and where the boy was by then.
-    until: u64,
-    near: String,
-}
-
-impl Empty {
-    fn words(&self, content: &Content) -> String {
-        let (long, from) = (seconds(self.ticks), seconds(self.until - self.ticks));
-
-        format!("for {long:.1} s, from {from:.1} s, up to {}", content.name(&self.near))
-    }
-}
-
-/// How a game went, apart from the story.
-struct Played {
-    finished: bool,
-    /// How many ticks he could only look.
-    held: u64,
-    /// The longest he had to stay in one place.
-    longest: u64,
-    /// The longest he had nothing to touch.
-    empty: Empty,
-}
-
-/// Plays until the story is finished, or for as long as anybody would.
-fn play(content: &Content, scenario: &mut Scenario, player: &Player) -> Played {
-    let last = scenario.state.tick + u64::from(ticks(PATIENCE));
-    let (mut held, mut longest, mut now) = (0, 0, 0);
-    let (mut empty, mut nothing) = (Empty::default(), 0);
-
-    while !Player::is_finished(&scenario.state) && scenario.state.tick < last {
-        let action = player.decide(&scenario.state, content);
-        scenario.step(content, action.as_ref());
-
-        now = if scenario.state.is_held(content) { now + 1 } else { 0 };
-        held += u64::from(now > 0);
-        longest = longest.max(now);
-        nothing = if scenario.state.has_something_to_do(content) { 0 } else { nothing + 1 };
-
-        if nothing > empty.ticks {
-            let near = scenario.state.view_person(content, HERO).and_then(|hero| hero.near);
-
-            empty = Empty {
-                ticks: nothing,
-                until: scenario.state.tick,
-                near: near.map_or_else(String::new, |near| near.id),
-            };
-        }
-    }
-
-    Played { finished: Player::is_finished(&scenario.state), held, longest, empty }
 }
 
 fn autoplay(content: &Content, mut scenario: Scenario, player: &Player, out: Option<&Path>) -> Result<Answer, String> {

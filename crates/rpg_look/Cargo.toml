@@ -13,13 +13,21 @@ publish = false
 # always drawn by the same one.
 [workspace]
 resolver = "3"
-members = ["../rpg_game"]
+members = ["../rpg_game", "../rpg_studio"]
 
 # The engine: `feat/rpg-engine`, at one commit. Move all of its `rev`s together.
 # The README says how to use a checkout of your own instead.
 [workspace.dependencies]
 leptoskit_game = { git = "https://github.com/leptoskit/leptoskit", rev = "23dc7e915830f2b472a733d8929578d57e39e7ce", features = ["window"] }
+leptoskit = { git = "https://github.com/leptoskit/leptoskit", rev = "23dc7e915830f2b472a733d8929578d57e39e7ce" }
+leptoskit_axum = { git = "https://github.com/leptoskit/leptoskit", rev = "23dc7e915830f2b472a733d8929578d57e39e7ce" }
+leptoskit_canvist = { git = "https://github.com/leptoskit/leptoskit", rev = "23dc7e915830f2b472a733d8929578d57e39e7ce" }
+leptoskit_testing = { git = "https://github.com/leptoskit/leptoskit", rev = "23dc7e915830f2b472a733d8929578d57e39e7ce" }
 leptoskit_native = { git = "https://github.com/leptoskit/leptoskit", rev = "23dc7e915830f2b472a733d8929578d57e39e7ce" }
+
+# Only the studio's page is built for a browser. `leptoskit` 0.5.2 can't join a
+# newer one to its JavaScript.
+wasm-bindgen = "=0.2.129"
 
 clap = { version = "4.6.10", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
 image = { version = "0.25.10", default-features = false, features = ["exr", "png"] }
