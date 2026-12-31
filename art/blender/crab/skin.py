@@ -112,9 +112,10 @@ def front(u, v, p):
         smoothstep(0.015, 0.06, v) * smoothstep(lip_at - 0.012, lip_at - 0.05, v) * outside * smoothstep(1.79, 1.72, x)
     )
     h *= 1 - 0.9 * dish
-    glaze = srgb("6f6a47") * (1 + 0.5 * fbm(p, 4, 4, 4))[:, None]
-    rgb = mix(rgb, glaze, 0.88 * dish)
-    rough -= 0.15 * dish
+    # The dish is smooth, but it is skin and not glass: it does not mirror the sky.
+    glaze = srgb("6a5f41") * (1 + 0.5 * fbm(p, 4, 4, 4))[:, None]
+    rgb = mix(rgb, glaze, 0.85 * dish)
+    rough += 0.12 * dish
     # The rim: the brow above, and a lip below that is cut into fine teeth.
     brow = np.exp(-((v / 0.016) ** 2))
     lip = np.exp(-(((v - lip_at) / 0.013) ** 2)) * outside
@@ -181,7 +182,7 @@ def jaw(u, v, p):
     folds *= smoothstep(0.04, 0.12, v) * smoothstep(0.92, 0.70, v)
     inner = smoothstep(0.10, 0.02, u + 0.03 * fine)
     outer = smoothstep(0.90, 1.0, u) + smoothstep(0.95, 1, v) + smoothstep(0.03, 0, v)
-    rgb = mix(srgb("8f8770"), srgb("b9b09a"), smoothstep(-0.2, 0.25, patch + 0.5 * fine))
+    rgb = mix(srgb("877a5c"), srgb("ab9f80"), smoothstep(-0.2, 0.25, patch + 0.5 * fine))
     rgb = rgb * (1 + 0.25 * fine + 0.2 * (beads - 0.6))[:, None]
     rgb = mix(rgb, srgb("7a6c50"), 0.5 * smoothstep(0.75, 1.0, v))
     rgb = mix(rgb, BARK, np.clip(0.55 * lap + 0.80 * folds, 0, 1))

@@ -68,7 +68,7 @@ MOMENTS = (
     ("dive_right", 6),
     ("dive_right", 10),
     ("dive_right", 20),
-    ("claws_up", 24),
+    ("claws_up", 22),
     ("threat", 20),
     ("pinch", 18),
     ("hang", 30),
