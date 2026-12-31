@@ -238,6 +238,30 @@ def offered(body, turns, side, degrees):
         turns[f"{bone}_{side}"] = swing.as_matrix() @ turns[f"{bone}_{side}"]
 
 
+def on_ground(body, world, at, side, hold, times):
+    """A flat hand that carries weight on one spot, from the first to the last second of `loaded`.
+
+    Before that it draws in over the ground as recorded.
+    """
+    i = body.index["hand_" + side]
+    lead, palm, _ = palm_of(body, side)
+    first, last = (np.abs(times - t).argmin() for t in hold["loaded"])
+    fingers = world[first : last + 1, i] @ body.rot("hand_" + side).T @ lead
+    ahead = unit(fingers.mean(0) * [1, 0, 1])
+    turn = frame(ahead, -Y) @ frame(lead, palm).T @ body.rot("hand_" + side)
+    points, bones, weights, _ = body.parts["Body"]
+    hand = [f"{f}_0{k}_{side}" for f in FINGERS if f != "thumb" for k in (1, 2, 3)]
+    hand = [body.index[n] for n in ["hand_" + side, *hand]]
+    flat = np.isin(bones[np.arange(len(bones)), weights.argmax(1)], hand)
+    deep = ((points[flat] - body.at("hand_" + side)) @ palm).max()
+    path = gaussian_filter1d(at[:, i], 2, axis=0) * [1, 0, 1]
+    spot = path[first : last + 1].mean(0)
+    near = smooth(times / max(times[first], 1e-6))[:, None]
+    path = path + (spot - path[first]) * near
+    path[first:] = spot
+    return path + (deep + 0.001) * Y, np.repeat(turn[None], len(times), 0)
+
+
 def swung(turn, old, new):
     """`turn` after the shortest way from direction `old` to direction `new`."""
     old, new = unit(old), unit(new)
@@ -311,6 +335,10 @@ def touch(body, turns, hips, holds, times, bends, load=None):
                 continue  # a hand that holds something small only closes
             if hold["on"] == "arm":
                 offered(body, turns, "r" if s == "l" else "l", share * hold["meets"])
+            if hold["on"] == "ground":
+                # The thumb lies beside a flat hand.
+                thumb = bends.get("thumb_" + s, bends[s])
+                bends["thumb_" + s] = thumb + (-0.5 - thumb) * share
             turn = assemble(body, turns)
             curl(body, turn, bends)
             world, at = body.world(body.local(turn), hips)
@@ -330,6 +358,8 @@ def touch(body, turns, hips, holds, times, bends, load=None):
                     -1 if s == "l" else 1
                 )
                 way = hand
+            elif hold["on"] == "ground":
+                goal, way = on_ground(body, world, at, s, hold, times)
             elif hold["on"] == "thing":
                 goal, way = around(body, captured, before, s, hold)
             elif hold["on"] == "air":

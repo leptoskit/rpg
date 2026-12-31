@@ -2838,11 +2838,31 @@ format = ["BVH", "C3D"]
 category = "combat-animation"
 style = "Real motion capture of punches, kicks, blocks, stances and turns. Heavier and more grounded than the game clips."
 restyle = "light"
-use = "base"
+use = "ship"
 priority = "later"
 rigged = true
 animated = true
-notes = "Different skeleton: retarget in Blender. Karate-style technique, so use the weight and footwork rather than the poses."
+notes = "One man, 30 frames a second. The base of the fighting set: guard, steps, three punches, blocks, dodges, ducks and getting up from the ground. No roll, no fall and nobody who is hit. What we use is pinned in art/motion/sources.toml."
+
+[[asset]]
+id = "ozkaya-overarm-throws"
+name = "Three-dimensional motion capture data during repetitive overarm throwing practice"
+author = "Gizem Ozkaya, Hae Ryun Jung, In Sub Jeong, Min Ra Choi, Min Young Shin, Xue Lin, Woo Seong Heo, Mi Sun Kim, Eonho Kim and Ki-Kwang Lee"
+source_url = "https://doi.org/10.6084/m9.figshare.5943112.v1"
+licence = "CC0-1.0"
+licence_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+licence_evidence = "source-record"
+credit = "\"Three-dimensional motion capture data during repetitive overarm throwing practice\" by Ozkaya and others, CC0 1.0, https://doi.org/10.1038/sdata.2018.272. Cropped, cleaned and retargeted."
+format = ["C3D", "CSV"]
+category = "combat-animation"
+restyle = "none"
+use = "ship"
+priority = "later"
+size_mb = 357
+size_note = "the C3D files of subject 6, one RAR; two of them are used"
+rigged = false
+animated = true
+notes = "People who throw a ball as hard as they can, right hand, 66 markers and the ball at 200 frames a second. The base of the spear throw. What we use is pinned in art/motion/sources.toml."
 
 [[asset]]
 id = "mesh2motion-animal-clips"

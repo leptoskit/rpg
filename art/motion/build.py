@@ -6,6 +6,7 @@
 import argparse
 import json
 import tomllib
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -17,7 +18,7 @@ from layers import borne, laid, layer, tight
 from loads import Load, crowned, poised, steady
 from measure import RODS, gaps
 from measure import clip as measured
-from resting import Pose, armed, fidget, rested
+from resting import EASE, Pose, armed, fidget, rested
 from retarget import (
     LONG,
     Source,
@@ -46,7 +47,8 @@ from scipy.spatial.transform import Rotation
 from sitting import closed, leaned, matched, sat, seated
 from skeleton import SIDES, Body, open_glb, smooth
 from sources import opened
-from things import Fruit
+from stances import struck, trodden
+from things import Fruit, Spear, aimed
 from turning import carried_over, followed, heading, stepped
 
 HERE = Path(__file__).parent
@@ -89,13 +91,13 @@ class Performer:
 
     def level(self, take):
         """The floor under force plates is level already, and one spot shows no slope."""
-        flat = "markers" in self.spec or "size" in self.spec
+        flat = "markers" in self.spec or "size" in self.spec or "flat" in self.spec
         return take if flat else levelled(take, self.leg)
 
 
-def swing_out(body, turns, at_least, loop, bend, resting):
+def swing_out(body, turns, at_least, loop, bend, resting, tries=14):
     """Lift the arms away from the body and its cloth just as far as they need."""
-    for _ in range(14):
+    for _ in range(tries):
         turn = assemble(body, turns)
         curl(body, turn, bend)
         hips = np.repeat(body.at("pelvis")[None], len(turn), 0)
@@ -311,11 +313,35 @@ def build(spec, body, people, group, poses=None):
             spec.get("own", False),
             spec.get("much", 1.0),
         )
+    elif "between" in spec:
+        ease, (come, go) = spec.get("ease", EASE), spec["between"]
+        ends = [(come, (True, True))]
+        if come != go:
+            ends = [(come, (True, False)), (go, (False, True))]
+            ends = [(name, both) for name, both in ends if name]
+        for name, both in ends:
+            still = poses[name]
+            middle = rested(
+                still,
+                body,
+                turns,
+                middle,
+                feet,
+                knees,
+                clock,
+                stored * step,
+                True,
+                ease=ease,
+                tread=partial(trodden, still, body, first=first, last=last, ends=both),
+                ends=both,
+            )
     for sight in spec.get("glance", []):
         rise, fall = (sight.get(k, 0.4) for k in ("into", "off"))
         share = smooth((clock - (sight["start"] - rise)) / rise)
         share *= smooth((sight["end"] + fall - clock) / fall)
         glance(body, turns, share, sight.get("yaw", 0.0), sight.get("pitch", 0.0))
+    if "struck" in spec:
+        middle = struck(body, turns, middle, spec["struck"], clock)
     if "steady" in spec:
         steady(body, turns, spec["steady"])
     if any(key["on"] == "head" for key in spec.get("load", {}).get("keys", [])):
@@ -346,7 +372,7 @@ def build(spec, body, people, group, poses=None):
                 span = (0.0, lands[s]) if up else (lands[s], stored * step)
                 downs.append((s, *span))
         turns["pelvis"] = hip
-    ride = not rest and "kneel" not in spec
+    ride = not rest and "kneel" not in spec and "between" not in spec
     limbs, hips, drop = legs(
         piece.step, body, turns["pelvis"], middle, feet, knees, ride=ride
     )
@@ -364,7 +390,11 @@ def build(spec, body, people, group, poses=None):
     for k, s in enumerate(SIDES):
         for _, share in held(holds, s, times):
             resting[:, k] |= share > 0.05
-    turns = swing_out(body, turns, spec.get("clear", 0.003), loop, bend, resting)
+    if "spear" in spec:
+        turns = aimed(body, turns, spec["spear"], times)
+    # A guard folds the arms close, so a fighter's need more small steps.
+    tries = 40 if "between" in spec else 14
+    turns = swing_out(body, turns, spec.get("clear", 0.003), loop, bend, resting, tries)
     load = None
     if "load" in spec:
         spots = body.world(body.local(assemble(body, turns)), hips[keep])
@@ -374,11 +404,17 @@ def build(spec, body, people, group, poses=None):
                 if hold["on"] == "load":
                     load.fingers(bend, s, share)
     turns = touch(body, turns, hips[keep], holds, times, bend, load)
+    if "spear" in spec:
+        opened_at = smooth((times - spec["spear"]["end"] + 0.03) / 0.1)
+        again_at = smooth((times - times[-1] + 0.5) / 0.4)
+        bend[spec["spear"]["hand"]] *= 1 - 0.8 * opened_at * (1 - again_at)
     turn = assemble(body, turns)
     curl(body, turn, bend)
     local = body.local(turn)
     if "fruit" in spec:
         load = Fruit(body, *body.world(local, hips[keep]), times, spec["fruit"])
+    if "spear" in spec:
+        load = Spear(body, *body.world(local, hips[keep]), times, spec["spear"])
     hips = hips[keep].copy()
     if loop:
         local[-1] = local[0]
@@ -443,7 +479,9 @@ def main():
         for c in plan["clip"]
         if c["set"] == args.set and (not args.names or c["name"] in args.names)
     ]
-    named = {c["name"]: c for c in plan["clip"] if c["set"] == args.set}
+    # A set of its own may begin and end in the clips of the one it goes with.
+    around = (group.get("with"), args.set)
+    named = {c["name"]: c for k in around for c in plan["clip"] if c["set"] == k}
     for c in named.values():
         if "base" in c:
             c["base"] = named[c["base"]]
@@ -458,6 +496,7 @@ def main():
         if "kneel" in spec:
             need |= {spec["kneel"][k] for k in ("start", "end") if k in spec["kneel"]}
             need.add(group["kneel"]["stand"])
+        need |= {name for name in spec.get("between", []) if name}
         for name in sorted(need - rests.keys()):
             who = [named[name][k] for k in ("who", "over") if k in named[name]]
             other = {k: Performer(plan["who"][k], raw) for k in who}
@@ -465,6 +504,7 @@ def main():
             rests[name] = Pose(body, build(named[name], body, other, group, before))
         return {k: rests[k] for k in need}
 
+    specs = [c for c in specs if not c.get("hidden")]
     for c in specs:
         clips.append(build(c, body, people, group, needs(c)))
     made, shown = {c["name"]: c for c in clips}, []

@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 import bpy
-from mathutils import Quaternion, Vector
+from mathutils import Matrix, Quaternion, Vector
 
 
 def options():
@@ -89,6 +89,24 @@ def basket(wide, tall):
     mesh.materials.append(paint("cane", (0.36, 0.22, 0.10)))
     bpy.context.scene.collection.objects.link(made)
     return made
+
+
+def spear(long, thick):
+    """A pole with a point, for looking only. The game has its own."""
+    bpy.ops.mesh.primitive_cylinder_add(radius=thick / 2, depth=long, vertices=16)
+    pole = bpy.context.object
+    pole.data.materials.append(paint("shaft", (0.42, 0.30, 0.17)))
+    # Blender's +Z is up, and the point runs along glTF's +Z.
+    pole.data.transform(Matrix.Rotation(math.pi / 2, 4, "X"))
+    bpy.ops.mesh.primitive_cone_add(radius1=thick * 0.6, depth=0.2, vertices=16)
+    point = bpy.context.object
+    point.data.materials.append(paint("iron", (0.12, 0.12, 0.13)))
+    ahead = Matrix.Translation((0, -long / 2 - 0.1, 0))
+    point.data.transform(ahead @ Matrix.Rotation(math.pi / 2, 4, "X"))
+    pole.select_set(True)
+    bpy.context.view_layer.objects.active = pole
+    bpy.ops.object.join()
+    return pole
 
 
 def put(thing, path, seconds):
@@ -183,8 +201,12 @@ def main():
         path = things.get(name)
         thing = None
         if path:
-            small = "size" in path
-            thing = fruit(path["size"]) if small else basket(path["wide"], path["tall"])
+            if "size" in path:
+                thing = fruit(path["size"])
+            elif "long" in path:
+                thing = spear(path["long"], path["thick"])
+            else:
+                thing = basket(path["wide"], path["tall"])
 
         # The camera rides at the clip's mean speed, so any surge is the walker's own.
         a, b = show(scene, arm, span, 0), show(scene, arm, span, 1)

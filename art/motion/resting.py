@@ -27,7 +27,21 @@ class Pose:
         self.side = about_y(yaw(self.turn["pelvis"] @ body.rot("pelvis").T)) @ X
 
 
-def rested(pose, body, turns, middle, feet, knees, clock, seconds, own, much=1.0):
+def rested(
+    pose,
+    body,
+    turns,
+    middle,
+    feet,
+    knees,
+    clock,
+    seconds,
+    own,
+    much=1.0,
+    ease=EASE,
+    tread=None,
+    ends=(True, True),
+):
     """Trunk, arms and hips of a recording on the feet of `pose`.
 
     With `own` the person takes their own stance in between. Without it, only
@@ -35,13 +49,20 @@ def rested(pose, body, turns, middle, feet, knees, clock, seconds, own, much=1.0
     a reach: the trunk moves away from how it was at the start, or at the end
     with `own = "arms at end"`, and the arms stay as they were against the
     chest. `much` is how much of its bend a reach keeps. `knees` are the ways
-    out to the left that the knees hinge about.
+    out to the left that the knees hinge about. `tread` moves the feet instead
+    of leaving both where they stand, and `ends` says whether the clip starts in
+    the pose and whether it ends in it.
     """
     count = len(clock)
-    share = smooth(clock / EASE) * smooth((seconds - clock) / EASE)
+    share = np.ones(count)
+    if ends[0]:
+        share *= smooth(clock / ease)
+    if ends[1]:
+        share *= smooth((seconds - clock) / ease)
     over = middle - (feet["l"]["ankle"] + feet["r"]["ankle"]) / 2
     # On straight legs a millimetre of noise in the hips is ten degrees in a knee.
-    over = gaussian_filter1d(over, 0.12 / (clock[1] - clock[0]), axis=0)
+    wide = 0.03 if tread else 0.12
+    over = gaussian_filter1d(over, wide / (clock[1] - clock[0]), axis=0)
     if own in ("arms", "arms at end"):
         start = np.abs(clock - (0 if own == "arms" else seconds)).argmin()
         reached(pose, body, turns, start, share * much)
@@ -52,7 +73,11 @@ def rested(pose, body, turns, middle, feet, knees, clock, seconds, own, much=1.0
         return pose.middle + (over - over[start]) * share[:, None] * 0.35
     if own:
         rest = pose.middle - pose.ankles
-        middle = pose.ankles + rest + (over - rest) * share[:, None]
+        under = pose.ankles
+        if tread:
+            tread(feet, share)
+            under = (feet["l"]["ankle"] + feet["r"]["ankle"]) / 2
+        middle = under + rest + (over - rest) * share[:, None]
     else:
         middle = pose.middle + (over - over.mean(0)) * share[:, None]
     for name, turn in turns.items():
@@ -66,7 +91,8 @@ def rested(pose, body, turns, middle, feet, knees, clock, seconds, own, much=1.0
         still = hinge(pose, body, s)
         part = share[:, None] if own else 0.0
         knees[s] = still + (knees[s] - still) * part
-    stood(pose, feet, count)
+    if not tread:
+        stood(pose, feet, count)
     return middle
 
 
