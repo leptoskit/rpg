@@ -49,6 +49,8 @@ def inland(bank, ids, grid, soil, grade, level):
     span = 5.1 + 1.23 * np.sin(1.47 * x) + 0.52 * np.cos(3.7 * x)
     colour = tint + (colour - tint) * smoothstep(0, span, -5 - y)[:, None]
     colour *= 1 - (shoulder * (0.17 + 0.32 * rill**3))[:, None]
+    # The clay here wears the ground's own colour sheet, which a tint above one would have to brighten.
+    colour = np.minimum(colour, 1)
     points = np.column_stack([xy, z])
     custom = np.zeros_like(points)
     for i, channel in enumerate(bank.normals[ids][::-1].T):

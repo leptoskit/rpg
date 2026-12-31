@@ -1,5 +1,6 @@
 """Convert Cycles graphs to glTF materials. Water and scale figures stay in Cycles."""
 
+import json
 import sys
 from pathlib import Path
 
@@ -64,11 +65,13 @@ def paddle_copy(source, dest):
 
 def export(out, level):
     # Keep the very bright spear off the shared wood, and preserve unscaled
-    # leaf grain on the roof and dry clay in the terrain shader.
+    # leaf grain on the roof. The clay inland wears the ground's own colour sheet as it is: no tint
+    # there is above one, so the sheet the terrain shader reads is never brightened.
     variants = {
         "spear wood PBR": "spear_colour",
         "spent leaves PBR": "litter_colour",
-        "inland clay PBR": "inland_colour",
     }
     export_place(out, level, "landing", GROUND, variants=variants)
+    if "compacted_diff" in json.loads((out / f"landing_lod{level}.tints.json").read_text()):
+        raise ValueError("A tint above one on the inland clay would brighten the ground's colour sheet")
     occlusion.bind(out / f"landing_lod{level}.glb", material="dried palm PBR")

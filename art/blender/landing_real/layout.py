@@ -37,6 +37,13 @@ CANOES = {key: (pos, {**landing.CANOES[key][1], "thwarts": 2}) for key, pos in B
 CANOES["canoe_long"][1].update(beam=1.21, depth=0.435, bow=0.36, stern=0.29, thwarts=3)
 
 
+def forest_front(y):
+    """How far west the swept clay goes behind the work area and the log, and whether the forest falls back
+    there. No forest ends on a line: it comes forward in thickets and stands back in bays."""
+    front = -12.3 + 1.5 * sin(0.37 * y + 1.1) + 0.8 * sin(0.93 * y + 0.4)
+    return front, sin(0.55 * y + 2.0) + 0.6 * sin(1.31 * y) > 0.3
+
+
 def shore(y):
     old = (
         np.interp(

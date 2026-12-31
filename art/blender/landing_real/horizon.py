@@ -9,6 +9,7 @@ if __name__ == "__main__":
     sys.path[:0] = [str(here), str(here.parent), str(here.parents[1])]
 
 import bpy
+import handover
 import layout
 import numpy as np
 import slope
@@ -19,6 +20,7 @@ from bank import broken_clay, footing_crumbs
 from kit import smoothstep, srgb
 from place import litter, materials, oilpalm, plants
 from place.geometry import Batch, link, unit
+from place.limbs import TILE
 from place.plants import UP
 from square_real import compounds
 from track import trail
@@ -68,6 +70,7 @@ def apron(bank, soil, level):
         wear = smoothstep(1.78, 0.78, abs(x - trail(y)))
         colour = (0.34 + 0.68 * wear[..., None]) * [1, 0.86, 0.65]
         colour *= 1 - 0.70 * smoothstep(-0.18, -0.71, z)[..., None]
+        colour = np.minimum(colour, 1)  # As on the slope: this clay wears the ground's own colour sheet.
         batch = Batch()
         _, uv, *_ = bank.surface(xyz[:, :, :2].reshape(-1, 2), prints=False)
         batch.grid(xyz, colour, uv.reshape((*z.shape, 2)))
@@ -352,26 +355,153 @@ def hill_trees(stems, fronds, land, side, level):
                 )
 
 
+LEE = -math.radians(90 + handover.SUN)  # The side of a stem that this afternoon's sun never reaches.
+# Leaves of four kinds, as the profile sheet's own green is turned: the common one, a yellow one in the sun,
+# a blue-green one, and an olive. The last is a kind of the understory, whose leaves are dark and thick.
+GREENS = np.array([[0.67, 0.84, 0.48], [0.80, 0.88, 0.45], [0.46, 0.64, 0.42], [0.58, 0.70, 0.36]])
+DEEP = np.array([0.36, 0.50, 0.30])
+MARGIN = -15.7, -6.4, 33.2, 41.6  # Where the forest turns to the water behind the last land tree: x, then y.
+CROWNED = 0.8  # A forest stem is in the round this far up. Above that it is in the picture of its crown.
+
+
+def forest_stand():
+    """Every stem of the forest behind the work area and the log, from its edge to eight metres in, and of
+    its margin where it turns to the water: where each stands, how tall and how thick it is, how it leans,
+    and whether it stands in a bay. Most are thin."""
+    rng = np.random.default_rng(3122)
+    stand = []
+
+    def stem(x, y, back, bay):
+        r = 0.028 + 0.13 * rng.random() ** 2.4
+        # A thin stem is a young one, and short. None stands clear of the crowns behind it.
+        h = min(rng.uniform(2.3, 3.6) + 22 * r, 3.2 + 0.36 * back)
+        lean = unit(rng.uniform(0, math.tau)) * rng.uniform(0, 0.16) * h
+        stand.append((foot(x, y), h, r, lean, bay))
+
+    for i in range(49):
+        y = -4 + i * 0.83
+        front, bay = layout.forest_front(y)
+        for _ in range(2):
+            back = rng.uniform(0.8, 8)
+            stem(front - back + rng.uniform(-0.6, 0.6), y + rng.uniform(-0.5, 0.5), back, bay)
+    for _ in range(14):
+        # By the water the stems are of the mangroves' kind, which is what a bay's are.
+        x, y = rng.uniform(MARGIN[0] + 0.5, MARGIN[1] - 2), rng.uniform(MARGIN[2] + 1.5, MARGIN[3])
+        stem(x, y, MARGIN[1] - x, True)
+    return stand
+
+
+def forest_edge(screen, level):
+    """The leaves of the forest behind the work area and the log, from its edge back to its skyline. A thicket
+    is brush of every height, with gaps, and it comes out onto the clay as low regrowth. In a bay one sees in
+    between the stems (`forest_stems`), to the dark kinds of the understory and the tall crowns behind them.
+    Every stem carries its own leaves."""
+    rng = np.random.default_rng(3120)
+
+    def card(species, p, scale, tint):
+        cards.plant(
+            screen, species, p - 0.32 * UP, rng.uniform(-0.6, 0.6), int(rng.integers(64)), scale, tint, eye=(0, 6, 1.2)
+        )
+
+    for i in range(49):
+        y = -4 + i * 0.83
+        front, bay = layout.forest_front(y)
+
+        def at(back, wide=0.9, front=front, y=y):
+            return foot(front - back + rng.uniform(-wide, wide), y + rng.uniform(-0.5, 0.5))
+
+        if not bay:
+            # Brush of every height, some of it well back, and one station in four has none.
+            for _ in range(rng.integers(0, 3) if rng.random() < 0.75 else 0):
+                card(
+                    BUSH,
+                    at(rng.uniform(-0.2, 1.8)),
+                    rng.uniform(0.45, 1.6),
+                    GREENS[rng.integers(4)] * rng.uniform(0.8, 1.1),
+                )
+            if rng.random() < 0.6:
+                card(SAPLING, at(1.5), rng.uniform(0.9, 1.9), GREENS[rng.integers(4)])
+        if rng.random() < (0.3 if bay else 0.55):
+            # Regrowth creeps out over the swept clay, knee high.
+            card(BUSH, at(-rng.uniform(0.5, 1.7), 0.5), rng.uniform(0.2, 0.42), GREENS[rng.integers(4)])
+        # The understory is no wall: it stands at every depth and height, and one place in four has none, so
+        # that the eye goes on to the trees behind.
+        if rng.random() < 0.75:
+            dark = DEEP if rng.random() < 0.7 else GREENS[rng.integers(4)] * 0.8
+            card(SAPLING, at(rng.uniform(3, 6), 1.3), rng.uniform(0.8, 2.3), dark * rng.uniform(0.8, 1.1))
+        card(FAR, at(6.5, 1.3), rng.uniform(0.8, 1.35), DEEP * rng.uniform(0.9, 1.25))
+        card(FAR, at(11, 1.4), rng.uniform(1.2, 1.8), GREENS[rng.integers(4)] * rng.uniform(0.8, 1.0))
+    for p, h, _, lean, _ in forest_stand():
+        # The picture of a tree stands on each stem and is as tall as it is, so the stem ends among leaves.
+        kind = FAR if h > 4.2 else SAPLING
+        tint = (DEEP if rng.random() < 0.4 else GREENS[rng.integers(4)]) * rng.uniform(0.8, 1.05)
+        card(kind, p + lean * 0.6, 1.22 * h / kind.height, tint)
+
+
+def forest_stems(stems, level):
+    """The stems of that forest, in the round. In its bays a few are of the mangroves' kind, and have walked
+    this far up the clay on their roots."""
+    rng = np.random.default_rng(3123)
+    for p, h, r, lean, bay in forest_stand():
+        # Pale where lichen has it and dark where it is wet, as the stems of a wet forest are.
+        bark = np.array([0.74, 0.68, 0.58]) * rng.uniform(0.5, 1.0)
+        stilted = bay and r > 0.05 and rng.random() < 0.7
+        roots = [
+            (unit(k * 2.4 + rng.uniform(-0.4, 0.4)), rng.uniform(0.5, 1.3), rng.uniform(0.4, 1.1))
+            for k in range(rng.integers(3, 6) if stilted else 0)
+        ]
+        if level == 3 and r < 0.07:
+            continue  # Too thin to see from where this level is drawn.
+        top = CROWNED * h
+        stems.tube(
+            [p - UP * 0.2, p + UP * top * 0.5 + lean * 0.3, p + UP * top + lean * CROWNED],
+            [r, r * 0.8, r * 0.5],
+            bark,
+            (4 if r < 0.07 else 5) if level < 2 else 3,
+            scale=1 / TILE,
+            caps=False,
+        )
+        for out, rise, reach in roots if level < 2 else ():
+            toe = foot(*(p + out * reach)[:2]) - UP * 0.1
+            stems.tube(
+                [p + UP * rise, p + out * reach * 0.6 + UP * rise * 0.8, toe],
+                [r * 0.4, r * 0.33, r * 0.22],
+                bark * 0.85,
+                3,
+                scale=1 / TILE,
+                caps=False,
+            )
+
+
 def orchard(out, grove, profiles, level, leafy, land, preview, ferns):
     rng = np.random.default_rng(640)
     heel = Batch()
     ringed = materials.material("oil palm trunk", out, materials.PALM)
     # The walk passes within five metres of the first five. Two are old and three are young, and each of those
     # is a palm of its own: stem, leaf bases, roots and leaves (place/oilpalm.py). The rest are seen from afar.
-    for x, y, h, detail, species in [
-        (3.9, -5, 1, 0, oilpalm.tall),
-        (6.25, -13, 0.95, 0, oilpalm.young),
-        (-4.56, -14, 1, 1, oilpalm.young),
-        (-1.68, -19, 1.06, 0, oilpalm.young),
-        (7.8, -15, 1.03, 0, oilpalm.tall),
-        (11, -13, 0.82, 3, plants.palm),
-        (-10, -8, 0.98, 3, plants.palm),
-        (-13, 1, 0.93, 3, plants.palm),
-        (14, -15, 1.24, 3, plants.palm),
-        (-22, 17, 1.06, 3, plants.palm),
-    ]:
+    walk = np.array([foot(x, y) + UP * track.EYE for x, y in track.route()])
+    for index, (x, y, h, detail, habit) in enumerate(
+        [
+            (3.9, -5, 1, 0, oilpalm.TALL),
+            (6.25, -13, 0.95, 0, oilpalm.YOUNG),
+            (-4.56, -14, 1, 1, oilpalm.YOUNG),
+            (-1.68, -19, 1.06, 0, oilpalm.YOUNG),
+            (7.8, -15, 1.03, 0, oilpalm.TALL),
+            (11, -13, 0.82, 3, None),
+            (-10, -8, 0.98, 3, None),
+            (-13, 1, 0.93, 3, None),
+            (14, -15, 1.24, 3, None),
+            (-22, 17, 1.06, 3, None),
+        ]
+    ):
         base = foot(x, y)
         turn = rng.uniform(-math.pi, math.pi)
+        species = plants.palm
+        if habit:
+            # Each knows where the walk passes it, and which side of it the afternoon sun never reaches.
+            c, s = math.cos(turn), math.sin(turn)
+            eyes = (walk - base) @ np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]]) / h
+            species = oilpalm.Palm(habit, f"{habit.name} {index}", eyes, LEE - turn)
         grove.put(species, "path palm", base, 41, h, turn, detail, bark=ringed)
         if y > -15:
             r = h * rng.uniform(0.142, 0.215)
@@ -474,65 +604,63 @@ def orchard(out, grove, profiles, level, leafy, land, preview, ferns):
             cards.plant(
                 screen, BUSH, root - 0.13 * UP, j, j, rng.uniform(0.24, 0.64), [0.38, 0.49, 0.22], eye=(0, 4, 1)
             )
-    # Seedlings along the upper bank break the run of exposed clay past the log.
-    margin = np.random.default_rng(942)
-    for i in range(95):
-        x, y = margin.uniform(-14.7, -10.67), margin.uniform(13.6, 35.0)
-        p = foot(x, y) - UP * 0.23
+    # Seedlings stand out on the clay past the log, each where a seed fell: few, small, and no two alike.
+    seeds = np.random.default_rng(943)
+    for _ in range(38):
+        x, y = seeds.uniform(-13.5, -9.6), seeds.uniform(13.6, 35.0)
         cards.plant(
             screen,
             BUSH,
-            p,
-            margin.uniform(-0.64, 0.72),
-            i,
-            margin.uniform(0.33, 0.97),
-            [0.78, 0.92, 0.53],
+            foot(x, y) - UP * 0.23,
+            seeds.uniform(-0.64, 0.72),
+            int(seeds.integers(64)),
+            seeds.uniform(0.22, 0.7) * (0.6 + 0.4 * smoothstep(-9.6, -12.5, x)),
+            GREENS[seeds.integers(4)] * seeds.uniform(0.9, 1.1),
             eye=(-5, 18, 1.4),
         )
-    # The edge turns towards the water behind the last land tree. From the
-    # log the rising bank beyond it is visible between the trunks.
+    margin = np.random.default_rng(942)
+    margin.random(95 * 4)  # A band of 95 seedlings drew these before. What follows stands where it stood.
+    # The edge turns towards the water behind the last land tree. From the log the rising bank beyond it is
+    # visible between the trunks. It is the same forest: knee-high regrowth in front, brush of every height
+    # and kind behind it with gaps between, and the forest's own crowns at the back, so no line runs along
+    # its top. Its stems are in `forest_stand`.
     for i in range(142):
-        x = margin.uniform(-15.7, -6.4)
-        y = margin.uniform(33.2, 41.6)
-        size = margin.uniform(0.69, 1.32)
+        x = margin.uniform(MARGIN[0], MARGIN[1])
+        y = margin.uniform(MARGIN[2], MARGIN[3])
+        back = smoothstep(MARGIN[1] - 1, MARGIN[0] + 1.5, x)
+        tall, kind, size, dark = margin.random(4)
+        if tall < 0.2:
+            continue
+        species = FAR if kind < 0.5 * back else SAPLING if kind < 0.35 + 0.45 * back else BUSH
+        reach = {FAR: (0.55, 1.25), SAPLING: (0.5, 2.0), BUSH: (0.25, 1.5)}[species]
         cards.plant(
             screen,
-            SAPLING if i % 4 == 0 else BUSH,
+            species,
             foot(x, y) - UP * 0.29,
             margin.uniform(-0.54, 0.57),
             i,
-            size,
-            [0.71, 0.83, 0.49],
+            reach[0] + (reach[1] - reach[0]) * size * (0.35 + 0.65 * back),
+            (DEEP if dark < 0.35 else GREENS[i % 4]) * (0.8 + 0.3 * tall),
             eye=(-5, 18, 1.4),
         )
-    for i in range(83):
-        x, y = margin.normal([(-9.1, 28.9), (-8.7, 25.4), (-8.1, 32.8)][i % 3], (0.61, 0.93))
+    # Brush has come up in the shelter of the trees behind the log: a few of each height, and gaps between.
+    brush = np.random.default_rng(944)
+    for i in range(26):
+        x, y = brush.normal([(-9.1, 28.9), (-8.7, 25.4), (-8.1, 32.8)][i % 3], (0.75, 1.1))
         cards.plant(
             screen,
-            BUSH,
+            SAPLING if i % 5 == 0 else BUSH,
             foot(x, y) - UP * 0.19,
-            margin.uniform(-0.73, 0.84),
-            i,
-            margin.uniform(0.36, 0.87),
-            [0.82, 0.91, 0.64],
+            brush.uniform(-0.73, 0.84),
+            int(brush.integers(64)),
+            brush.uniform(0.3, 1.1),
+            GREENS[brush.integers(4)] * brush.uniform(0.85, 1.05),
             eye=(-5, 18, 1.4),
         )
-    # From the water side the work shelter frames a gap west of the path.
-    # Follow the rise behind the mangroves, including the view between their knees.
-    for i in range(49):
-        y = -4 + i * 0.83
-        for x, species, scale in ((-12, BUSH, 1.12), (-17, SAPLING, 1.54), (-23, FAR, 1.26)):
-            p = foot(x + rng.uniform(-1.36, 1.36), y + rng.uniform(-0.53, 0.53))
-            cards.plant(
-                screen,
-                species,
-                p - 0.32 * UP,
-                rng.uniform(-0.6, 0.6),
-                i,
-                scale * rng.uniform(0.76, 1.22),
-                [0.67, 0.84, 0.48],
-                eye=(0, 6, 1.2),
-            )
+    # From the water side the work shelter frames a gap west of the path, and from the log one looks
+    # between the mangroves' knees. The forest stands behind both.
+    forest_edge(screen, level)
+    rng.random(49 * 3 * 4)  # Three straight rows drew these before. What follows stands where it stood.
     # The inland crest is above the horizon from the stool. Seat the
     # understory on that crest, behind the side path but in front of the sky.
     for i in range(42):
@@ -716,7 +844,9 @@ def grass(grove, land, green, level, leafy, slope_height, preview, fern_banks):
 def point(grove, level, green, land):
     """A bank-side mangrove bows over the creek. Keep each toe on the bed."""
     rng = np.random.default_rng(7615)
-    wood, leaves = trees.tree(694, level, veined=True)
+    # It stands twelve metres from the path across the shelf, as far as the trees over the creek, and is
+    # drawn as they are: one level down.
+    wood, leaves = trees.tree(694, min(3, level + 1), veined=True)
     tidal = bpy.data.materials["tidal bark"]
     root = np.array([10.98, 0.66, layout.WATER - 0.18])
     for batch, mat, label in [
@@ -841,7 +971,7 @@ def build(out, level, bank, plant, grove, green):
     point(grove, level, green, bank.land)
     tracks(level, bank.land)
     before = set(bpy.context.scene.objects)
-    compounds.houses(out, 3, [(foot(6.5, -36), 0.37, 3.3), (foot(-3.5, -40), 0.32, 2.91)])
+    compounds.houses(out, 3, [(foot(6.5, -36), 0.37, 3.3), (foot(-3.5, -40), 0.32, 2.91)], small=True)
     for obj in set(bpy.context.scene.objects) - before:
         obj["home_preview"] = True
 

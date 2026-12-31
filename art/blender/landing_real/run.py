@@ -194,7 +194,7 @@ def main():
     if args.shared:
         from place import footprint
 
-        footprint.measure(out / "shared", "landing", 111)
+        footprint.measure(out / "shared", "landing", 110)
     if args.web:
         from place import web as delivery
 
@@ -204,7 +204,6 @@ def main():
         # fields one mip down to pay for the close-up meshes, and wood's two
         # mips down: its relief is in its normals.
         widths = {
-            "inland_colour.ktx2": 256,
             "litter_colour.ktx2": 512,
             "woodland_arm.ktx2": 256,
             "woodland_normal.ktx2": 256,
@@ -228,12 +227,16 @@ def main():
             "palm_trunk_nor_gl.ktx2": 512,
             "palm_trunk_arm.ktx2": 256,
         }
-        delivery.build(out, "landing", 111, widths=widths)
+        delivery.build(out, "landing", 110, widths=widths)
         sizes = json.loads((out / "web" / "sizes.json").read_text())
-        # Allow at most 5 MB above the measured terms-08 packages: 1 MB as before, and 4 MB more in terms 13
-        # for the two bark sheets and the trees' joints. Terms 14 stays inside it.
-        if sizes["levels"][1]["disk"] > 61_335_397 + 5_000_000 or sizes["all_levels_disk"] > 83_938_565 + 5_000_000:
-            raise ValueError("Landing web payload grew by more than 5 MB")
+        # Level 1, which a browser starts from, may be at most 5 MB above the measured terms-08 package: 1 MB as
+        # before, and 4 MB more in terms 13 for the two bark sheets and the trees' joints. All four levels
+        # together may be 5 % above terms 14, which measured 88,858,448: the young palms' leaflets are
+        # modelled at level 0 since terms 15.
+        if sizes["levels"][1]["disk"] > 61_335_397 + 5_000_000:
+            raise ValueError("Landing web payload grew by more than 5 MB at level 1")
+        if sizes["all_levels_disk"] > 88_858_448 * 1.05:
+            raise ValueError("Landing web payload grew by more than 5 % over all levels")
         if args.bench:
             blender("web.py", "--bench", args.bench.resolve())
     if args.proof:

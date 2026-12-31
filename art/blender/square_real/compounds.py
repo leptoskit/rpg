@@ -23,7 +23,9 @@ def build(out, level, grey=None):
     )
 
 
-def houses(out, level, placements, grey=None):
+def houses(out, level, placements, grey=None, *, small=False):
+    """`small` is for houses drawn smaller than life, to stand in for ones further off: their sills shrink
+    with them, and their roofs are old ones, weathered grey."""
     rng = np.random.default_rng(48)
     clay, timber, palm = Batch(), Batch(), Batch()
     for point, scale, turn in placements:
@@ -50,7 +52,8 @@ def houses(out, level, placements, grey=None):
                         b = a + axis * 1.8
                         clay.grid([[a, b], [a + UP * 0.531 * scale, b + UP * 0.528 * scale]], color)
                 if i not in (1, 5):
-                    clay.tube([pos(x, sign * 2.84, 0.24), pos(x + 1.79, sign * 2.84, 0.24)], 0.31, srgb("724735"), 7)
+                    sill = 0.31 * (scale if small else 1)
+                    clay.tube([pos(x, sign * 2.84, 0.24), pos(x + 1.79, sign * 2.84, 0.24)], sill, srgb("724735"), 7)
             for x in [-6.3, 6.3]:
                 clay.grid(
                     [[pos(x, -2.41, -0.03), pos(x, 2.41, -0.03)], [pos(x, -2.3, 2.7), pos(x, 2.3, 2.7)]], srgb("805440")
@@ -79,6 +82,10 @@ def houses(out, level, placements, grey=None):
                             srgb(rng.choice(["533321", "482f23", "513d32", "473122"])) * rng.uniform(0.74, 1.3),
                         )
         timber.tube([pos(-1.65, 0, 5.86), pos(1.65, 0, 5.86)], 0.094, 0.66, 8)
+    if small:
+        # Sun and rain take the red out of cut palm within a season.
+        colour = np.asarray(palm.c)
+        palm.c = list(0.54 * colour + (colour @ [0.32, 0.57, 0.11])[:, None] * [0.45, 0.48, 0.42])
     clay.make("compound_walls", grey or material("earth courses", rough=0.82))
     timber.make("compound_veranda", grey or material("veranda", out, WOOD))
     palm.make("compound_thatch", grey or material("palm stacks", rough=0.81))

@@ -9,7 +9,7 @@ down into the roots, so a root leaves the trunk with the same collar as a limb.
 """
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from kit import smoothstep
@@ -84,6 +84,12 @@ TALL = Habit(
     step=0.275,
     knot=0.09,
 )
+# The trees behind the log stand where spring tides reach, and have thrown a wider cage: the same roots, a
+# little thicker, that arch out half as far again and fork twice before the mud. Their crowns are their kind's.
+WIDE = {
+    TALL: replace(TALL, roots=cage(694, (1.66, 1.17, 0.99, 0.82, 0.65), (0.95, 2.0), (0.038, 0.025))),
+    LOW: replace(LOW, roots=cage(695, (1.60, 1.26, 1.08, 0.90, 0.72, 0.54), (0.9, 1.7), (0.038, 0.024))),
+}
 # Which branch tips each limb carries, from the lowest node up. The last tip is the leader's.
 NODES = (((3, 0), (7, None)), ((6, 9),), ((4, 1),), ((8, None),), ((5, None),))
 RISE = (0, 0.33, 0.61, 0.82, 1)  # Where the nodes stand between the waist and the top.

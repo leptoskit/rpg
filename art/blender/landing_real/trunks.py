@@ -15,6 +15,10 @@ EDGE = -0.7  # Trees that stand lower than this are in the creek, out of reach.
 NEAR = np.array([[-24, -37], [24, 12]])  # Corners of the ground about the walk, x and z.
 BARK = ("bush mango bark", "tidal bark", "palm bark", "oil palm trunk", "branch bark")
 TREES = ("bush mango", "mangrove", "path palm_stem", "overhanging branch")
+# Wood that is no tree: the roots that lie on the shoulder, and in their mesh the stems of the forest behind it,
+# which stand beyond the brush, out of reach.
+LOOSE = ("bush mango roots",)
+WIDEST = 3.5  # No tree here stands on roots that reach further. What does is several things in one mesh.
 CLAY = ("landing_ground", "footing clay", "clay beyond", "turning bank", "tidal fringe")
 
 
@@ -109,6 +113,8 @@ def measure(path):
     clay = ground(doc, blob)
     found = []
     for node, material, points, faces in parts(doc, blob, TREES):
+        if node["name"].startswith(LOOSE):
+            continue
         x, _, z = points[points[:, 1] < points[:, 1].min() + 0.6].mean(0)
         if not material.startswith(BARK) or not ((NEAR[0] < [x, z]) & ([x, z] < NEAR[1])).all():
             continue
@@ -120,12 +126,15 @@ def measure(path):
         ring = max(rings, key=lambda r: np.ptp(r, axis=0).sum())
         middle = (ring.max(0) + ring.min(0)) / 2
         low = np.vstack([ring, *(loop for height in REACH for loop in loops(points, faces, foot + height))])
+        roots = float(np.hypot(*(low - middle)[:, [0, 2]].T).max())
+        if roots > WIDEST:
+            raise ValueError(f"{node['name']} is no single tree: it reaches {roots:.1f} m from its trunk")
         found.append(
             {
                 "node": node["name"],
                 "at": [round(float(v), 3) for v in (middle[0], foot, middle[2])],
                 "radius": round(float(np.hypot(*(ring - middle)[:, [0, 2]].T).max()), 3),
-                "roots": round(float(np.hypot(*(low - middle)[:, [0, 2]].T).max()), 3),
+                "roots": round(roots, 3),
             }
         )
     return found

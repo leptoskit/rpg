@@ -8,7 +8,7 @@ sys.path[:0] = [str(HERE), str(HERE.parent), str(HERE.parents[1])]
 import audit
 from place import package
 
-WIDTHS = {"spear_colour.ktx2": 512, "inland_colour.ktx2": 2048}
+WIDTHS = {"spear_colour.ktx2": 512}
 
 
 if __name__ == "__main__":

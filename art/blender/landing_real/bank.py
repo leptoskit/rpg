@@ -689,5 +689,14 @@ def wrack(bank, out, level):
                 q = np.stack([p, p + length * (0.39 * a + 0.086 * a[::-1]), p + length * a])
                 line = [[x, y, bank.land(x, y) + 0.004] for x, y in q]
                 twigs.tube(line, [0.004, 0.003, 0.001], srgb("7c5338"), 3, caps=False)
+    # Leaves blow across the swept clay and lodge against the foot of the forest. The drift is deepest in its
+    # bays and thins out within two strides.
+    drift = np.random.default_rng(3121)
+    for _ in range([400, 200, 100, 50][level]):
+        y = drift.uniform(6, 34.6)  # The ground ends at 35.
+        front, bay = plan.forest_front(y)
+        x = front + abs(drift.normal(0.2, 1.2 if bay else 0.7))
+        if -17.5 < x < -5.5:
+            litter.blade(leaves, drift, level, (x, y), bank.land, scale=1.04, masked=True)
     leaves.make("wrack", plants.foliage(out, "spent leaves", 0.46))
     twigs.make("twigs", materials.material("petioles"))

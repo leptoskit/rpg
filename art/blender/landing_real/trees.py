@@ -178,7 +178,8 @@ def palm(seed, lod):
         t = np.linspace(0, 1, 16 - lod * 2)
         reach = unit(a) * rng.uniform(2.65, 4.05)
         curve = top + np.outer(t, reach) + np.outer(3.95 * t * (1 - t) - rng.uniform(-0.95, 3.3) * t, UP)
-        b.tube(curve, np.linspace(0.075, 0.009, len(t)), [0.45, 0.39, 0.21], 4, caps=False)
+        # A rib across the creek is thinner than a pixel of the picture: three sides are enough to carry its line.
+        b.tube(curve, np.linspace(0.075, 0.009, len(t)), [0.45, 0.39, 0.21], 4 if lod < 2 else 3, caps=False)
         for j, p in enumerate(curve[1:]):
             for way in (-1, 1):
                 width = (0.59 - 0.46 * t[j]) * way
@@ -189,8 +190,9 @@ def palm(seed, lod):
     return b, f
 
 
-def seedlings(plates, green, level, land, mangoes):
-    """A clutch of young mangroves just inside the first painter. Their thin stems share the leaves' sheet."""
+def seedlings(plates, green, level, land, mangoes, forest_stems):
+    """A clutch of young mangroves just inside the first painter. Their thin stems share the leaves' sheet.
+    `forest_stems` adds the stems of the forest behind the shoulder to the wood that lies on it."""
     leaves = Batch()
     brown = np.array([0.22, 0.18, 0.14])  # The straw in that sheet is nearly white.
     for i, (x, y, height) in enumerate(
@@ -237,6 +239,9 @@ def seedlings(plates, green, level, land, mangoes):
                 caps=False,
                 rough=0.13,
             )
+    # The model stands at its limit of placements, so the stems of the forest behind these trees are in this
+    # mesh, which is wood of the same shoulder, and wear the same bark.
+    forest_stems(roots, level)
     roots.make("bush mango roots", plates)
     # Young shoots and narrow tufts fill the lip of the root bed, outside the walk.
     edge = np.random.default_rng(451)
@@ -297,7 +302,7 @@ def forest(out, level, bank_mesh):
     # mangroves', whose colour is within a twentieth of the scan they wore before.
     rough = material("palm bark", out, MANGROVE)
     green = material("wax leaf", rough=0.29)
-    stems, crowns, mangoes, trunks = {}, {}, {}, {}
+    stems, crowns, mangoes, trunks, leafage = {}, {}, {}, {}, {}
     boughs = [bough(0), bough(1)]  # The middles of the boughs that frame the gable, as they stand in the world.
 
     def plant(x, y, scale, lod, oil=False, *, lean=0, shoulder=None):
@@ -322,6 +327,8 @@ def forest(out, level, bank_mesh):
                 key = ("oil" if oil else "creek", lod, variant)
             else:
                 habit = mangrove.OLD if shoulder == 11 else mangrove.LOW if shoulder % 2 else mangrove.TALL
+                if shoulder in BEHIND_LOG:
+                    habit = mangrove.WIDE[habit]
                 placed = np.array(Matrix.LocRotScale((x, y, z), Euler((0, lean, rot)), size))
                 trunks[shoulder] = mangrove.stem(habit) @ placed[:3, :3].T + placed[:3, 3]
                 framing = ()
@@ -339,7 +346,13 @@ def forest(out, level, bank_mesh):
                 else:
                     wood, leaves = tree(89 + variant, lod, distant=lod == 3)
                 stems[key] = wood.make("roots", rough if oil else bark)
-                crowns[key] = leaves.make("crown", living if shoulder is not None else green)
+                # A wide cage holds up the same crown. Both trees wear the one mesh.
+                plain = next((k for k, wide in mangrove.WIDE.items() if shoulder is not None and wide is habit), None)
+                same = crowns.get((plain, False))
+                if same and leafage[plain, False] != len(leaves.v):
+                    raise ValueError("A mangrove's crown changed with its roots")
+                leafage[key] = len(leaves.v)
+                crowns[key] = same or leaves.make("crown", living if shoulder is not None else green)
             sources = stems[key], crowns[key]
         for source in sources:
             o = link("oil palm" if oil else "mangrove", source.data)
@@ -382,14 +395,15 @@ def forest(out, level, bank_mesh):
             0 if i < 2 else (1 if i < 4 else 2),
             shoulder=i,
         )
-    seedlings(fruit_tree[0].data.materials[0], living, level, land, mangoes)
+    seedlings(fruit_tree[0].data.materials[0], living, level, land, mangoes, horizon.forest_stems)
     plant(-6.34, 9.14, 0.89, 1, shoulder=GABLE)
     near_sprays(bark, living, level, boughs)
     plant(-6.61, 13.6, 0.82, 1, shoulder=11)
     for i in range(12):
         y = 15 + i * 2.35
         plant(10.9 + 0.105 * y + rng.normal(0, 1.2), y, rng.uniform(0.6, 0.99), 2 if y > 22 else 1)
-    plant(11.4, 19.32, 0.76, 0)
+    # Twelve metres across the water from the mooring, as far as its neighbours. It is drawn as they are.
+    plant(11.4, 19.32, 0.76, 1)
     plant(12.66, 21.22, 0.68, 1)
     for d in (96, 112, 132):
         for x in np.arange(-65, 98, 4.5):
@@ -437,7 +451,7 @@ def forest(out, level, bank_mesh):
     horizon.build(out, level, bank_mesh, plant, grove, living)
     for obj in set(bpy.context.scene.objects) - original:
         obj["extension"] = True
-    for obj in (*stems.values(), *crowns.values()):
+    for obj in {*stems.values(), *crowns.values()}:
         bpy.data.objects.remove(obj, do_unlink=True)
 
 
@@ -465,6 +479,7 @@ BOUGHS = (
 )
 GABLE = 10  # The shoulder that mangrove stands on.
 BY_LOG = 3  # The shoulder of the bush mango he walks under.
+BEHIND_LOG = (4, 6, 7)  # The mangroves that stand behind the log, as he sees them from it.
 
 
 def bend(start, finish):
