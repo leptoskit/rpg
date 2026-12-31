@@ -245,7 +245,9 @@ def images(landing, out, far):
             image.filepath_raw, image.file_format = str(out / f"{name}_{key}.png"), "PNG"
             image.save()
             if far:
-                magick(out / f"{name}_{key}.png", "-resize", "25%", out / f"{name}_{key}.png")
+                # Without the date ImageMagick writes into a PNG, so that the same scan gives the same file.
+                dateless = ("-define", "png:exclude-chunks=date,time")
+                magick(out / f"{name}_{key}.png", "-resize", "25%", *dateless, out / f"{name}_{key}.png")
     return kit.load_maps(name, str(out))
 
 
