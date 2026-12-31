@@ -40,6 +40,13 @@ const CLIMB_SECONDS: f32 = 0.80;
 /// Max wander distance from a hen's starting spot in the yard, in metres.
 const WANDER_RADIUS: f32 = 1.35;
 
+/// Deterministic yard-wander epoch length in simulation ticks (7.0 s at 60 Hz).
+/// Anchoring each epoch directly to `State::tick` guarantees that a 3-second
+/// snapshot and a `--from-start` replay place every undisturbed hen at the
+/// exact same spot, yaw, clip, and clip phase.
+const EPOCH_TICKS: u64 = 420;
+const TURN_TICKS: u64 = 16;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
     Yard,
@@ -50,10 +57,11 @@ enum Phase {
 }
 
 #[derive(Clone, Copy, Debug)]
-enum YardAct {
-    Look { left: f32 },
-    Peck { left: f32 },
-    Walk { goal: Vec3, left: f32 },
+struct HenDurations {
+    look: f32,
+    peck: f32,
+    walk: f32,
+    settle: f32,
 }
 
 struct Hen {
@@ -63,9 +71,17 @@ struct Hen {
     perch: [f32; 3],
     /// Individual playback & locomotion speed multiplier in `0.93..=1.07` so the pair never move in step.
     rate: f32,
+    /// Per-bird tick offset so the pair never transition epochs together.
+    offset_ticks: u64,
+    /// Deterministic seed used to hash each epoch's waypoint and peck decision.
+    seed: u32,
+    durations: HenDurations,
     phase: Phase,
-    yard: YardAct,
     home_spot: Vec3,
+    /// Mutually unobstructed yard waypoints around `home_spot`, computed once at init.
+    waypoints: Vec<Vec3>,
+    /// Last epoch in which `peck` was started (so each epoch restarts `peck` cleanly once).
+    last_peck_epoch: Option<u64>,
     at: Vec3,
     yaw: f32,
     /// Takeoff origin and yaw when lifting from the yard to the eastern eave approach point.
@@ -73,7 +89,6 @@ struct Hen {
     takeoff_yaw: f32,
     timer: f32,
     clip: &'static str,
-    dice: u32,
 }
 
 pub(crate) struct Hens {
@@ -96,14 +111,14 @@ impl Hens {
             serde_json::from_slice(&perch_bytes).map_err(|e| format!("{}: {e}", perch_path.display()))?;
 
         // Coat order matches `perches.json`: brown first, then grey.
-        // Distinct rates in `0.93..1.07` and staggered initial phases prevent synchronized steps.
+        // Distinct rates in `0.93..1.07` and staggered tick offsets prevent synchronized steps.
         let specs = [
-            ("brown_hen", "brown_hen.bc7.glb", perches[0], 0.96_f32, 0.15_f32, 0.55_f32, 0x517C_C1B7_u32),
-            ("grey_hen", "grey_hen.bc7.glb", perches[1], 1.05_f32, 0.62_f32, 1.35_f32, 0x9E37_79B9_u32),
+            ("brown_hen", "brown_hen.bc7.glb", perches[0], 0.96_f32, 0_u64, 0x517C_C1B7_u32),
+            ("grey_hen", "grey_hen.bc7.glb", perches[1], 1.05_f32, 193_u64, 0x9E37_79B9_u32),
         ];
 
         let mut spawned = Vec::with_capacity(2);
-        for (id, file, perch, rate, start_phase, wait, dice) in specs {
+        for (id, file, perch, rate, offset_ticks, seed) in specs {
             let path = folder.join(file);
             let model = read_model(&path)?;
             for clip in CLIPS {
@@ -111,26 +126,32 @@ impl Hens {
                     return Err(format!("{}: missing {clip}", path.display()));
                 }
             }
-            let entity = world.spawn((
-                Transform3d::IDENTITY,
-                Mesh3d::new(model),
-                Animation3d(Play::new("look").speed(rate).phase(start_phase)),
-            ));
+            let durations = HenDurations {
+                look: model.clip_duration("look").unwrap_or(1.0).max(TICK),
+                peck: model.clip_duration("peck").unwrap_or(1.0).max(TICK),
+                walk: model.clip_duration("walk").unwrap_or(1.0).max(TICK),
+                settle: model.clip_duration("settle").unwrap_or(1.0).max(TICK),
+            };
+            let entity =
+                world.spawn((Transform3d::IDENTITY, Mesh3d::new(model), Animation3d(Play::new("look").speed(rate))));
             spawned.push(Hen {
                 id,
                 entity,
                 perch,
                 rate,
+                offset_ticks,
+                seed,
+                durations,
                 phase: Phase::Yard,
-                yard: YardAct::Look { left: wait },
                 home_spot: Vec3::NAN,
+                waypoints: Vec::new(),
+                last_peck_epoch: None,
                 at: Vec3::NAN,
                 yaw: f32::NAN,
                 takeoff_at: Vec3::ZERO,
                 takeoff_yaw: 0.0,
                 timer: 0.0,
-                clip: "look",
-                dice,
+                clip: "",
             });
         }
 
@@ -145,26 +166,34 @@ impl Hens {
 
         for bird in &mut self.birds {
             let Some(def) = place.things.get(bird.id) else { continue };
-            let status = state
-                .things
-                .get(bird.id)
-                .and_then(|t| t.is.as_deref())
-                .or(def.state.as_deref())
-                .unwrap_or("pecking");
+            let status =
+                state.things.get(bird.id).and_then(|t| t.is.as_deref()).or(def.state.as_deref()).unwrap_or("pecking");
 
             if !bird.at.is_finite() {
                 let raw = map.point(def.at);
                 let y = ground.floor(raw).unwrap_or(self.home_place.translation.y);
                 bird.home_spot = raw.with_y(y);
-                bird.at = bird.home_spot;
-                bird.yaw = if bird.id == "brown_hen" { 0.4 } else { -1.1 };
+                bird.waypoints = build_yard_waypoints(bird.home_spot, bird.seed, ground);
+                let initial_pose = yard_pose_at(
+                    &bird.waypoints,
+                    bird.seed,
+                    bird.offset_ticks,
+                    bird.rate,
+                    bird.durations,
+                    ground,
+                    state.tick,
+                );
+                bird.at = initial_pose.at;
+                bird.yaw = initial_pose.yaw;
                 if status == "on_the_roof" {
                     bird.phase = Phase::Perched;
                     bird.timer = 0.0;
                     let (pos, rot) = perch_transform(self.home_place, self.roof_edge_local, bird.perch, None);
                     bird.at = pos;
                     put(world, bird.entity, Transform3d { translation: pos, rotation: rot, ..Transform3d::IDENTITY });
-                    set_clip(world, bird, "settle", bird.rate, false, 0.0);
+                    #[expect(clippy::cast_precision_loss, reason = "phase wraps modulo 1")]
+                    let settle_phase = ((state.tick as f32 * TICK * bird.rate) / bird.durations.settle).rem_euclid(1.0);
+                    set_clip_phase(world, bird, "settle", bird.rate, false, 0.0, Some(settle_phase));
                     continue;
                 }
             }
@@ -188,7 +217,7 @@ impl Hens {
             }
 
             match bird.phase {
-                Phase::Yard => step_yard(world, bird, ground),
+                Phase::Yard => step_yard(world, bird, ground, state.tick),
                 Phase::RunAway => {
                     bird.timer += TICK;
                     let ahead = Quat::from_rotation_y(bird.yaw) * Vec3::X;
@@ -286,54 +315,38 @@ impl Hens {
     }
 }
 
-fn step_yard(world: &mut World, bird: &mut Hen, ground: &Ground) {
-    match bird.yard {
-        YardAct::Look { mut left } => {
-            left -= TICK;
-            set_clip(world, bird, "look", bird.rate, false, 0.15);
-            bird.yard = if left <= 0.0 { pick_next_yard_act(bird, ground) } else { YardAct::Look { left } };
-        }
-        YardAct::Peck { mut left } => {
-            left -= TICK;
-            set_clip(world, bird, "peck", bird.rate, true, 0.12);
-            bird.yard = if left <= 0.0 {
-                YardAct::Look { left: 1.0 + 1.2 * roll01(&mut bird.dice) }
-            } else {
-                YardAct::Peck { left }
-            };
-        }
-        YardAct::Walk { goal, mut left } => {
-            let to = (goal - bird.at).with_y(0.0);
-            let dist = to.length();
-            let step = WALK_SPEED * bird.rate * TICK;
-            left -= TICK;
-            if dist <= step || left <= 0.0 {
-                bird.yard = if roll_u32(&mut bird.dice, 3) != 0 {
-                    // Restart `peck` cleanly from frame 0.
-                    bird.clip = "";
-                    YardAct::Peck { left: 1.0 / bird.rate }
-                } else {
-                    YardAct::Look { left: 1.1 + 1.4 * roll01(&mut bird.dice) }
-                };
-            } else {
-                let dir = to / dist;
-                let target_yaw = (-dir.z).atan2(dir.x);
-                bird.yaw += turn_between(bird.yaw, target_yaw) * (1.0 - (-8.0 * TICK).exp());
-                let ahead = Quat::from_rotation_y(bird.yaw) * Vec3::X;
-                let next = bird.at + ahead * step;
-                if ground.blocked(bird.at + Vec3::Y * 0.25, next + Vec3::Y * 0.25).is_none()
-                    && let Some(y) = ground.floor(next)
-                    && (y - bird.at.y).abs() < 0.25
-                {
-                    bird.at = next.with_y(y);
-                } else {
-                    left = 0.0;
-                }
-                set_clip(world, bird, "walk", bird.rate, false, 0.15);
-                bird.yard = YardAct::Walk { goal, left };
-            }
-        }
+#[derive(Clone, Copy, Debug)]
+struct YardPose {
+    at: Vec3,
+    yaw: f32,
+    clip: &'static str,
+    once: bool,
+    phase: f32,
+    epoch: u64,
+}
+
+fn step_yard(world: &mut World, bird: &mut Hen, ground: &Ground, tick: u64) {
+    let pose = yard_pose_at(&bird.waypoints, bird.seed, bird.offset_ticks, bird.rate, bird.durations, ground, tick);
+    bird.at = pose.at;
+    bird.yaw = pose.yaw;
+
+    let first_frame = bird.clip.is_empty();
+    let restart_peck = pose.clip == "peck" && bird.last_peck_epoch != Some(pose.epoch);
+    if restart_peck {
+        bird.last_peck_epoch = Some(pose.epoch);
+        bird.clip = "";
     }
+    if first_frame || bird.clip != pose.clip {
+        let fade = if first_frame {
+            0.0
+        } else if pose.clip == "peck" {
+            0.12
+        } else {
+            0.15
+        };
+        set_clip_phase(world, bird, pose.clip, bird.rate, pose.once, fade, Some(pose.phase));
+    }
+
     put(
         world,
         bird.entity,
@@ -341,33 +354,131 @@ fn step_yard(world: &mut World, bird: &mut Hen, ground: &Ground) {
     );
 }
 
-fn pick_next_yard_act(bird: &mut Hen, ground: &Ground) -> YardAct {
-    if roll_u32(&mut bird.dice, 3) == 0 {
-        bird.clip = "";
-        return YardAct::Peck { left: 1.0 / bird.rate };
-    }
-    for _ in 0..8 {
-        let angle = roll01(&mut bird.dice) * std::f32::consts::TAU;
-        let radius = 0.35 + (WANDER_RADIUS - 0.35) * roll01(&mut bird.dice);
-        let candidate = bird.home_spot + Vec3::new(angle.cos() * radius, 0.0, angle.sin() * radius);
-        if let Some(y) = ground.floor(candidate)
-            && (y - bird.home_spot.y).abs() < 0.35
-            && ground.blocked(bird.at + Vec3::Y * 0.25, candidate.with_y(y) + Vec3::Y * 0.25).is_none()
-        {
-            let goal = candidate.with_y(y);
-            let travel_s = (goal.distance(bird.at) / (WALK_SPEED * bird.rate)).clamp(0.6, 4.5);
-            return YardAct::Walk { goal, left: travel_s + 0.4 };
+fn build_yard_waypoints(home_spot: Vec3, seed: u32, ground: &Ground) -> Vec<Vec3> {
+    let mut points = vec![home_spot];
+    for attempt in 0..48_u64 {
+        if points.len() >= 8 {
+            break;
+        }
+        let angle = hash01(seed, attempt * 2 + 1) * std::f32::consts::TAU;
+        let radius = 0.35 + (WANDER_RADIUS - 0.35) * hash01(seed, attempt * 2 + 2);
+        let candidate = home_spot + Vec3::new(angle.cos() * radius, 0.0, angle.sin() * radius);
+        let Some(y) = ground.floor(candidate) else {
+            continue;
+        };
+        if (y - home_spot.y).abs() >= 0.35 {
+            continue;
+        }
+        let pt = candidate.with_y(y);
+        // Keep pairwise distance <= 1.55 m so every walk leg fits comfortably inside `EPOCH_TICKS`
+        // at the authored `WALK_SPEED * rate`, and keep every straight line clear of walls/fences.
+        let ok = points.iter().all(|other| {
+            let d = pt.with_y(0.0).distance(other.with_y(0.0));
+            (0.30..=1.55).contains(&d) && ground.blocked(*other + Vec3::Y * 0.25, pt + Vec3::Y * 0.25).is_none()
+        });
+        if ok {
+            points.push(pt);
         }
     }
-    YardAct::Look { left: 1.2 }
+    points
+}
+
+fn yard_waypoint(waypoints: &[Vec3], seed: u32, epoch: u64) -> Vec3 {
+    if waypoints.len() <= 1 {
+        return waypoints.first().copied().unwrap_or(Vec3::ZERO);
+    }
+    // Split waypoints by epoch parity so consecutive epochs always pick distinct waypoints
+    // and `segment_yaw(w_prev, w0)` matches the prior epoch's arrival yaw without recursion.
+    let h = hash_u32(seed, epoch.wrapping_mul(0x9E37_79B9) ^ 0xA5A5_5A5A) as usize;
+    let idx = if epoch.is_multiple_of(2) {
+        (h % waypoints.len().div_ceil(2)) * 2
+    } else {
+        (h % (waypoints.len() / 2)) * 2 + 1
+    };
+    waypoints[idx]
+}
+
+fn segment_yaw(from: Vec3, to: Vec3, fallback: f32) -> f32 {
+    let delta = (to - from).with_y(0.0);
+    if delta.length() > 1.0e-3 { (-delta.z).atan2(delta.x) } else { fallback }
+}
+
+fn yard_pose_at(
+    waypoints: &[Vec3],
+    seed: u32,
+    offset_ticks: u64,
+    rate: f32,
+    durations: HenDurations,
+    ground: &Ground,
+    tick: u64,
+) -> YardPose {
+    // Shift by one full epoch so `epoch >= 1` and `epoch - 1` never saturates.
+    let t = tick.saturating_add(offset_ticks).saturating_add(EPOCH_TICKS);
+    let epoch = t / EPOCH_TICKS;
+    let in_epoch = t % EPOCH_TICKS;
+
+    let base_yaw = if seed == 0x517C_C1B7 { 0.4_f32 } else { -1.1_f32 };
+    let w_prev = yard_waypoint(waypoints, seed, epoch - 1);
+    let w0 = yard_waypoint(waypoints, seed, epoch);
+    let w1 = yard_waypoint(waypoints, seed, epoch + 1);
+    let prev_yaw = segment_yaw(w_prev, w0, base_yaw);
+    let walk_yaw = segment_yaw(w0, w1, prev_yaw);
+
+    let dist = (w1 - w0).with_y(0.0).length();
+    let speed = WALK_SPEED * rate;
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "short yard walk")]
+    let walk_ticks = if dist < 0.05 { 0 } else { ((dist / speed) / TICK).round() as u64 }.min(260);
+
+    if in_epoch < walk_ticks {
+        #[expect(clippy::cast_precision_loss, reason = "in_epoch < 420")]
+        let frac = in_epoch as f32 / walk_ticks.max(1) as f32;
+        let raw = w0.lerp(w1, frac);
+        let y = ground.floor(raw).unwrap_or(raw.y);
+        #[expect(clippy::cast_precision_loss, reason = "small tick count")]
+        let turn_t = (in_epoch.min(TURN_TICKS) as f32 / TURN_TICKS as f32).clamp(0.0, 1.0);
+        let yaw = prev_yaw + turn_between(prev_yaw, walk_yaw) * (turn_t * turn_t * (3.0 - 2.0 * turn_t));
+        #[expect(clippy::cast_precision_loss, reason = "in_epoch < 420")]
+        let phase = ((in_epoch as f32 * TICK * rate) / durations.walk).rem_euclid(1.0);
+        return YardPose { at: raw.with_y(y), yaw, clip: "walk", once: false, phase, epoch };
+    }
+
+    let rest_ticks = in_epoch - walk_ticks;
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "peck is ~1 s")]
+    let peck_ticks = ((durations.peck / rate) / TICK).round().max(1.0) as u64;
+    let should_peck = !hash_u32(seed, epoch ^ 0x55AA_1234).is_multiple_of(3);
+
+    if should_peck && rest_ticks < peck_ticks {
+        #[expect(clippy::cast_precision_loss, reason = "rest_ticks < peck_ticks")]
+        let phase = ((rest_ticks as f32 * TICK * rate) / durations.peck).clamp(0.0, 1.0);
+        YardPose { at: w1, yaw: walk_yaw, clip: "peck", once: true, phase, epoch }
+    } else {
+        #[expect(clippy::cast_precision_loss, reason = "phase wraps modulo 1")]
+        let phase = ((t as f32 * TICK * rate) / durations.look).rem_euclid(1.0);
+        YardPose { at: w1, yaw: walk_yaw, clip: "look", once: false, phase, epoch }
+    }
 }
 
 fn set_clip(world: &mut World, bird: &mut Hen, clip: &'static str, speed: f32, once: bool, fade: f32) {
+    set_clip_phase(world, bird, clip, speed, once, fade, None);
+}
+
+fn set_clip_phase(
+    world: &mut World,
+    bird: &mut Hen,
+    clip: &'static str,
+    speed: f32,
+    once: bool,
+    fade: f32,
+    phase: Option<f32>,
+) {
     if bird.clip == clip {
         return;
     }
     bird.clip = clip;
-    let play = Play::new(clip).speed(speed).fade(fade);
+    let mut play = Play::new(clip).speed(speed).fade(fade);
+    if let Some(p) = phase {
+        play = play.phase(p);
+    }
     let play = if once { play.once() } else { play };
     put(world, bird.entity, Animation3d(play));
 }
@@ -399,16 +510,21 @@ pub(crate) fn perch_transform(
     (pos, rot)
 }
 
-fn roll_u32(dice: &mut u32, sides: u32) -> u32 {
-    *dice ^= *dice << 13;
-    *dice ^= *dice >> 17;
-    *dice ^= *dice << 5;
-    *dice % sides
+fn hash_u32(seed: u32, key: u64) -> u32 {
+    let mut x = u64::from(seed) ^ key.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    x ^= x >> 30;
+    x = x.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x ^= x >> 27;
+    x = x.wrapping_mul(0x94D0_49BB_1331_11EB);
+    x ^= x >> 31;
+    #[expect(clippy::cast_possible_truncation, reason = "intentional low 32 bits of mix")]
+    let out = x as u32;
+    out
 }
 
-fn roll01(dice: &mut u32) -> f32 {
+fn hash01(seed: u32, key: u64) -> f32 {
     #[expect(clippy::cast_precision_loss, reason = "small uniform bucket")]
-    let frac = roll_u32(dice, 10_000) as f32 / 10_000.0;
+    let frac = (hash_u32(seed, key) % 10_000) as f32 / 10_000.0;
     frac
 }
 
@@ -424,6 +540,45 @@ mod tests {
     use crate::files::tests::library;
     use crate::play::{Finish, Game, app};
     use crate::rules::{Rules, Who};
+
+    #[test]
+    fn yard_wander_matches_between_from_start_and_snapshot() {
+        let ground = crate::play::tests::yard(None);
+        let durs = HenDurations { look: 1.5, peck: 1.0, walk: 0.8, settle: 2.0 };
+        let home = Vec3::new(10.0, 0.0, -5.0);
+
+        for (seed, rate, offset) in [(0x517C_C1B7_u32, 0.96_f32, 0_u64), (0x9E37_79B9_u32, 1.05_f32, 193_u64)] {
+            let wps = build_yard_waypoints(home, seed, &ground);
+            assert!(wps.len() >= 4, "expected several yard waypoints");
+            let mut clips = std::collections::BTreeSet::new();
+            for tick in 0..EPOCH_TICKS * 3 {
+                let p = yard_pose_at(&wps, seed, offset, rate, durs, &ground, tick);
+                clips.insert(p.clip);
+            }
+            assert!(clips.contains("walk") && clips.contains("look") && clips.contains("peck"), "{clips:?}");
+
+            // Simulate stepping from tick 0..=5538 vs starting at snapshot tick 5340..=5538.
+            let mut from_start = Vec::new();
+            for tick in 0..=5538 {
+                let p = yard_pose_at(&wps, seed, offset, rate, durs, &ground, tick);
+                if tick == 5538 {
+                    from_start.push(p);
+                }
+            }
+            let mut from_snap = Vec::new();
+            for tick in 5340..=5538 {
+                let p = yard_pose_at(&wps, seed, offset, rate, durs, &ground, tick);
+                if tick == 5538 {
+                    from_snap.push(p);
+                }
+            }
+            let (a, b) = (from_start[0], from_snap[0]);
+            assert_eq!(a.at, b.at);
+            assert_eq!(a.yaw, b.yaw);
+            assert_eq!(a.clip, b.clip);
+            assert_eq!(a.phase, b.phase);
+        }
+    }
 
     #[test]
     #[ignore = "needs sealed Home and hens-01"]
@@ -455,8 +610,10 @@ mod tests {
                 let game = game_app.world_mut().get_mut::<Game>().expect("game");
                 let hero = game.rules.scenario.state.cast.get_mut(HERO).expect("hero");
                 hero.at = rpg_core::Vec3::new(at.x - 1.0, at.y, 0.0);
-                let _ = game.rules.scenario.step(&game.rules.content, Some(&Action::Look(rpg_core::Heading::toward(id))));
-                let events = game.rules.scenario.step(&game.rules.content, Some(&Action::Use(Some("shoo_a_hen".into()))));
+                let _ =
+                    game.rules.scenario.step(&game.rules.content, Some(&Action::Look(rpg_core::Heading::toward(id))));
+                let events =
+                    game.rules.scenario.step(&game.rules.content, Some(&Action::Use(Some("shoo_a_hen".into()))));
                 assert!(
                     events.iter().all(|e| !matches!(e, rpg_core::Event::Refused { .. })),
                     "shoo_a_hen refused for {id}: {events:?}"
@@ -493,10 +650,7 @@ mod tests {
                 "{id} perch pos mismatch: got {:?}, expected {expected_pos:?}",
                 tf.translation
             );
-            assert!(
-                tf.rotation.angle_between(expected_rot) < 1e-3,
-                "{id} perch rot mismatch"
-            );
+            assert!(tf.rotation.angle_between(expected_rot) < 1e-3, "{id} perch rot mismatch");
         }
     }
 
@@ -552,7 +706,15 @@ mod tests {
                 (g.eye_entity(), pos, d)
             };
             let target = hen_pos + Vec3::Y * 0.22;
-            shoot(&mut renderer, app.world_mut(), eye_e, target + dir * 1.65 + Vec3::Y * 0.35, target, 38.0, "engine_hens_yard.png");
+            shoot(
+                &mut renderer,
+                app.world_mut(),
+                eye_e,
+                target + dir * 1.65 + Vec3::Y * 0.35,
+                target,
+                38.0,
+                "engine_hens_yard.png",
+            );
         }
 
         // Shot 2: Both hens perched on Home's ridge (`settle`) alongside the goat in `quest2-roof`.
@@ -579,7 +741,15 @@ mod tests {
                 let d = g.map_direction(rpg_core::Vec3::new(-0.92, -0.39, 0.0)).with_y(0.0).normalize();
                 (g.eye_entity(), b.lerp(gr, 0.5) + Vec3::Y * 0.22, d)
             };
-            shoot(&mut renderer, app.world_mut(), eye_e, mid + dir * 1.45 + Vec3::Y * 0.16, mid, 40.0, "engine_hens_roof.png");
+            shoot(
+                &mut renderer,
+                app.world_mut(),
+                eye_e,
+                mid + dir * 1.45 + Vec3::Y * 0.16,
+                mid,
+                40.0,
+                "engine_hens_roof.png",
+            );
         }
     }
 }
