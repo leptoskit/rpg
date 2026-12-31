@@ -1,4 +1,7 @@
-"""The clay sheet: the drawing, the new clay with the traced lines over it, the new clay plain, and her present head.
+"""The clay sheets: the drawing, the new clay with the traced lines over it, the new clay plain, and her present head.
+
+Also the view from her brother's height, the faces alone at twice the size,
+and the clay lit like the drawing beside the drawing.
 
     python sheet.py <work> <run> <out folder>
 
@@ -22,6 +25,7 @@ target = Image.open(work.parents[1] / "targets/target_uyai_turnaround.png").conv
 font = ImageFont.truetype("/System/Library/Fonts/Helvetica.ttc", 19)
 VIEWS = (("front", "front"), ("three", "three-quarter"), ("side", "side"))
 LINE = (0, 235, 255)
+HAIR = (255, 150, 0)
 
 
 def traced(picture, view):
@@ -35,9 +39,10 @@ def traced(picture, view):
     for line in config["soft"]["line"]:
         if view in line:
             d.line(to([*line[view], line[view][0]]), fill=LINE, width=2)
-    for name, arc in config["shown"].items():
+    for name, arc in (config["shown"] | config["ears"]).items():
         if name.startswith(view):
             d.line(to(arc), fill=LINE, width=2)
+    d.line(to(config["hairline"][view]), fill=HAIR, width=2)
     return picture
 
 
@@ -62,7 +67,7 @@ for kind in ("target", "lines", "new", "old"):
         elif kind == "lines":
             p = label(
                 traced(Image.open(run / f"cycles_new_{view}.png").convert("RGB"), view),
-                f"CYCLES clay, head v2, traced lines of the drawing over it, {name}",
+                f"CYCLES clay, head v2, traced lines over it, hairline orange, {name}",
             )
         elif kind == "new":
             p = label(
@@ -138,4 +143,29 @@ faces = Image.new("RGB", (760 * 3, 820 * 3))
 for i, s in enumerate(close):
     faces.paste(s, (0, 820 * i))
 faces.save(out / "cycles_uyai_head_v2_clay_faces.png")
+# Lit like the drawing, with the drawing over it.
+pairs = []
+for view, name in VIEWS:
+    left, top, width, height = config["views"][view]
+    pairs.append(
+        (
+            label(
+                target.crop((left, top, left + width, top + height)),
+                f"TARGET drawing, {name}",
+            ),
+            label(
+                Image.open(run / f"cycles_new_{view}_lit.png").convert("RGB"),
+                f"CYCLES clay, head v2, lit like the drawing, {name}",
+            ),
+        )
+    )
+lit = Image.new(
+    "RGB", (sum(a.width for a, _ in pairs), 2 * pairs[0][0].height), (190, 190, 190)
+)
+x = 0
+for above, below in pairs:
+    lit.paste(above, (x, 0))
+    lit.paste(below, (x, above.height))
+    x += above.width
+lit.save(out / "cycles_uyai_head_v2_clay_lit.png")
 print("Wrote", *(str(p) for p in sorted(out.glob("*.png"))), sep="\n")

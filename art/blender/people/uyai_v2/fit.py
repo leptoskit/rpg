@@ -41,9 +41,22 @@ TRUST = {"front": 1.0, "three": 0.8, "side": 0.6}
 # wing is used as a mark instead.
 SHADING = {"front": ("wing_right", "wing_left", "tip"), "three": ("wing_near", "tip")}
 WING = 2.0
-# Child forms of the nose, in millimetres: the tip swells, each nostril
-# closes by this share, and the sides of the bridge rise.
-TIP, NOSTRIL, BRIDGE = 1.6, 0.4, 1.8
+# Child forms of the nose, in millimetres: the tip, the lobe under it and
+# its two sides swell, the wings fill, each nostril closes by this share,
+# and the sides of the bridge rise.
+TIP, LOBE, WINGS, NOSTRIL, BRIDGE = 2.0, 1.2, 1.2, 0.7, 3.0
+# The fat of a small child's face: the cheek under the eye, the cheek beside
+# the mouth, the forehead over each brow and the floor under the jaw.
+CHEEK, JOWL, BROW, UNDER = 3.0, 1.5, 1.5, 0.8
+# An eye is about 22 mm from front to back at four. Her present ones are
+# larger than a grown woman's.
+EYE = 11.2
+# Millimetres along the normal for each row of skin out from the lid margin:
+# the fold of the upper lid with the full lid over it, and the pad of the
+# lower lid with the crease under it.
+UPPER = (0.0, 0.25, 0.3, 0.1, -0.85, 0.55, 0.85, 0.7, 0.35)
+LOWER = (0.0, 0.35, 0.5, 0.35, 0.0, -0.35, -0.15, 0.0, 0.0)
+LIDS = (((1963, 609), 36, 39), ((4163, 2850), 45, 42))
 # Caliper sizes for girls of 3.5 to 4.5 years, 5th to 95th percentile (Snyder
 # and others, 1977), and the outer corners of the eyes from the 3 to 5 year
 # girls of the 2012 orbital study, mean and two deviations.
@@ -72,13 +85,18 @@ def spans(p, lm):
     }
 
 
+def before_ears(points):
+    """The skin in front of the ears and over them, which the drawing shows as face."""
+    x, y, z = points[:SKIN].T
+    return (abs(x) < 59) | (z > -53) | (y > 18)
+
+
 def build_views(config, lm, faces, base):
     """Arcs, marks and lid loops of each view, as refine.solve reads them."""
     keep = np.zeros(SKIN, bool)
     keep[:9409] = True
     # The ears have outlines of their own. Keep them off the jaw.
-    x, y, z = base[:SKIN].T
-    keep &= (abs(x) < 59) | (z > -53) | (y > 18)
+    keep &= before_ears(base)
     skin = outline.Surface(faces[:11144], keep)
     whole = outline.Surface(faces[:11144], np.ones(SKIN, bool))
     out = []
@@ -270,6 +288,51 @@ def forms(first):
     return out
 
 
+def small_eyes(head):
+    """Eyeballs of a four-year-old, with the front of each where it was.
+
+    The lids lay on the larger ball. Each point of them goes back as far as
+    the smaller ball falls away under it, and no farther than the drawn
+    profile puts the outer corner.
+    """
+    out = head.copy()
+    x, y, z = head[:SKIN].T
+    for a, b in refine.GLOBES:
+        centre, old = refine.ball(head[a:b])
+        out[a:b] = centre + [0, 0, old - EYE] + (head[a:b] - centre) * EYE / old
+        off = np.hypot(x - centre[0], y - centre[1])
+        fall = EYE - np.sqrt(np.clip(EYE**2 - off**2, 0, None))
+        fall -= old - np.sqrt(np.clip(old**2 - off**2, 0, None))
+        was = np.linalg.norm(head[:SKIN] - centre, axis=1) - old
+        near = smooth(9.0, 1.6, was) * smooth(centre[2] - 7, centre[2] + 1, z)
+        out[:SKIN, 2] -= near * np.minimum(fall, 1.8)
+    print("Eyeballs from", round(float(old), 2), "to", EYE, "mm", flush=True)
+    return out
+
+
+def sockets(head):
+    """The lining of each eye socket, from the lid's edge on to the eyeball.
+
+    The lining was made round her present, larger eyes. Where the lids reach
+    past the smaller ball, at the outer corner, it is what the opening shows,
+    so it runs from the edge of the lid straight on to the ball and lies just
+    under the ball's surface everywhere else.
+    """
+    out = head.copy()
+    lining = np.arange(13294, 14062)
+    for a, b in refine.GLOBES:
+        centre, radius = refine.ball(head[a:b])
+        way = head[lining] - centre
+        far = np.linalg.norm(way, axis=1)
+        mine = far < radius + 14
+        ids = lining[mine]
+        near = head[:SKIN][np.linalg.norm(head[:SKIN] - centre, axis=1) < radius + 16]
+        deep = smooth(0.3, 3.0, away(head[ids], near))[:, None]
+        on = centre + way[mine] * ((radius - 0.3) / far[mine])[:, None]
+        out[ids] = (1 - deep) * head[ids] + deep * on
+    return out
+
+
 def away(points, others):
     """Distance from each point to the nearest of the others."""
     out = np.empty(len(points))
@@ -300,8 +363,8 @@ def child(skin, faces, lm):
     out = normals(skin, faces[:11144])
     if out[lm[30], 2] < 0:
         out = -out
-    for (a, b), outer, inner in (((1963, 609), 36, 39), ((4163, 2850), 45, 42)):
-        loop = refine.loop(faces[:11144], a, b)
+    for start, outer, inner in LIDS:
+        loop = refine.loop(faces[:11144], *start)
         ends = q[[outer, inner]]
         line = np.interp(skin[:, 0], *ends[np.argsort(ends[:, 0])][:, :2].T)
         upper = loop[skin[loop, 1] > line[loop] + 0.3]
@@ -321,6 +384,13 @@ def child(skin, faces, lm):
             :, None
         ]
     )
+    under = (tip + base) / 2 + [0, 0.5, 1.0]
+    p += out * (LOBE * np.exp(-((away(skin, under[None]) / 4.5) ** 2)))[:, None]
+    for side in (1, -1):
+        beside = tip + [6.5 * side, -2.0, -5.0]
+        p += out * (LOBE * np.exp(-((away(skin, beside[None]) / 5.0) ** 2)))[:, None]
+        wing = q[69] * [side, 1, 1] + [-1.5 * side, 1.0, 2.0]
+        p += out * (WINGS * np.exp(-((away(skin, wing[None]) / 5.5) ** 2)))[:, None]
     box = np.flatnonzero(
         (x > 1.5) & (x < 15) & (y > base[1] - 3) & (y < tip[1] + 4) & (z > base[2] - 12)
     )
@@ -337,13 +407,29 @@ def child(skin, faces, lm):
             NOSTRIL
             * gap
             * (
-                np.exp(-((np.linalg.norm(gap, axis=1) / 5.5) ** 2))
+                np.exp(-((np.linalg.norm(gap, axis=1) / 6.0) ** 4))
                 * smooth(base[1] - 1.5, base[1] + 2.5, y)
             )[:, None]
         )
     p[:, 2] += (
-        BRIDGE * smooth(-16, -10, y) * smooth(8, 2, y) * np.exp(-(((u - 7) / 4) ** 2))
+        BRIDGE * smooth(-24, -15, y) * smooth(7, -1, y) * np.exp(-(((u - 9) / 5) ** 2))
     )
+    # Fat. The cheek comes forward under the eye and beside the mouth, and
+    # leaves the corner of the mouth tucked into it. The drawing keeps the
+    # outline, so none of this may widen the face.
+    ahead = smooth(-45, -25, z)
+    cheek = np.exp(-(((u - 27) / 13) ** 2) - ((y + 27) / 14) ** 2) * smooth(13, 20, u)
+    jowl = np.exp(-(((u - 28) / 11) ** 2) - ((y + 46) / 10) ** 2)
+    # And no furrow from the corner of the mouth down beside the chin.
+    jowl += 0.7 * np.exp(-(((u - 17) / 9) ** 2) - ((y + 62) / 8) ** 2)
+    p[:, 2] += (CHEEK * cheek + JOWL * jowl) * ahead
+    p[:, 0] += np.sign(x) * 0.35 * JOWL * jowl * ahead
+    brow = np.exp(-(((u - 24) / 17) ** 2) - ((y - 40) / 16) ** 2)
+    p += out * (BROW * brow * smooth(-40, -10, z))[:, None]
+    chin = q[8]
+    floor = np.exp(-(((u - 12) / 14) ** 2) - ((z - chin[2] + 20) / 14) ** 2)
+    floor *= smooth(-97, -88, y) * smooth(chin[1] + 8, chin[1] + 1, y)
+    p[:, 1] -= UNDER * floor
     print("Nostril centre", centre.round(1), flush=True)
     edge = q[48:60, :2]
     inside = outline.within(skin[:, :2], edge) & (z > q[48, 2] - 5)
@@ -372,6 +458,79 @@ def child(skin, faces, lm):
         flush=True,
     )
     return p
+
+
+def relief(skin, q):
+    """Millimetres along the normal for the relief of the lips.
+
+    The profile already holds the middle of both lips, so the middle stays
+    and the forms either side of it are cut: the bead of the upper lip, the
+    groove and the two columns over it, the edge of the red, the roll of the
+    lower lip with the hollow under it, and the corners with the short fold
+    that rises from each.
+    """
+    x, y, z = skin.T
+    u = abs(x)
+    top, seam, low, base = q[51, 1], q[62, 1], q[57, 1], q[33, 1]
+    half = q[54, 0]
+
+    def spot(cu, cy, su, sy):
+        return np.exp(-(((u - cu) / su) ** 2) - ((y - cy) / sy) ** 2)
+
+    add = -0.45 * spot(0.33 * half, 0.35 * top + 0.65 * seam, 0.14 * half, 2.2)
+    add += 0.3 * spot(0.6 * half, 0.5 * (top + seam) - 0.5, 0.2 * half, 2.0)
+    edge = q[48:55, :2]
+    gap = np.linalg.norm(refine.nearest(skin[:, :2], edge)[0] - skin[:, :2], axis=1)
+    over = y > np.interp(x, edge[:, 0], edge[:, 1])
+    inner = smooth(half, half - 6, u)
+    add += 0.5 * np.exp(-((gap / 0.8) ** 2)) * inner
+    add -= 0.4 * np.exp(-(((gap - 2.0) / 1.2) ** 2)) * over * inner
+    red = ~over & (
+        y
+        > np.interp(
+            x, q[[48, 60, 61, 62, 63, 64, 54], 0], q[[48, 60, 61, 62, 63, 64, 54], 1]
+        )
+    )
+    add += 0.3 * np.exp(-(((gap - 1.6) / 1.2) ** 2)) * red * inner * smooth(1.5, 4.0, u)
+    t = np.clip((base - y) / (base - top), 0, 1)
+    between = smooth(top - 0.5, top + 1.5, y) * smooth(base + 0.5, base - 1.5, y)
+    wide = 2.2 + 1.8 * t
+    add -= 0.3 * np.exp(-((u / (0.8 * wide)) ** 2)) * between
+    add += 0.15 * np.exp(-(((u - wide) / 1.6) ** 2)) * between
+    add += 0.8 * spot(0.42 * half, 0.5 * (seam + low), 0.22 * half, 2.6)
+    add -= 0.9 * spot(0.5 * half, low - 3.5, 0.3 * half, 2.6)
+    add -= 0.35 * spot(0, low - 3.5, 0.25 * half, 2.6)
+    add -= 0.4 * spot(half + 1.0, q[48, 1] + 0.5, 2.8, 2.8)
+    # The cheek hangs over the corner, with a short soft fold rising from it.
+    rise = np.clip((y - q[48, 1]) / 8.0, 0, 1)
+    add -= (
+        0.45
+        * (1 - rise)
+        * np.exp(-(((u - half - 1.0 - 1.8 * rise) / 1.6) ** 2))
+        * smooth(q[48, 1] - 2.0, q[48, 1], y)
+        * smooth(q[48, 1] + 9.0, q[48, 1] + 6.0, y)
+    )
+    return add * smooth(q[48, 2] - 9, q[48, 2] - 3, z) * smooth(half + 12, half + 6, u)
+
+
+def details(skin, faces, lm):
+    """What the fairing would take out again: the lids' folds and the lips' relief."""
+    out = normals(skin, faces[:11144])
+    if out[lm[30], 2] < 0:
+        out = -out
+    q = skin[lm]
+    add = relief(skin, q)
+    for start, outer, inner in LIDS:
+        loop = refine.loop(faces[:11144], *start)
+        ends = q[[inner, outer]]
+        span = ends[1, 0] - ends[0, 0]
+        for k, ring in enumerate(soft.rings(faces[:11144], skin, loop, len(UPPER))):
+            t = np.clip((skin[ring, 0] - ends[0, 0]) / span, 0, 1)
+            line = ends[0, 1] + (ends[1, 1] - ends[0, 1]) * t
+            upper = skin[ring, 1] > line
+            add[ring] += np.sin(np.pi * t) ** 0.7 * np.where(upper, UPPER[k], LOWER[k])
+    print("Details: largest", abs(add).max().round(2), "mm", flush=True)
+    return skin + out * add[:, None]
 
 
 def fair(skin, faces, lm):
@@ -431,6 +590,261 @@ def fair(skin, faces, lm):
         flush=True,
     )
     return p
+
+
+def ear_weights(skin, faces, lm):
+    """How much each point belongs to her right ear: all on the flap, none 20 mm from it.
+
+    The flap is where the skin has skin facing the other way within a few
+    millimetres: the ear itself and the scalp it lies against.
+    """
+    out = normals(skin, faces[:11144])
+    middle = skin[[lm[k] for k in (73, 75, 77, 79)]].mean(0)
+    box = np.flatnonzero(np.linalg.norm(skin - middle, axis=1) < 40)
+    gap = np.linalg.norm(skin[box][:, None] - skin[box][None], axis=2)
+    thin = ((gap < 7.0) & (out[box] @ out[box].T < -0.3)).any(1)
+    return smooth(20.0, 3.0, away(skin, skin[box[thin]])), middle
+
+
+def ears(head, faces, lm, config, cameras):
+    """Lay both ears on their traced edges, by one stretch and one shift.
+
+    The bend is too smooth to move an ear by itself, and her present ears
+    stand out more than the drawn ones, with the lobe too far back. Twelve
+    numbers move her right ear, and her left one mirrors it.
+    """
+    skin = head[:SKIN]
+    weight, middle = ear_weights(skin, faces, lm)
+    pairs = face.mirror_pairs()
+    flip = np.array([-1.0, 1.0, 1.0])
+    basis = np.zeros((SKIN, 3, 12))
+    for sign, w, at in ((1.0, weight, skin), (flip, weight[pairs], skin * flip)):
+        for k in range(3):
+            own = w * (sign if np.isscalar(sign) else sign[k])
+            basis[:, k, 3 * k : 3 * k + 3] += own[:, None] * (at - middle)
+            basis[:, k, 9 + k] += own
+    sheet = outline.Surface(faces[:11144], np.maximum(weight, weight[pairs]) > 0.5)
+    views = []
+    for name in VIEWS:
+        left, top, w, h = config["views"][name]
+        inside = (left + w * 0.61, top + h * 0.61)
+        views.append(
+            {
+                "inside": inside,
+                "arcs": [
+                    (np.array(arc, float), 1.0, sheet, inside)
+                    for key, arc in config["ears"].items()
+                    if key.startswith(name)
+                ],
+                "marks": [
+                    (lm[int(k)], *xy, 0.6)
+                    for k, xy in config["marks"][name].items()
+                    if int(k) >= 73
+                ],
+                "loops": [],
+            }
+        )
+
+    def gaps(points, say=False):
+        out = []
+        for name, view, camera in zip(VIEWS, views, cameras):
+            for trace, _, _, inside in view["arcs"]:
+                m = outline.match(sheet, points, camera, face, trace, inside=inside)
+                out.append(abs(m["distance"]) / camera[3])
+                if say:
+                    print(
+                        f"Ear edge {name:5} mean {out[-1].mean():5.2f} worst {out[-1].max():5.2f} mm, missed {m['missed']} of {m['missed'] + len(out[-1])}",
+                        flush=True,
+                    )
+        return np.concatenate(out)
+
+    before = gaps(skin)
+    prior = np.diag([30.0] * 9 + [0.05] * 3), np.zeros(12)
+    options = {"steps": 10, "tolerance": 3.0}
+    x, moved, _ = solve_each(
+        skin, basis, prior, sheet, views, cameras, options, np.full((3, 6), 1e4)
+    )
+    after = gaps(moved, say=True)
+    print(
+        "Ears: edges from mean",
+        before.mean().round(2),
+        "worst",
+        before.max().round(2),
+        "to mean",
+        after.mean().round(2),
+        "worst",
+        after.max().round(2),
+        "mm; stretch",
+        (np.eye(3) + x[:9].reshape(3, 3)).round(3).tolist(),
+        "shift",
+        x[9:].round(2).tolist(),
+        flush=True,
+    )
+    out = head.copy()
+    out[:SKIN] = moved
+    return out
+
+
+def cast(points, tris, camera, pixels):
+    """The point of the skin that each pixel of one view shows."""
+    turned = points @ face.rotation(*camera[:3]).T
+    image = face.project(points, camera)
+    a, b, c = (image[tris[:, k]] for k in range(3))
+    v0, v1 = b - a, c - a
+    den = v0[:, 0] * v1[:, 1] - v1[:, 0] * v0[:, 1]
+    den = np.where(abs(den) < 1e-9, np.inf, den)
+    out = []
+    for pixel in np.asarray(pixels, float):
+        v2 = pixel - a
+        s = (v2[:, 0] * v1[:, 1] - v1[:, 0] * v2[:, 1]) / den
+        t = (v0[:, 0] * v2[:, 1] - v2[:, 0] * v0[:, 1]) / den
+        hit = np.flatnonzero((s >= 0) & (t >= 0) & (s + t <= 1))
+        if not len(hit):
+            continue
+        share = np.column_stack((1 - s[hit] - t[hit], s[hit], t[hit]))
+        k = (turned[tris[hit], 2] * share).sum(1).argmax()
+        out.append((points[tris[hit[k]]] * share[k][:, None]).sum(0))
+    return np.array(out)
+
+
+def hairline(head, faces, config, cameras, lm):
+    """The drawn hairline as one line on the skin, from ear to ear.
+
+    Each view is used where it looks straight at the skin: the front view
+    for the forehead, the three-quarter view for the temple and its corner,
+    and the profile for the hair in front of the ear. Her left side mirrors
+    her right.
+    """
+    skin = head[:SKIN]
+    tris = outline.triangles(faces[:11144])
+    front, three, side = (
+        cast(skin, tris, camera, config["hairline"][name])
+        for name, camera in zip(VIEWS, cameras)
+    )
+    flip = np.array([-1.0, 1.0, 1.0])
+
+    def turn(points):
+        # Degrees round the forehead: 0 at her right temple, 90 at the top.
+        return np.degrees(np.arctan2(points[:, 1] - 10, -points[:, 0]))
+
+    def at(points, angles):
+        order = np.argsort(turn(points))
+        return np.column_stack(
+            [np.interp(angles, turn(points)[order], points[order, k]) for k in range(3)]
+        )
+
+    near = three[: three[:, 1].argmax() + 1]
+    angles = np.arange(turn(side).min(), 90.01, 1.5)
+    brow = (
+        at(front[front[:, 0] <= 0], angles) + at(front[front[:, 0] >= 0] * flip, angles)
+    ) / 2
+    first = turn(near).min()
+    temple = smooth(first, first + 8, angles)[:, None]
+    top = smooth(30, 60, angles)[:, None]
+    right = (1 - top) * ((1 - temple) * at(side, angles) + temple * at(near, angles))
+    right += top * brow
+    line = np.vstack((right, right[-2::-1] * flip))
+
+    def apart(points, others, keep):
+        gap = np.linalg.norm(soft.nearest(points, others)[0] - points, axis=1)[keep]
+        return [float(gap.mean().round(1)), float(gap.max().round(1))]
+
+    agree = {
+        "forehead, front and three-quarter": apart(
+            three, front, abs(three[:, 0]) <= 35
+        ),
+        "temple, three-quarter and profile": apart(
+            side, near, (side[:, 0] < -35) & (side[:, 1] > near[0, 1])
+        ),
+        "temple, three-quarter and front": apart(front, near, front[:, 0] < -35),
+    }
+    for _ in range(3):
+        line[1:-1] = (line[:-2] + 2 * line[1:-1] + line[2:]) / 4
+    out = normals(skin, faces[:11144])
+    if out[lm[30], 2] < 0:
+        out = -out
+    near = np.array([np.linalg.norm(skin - point, axis=1).argmin() for point in line])
+    line += out[near] * ((skin[near] - line) * out[near]).sum(1, keepdims=True)
+    middle = line[abs(line[:, 0]).argmin()]
+    print(
+        "Hairline: at the middle",
+        middle[1].round(1),
+        "mm above the eyes and",
+        (middle[1] - skin[[lm[19], lm[24]], 1].mean()).round(1),
+        "above the brows. Views apart, mean and worst in mm:",
+        agree,
+        flush=True,
+    )
+    return line
+
+
+def shares(head, lm, faces, camera):
+    """What the front view shows of the lower face and of the eyes, as ratios."""
+    skin = head[:SKIN]
+    image = face.project(skin, camera)
+    x, _, z = skin.T
+    eye = np.mean(
+        [
+            face.project(refine.ball(head[a:b])[0][None], camera)[0, 1]
+            for a, b in refine.GLOBES
+        ]
+    )
+    chin = image[(abs(x) < 15) & (z > -30), 1].max()
+    top = image[:, 1].min()
+    width = [
+        np.ptp(image[refine.loop(faces[:11144], *start), 0]) for start, _, _ in LIDS
+    ]
+    across = np.ptp(image[(abs(image[:, 1] - eye) < 4) & before_ears(skin), 0])
+    return {
+        "Eye line above the chin, of the head's height": round(
+            float((chin - eye) / (chin - top)), 3
+        ),
+        "Nose base to chin, of eyes to chin": round(
+            float((chin - image[lm[33], 1]) / (chin - eye)), 3
+        ),
+        "Eye opening, of the face's width at the eyes": round(
+            float(np.mean(width) / across), 3
+        ),
+        "Eye openings, px": [round(float(w), 1) for w in width],
+        "Face at the eyes, px": round(float(across), 1),
+    }
+
+
+def corners(head, faces, config, camera):
+    """Each eye opens as wide as it is drawn.
+
+    A lid margin lies on its traced line, but its two end points may sit
+    anywhere along the line, and they stop short of the drawn corners. Both
+    eyes get the mean of what the two drawn eyes ask.
+    """
+    skin = head[:SKIN]
+    turn = face.rotation(*camera[:3])[:2, :2] * camera[3] * [[1], [-1]]
+    asked = []
+    for (start, _, _), key in zip(LIDS, ("right", "left")):
+        loop = refine.loop(faces[:11144], *start)
+        image = face.project(skin[loop], camera)
+        trace = np.array(config["outlines"]["lids"]["front"][key][1], float)
+        ends = [(image[:, 0].argmin(), trace[:, 0].argmin())]
+        ends.append((image[:, 0].argmax(), trace[:, 0].argmax()))
+        for at, to in ends:
+            move = np.linalg.solve(turn, trace[to] - image[at])
+            asked.append((skin[loop[at]], move))
+    field = np.zeros((SKIN, 3))
+    for point, move in asked:
+        for side in (1, -1):
+            w = np.exp(
+                -((np.linalg.norm(skin - point * [side, 1, 1], axis=1) / 3.5) ** 2)
+            )
+            field[:, :2] += 0.5 * w[:, None] * move * [side, 1]
+    print(
+        "Eye corners moved by up to",
+        np.linalg.norm(field, axis=1).max().round(2),
+        "mm",
+        flush=True,
+    )
+    out = head.copy()
+    out[:SKIN] += field
+    return out
 
 
 def pinned(raw, moved):
@@ -554,7 +968,7 @@ def main():
         rest=24,
         bend=args.coarse,
     )
-    start = first if args.present else forms(first)
+    start = first if args.present else small_eyes(forms(first))
     skin, cameras = bend(start[:SKIN], surface, views, cameras, coarse)
     head = start.copy()
     head[:SKIN] = pinned(first[:SKIN], skin)
@@ -601,6 +1015,8 @@ def main():
         last[:SKIN] = fair(out[:SKIN], faces, lm)
         face.mirror_skin(last)
         out = refine.seat_eyes(out, last, refine.GLOBES, pupils, cameras[0], face)
+        out[:SKIN] = details(out[:SKIN], faces, lm)
+        face.mirror_skin(out)
     size = np.linalg.norm(out[:SKIN] - first[:SKIN], axis=1)
     print(
         "Moved from the present head: largest",
@@ -613,6 +1029,9 @@ def main():
     # Lids and lips go on their own lines last.
     traced = soft.lines(config, faces, out, lm)
     final = soft.fit(out, traced, config, cameras, face)
+    if not args.present:
+        final = corners(final, faces, config, cameras[0])
+        final = ears(final, faces, lm, config, cameras)
     below = first[:SKIN, 1] < -97
     final[:SKIN][below] = first[:SKIN][below]
     # Her present neck is not quite the same on both sides. At the seam and
@@ -630,6 +1049,8 @@ def main():
     soft.carry(first, final)
     face.mirror_skin(final)
     final[:SKIN] += smooth(-80, -97, first[:SKIN, 1])[:, None] * uneven
+    if not args.present:
+        final = sockets(final)
     centre = [refine.ball(final[a:b])[0] for a, b in refine.GLOBES]
     q = final[lm]
     shape = {
@@ -682,14 +1103,17 @@ def main():
         len(every),
         flush=True,
     )
+    line = hairline(final, faces, config, cameras, lm)
     table = {
         "cameras": cameras.round(3).tolist(),
+        "shares": shares(final, lm, faces, cameras[0]),
         "spans_mm": spans(final, lm),
         "shape_mm": shape,
         "outlines_mm": report(final, config, views, cameras, surface),
         "soft_mm": soft.report(final, traced, cameras, face),
         "marks_mm": marks_report(final, config, lm, cameras),
     }
+    print("Shares", table["shares"], flush=True)
     print("Spans", table["spans_mm"], flush=True)
     print("Cameras", cameras.round(2).tolist(), flush=True)
     low = first[:SKIN, 1] < -97
@@ -704,7 +1128,14 @@ def main():
         flush=True,
     )
     (run / "registration.json").write_text(json.dumps(table, indent=1) + "\n")
-    np.savez(run / "fit.npz", old=source["base"], sym=first, new=final, cameras=cameras)
+    np.savez(
+        run / "fit.npz",
+        old=source["base"],
+        sym=first,
+        new=final,
+        cameras=cameras,
+        hairline=line,
+    )
 
 
 main()

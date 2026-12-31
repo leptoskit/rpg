@@ -7,6 +7,11 @@ read from beside it. PEOPLE_SHARED is as for fit.py.
 
 Writes cycles_<head>_<view>.png in the run's folder, one panel of the drawing
 each, so a traced line can be laid straight over it. `old` is her present head.
+With `--light drawing` the lamps are soft and warm from the front and her
+right, as the drawing is lit, and the files end in _lit.
+
+The lashes are for judging the clay beside the drawing, whose eyes are read
+with theirs. They are not part of her head.
 """
 
 import argparse
@@ -22,15 +27,31 @@ HERE = Path(__file__).resolve().parent
 sys.dont_write_bytecode = True
 
 ANCHOR = np.array([0.0, 883.0, 72.0])
-# The drawing is lit softly from the front and a little from her right, above.
-KEY = (-0.55, 0.6, 1.0)
-FILL = (0.95, 0.2, 0.8)
+# Lamps: where from, in metres from the middle of the eyes, then watts, size
+# and colour. The drawing is lit softly from the front and from her right.
+LIGHTS = {
+    "plain": (
+        ((-0.55, 0.6, 1.0), 40, 2.2, (1, 1, 1)),
+        ((0.95, 0.2, 0.8), 10, 1.6, (1, 1, 1)),
+    ),
+    "drawing": (
+        ((-0.8, 0.45, 1.0), 62, 3.4, (1.0, 0.79, 0.58)),
+        ((0.9, 0.15, 0.8), 15, 2.6, (1.0, 0.87, 0.74)),
+    ),
+}
 # The clay head ends here, and the neck of her present pack carries on below.
 CUT = -95.0
-IRIS = 5.6
+IRIS = 5.3
+LIDS = ((1963, 609), (4163, 2850))
 SKIN = 11248
 # The skin and the lining of the mouth and the eye sockets, which her game face also holds.
 LINED = 14062
+# The lining of the two eye sockets is the last part of it. Where the lids
+# reach past a small eyeball, at the outer corner, it is what shows.
+SOCKETS = 13294
+# Rings of her game face kept above the band, the ring where the fitted
+# skin's light begins, and how far the last ring sinks under it, in mm.
+RINGS, BLEND, SINK = 6, 3, 0.3
 
 
 def swap(v):
@@ -68,15 +89,134 @@ def triangles(faces):
     ]
 
 
+def tube(points, radii, sides, verts, faces):
+    """A thin tube along a row of points, added to the lists of one mesh."""
+    first = len(verts)
+    for i, (centre, radius) in enumerate(zip(points, radii)):
+        way = points[min(i + 1, len(points) - 1)] - points[max(i - 1, 0)]
+        way = way / np.linalg.norm(way)
+        a = np.cross(way, [0.31, 0.9, 0.3])
+        a /= np.linalg.norm(a)
+        b = np.cross(way, a)
+        for k in range(sides):
+            turn = 2 * np.pi * k / sides
+            verts.append(centre + radius * (np.cos(turn) * a + np.sin(turn) * b))
+    for i in range(len(points) - 1):
+        for k in range(sides):
+            j = (k + 1) % sides
+            faces.append(
+                (
+                    first + sides * i + k,
+                    first + sides * i + j,
+                    first + sides * (i + 1) + j,
+                    first + sides * (i + 1) + k,
+                )
+            )
+
+
+def lashes(name, p, quads, refine, material):
+    """Clay lashes on both eyes, for judging only.
+
+    A dark line along each lid margin, where the lashes grow, and single
+    lashes out of it: long, curled up and fanned on the upper lid, short and
+    straight on the lower one.
+    """
+    from sculpt import smooth
+
+    rng = np.random.default_rng(4)
+    verts, faces = [], []
+    ahead, up = np.array([0.0, 0.0, 1.0]), np.array([0.0, 1.0, 0.0])
+
+    def unit(v):
+        return v / np.linalg.norm(v)
+
+    for start in LIDS:
+        ring = p[refine.loop(quads[:11144], *start)]
+        i, j = sorted((ring[:, 0].argmin(), ring[:, 0].argmax()))
+        one, two = ring[i : j + 1], np.vstack((ring[j:], ring[: i + 1]))
+        upper, lower = (one, two) if one[:, 1].mean() > two[:, 1].mean() else (two, one)
+        out = np.array([np.sign(ring[:, 0].mean()), 0.0, 0.0])
+
+        def along(arc, t):
+            # From the inner corner outwards, by length.
+            if abs(arc[0, 0]) > abs(arc[-1, 0]):
+                arc = arc[::-1]
+            s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(arc, axis=0), axis=1))]
+            return np.column_stack(
+                [np.interp(np.asarray(t) * s[-1], s, arc[:, k]) for k in range(3)]
+            )
+
+        t = np.linspace(0.04, 1.0, 40)
+        tube(
+            along(upper, t) + ahead * 0.2 + up * 0.3,
+            0.28 + 0.35 * smooth(0.0, 0.5, t),
+            6,
+            verts,
+            faces,
+        )
+        t = np.linspace(0.15, 1.0, 30)
+        tube(
+            along(lower, t) + ahead * 0.15 - up * 0.1,
+            np.full(30, 0.14),
+            6,
+            verts,
+            faces,
+        )
+        bend = np.linspace(0, 1, 6)[:, None]
+        for t in np.linspace(0.1, 0.99, 90):
+            root = along(upper, [t])[0] + ahead * 0.25 + up * 0.15
+            length = 6.8 * (0.4 + 0.6 * np.exp(-(((t - 0.62) / 0.33) ** 2)))
+            length *= 1 + 0.12 * rng.normal()
+            fan = (t - 0.42) * 1.5 + 0.1 * rng.normal()
+            knee = root + unit(ahead - 0.12 * up + 0.8 * fan * out) * 0.5 * length
+            tip = (
+                knee + unit(0.55 * ahead + 0.85 * up + 1.2 * fan * out) * 0.55 * length
+            )
+            curve = (
+                (1 - bend) ** 2 * root + 2 * bend * (1 - bend) * knee + bend**2 * tip
+            )
+            tube(curve, np.linspace(0.16, 0.03, 6), 3, verts, faces)
+        for t in np.linspace(0.25, 0.97, 26):
+            root = along(lower, [t])[0] + ahead * 0.2 - up * 0.1
+            length = 2.6 * (0.6 + 0.4 * np.sin(np.pi * t)) * (1 + 0.12 * rng.normal())
+            way = unit(0.9 * ahead - 0.5 * up + 1.2 * (t - 0.45) * out)
+            knee = root + way * 0.5 * length
+            tip = knee + unit(way - 0.15 * up) * 0.5 * length
+            curve = (
+                (1 - bend) ** 2 * root + 2 * bend * (1 - bend) * knee + bend**2 * tip
+            )
+            tube(curve, np.linspace(0.08, 0.02, 6), 3, verts, faces)
+    return mesh(
+        name + " lashes, for judging only", place(np.array(verts)), faces, [material]
+    )
+
+
+def hair_edge(name, line, material):
+    """The drawn hairline as a thin dark cord lying on the clay."""
+    curve = bpy.data.curves.new(name + " hairline", "CURVE")
+    curve.dimensions = "3D"
+    curve.bevel_depth = 0.00045
+    curve.bevel_resolution = 2
+    spline = curve.splines.new("POLY")
+    spline.points.add(len(line) - 1)
+    for point, co in zip(spline.points, place(line)):
+        point.co = (*co, 1)
+    curve.materials.append(material)
+    o = bpy.data.objects.new(curve.name, curve)
+    bpy.context.scene.collection.objects.link(o)
+    return o
+
+
 def carried(points, old, new, faces, links):
     """Where each point of her game face goes when the fitted skin moves.
 
-    A point on the fitted skin keeps its place in its triangle, so the skin
-    can slide under it. A point on the lining of the mouth or an eye socket
-    is marked, because clay has no use for it. Any other point is in the band
-    that joins the neck to the body: it takes the move of the nearest fitted
-    points, evened out along the mesh so the band cannot crease, and the seam
-    with the body does not move at all.
+    Every point keeps its place over the nearest triangle of the fitted skin,
+    so the skin can slide under it. A point on the skin itself rides it. A
+    point that stands off it is in the band that joins the neck to the body,
+    and goes with the skin of the neck under it, which does not move at the
+    seam. A point on the lining of the mouth or an eye socket is marked,
+    because clay has no use for it. The last thing returned is how many rings
+    each kept point of the skin lies from the band.
     """
     from mathutils.bvhtree import BVHTree
 
@@ -92,10 +232,10 @@ def carried(points, old, new, faces, links):
     inner = np.zeros(len(points), bool)
     for row, q in enumerate(points):
         at, _, index, gap = skin.find_nearest(tuple(q))
-        if gap > 0.6:
-            inner[row] = lining.find_nearest(tuple(q))[3] < 1.0
+        if gap > 0.6 and lining.find_nearest(tuple(q))[3] < 1.0:
+            inner[row] = True
             continue
-        rides[row] = True
+        rides[row] = gap <= 0.6
         a, b, c = old[tris[index]]
         u, v = np.linalg.lstsq(
             np.array([b - a, c - a]).T, np.array(at) - a, rcond=None
@@ -103,28 +243,16 @@ def carried(points, old, new, faces, links):
         a2, b2, c2 = new[tris[index]]
         out[row] = a2 + u * (b2 - a2) + v * (c2 - a2) - np.array(at)
     band = ~rides & ~inner
-    move = (new - old)[:SKIN]
-    far = np.flatnonzero(band)
-    for start in range(0, len(far), 400):
-        part = far[start : start + 400]
-        d = np.linalg.norm(points[part][:, None] - old[None, :SKIN], axis=2)
-        near = np.argsort(d, axis=1)[:, :8]
-        gap = np.take_along_axis(d, near, 1)
-        w = 1 / np.maximum(gap, 1e-4) ** 2
-        out[part] = (move[near] * w[:, :, None]).sum(1) / w.sum(1, keepdims=True)
     out[points[:, 1] <= -97] = 0
-    loose = band & (points[:, 1] > -97)
     a, b = links
-    counts = np.maximum(1, np.bincount(a, minlength=len(points)))
-    for _ in range(300):
-        mean = np.column_stack(
-            [np.bincount(a, c[b], minlength=len(points)) / counts for c in out.T]
-        )
-        out[loose] = mean[loose]
-    # The band, and two rings of the skin beside it so the two meet.
+    # The band, and the rings of the skin beside it so the two meet.
     kept = band.copy()
-    for _ in range(2):
-        kept[a[kept[b]]] = True
+    depth = np.zeros(len(points), int)
+    for ring in range(1, RINGS + 1):
+        grown = kept.copy()
+        grown[a[kept[b]]] = True
+        depth[grown & ~kept] = ring
+        kept = grown
     kept &= ~inner
     print(
         int(rides.sum()),
@@ -135,10 +263,10 @@ def carried(points, old, new, faces, links):
         "are lining",
         flush=True,
     )
-    return out, kept
+    return out, kept, rides, depth
 
 
-def head(name, source, body, old, p, clay, greys, refine, faces):
+def head(name, source, body, old, p, clay, greys, refine, faces, extras):
     """The fitted skin, on the neck band of her game face, with two painted balls for eyes.
 
     Where her game face lies on the fitted skin the clay is the fitted skin
@@ -168,7 +296,7 @@ def head(name, source, body, old, p, clay, greys, refine, faces):
     local = np.array([v.co for v in data.vertices])
     at = (local @ world[:3, :3].T + world[:3, 3]) * 1000
     ict = np.stack((at[:, 0], at[:, 2], -at[:, 1]), 1) - ANCHOR
-    move, kept = carried(ict, old[:LINED], p[:LINED], faces, links)
+    move, kept, rides, depth = carried(ict, old[:LINED], p[:LINED], faces, links)
     print(
         name,
         "moves her game face by up to",
@@ -176,10 +304,18 @@ def head(name, source, body, old, p, clay, greys, refine, faces):
         "mm",
         flush=True,
     )
-    # The fitted skin shows wherever her game face lay on it.
+    # The fitted skin shows wherever her game face lay on it, and stops short
+    # of the band. The band of her present pack has its own slope, so the rings
+    # next to it keep their own light, and only the rings the fitted skin lies
+    # over take its light: the join is then a slope and not an edge.
+    covered = rides & ((depth > BLEND) | ~kept)
     game = BVHTree.FromPolygons(
         [tuple(v) for v in ict],
-        [tuple(f.vertices) for f in data.polygons],
+        [
+            tuple(f.vertices)
+            for f in data.polygons
+            if all(covered[i] for i in f.vertices)
+        ],
         all_triangles=True,
     )
     true = np.array([game.find_nearest(tuple(q))[3] < 0.6 for q in old[:SKIN]])
@@ -187,6 +323,20 @@ def head(name, source, body, old, p, clay, greys, refine, faces):
     back = np.linalg.inv(world)
     for v, q in zip(data.vertices, new @ back[:3, :3].T + back[:3, 3]):
         v.co = q
+    # The last ring sinks a hair under the fitted skin, so the edge of her game
+    # face does not show through it as a line.
+    under = (depth == RINGS) * SINK * (kept & rides)
+    data.update()
+    for i in np.flatnonzero(under):
+        v = data.vertices[int(i)]
+        out = world[:3, :3] @ np.array(v.normal)
+        v.co = Vector(
+            np.array(v.co)
+            - back[:3, :3] @ (out / np.linalg.norm(out) * under[i] / 1000)
+        )
+    seam = skin.vertex_groups.new(name="Seam")
+    for i in np.flatnonzero(kept & rides & (depth >= BLEND)):
+        seam.add([int(i)], 1.0 if depth[i] > BLEND else 0.5, "REPLACE")
     b = bmesh.new()
     b.from_mesh(data)
     b.verts.ensure_lookup_table()
@@ -231,7 +381,27 @@ def head(name, source, body, old, p, clay, greys, refine, faces):
     )
     fine = shown.modifiers.new("Fine", "SUBSURF")
     fine.levels = fine.render_levels = 2
+    same = skin.modifiers.new("Seam", "DATA_TRANSFER")
+    same.object = shown
+    same.use_loop_data = True
+    same.data_types_loops = {"CUSTOM_NORMAL"}
+    same.loop_mapping = "POLYINTERP_NEAREST"
+    same.vertex_group = "Seam"
     parts = [skin, shown]
+    lash, cord, line, white = extras
+    inside = np.arange(SOCKETS, LINED)
+    parts.append(
+        mesh(
+            name + " sockets",
+            place(p[inside]),
+            [[i - SOCKETS for i in f] for f in faces[11144:] if min(f) >= SOCKETS],
+            [white],
+        )
+    )
+    if lash:
+        parts.append(lashes(name, p, faces, refine, lash))
+    if line is not None:
+        parts.append(hair_edge(name, line, cord))
     for a, b in refine.GLOBES:
         centre, radius = refine.ball(p[a:b])
         bpy.ops.mesh.primitive_uv_sphere_add(
@@ -269,6 +439,8 @@ def main():
     a.add_argument("--heads", nargs="+", default=["new", "old"])
     a.add_argument("--views", nargs="*", default=["front", "three", "side", "boy"])
     a.add_argument("--scale", type=float, default=1.0)
+    a.add_argument("--light", choices=sorted(LIGHTS), default="plain")
+    a.add_argument("--bare", action="store_true", help="no lashes")
     a.add_argument(
         "--crop",
         nargs=6,
@@ -299,9 +471,16 @@ def main():
     )
     clay = studio.simple("Clay", (0.15,) * 3, 0.56)
     greys = [
-        studio.simple(n, (g,) * 3, 0.61)
-        for n, g in (("Eye", 0.3), ("Iris", 0.012), ("Pupil", 0.004))
+        studio.simple(n, (g,) * 3, r)
+        for n, g, r in (
+            ("Eye", 0.45, 0.35),
+            ("Iris", 0.012, 0.6),
+            ("Pupil", 0.004, 0.6),
+        )
     ]
+    white = studio.simple("Socket", (0.45,) * 3, 0.35)
+    dark = studio.simple("Lash", (0.008,) * 3, 0.6)
+    cord = studio.simple("Hairline", (0.02,) * 3, 0.6)
     kept = []
     for o in list(bpy.data.objects):
         if o.type != "MESH":
@@ -325,7 +504,21 @@ def main():
     old = fit["old"].astype(float)
     heads = {
         key: head(
-            key, source, body, old, fit[key].astype(float), clay, greys, refine, quads
+            key,
+            source,
+            body,
+            old,
+            fit[key].astype(float),
+            clay,
+            greys,
+            refine,
+            quads,
+            (
+                None if args.bare else dark,
+                cord,
+                fit["hairline"] if key == "new" and "hairline" in fit else None,
+                white,
+            ),
         )
         for key in args.heads
     }
@@ -366,17 +559,21 @@ def main():
         cam.shift_y = (camera[5] - top - height / 2) / width
         lamps = [
             studio.area(
-                sc, Vector(centre + ahead @ np.array(KEY)), 40, 2.2, Vector(centre)
-            ),
-            studio.area(
-                sc, Vector(centre + ahead @ np.array(FILL)), 10, 1.6, Vector(centre)
-            ),
+                sc,
+                Vector(centre + ahead @ np.array(at)),
+                power,
+                size,
+                Vector(centre),
+                tint,
+            )
+            for at, power, size, tint in LIGHTS[args.light]
         ]
         for key, parts in heads.items():
             for other in heads.values():
                 for o in other:
                     o.hide_render = other is not parts
-            sc.render.filepath = str(out / f"cycles_{key}_{view}.png")
+            lit = "" if args.light == "plain" else "_lit"
+            sc.render.filepath = str(out / f"cycles_{key}_{view}{lit}.png")
             bpy.ops.render.render(write_still=True)
             print("Rendered", sc.render.filepath, flush=True)
         for lamp in lamps:

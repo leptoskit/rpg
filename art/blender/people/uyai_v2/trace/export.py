@@ -140,7 +140,9 @@ out.append(entry("wing_left", arc("front wing_left", spacing=2)))
 out.append(entry("tip", arc("front tip", spacing=2)))
 out.append("\n[outlines.three]\n")
 out.append(entry("cheek_far", arc("three cheek_far")))
-out.append(entry("jaw_near", arc("three jaw_near", "three chin_near")))
+# The near jaw alone. The edge under the ear belongs to the neck, which the
+# drawing turns less than the head, so it is only shown.
+out.append(entry("jaw_near", arc("three chin_near")))
 out.append(entry("wing_near", arc("three wing_near", spacing=2)))
 out.append(entry("wing_far", arc("three wing_far", spacing=2)))
 out.append(entry("tip", arc("three tip", spacing=2)))
@@ -225,14 +227,11 @@ out.append(
     "\n# For drawing over the clay only. The fit does not read these.\n[shown]\n"
 )
 for name in (
-    "front ear_right",
-    "front ear_left",
     "front brow_right",
     "front brow_left",
-    "three ear",
+    "three jaw_near",
     "three brow_near",
     "three brow_far",
-    "side ear",
     "side brow",
     "side wing",
     "side lip_upper",
@@ -242,5 +241,20 @@ for name in (
     "side lid_lower",
 ):
     out.append(entry('"' + name + '"', arc(name)))
+out.append(
+    "\n# The outer edge of each ear. The ears are laid on these after the head is fitted.\n[ears]\n"
+)
+for key, name in (
+    ("front_right", "front ear_right"),
+    ("front_left", "front ear_left"),
+    ("three", "three ear"),
+    ("side", "side ear"),
+):
+    out.append(entry(key, arc(name)))
+out.append(
+    "\n# Where the hair begins on the forehead and the temple. The fit does not read it.\n[hairline]\n"
+)
+for view in ("front", "three", "side"):
+    out.append(entry(view, arc(view + " hairline", spacing=6.0)))
 (Path(__file__).resolve().parents[1] / "fit.toml").write_text("".join(out))
 print("written", sum(len(v) for v in MARKS.values()), "marks")
