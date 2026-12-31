@@ -187,7 +187,6 @@ def main():
     sheets.final(out)
     if args.shadow_pair:
         sheets.shadows(out, args.width)
-    handover.write(out)
     if args.shared or not args.reuse_terrain:
         blender(
             "shared.py", *(["--reuse-terrain"] if args.reuse_terrain else []), *(["--shared"] if args.shared else [])
@@ -195,7 +194,7 @@ def main():
     if args.shared:
         from place import footprint
 
-        footprint.measure(out / "shared", "landing", 104)
+        footprint.measure(out / "shared", "landing", 110)
     if args.web:
         from place import web as delivery
 
@@ -214,12 +213,20 @@ def main():
             "damp_clay_surface.ktx2": 512,
             "wet_silt_surface.ktx2": 512,
             "tree_bark_03_arm_2k.ktx2": 512,
+            # The bush mango and the mangroves have a bark sheet each, at full web size where the eye comes
+            # close. The palms' bark pays for part of them: a palm stem has rings, not grain. The new barks'
+            # relief is in their normals, so their occlusion and roughness start two mips down.
+            "weathered_bark.ktx2": 512,
+            "tree_bark_03_nor_gl_2k.ktx2": 512,
+            "mango_bark_arm.ktx2": 256,
+            "mangrove_bark_arm.ktx2": 256,
         }
-        delivery.build(out, "landing", 104, widths=widths)
+        delivery.build(out, "landing", 110, widths=widths)
         sizes = json.loads((out / "web" / "sizes.json").read_text())
-        # Allow at most 1 MB above the measured terms-08 packages.
-        if sizes["levels"][1]["disk"] > 61_335_397 + 1_000_000 or sizes["all_levels_disk"] > 83_938_565 + 1_000_000:
-            raise ValueError("Landing web payload grew by more than 1 MB")
+        # Allow at most 5 MB above the measured terms-08 packages: 1 MB as before, and 4 MB more in terms 13
+        # for the two bark sheets and the trees' joints.
+        if sizes["levels"][1]["disk"] > 61_335_397 + 5_000_000 or sizes["all_levels_disk"] > 83_938_565 + 5_000_000:
+            raise ValueError("Landing web payload grew by more than 5 MB")
         if args.bench:
             blender("web.py", "--bench", args.bench.resolve())
     if args.proof:

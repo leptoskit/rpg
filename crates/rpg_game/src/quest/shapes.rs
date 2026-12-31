@@ -9,7 +9,7 @@ use leptoskit_game::Animation3d;
 use leptoskit_game::leptoskit_3d::{Asset, Play};
 use serde_json::{Value, json};
 
-pub(super) fn pose(node: &str, phase: f32) -> Animation3d {
+pub(crate) fn pose(node: &str, phase: f32) -> Animation3d {
     Animation3d(Play::new(node).once().speed(0.).phase(phase))
 }
 
@@ -58,7 +58,7 @@ pub(super) fn read_clip(folder: &Path, file: &str) -> Result<Arc<Asset>, String>
     finish(folder, file, doc, bin)
 }
 
-pub(super) fn read(folder: &Path, file: &str) -> Result<Arc<Asset>, String> {
+pub(crate) fn read(folder: &Path, file: &str) -> Result<Arc<Asset>, String> {
     let (mut doc, mut bin) = source(folder, file, true)?;
     for node in 0..doc["nodes"].as_array().ok_or("missing nodes")?.len() {
         let name = doc["nodes"][node]["name"].clone();

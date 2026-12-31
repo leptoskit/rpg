@@ -40,6 +40,9 @@ class Fruit:
             }
         ]
 
+    def path(self):
+        return {}
+
     def film(self):
         """Every place of the thing, for the films."""
         turn = Rotation.from_matrix(self.turn).as_quat()

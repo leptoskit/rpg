@@ -166,6 +166,7 @@ impl Boy {
         (rules, things): (&Rules, &Things),
         (map, ground): (&Map, &Ground),
         seconds: f32,
+        stand_still: bool,
     ) {
         let state = &rules.scenario.state;
         let Some(hero) = state.cast.get(HERO) else { return };
@@ -206,7 +207,7 @@ impl Boy {
         // A model faces the other way from a camera.
         place.rotation = turned(self.yaw);
         put(world, self.entity, place);
-        self.play(world, (self.at - before).with_y(0.0).length() / seconds, seconds);
+        self.play(world, (self.at - before).with_y(0.0).length() / seconds, seconds, stand_still);
         self.grasp(world, things);
     }
 
@@ -432,7 +433,7 @@ impl Boy {
     }
 
     /// Plays what goes with all that.
-    fn play(&mut self, world: &mut World, speed: f32, seconds: f32) {
+    fn play(&mut self, world: &mut World, speed: f32, seconds: f32, stand_still: bool) {
         let Some(character) = world.get_component_mut::<Character>(self.entity) else { return };
         let is_still = speed <= STANDS;
 
@@ -445,6 +446,7 @@ impl Boy {
             }
             Act::Free => match self.turn {
                 Some((clip, _)) => Cue::new(clip).over(BLEND),
+                None if stand_still => Cue::new("Stand").over(0.20),
                 None => Cue::new(self.rest.choose(character, seconds)).over(BLEND),
             },
             Act::StepsUp { .. } => Cue::new("idle").over(BLEND),

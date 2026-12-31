@@ -12,7 +12,8 @@ import numpy as np
 from feet import contacts, flat_turn, floors, hinges, legs, levelled, plant, runs
 from glb import RATE, dress, write
 from hands import grips, held, stoop, touch
-from layers import laid, layer, tight
+from layers import borne, laid, layer, tight
+from loads import Load, crowned, poised, steady
 from measure import RODS, gaps
 from measure import clip as measured
 from resting import Pose, armed, fidget, rested
@@ -188,7 +189,7 @@ def performed(spec, people, whole):
     return piece, first, last
 
 
-def build(spec, body, people, seat, pose=None):
+def build(spec, body, people, group, pose=None):
     """One clip. `pose` is the last one of the clip it names in `rest`, `leaves` or `joins`."""
     rest = pose if "rest" in spec else None
     who = people[spec["who"]]
@@ -268,7 +269,7 @@ def build(spec, body, people, seat, pose=None):
         down = np.clip((who.standing.hip - now) / (who.standing.hip - low), 0, 1)
         flesh = RODS[0][2] * body.at("pelvis")[1]
         there = mid[1] - (who.standing.hip - low) * scale
-        middle[:, 1] += (seat + flesh - there) * down
+        middle[:, 1] += (group["seat"] + flesh - there) * down
     knees = hinges(piece)
     if "closed" in spec:
         apart = np.radians(spec["closed"]["knees"])
@@ -302,6 +303,12 @@ def build(spec, body, people, seat, pose=None):
         share = smooth((clock - (sight["start"] - rise)) / rise)
         share *= smooth((sight["end"] + fall - clock) / fall)
         glance(body, turns, share, sight.get("yaw", 0.0), sight.get("pitch", 0.0))
+    if "steady" in spec:
+        steady(body, turns, spec["steady"])
+    if any(key["on"] == "head" for key in spec.get("load", {}).get("keys", [])):
+        crowned(body, turns, spec["load"]["keys"], clock)
+    if "poise" in spec:
+        middle = poised(body, turns, middle, spec["poise"], slice(first, last))
     if "breaths" in spec:
         breathe(body, turns, clock, stored * step / spec["breaths"])
     fidget(feet, spec.get("fidget", []), clock)
@@ -314,7 +321,8 @@ def build(spec, body, people, seat, pose=None):
     turns = {k: v[keep] for k, v in turns.items()}
     times = np.arange(stored + 1) * step
     if pose and ("leaves" in spec or "joins" in spec):
-        turns = armed(pose, body, turns, times, "leaves" in spec, "joins" in spec)
+        ends = "leaves" in spec, "joins" in spec
+        turns = armed(pose, body, turns, times, *ends, spec.get("home"))
     holds = spec.get("hold", [])
     bend = grips(holds, times, spec.get("curl", 0.38))
     resting = np.zeros((len(times), 2), bool)
@@ -322,12 +330,20 @@ def build(spec, body, people, seat, pose=None):
         for _, share in held(holds, s, times):
             resting[:, k] |= share > 0.05
     turns = swing_out(body, turns, spec.get("clear", 0.003), loop, bend, resting)
-    turns = touch(body, turns, hips[keep], holds, times, bend)
+    load = None
+    if "load" in spec:
+        spots = body.world(body.local(assemble(body, turns)), hips[keep])
+        load = Load(body, *spots, times, spec["load"], group["carry"])
+        for s in SIDES:
+            for hold, share in held(holds, s, times):
+                if hold["on"] == "load":
+                    load.fingers(bend, s, share)
+    turns = touch(body, turns, hips[keep], holds, times, bend, load)
     turn = assemble(body, turns)
     curl(body, turn, bend)
     local = body.local(turn)
     if "fruit" in spec:
-        fruit = Fruit(body, *body.world(local, hips[keep]), times, spec["fruit"])
+        load = Fruit(body, *body.world(local, hips[keep]), times, spec["fruit"])
     hips = hips[keep].copy()
     if loop:
         local[-1] = local[0]
@@ -367,9 +383,9 @@ def build(spec, body, people, seat, pose=None):
         "step": step,
         "labels": labels,
     }
-    if "fruit" in spec:
-        fruit.at[:, [0, 2]] -= start
-        out["load"] = fruit
+    if load:
+        load.at[:, [0, 2]] -= start
+        out["load"] = load
     return out
 
 
@@ -403,23 +419,33 @@ def main():
         if name and name not in rests:
             who = [named[name][k] for k in ("who", "over") if k in named[name]]
             other = {k: Performer(plan["who"][k], raw) for k in who}
-            rests[name] = Pose(body, build(named[name], body, other, group["seat"]))
-        clips.append(build(c, body, people, group["seat"], rests.get(name)))
+            rests[name] = Pose(body, build(named[name], body, other, group))
+        clips.append(build(c, body, people, group, rests.get(name)))
     made, shown = {c["name"]: c for c in clips}, []
     for spec in plan.get("layer", []):
         if spec["set"] != args.set or spec["over"] not in made:
             continue
-        above = layer(body, spec, made[spec["over"]])
+        below = made[spec["over"]]
+        times = np.arange(len(below["hips"])) * below["step"]
+        if "load" in spec:
+            above = borne(
+                body, spec, made[spec.get("pose", spec["over"])], group["carry"]
+            )
+        else:
+            above = layer(body, spec, below)
         gap = {
-            n: tight(body, laid(body, c, above), spec["hand"]) for n, c in made.items()
+            n: min(tight(body, laid(body, c, above), s) for s in spec["hand"])
+            for n, c in made.items()
         }
         worst = sorted(gap, key=gap.get)[:4]
         print(spec["name"], ", ".join(f"{n} {gap[n]:.0f} mm" for n in worst))
         clips.append(above)
-        both = laid(body, made[spec["over"]], above)
-        times = np.arange(len(both["hips"])) * both["step"]
+        both = laid(body, below, above)
         spots = body.world(both["local"], both["hips"])
-        both["load"] = Fruit(body, *spots, times, spec)
+        if "load" in spec:
+            both["load"] = Load(body, *spots, times, spec["load"], group["carry"])
+        else:
+            both["load"] = Fruit(body, *spots, times, spec)
         shown.append(both)
     credits = "; ".join(sorted({plan["who"][k]["credit"] for k in people}))
     path = args.out / f"{args.set}.glb"

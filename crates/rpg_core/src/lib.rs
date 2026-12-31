@@ -54,7 +54,7 @@ pub use ripple::Ripple;
 pub use scenario::{History, Recorded, Recording, Scenario, VERSION};
 pub use scene::Line;
 pub use show::{Mark, Shown};
-pub use state::{Carried, Character, Leaf, Order, Plants, Playing, State, TimeOfDay};
+pub use state::{Carried, Character, Leaf, Order, Plants, Playing, Pose, State, TimeOfDay};
 pub use verb::{Changed, Pressing};
 pub use view::{Near, OptionView, PersonView, PlantView, Prompt, QuestView, SceneView, ThingView, View};
 

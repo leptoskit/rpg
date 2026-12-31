@@ -108,17 +108,19 @@ def reached(pose, body, turns, start, share):
             turns[name] = carried @ turns[name]
 
 
-def armed(pose, body, turns, times, leaves, joins):
+def armed(pose, body, turns, times, leaves, joins, home=None):
     """Arms that come out of `pose`, go back to it, or both.
 
     Two people hold their arms in two ways, and a blend between their clips
-    would show it as a shrug. Everything is taken against the chest.
+    would show it as a shrug. Everything is taken against the chest. They hang
+    until the second `home`, or from then on, where a hand has a load to go to.
     """
+    first, last = (0, times[-1]) if home is None else (home, home)
     share = np.ones(len(times))
     if leaves:
-        share *= smooth(times / ARMS)
+        share *= smooth((times - first) / ARMS)
     if joins:
-        share *= smooth((times[-1] - times) / ARMS)
+        share *= smooth((last - times) / ARMS)
     rest = body.rot("spine_03").T
     chest, still = turns["spine_03"] @ rest, pose.turn["spine_03"] @ rest
     for s in SIDES:

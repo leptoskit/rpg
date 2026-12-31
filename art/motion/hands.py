@@ -264,7 +264,7 @@ def tips(body, side):
     return np.flatnonzero(np.isin(lead, ends))
 
 
-def touch(body, turns, hips, holds, times, bends):
+def touch(body, turns, hips, holds, times, bends, load=None):
     """Bring every hand to what it holds. `hips` is the path of the pelvis."""
     turn = assemble(body, turns)
     _, before = body.world(body.local(turn), hips)
@@ -298,6 +298,8 @@ def touch(body, turns, hips, holds, times, bends):
                 goal, way = around(body, captured, before, s, hold)
             elif hold["on"] == "air":
                 goal, way = in_air(body, world, s, hold) + hips[0] * [1, 0, 1], hand
+            elif hold["on"] == "load":
+                goal, way = load.hand(s)
             else:
                 raise ValueError(f"A hand cannot rest on {hold['on']}")
             wide, fore = (share[:, None] * hold.get(k, 0.0) for k in ("elbow", "fore"))
@@ -315,9 +317,10 @@ def touch(body, turns, hips, holds, times, bends):
                 to = to + np.maximum(under, 0)[:, None] * Y * (share > 0)[:, None]
             to_hand = mix(hand, way, share)
             short = solve(body, turns, at, s, to, to_hand, share, wide, fore)
-            worst = (short * share).max()
-            if worst > 0.01:
+            missed = short * (share > 0.95)
+            if missed.max() > 0.01:
+                far, when = missed.max() * 1000, times[missed.argmax()]
                 print(
-                    f"  hand_{s} ends {worst * 1000:.0f} mm short of the {hold['on']}"
+                    f"  hand_{s} is {far:.0f} mm short of the {hold['on']} at {when:.2f} s"
                 )
     return turns

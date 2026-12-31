@@ -106,6 +106,18 @@ offset = 1186801
 packed = 49108
 sha256 = "5acbd06ab7f5f0dcaa5b70c1caeba3e972e1472050ab92f9b8846ac1c8cd034e"
 
+[[source.file]]
+path = "accad/Male1/Male1_A5_PickUpBox.bvh"
+offset = 438581
+packed = 38158
+sha256 = "7df4b39eef1e003a85c2cca2cbb3fe9c508af31e22d59bb3fafee6b8b4f3764c"
+
+[[source.file]]
+path = "accad/Male1/Male1_A6_LiftBox.bvh"
+offset = 476791
+packed = 39393
+sha256 = "b2383fb417ab80b3752cdc392181d6205771f068b0938ba56638c05b348efa4b"
+
 [[source]]
 name = "Open Motion Data, Female 1"
 page = "https://accad.osu.edu/research/motion-lab/system-data"
@@ -161,6 +173,44 @@ path = "accad/Female1/Female1_D3_ConversationGestures.bvh"
 offset = 592824
 packed = 391584
 sha256 = "e04a5dfb68f58ef0d47bbbe062c7e021965b53d7d84c32fd43e7f0251256df66"
+
+[[source.file]]
+path = "accad/Female1/Female1_A06_LiftBox.bvh"
+offset = 1941920
+packed = 66033
+sha256 = "ef02cc12a50dd445d1ffd55661bb28f4fa7d00f0c542d11e0efe2d9fac1fea05"
+
+[[source.file]]
+path = "accad/Female1/Female1_A06_LiftBoxT2.bvh"
+offset = 2008006
+packed = 56352
+sha256 = "9e72c91b24b218fefa5f4e3fb2424c2e1646ee239211f38e09938ebbd46fb775"
+
+[[source.file]]
+path = "accad/Female1/Female1_B21_S3_PutDownBoxToWalk.bvh"
+offset = 4135204
+packed = 84662
+sha256 = "38701de489c9d1794ff0c1318bfc9c5a315e985cfaf7fb04d8b508968b64a2b9"
+
+[[source]]
+name = "Open Motion Data, Male 2"
+page = "https://accad.osu.edu/research/motion-lab/system-data"
+url = "https://accad.osu.edu/sites/accad.osu.edu/files/Male2_bvh.zip"
+md5 = "c50af7efb8b1331b8f4ad07e16baa54a"
+licence = "CC-BY-3.0"
+author = "Advanced Computing Center for the Arts and Design, The Ohio State University"
+
+[[source.file]]
+path = "accad/Male2/Male2_A5_PickUpBox.bvh"
+offset = 1451757
+packed = 177722
+sha256 = "fca7415d3ab684423a911e855fc0990683621bcafc04ce84230082ba5473611f"
+
+[[source.file]]
+path = "accad/Male2/Male2_B21_PutDownBoxToWalk.bvh"
+offset = 3860899
+packed = 42075
+sha256 = "b8c69aaed7f02b058ce88bdddba14cdd88a742ef48742eb5551d9f91d6a83de4"
 
 [[source]]
 name = "Whole-body optical marker and ground reaction force data of healthy humans performing non-cyclic activities, AB01"

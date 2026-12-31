@@ -14,6 +14,7 @@
         "look": "painted_wall",
         "order": {
           "look": "painted_wall",
+          "pose": "paint",
           "doing": "painting, white to the elbow",
           "why": "To finish one wall, exactly as she sees it, before the rains take it."
         }
@@ -31,6 +32,7 @@
         "look": "home",
         "order": {
           "look": "home",
+          "carries": "parcel",
           "doing": "walking home with an empty parcel",
           "why": "The light is going."
         }

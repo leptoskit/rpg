@@ -413,10 +413,11 @@ def curl(body, turn, amounts, gather=0.9):
     """Fingers bent toward the palm and drawn together.
 
     `amounts` is 0 for the bind pose and 1 for a fist, for each hand and frame.
+    `thumb_l` and `thumb_r` can give the thumbs their own. Below 0 they open.
     """
     most = np.radians([74, 88, 52])
     for s in SIDES:
-        amount = amounts[s]
+        amount, thumb = amounts[s], amounts.get("thumb_" + s, amounts[s])
         hand = body.index["hand_" + s]
         along, palm, across = palm_of(body, s)
         axis = np.cross(along, palm)
@@ -435,7 +436,7 @@ def curl(body, turn, amounts, gather=0.9):
                 angle = most[k - 1] * amount * (0.82 + 0.09 * n)
                 about = axis
                 if finger == "thumb":
-                    angle = np.radians([52, 48, 60])[k - 1] * amount
+                    angle = np.radians([52, 48, 60])[k - 1] * thumb
                     about = unit(
                         np.cross(
                             body.at("thumb_03_" + s) - body.at("thumb_01_" + s),

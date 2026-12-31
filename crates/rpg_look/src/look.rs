@@ -3,6 +3,7 @@
 //! A scene is a folder with that file in it. Another scene, or another camera,
 //! is another file or another entry, and no code.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use indexmap::IndexMap;
@@ -46,6 +47,39 @@ pub(crate) struct LookFile {
     /// What the Cycles picture has and the model does not.
     #[serde(default)]
     pub(crate) not_in_export: Vec<String>,
+    /// What each material in the model is to the game's camera, keyed by glTF material name.
+    #[serde(default)]
+    pub(crate) materials: BTreeMap<String, MaterialKind>,
+    /// Trunks within reach of the walk, measured from the finished mesh.
+    #[serde(default)]
+    pub(crate) trunks: Vec<Trunk>,
+}
+
+/// How the game's camera treats a material in a place model.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MaterialKind {
+    /// Stops camera rays and swept-sphere clearance.
+    Solid,
+    /// Ignored by distant sight rays, cleared near the lens.
+    Brush,
+    /// Ignored by the camera.
+    Debris,
+    /// Looked through from afar, cleared near the lens via net-cell tests.
+    Net,
+}
+
+/// One measured trunk record from `look.json`: its node name, foot position, chest radius, and low root reach.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Trunk {
+    /// The glTF node name of the tree.
+    pub node: String,
+    /// Foot of the trunk in glTF coordinates (+Y up), directly below its chest-height centre.
+    pub at: [f32; 3],
+    /// Trunk radius at chest height, in metres.
+    pub radius: f32,
+    /// Furthest horizontal reach of stilt or buttress roots below 1 m, in metres.
+    pub roots: f32,
 }
 
 /// Another model, put at a node of the scene's.
@@ -412,6 +446,27 @@ mod tests {
         assert_eq!(look.camera("wide").expect("it is there").eye, [0.0, 1.34, 0.0]);
         assert_eq!(look.unknown, ["sky.strength", "water.clip", "fog"]);
         assert_eq!(look.camera("roof").expect_err("it is not"), "no camera `roof`; look.json has wide");
+    }
+
+    #[test]
+    fn materials_and_trunks_are_read_without_unknown_warnings() {
+        let with_meta = LANDING.replacen(
+            r#""fog": 3"#,
+            r#""materials": { "palm bark PBR": "solid", "backlit leaves PBR": "brush", "spent leaves PBR": "debris" },
+            "trunks": [{ "node": "mangrove", "at": [1.0, 0.0, -2.0], "radius": 0.45, "roots": 1.35 }]"#,
+            1,
+        );
+        let look = parse(&with_meta).expect("valid materials and trunks");
+        assert_eq!(look.unknown, ["sky.strength", "water.clip"]);
+        assert_eq!(look.file.materials.get("palm bark PBR"), Some(&MaterialKind::Solid));
+        assert_eq!(look.file.materials.get("backlit leaves PBR"), Some(&MaterialKind::Brush));
+        assert_eq!(look.file.materials.get("spent leaves PBR"), Some(&MaterialKind::Debris));
+        assert_eq!(look.file.trunks.len(), 1);
+        assert_eq!(look.file.trunks[0].roots, 1.35);
+
+        let broken = with_meta.replacen(r#""debris""#, r#""mist""#, 1);
+        let error = parse(&broken).expect_err("unknown material kind must fail");
+        assert!(error.contains("materials"), "{error}");
     }
 
     #[test]
