@@ -591,17 +591,17 @@ impl Objects {
         let patch_phase = self.patch_shy.step(patch);
         put(world, self.leaf_patch, Animation3d(Play::new("Shy").once().speed(0.0).phase(patch_phase)));
 
-        // 2. Single lifted clod (`shy_leaf`), held in both palms or buried at `etebom_step`.
+        // 2. Single lifted clod (`shy_leaf`), held in both cupped palms (`carry_cupped` / `kneel_scoop`)
+        //    or buried at `etebom_step`.
         let carried = state.cast.get(HERO).and_then(|hero| hero.carrying.iter().find(|c| c.item == "shy_leaf"));
         let planted = carried.is_none() && state.flags.contains("shy_leaf_planted");
-        self.boy_holds_shy = carried.is_some();
+        self.boy_holds_shy = carried.is_some()
+            && people.boy.as_ref().is_none_or(|boy| boy.holds.as_deref() == Some("shy_leaf"));
 
-        if let Some(boy) = people.drawn(HERO).and_then(|e| world.get_component_mut::<Character>(e)) {
-            boy.set_layer(arms::SHY_LEAF, if self.boy_holds_shy { 1.0 } else { 0.0 }, 0.25);
-        }
-
-        show(world, self.shy_leaf, carried.is_some() || planted);
-        if let Some(carried) = carried {
+        show(world, self.shy_leaf, self.boy_holds_shy || planted);
+        if self.boy_holds_shy
+            && let Some(carried) = carried
+        {
             let phase = self.carried_shy.step(carried.plant.as_ref());
             put(world, self.shy_leaf, Animation3d(Play::new("Shy").once().speed(0.0).phase(phase)));
         } else if planted {
@@ -803,10 +803,10 @@ impl Objects {
             }
         }
 
-        // 3. Shy leaf clod held in Boy's two cupped palms.
+        // 3. Shy leaf clod centered between Boy's two cupped palms (`kneel_scoop` / `carry_cupped`).
         if self.boy_holds_shy
             && let Some(boy) = people.drawn(HERO)
-            && let Some(at) = self.grips.boy.shy_leaf[0].held(world, boy)
+            && let Some(at) = held_between(&self.grips.boy.shy_leaf, world, boy)
         {
             put(world, self.shy_leaf, at);
         }
@@ -822,6 +822,17 @@ impl Objects {
 
 /// Compensates for `fish`'s authored node translation inside `parcel_lod0.glb` when attached
 /// to a hand grip by its own origin.
+fn held_between(grips: &[Grip; 2], world: &World, person: Entity) -> Option<Transform3d> {
+    let a = grips[0].held(world, person)?;
+    let b = grips[1].held(world, person)?;
+    let q = if a.rotation.dot(b.rotation) < 0.0 { -b.rotation } else { b.rotation };
+    Some(Transform3d {
+        translation: a.translation.lerp(b.translation, 0.5),
+        rotation: a.rotation.slerp(q, 0.5),
+        ..Transform3d::IDENTITY
+    })
+}
+
 fn unoffset_fish(at: Transform3d) -> Transform3d {
     Transform3d { translation: at.translation - at.rotation * FISH_NODE_OFFSET, ..at }
 }
@@ -931,5 +942,190 @@ mod tests {
             assert!(app.world().get_component::<Mesh3d>(quest.fish).expect("fish").visible);
             assert!((quest.fish_phase - 0.5).abs() < 0.01, "broken fish phase: {}", quest.fish_phase);
         }
+    }
+
+    #[test]
+    #[ignore = "needs sealed quest-01, child_8, Landing, GPU, and RPG_OUT"]
+    fn boy_kneels_scoops_and_carries_shy_leaf_in_cupped_palms() {
+        use std::path::Path;
+
+        use leptoskit_game::leptoskit_3d::AntiAliasing;
+        use leptoskit_game::{Camera3d, GameRenderer3d};
+
+        use crate::files::tests::library;
+        use crate::play::{self, Finish, Game};
+        use crate::rules::Who;
+
+        let out = std::env::var_os("RPG_OUT").expect("RPG_OUT");
+        let out = Path::new(&out);
+        std::fs::create_dir_all(out).expect("mkdir");
+        let art =
+            std::env::var_os("RPG_ART").map_or_else(rpg_look::nearest_art, |folder| Ok(folder.into())).expect("art");
+        let place = rpg_look::Place::read(crate::LANDING, Some(&art)).expect("place");
+        let lib = library();
+
+        // 1. Verify full kneel_down -> kneel_scoop (clod passes at 2.45s) -> kneel_up -> carry_cupped sequence.
+        {
+            let mut scenario = lib.scenario("quest1-spring").expect("spring");
+            scenario.state.cast.get_mut(HERO).expect("hero").at = rpg_core::Vec3::new(148.2, 153.6, 0.0);
+            let rules = Rules::new(lib.content.clone(), scenario, Who::Hands);
+            let mut game_app = play::app(
+                rules,
+                &place,
+                &art,
+                false,
+                Finish { edges: AntiAliasing::OverTime, visibility: None, has_contact_shadows: true },
+            )
+            .expect("game");
+            for _ in 0..10 {
+                game_app.step_fixed();
+            }
+            // Give hero `shy_leaf` as `lift_a_leaf` does, and watch the kneeling scoop sequence unfold.
+            {
+                let g = game_app.world_mut().get_mut::<Game>().expect("g");
+                g.rules.scenario.state.cast.get_mut(HERO).expect("hero").carrying.push(rpg_core::Carried {
+                    item: "shy_leaf".into(),
+                    plant: Some(Plants { leaves: vec![Leaf::Open], still_ticks: 0, startled: Default::default() }),
+                    run_ticks: 0,
+                });
+            }
+            let mut renderer = GameRenderer3d::new().expect("GPU");
+            let (w, h) = (1920_u32, 1080_u32);
+            let mut motions_seen = Vec::new();
+            let mut hidden_before_pass = false;
+            let mut visible_after_pass = false;
+            let mut scoop_rendered = false;
+            let mut scoop_ticks = 0_u32;
+            for _ in 0..540 {
+                game_app.step_fixed();
+                let (motion, shy_vis) = {
+                    let w = game_app.world();
+                    let g = w.get::<Game>().expect("g");
+                    let boy_e = g.people.drawn(HERO).expect("boy");
+                    let motion = w.get_component::<Character>(boy_e).and_then(Character::motion).unwrap_or("").to_owned();
+                    let shy_vis = w.get_component::<Mesh3d>(g.quest.as_ref().expect("q").shy_leaf).expect("m").visible;
+                    (motion, shy_vis)
+                };
+                if motions_seen.last().map(String::as_str) != Some(motion.as_str()) {
+                    motions_seen.push(motion.clone());
+                }
+                if motion == "kneel_down" && !shy_vis {
+                    hidden_before_pass = true;
+                }
+                if motion == "kneel_scoop" {
+                    scoop_ticks += 1;
+                    if !scoop_rendered && shy_vis && scoop_ticks >= 185 {
+                        // ~3.08 s into kneel_scoop (clod lifted in both palms before kneel_up).
+                        let (eye_e, clod_at, boy_fwd) = {
+                            let w = game_app.world();
+                            let g = w.get::<Game>().expect("g");
+                            let clod = w
+                                .get_component::<Transform3d>(g.quest.as_ref().expect("q").shy_leaf)
+                                .expect("tf")
+                                .translation;
+                            let boy = g.people.boy.as_ref().expect("boy");
+                            (g.eye_entity(), clod, crate::boy::ahead(boy.yaw))
+                        };
+                        let side = boy_fwd.cross(Vec3::Y).normalize_or(Vec3::X);
+                        let from = clod_at + boy_fwd * 0.72 + side * 0.52 + Vec3::Y * 0.25;
+                        put(game_app.world_mut(), eye_e, Transform3d::from_translation(from).looking_at(clod_at, Vec3::Y));
+                        if let Some(cam) = game_app.world().get_component::<Camera3d>(eye_e).cloned() {
+                            put(game_app.world_mut(), eye_e, Camera3d { fov_y: 34.0_f32.to_radians(), ..cam });
+                        }
+                        let mut rgba = Vec::new();
+                        for _ in 0..8 {
+                            rgba = renderer.render_frame(game_app.world_mut(), None, w, h).expect("render");
+                        }
+                        image::RgbaImage::from_raw(w, h, rgba)
+                            .expect("rgba")
+                            .save(out.join("engine_boy_kneel_scoop_clod.png"))
+                            .expect("save");
+                        println!("wrote {}", out.join("engine_boy_kneel_scoop_clod.png").display());
+                        scoop_rendered = true;
+                    }
+                }
+                if motion == "kneel_up" && shy_vis {
+                    visible_after_pass = true;
+                }
+            }
+            println!("kneel sequence motions: {motions_seen:?}");
+            for req in ["kneel_down", "kneel_scoop", "kneel_up"] {
+                assert!(motions_seen.iter().any(|m| m == req), "missing {req}: {motions_seen:?}");
+            }
+            assert!(hidden_before_pass && visible_after_pass, "clod should appear at kneel_scoop passes");
+            assert!(scoop_rendered, "failed to render kneel_scoop still");
+        }
+
+        // 2. Render close-up stills on open sunlit Landing track: standing & walking with `carry_cupped`.
+        let mut scenario = lib.scenario("quest2-parcel").expect("parcel");
+        {
+            let hero = scenario.state.cast.get_mut(HERO).expect("hero");
+            hero.at = rpg_core::Vec3::new(47.0, 98.0, 0.0);
+            hero.facing = rpg_core::Vec3::new(-0.6, -0.8, 0.0);
+            hero.carrying = vec![rpg_core::Carried {
+                item: "shy_leaf".into(),
+                plant: Some(Plants { leaves: vec![Leaf::Open], still_ticks: 0, startled: Default::default() }),
+                run_ticks: 0,
+            }];
+        }
+        let recording = rpg_core::Recording {
+            until_tick: 120,
+            actions: vec![rpg_core::Recorded {
+                tick: 45,
+                action: rpg_core::Action::Go(rpg_core::Going {
+                    heading: rpg_core::Heading::Direction(rpg_core::Vec3::new(-0.6, -0.8, 0.0)),
+                    pace: rpg_core::Pace::Walk,
+                }),
+            }],
+        };
+        let rules = Rules::new(lib.content, scenario, Who::Recording(recording));
+        let mut game_app = play::app(
+            rules,
+            &place,
+            &art,
+            false,
+            Finish { edges: AntiAliasing::OverTime, visibility: None, has_contact_shadows: true },
+        )
+        .expect("game");
+        for _ in 0..44 {
+            game_app.step_fixed();
+        }
+        let mut renderer = GameRenderer3d::new().expect("GPU");
+        let (w, h) = (1920_u32, 1080_u32);
+        let snap = |game_app: &mut leptoskit_game::GameApp, renderer: &mut GameRenderer3d, name: &str| {
+            let (eye_e, clod_at, boy_fwd) = {
+                let w = game_app.world();
+                let g = w.get::<Game>().expect("g");
+                let clod = w.get_component::<Transform3d>(g.quest.as_ref().expect("q").shy_leaf).expect("tf").translation;
+                let boy = g.people.boy.as_ref().expect("boy");
+                (g.eye_entity(), clod, crate::boy::ahead(boy.yaw))
+            };
+            let side = boy_fwd.cross(Vec3::Y).normalize_or(Vec3::X);
+            let from = clod_at + boy_fwd * 0.80 + side * 0.48 + Vec3::Y * 0.22;
+            put(game_app.world_mut(), eye_e, Transform3d::from_translation(from).looking_at(clod_at, Vec3::Y));
+            if let Some(cam) = game_app.world().get_component::<Camera3d>(eye_e).cloned() {
+                put(game_app.world_mut(), eye_e, Camera3d { fov_y: 34.0_f32.to_radians(), ..cam });
+            }
+            let mut rgba = Vec::new();
+            for _ in 0..10 {
+                rgba = renderer.render_frame(game_app.world_mut(), None, w, h).expect("render");
+            }
+            image::RgbaImage::from_raw(w, h, rgba).expect("rgba").save(out.join(name)).expect("save");
+            println!("wrote {}", out.join(name).display());
+        };
+        snap(&mut game_app, &mut renderer, "engine_boy_carry_cupped_clod.png");
+
+        // Walk forward 32 ticks (~0.53 s, mid-stride) while keeping shy_leaf cupped in both palms.
+        for _ in 0..32 {
+            game_app.step_fixed();
+        }
+        {
+            let w = game_app.world();
+            let g = w.get::<Game>().expect("g");
+            let boy_e = g.people.drawn(HERO).expect("boy");
+            let motion = w.get_component::<Character>(boy_e).and_then(Character::motion);
+            assert_eq!(motion, Some("walk"), "expected walking mid-stride, got {motion:?}");
+        }
+        snap(&mut game_app, &mut renderer, "engine_boy_carry_cupped_walk.png");
     }
 }
