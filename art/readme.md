@@ -99,6 +99,14 @@ The engine reads `water.draw` from each copy of `look.json`. [Creek settings](bl
 
 The loose thatch and the near mangrove sprays share [one opaque sheet](blender/place/blades.py). Its left half follows the dry fibres and the right follows the veins. The mesh carries the split tips and leaf silhouettes. The audit checks that packing preserves this binding and both sides of each blade.
 
+The trees beside the walk are one skin each. [limbs.py](blender/place/limbs.py) grows a tree from a ring at its waist: rings share their vertices, and a fork gives each limb an arc of the ring and closes both sides over the crotch. A limb, a stilt root and a root that hangs from a limb all leave their parent on a collar, and the bark runs into them without a break. Wood thins at every shoot by what that shoot feeds. Twigs too thin to split a ring stand on the skin with a swollen foot.
+
+The [bush mango](blender/landing_real/mango.py) is *Irvingia gabonensis* and the [mangroves](blender/landing_real/mangrove.py) are red mangrove, *Rhizophora racemosa*, each on a cage of stilt roots that leave the trunk between knee and head height. Four bush mangoes share one mesh. Nine mangroves stand on the shoulder. Eight share three meshes, turned, scaled and leaned. The ninth, behind the shelter, is a mesh of its own, because the two boughs that frame the gable grow from its trunk. The leaning mangrove by the gable and the limbs over the mooring are skins as well. The mangroves that stand in the creek are still plain tubes: the walk never comes within six metres of one. The bark is Poly Haven's `bark_willow_02` for the bush mango and `japanese_zelkova_bark` for the mangroves, both CC0 and both in the [scan manifest](../assets/landing-scans.json). Photographs of the two species were for looking only.
+
+```sh
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -t 4 --python-exit-code 1 -P art/blender/place/test_limbs.py
+```
+
 The [working timber](blender/place/timber.py) keeps the bark scan on the left of two 2K maps for colour and normals. Each cut face gets a 1,024-pixel square on the right, half a metre across. The seat, stump and loose log share this material. The Square uses the same growth rings and radial splits on the ends of the drum.
 
 For a new place put `art/blender` and `art` on `sys.path`. Import meshes, scan materials, palm courses and ground layers from [place](blender/place). Use `place.surface.GROUND_RESPONSE` with the new mask and bounds. The Landing keeps its own light in `landing_real/frame.py`. Call `sky.bake(out)` only in a disposable scene because it resets Blender.
@@ -123,7 +131,7 @@ timeout 3600 python3 art/blender/landing_real/run.py out/art/landing-real --gpu 
 (cd out/art/landing-real && sha256sum --check --quiet locked.sha256)
 ```
 
-Point the loader at `shared/` for desktop or `web/` for web. Both have the same filenames and four identical models. The desktop camera file starts at level 0 and web at level 1. Web starts the wood, clay and silt at 1024², except for the occlusion, roughness and metalness maps of adzed wood and tree bark at 512². The spear colour uses 512². Web uses 512² for litter and 256² for inland clay. Distant crowns keep 1024² colour and use 256² normals and surface properties. The 80 tile normals keep their original resolution. Each smaller mip is copied byte for byte, with the same BC5 or BC7 format and transfer function. These packages require BC texture support.
+Point the loader at `shared/` for desktop or `web/` for web. Both have the same filenames and four identical models. The desktop camera file starts at level 0 and web at level 1. Web starts the wood, clay and silt at 1024², except for the occlusion, roughness and metalness maps of adzed wood and the palms' bark at 512². The palms' bark is 512² throughout. The bush mango's and the mangroves' bark keep 1024² colour and normals, because the eye comes close to them, and start their occlusion, roughness and metalness at 256². The spear colour uses 512². Web uses 512² for litter and 256² for inland clay. Distant crowns keep 1024² colour and use 256² normals and surface properties. The 80 tile normals keep their original resolution. Each smaller mip is copied byte for byte, with the same BC5 or BC7 format and transfer function. These packages require BC texture support.
 
 Keep the single mask at 2048² on both. The first metre of prints is the reason. In a 52 × 52 texel patch centred at glTF (0.42, −3.38) in XZ, the decoded BC7 alpha peaks at 70/255 (13.7 mm). The 1K mip sampled back at the same centres peaks at 40/255 (7.8 mm). Only 17 samples still contain at least 5 mm of water, down from 40.
 
