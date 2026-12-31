@@ -275,6 +275,17 @@ pub(crate) struct Crabs {
     crabs: Vec<Crab>,
 }
 
+#[cfg(test)]
+#[derive(Debug, PartialEq)]
+pub(crate) struct CrabSnapshot {
+    pub(crate) at: Vec3,
+    pub(crate) yaw: f32,
+    pub(crate) clip: &'static str,
+    pub(crate) visible: bool,
+    pub(crate) lod: u8,
+    pub(crate) burrow_lod: u8,
+}
+
 impl Crabs {
     pub(crate) fn new(
         world: &mut World,
@@ -453,8 +464,15 @@ impl Crabs {
     }
 
     #[cfg(test)]
-    pub(crate) fn crab_snapshot(&self, index: usize) -> Option<(Vec3, f32, &'static str, bool, u8, u8)> {
-        self.crabs.get(index).map(|c| (c.at, c.yaw, c.anim.clip, c.visible, c.lod, c.burrow_lod))
+    pub(crate) fn crab_snapshot(&self, index: usize) -> Option<CrabSnapshot> {
+        self.crabs.get(index).map(|c| CrabSnapshot {
+            at: c.at,
+            yaw: c.yaw,
+            clip: c.anim.clip,
+            visible: c.visible,
+            lod: c.lod,
+            burrow_lod: c.burrow_lod,
+        })
     }
 }
 
@@ -1023,7 +1041,7 @@ mod tests {
         let mut game_app = app(rules, &place, &art, false, finish).expect("game");
 
         let water_level = place.water_level().unwrap_or(-0.82);
-        let ground = Ground::new(place.model(), place.materials()).expect("ground");
+        let ground = Ground::new(place.model(), place.materials(), place.nodes()).expect("ground");
 
         // 1. Verify 6..=10 colonies, all above water, level on their fitted plane, and well spaced.
         let burrows = {
@@ -1142,16 +1160,16 @@ mod tests {
             let far = hole + Vec3::new(0.0, 0.0, 12.0);
             for _ in 0..240 {
                 crabs.follow(&mut world, far, &ground, hole + Vec3::new(0.0, 1.0, 2.0), fov);
-                let (_, _, clip, _, lod, blod) = crabs.crab_snapshot(2).expect("c2");
-                assert_eq!(lod, 0);
-                assert_eq!(blod, 0);
-                seen.insert(clip);
+                let snap = crabs.crab_snapshot(2).expect("c2");
+                assert_eq!(snap.lod, 0);
+                assert_eq!(snap.burrow_lod, 0);
+                seen.insert(snap.clip);
             }
             // Test LOD switch to far at 6 m.
             crabs.follow(&mut world, far, &ground, hole + Vec3::new(0.0, 1.0, 6.0), fov);
-            let (_, _, _, _, lod_far, blod_far) = crabs.crab_snapshot(2).expect("c2");
-            assert_eq!(lod_far, 1, "crab should switch to far LOD beyond 4 m");
-            assert_eq!(blod_far, 1, "burrow should switch to far LOD beyond 4 m");
+            let far_snap = crabs.crab_snapshot(2).expect("c2");
+            assert_eq!(far_snap.lod, 1, "crab should switch to far LOD beyond 4 m");
+            assert_eq!(far_snap.burrow_lod, 1, "burrow should switch to far LOD beyond 4 m");
 
             // Walk the boy slowly at ~1.2 m (within 1.5 m, outside 0.8 m) so crab raises claws -> threat.
             let eye = hole + Vec3::new(0.0, 1.0, 2.0);
@@ -1332,7 +1350,7 @@ mod tests {
         for _ in 0..30 {
             game_app.step_fixed();
         }
-        let ground = Ground::new(place.model(), place.materials()).expect("ground");
+        let ground = Ground::new(place.model(), place.materials(), place.nodes()).expect("ground");
         // Shot 1: Close-up of a ghost crab in threat pose right beside its burrow on the tidal mud.
         let (eye_e, hole, crab_pos) = {
             let mut world = std::mem::take(game_app.world_mut());

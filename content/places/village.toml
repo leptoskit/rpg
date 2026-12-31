@@ -1374,7 +1374,7 @@ circle = [19.32, 71.64, 2.88]
 [[obstacle]]
 # path palm_stem
 name = "a palm by the path"
-circle = [47.8, 103.6, 0.39]
+circle = [47.8, 103.6, 0.42]
 
 [[obstacle]]
 # path palm_stem.006
