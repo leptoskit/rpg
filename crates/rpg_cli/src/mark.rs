@@ -513,7 +513,11 @@ fn send(library: &Library, tray: &Tray, only: &[MarkId], public: bool) -> Result
     let sent = rpg_mark::send(tray, &plan, &Gh)?;
     let mut text: Vec<String> = sent
         .iter()
-        .map(|sent| format!("{} marks in https://github.com/{REPOSITORY}/issues/{}", sent.marks, sent.issue))
+        .map(|sent| {
+            let many = if sent.marks == 1 { "" } else { "s" };
+
+            format!("{} mark{many} in https://github.com/{REPOSITORY}/issues/{}", sent.marks, sent.issue)
+        })
         .collect();
 
     if !plan.there.is_empty() {
