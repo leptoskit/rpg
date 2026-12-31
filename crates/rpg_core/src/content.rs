@@ -362,16 +362,21 @@ impl Obstacle {
         self.seats.is_empty() || !(is_going_there() || self.shape.is_between(person.at, person.at, ON))
     }
 
-    /// A post, as a body that never moves. People go round one, and slide along anything wider.
-    pub(crate) fn post(&self) -> Option<Body> {
-        const WIDEST: f64 = 0.5;
-
+    /// Any circular obstacle as a body that never moves, so people steer round trunks of any width.
+    pub(crate) fn circle(&self) -> Option<Body> {
         match self.shape {
-            Shape::Circle { centre: [east, north], radius } if radius <= WIDEST => {
+            Shape::Circle { centre: [east, north], radius } => {
                 Some(Body { at: Vec3::new(east, north, 0.0), radius, is_going: false })
             }
             _ => None,
         }
+    }
+
+    /// A slender post (`<= 0.5 m`), used by the automatic player to decide when a straight line still counts as clear.
+    pub(crate) fn post(&self) -> Option<Body> {
+        const WIDEST: f64 = 0.5;
+
+        self.circle().filter(|body| body.radius <= WIDEST)
     }
 }
 
