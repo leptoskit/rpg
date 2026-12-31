@@ -4,7 +4,8 @@
 //! ```text
 //! rpg-studio (server) ◄── ask ── the page (page, words)
 //!      │
-//!      └─► rpg_script ─► content/quests/*.toml and content/lines.toml
+//!      └─► rpg_script ─► content/quests/*.toml, content/lines.toml,
+//!                       and the same line in docs/story/prologue.md
 //! ```
 //!
 //! The library is both halves. `leptoskit build` compiles the page for the

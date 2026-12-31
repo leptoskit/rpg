@@ -252,16 +252,14 @@ fn a_line_can_be_changed_and_locked() {
     assert!(!said.contains("Q1-010"), "that is another quest");
     assert_eq!(run(&["script", "show", "q9"]).0, Some(2));
 
-    // The page has to be told too, and it says how.
+    // The page says so too, and nothing else of it has changed.
+    let page = read(PROLOGUE);
     let (code, said) = set(&["--says", "You can have whatever he leaves."]);
     assert_eq!(code, Some(0), "{said}");
-    assert!(said.contains("Until the page says so too"), "{said}");
+    assert!(said.contains("\nand docs/story/prologue.md:"), "{said}");
+    assert_eq!(read(PROLOGUE), page.replace("what he leaves", "whatever he leaves"));
     let checked = run(&["check"]);
-    assert_eq!(checked.0, Some(1));
-    assert!(checked.1.contains("prologue.md:"), "{}", checked.1);
-    assert!(checked.1.contains("In the quests it is Mum: You can have whatever he leaves."), "{}", checked.1);
-    std::fs::write(desk.join(PROLOGUE), read(PROLOGUE).replace("what he leaves", "whatever he leaves"))
-        .expect("a page");
+    assert_eq!(checked.0, Some(0), "{}", checked.1);
 
     assert_eq!(run(&["script", "lock", "Q2-310"]).0, Some(0));
     let (code, said) = set(&["--says", "None of it."]);
@@ -274,13 +272,13 @@ fn a_line_can_be_changed_and_locked() {
         .expect("a page");
     let checked = run(&["check"]);
     assert_eq!(checked.0, Some(1));
-    assert!(checked.1.contains("Q2-310 is locked, and its words have changed"), "{}", checked.1);
+    assert!(checked.1.contains("Q2-310 is locked, and it has changed"), "{}", checked.1);
 
     // Unlocked, it is only worth a mention.
     assert_eq!(run(&["script", "unlock", "Q2-310"]).0, Some(0));
     let checked = run(&["check"]);
     assert_eq!(checked.0, Some(0), "{}", checked.1);
-    assert!(checked.1.contains("Note: lines.toml: the words of Q2-310 have changed"), "{}", checked.1);
+    assert!(checked.1.contains("Note: lines.toml: Q2-310 has changed"), "{}", checked.1);
 
     // It has to be a change, and somebody's.
     assert_eq!(set(&[]).0, Some(2));

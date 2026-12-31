@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use rpg_core::Content;
+use rpg_core::{Content, Line};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use toml_edit::Key;
@@ -39,7 +39,7 @@ pub struct Entry {
     /// Nobody changes it without being asked to.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub locked: bool,
-    /// The hash of the words that this is about.
+    /// The hash of the words that this is about, and of how they are said.
     pub words: String,
 }
 
@@ -85,9 +85,9 @@ impl Lines {
     pub fn problems(&self, content: &Content) -> Vec<String> {
         let wrong = self.0.iter().filter_map(|(id, entry)| match content.line(id) {
             None => Some(format!("{LINES}: {id}: there is no such line")),
-            Some(line) if entry.locked && entry.words != hash(&line.says) => Some(format!(
-                "{LINES}: {id} is locked, and its words have changed. Put them back, or keep the new ones with \
-                 `rpg script lock {id}`"
+            Some(line) if entry.locked && entry.words != hash(line) => Some(format!(
+                "{LINES}: {id} is locked, and it has changed: its words, or how they are said. Put it back, or \
+                 keep it as it is now with `rpg script lock {id}`"
             )),
             Some(_) => None,
         });
@@ -99,19 +99,23 @@ impl Lines {
     /// without saying who.
     #[must_use]
     pub fn notes(&self, content: &Content) -> Vec<String> {
-        let changed = self.0.iter().filter(|(id, entry)| {
-            !entry.locked && content.line(id).is_some_and(|line| entry.words != hash(&line.says))
-        });
+        let changed = self
+            .0
+            .iter()
+            .filter(|(id, entry)| !entry.locked && content.line(id).is_some_and(|line| entry.words != hash(line)));
 
-        changed
-            .map(|(id, _)| format!("{LINES}: the words of {id} have changed since this was written about them"))
-            .collect()
+        changed.map(|(id, _)| format!("{LINES}: {id} has changed since this was written about it")).collect()
     }
 }
 
-/// Eight digits are plenty to notice a change by.
-pub(crate) fn hash(words: &str) -> String {
-    digits(words, 4)
+/// What a line says and how it is said, in eight digits. They are plenty to
+/// notice a change by.
+pub(crate) fn hash(line: &Line) -> String {
+    match &line.how {
+        // Neither has more than one line of text, so this can't be read twice.
+        Some(how) => digits(&format!("{}\n{how}", line.says), 4),
+        None => digits(&line.says, 4),
+    }
 }
 
 /// The first few bytes of a SHA-256, in hexadecimal.
