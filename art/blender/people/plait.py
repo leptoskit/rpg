@@ -12,6 +12,8 @@ PAIRS = 6
 WIDTH = 2 * 768
 HEIGHT = 384
 ANGLE = 2 * np.pi * 0.6
+# White hair in linear light, a little warm: the sky adds its own blue.
+SILVER = np.array([0.70, 0.60, 0.50])
 
 
 def weave(rng):
@@ -57,7 +59,19 @@ def weave(rng):
     return curves
 
 
-def project(curves, rng):
+def greying(count, white):
+    """Which fibres have lost their pigment. They run together in locks.
+
+    `white` is the share of them, or one share for each of the three bundles:
+    a plait with one white bundle shows it as every other lump along a side.
+    """
+    share = np.repeat(np.broadcast_to(np.asarray(white, float), 3), count // 3)
+    rng = np.random.default_rng(round(float(np.mean(white)) * 1000) + 71)
+    lock = rng.random(count // 12 + 1)[np.arange(count) // 12]
+    return 0.7 * lock + 0.3 * rng.random(count) < share
+
+
+def project(curves, rng, white=None, dark=(1.0, 0.86, 0.74)):
     """Radial cylinder intersections, retaining the nearest fibre and its normal."""
     xyz = np.empty((len(curves.points), 3), "f")
     curves.attributes["position"].data.foreach_get("vector", xyz.ravel())
@@ -116,6 +130,12 @@ def project(curves, rng):
     rgb = (pigment * shade)[:, :, None] * [0.985, 0.968, 0.98]
     # The exposed tops catch cooler light. Retain the dark recesses.
     rgb *= 1 + crest[:, :, None] * [0.26, 0.27, 0.285]
+    if white is not None:
+        # Light passes from one pale hair to the next, which fills the
+        # hollows between them. A dark hair beside them stays dark.
+        pale = greying(len(xyz), white)[hit]
+        silver = (pigment / 0.151 * (0.30 + 0.70 * shade.clip(0, 1) ** 0.5))[:, :, None]
+        rgb = np.where(pale[:, :, None], silver * SILVER, rgb * dark)
     roughness = np.clip(
         0.38 + 0.30 * horizon - 0.155 * crest + rng.normal(0, 0.053, depth.shape),
         0.23,
@@ -140,11 +160,16 @@ def project(curves, rng):
 
 
 @cache
-def bake():
+def bake(white=None, dark=(1.0, 0.86, 0.74)):
+    """The plait as it is, or with this share of its fibres gone white.
+
+    The share may be one for each bundle. `dark` then tints the fibres that
+    keep their pigment.
+    """
     rng = np.random.default_rng(253)
     curves = weave(rng)
     try:
-        return project(curves, rng)
+        return project(curves, rng, white, dark)
     finally:
         bpy.data.hair_curves.remove(curves)
 
@@ -188,8 +213,12 @@ def escaped(fibres):
     ), 0.5 + 0.5 * norm(np.stack((-dx, -dy, np.ones_like(dx)), 2))
 
 
-def lobes(p, r, up, across, turn, sides):
-    """Sample the same radial projection as the fibre material, in the same phase."""
+def lobes(p, r, up, across, turn, sides, start=0.017):
+    """Sample the same radial projection as the fibre material, in the same phase.
+
+    The plait grows from nothing over `start` of its length. With None it is
+    whole from its first point, as one that begins under other hair.
+    """
     surface = bake()[-1]
     angle = np.linspace(-np.pi / 2, np.pi / 2, sides + 1)
     u = turn[:, None] * WIDTH / PAIRS
@@ -209,7 +238,7 @@ def lobes(p, r, up, across, turn, sides):
         up[:, None] * np.cos(angle)[:, None] + across[:, None] * np.sin(angle)[:, None]
     )
     length = np.r_[0, np.linalg.norm(np.diff(p, axis=0), axis=1).cumsum()]
-    growth = smooth(0, 0.017, length)
+    growth = np.ones(len(p)) if start is None else smooth(0, start, length)
     reach = r * radius * np.sqrt(0.014 + 0.986 * (1 - (1 - growth) ** 2))[:, None]
     point = p[:, None] + normal * reach[:, :, None]
     point -= (

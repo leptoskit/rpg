@@ -495,11 +495,11 @@ def join(xyz, faces, uv, slots, paint, lighting, visibility, roots, materials):
     return o
 
 
-def assemble(parts, materials):
+def assemble(parts, materials, *, limit=15000):
     """Join cards of any shape that already share one material."""
     points, faces, uv, normals, paint, sky, roots = zip(*parts, strict=True)
     faces = [face for part in faces for face in part.tolist()]
-    if sum(len(f) - 2 for f in faces) > 15000:
+    if sum(len(f) - 2 for f in faces) > limit:
         raise ValueError("Groom exceeds its triangle budget")
     uv = [tex.reshape(-1, 2) for tex in uv]
     sky = [np.broadcast_to(v, len(p)) for v, p in zip(sky, points, strict=True)]

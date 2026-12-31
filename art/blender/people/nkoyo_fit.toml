@@ -241,3 +241,52 @@ side = [
     [1916, 298], [1880, 326], [1846, 336], [1838, 370], [1822, 410], [1796, 450],
     [1766, 480], [1740, 500],
 ]
+
+# The middle of each cornrow, from where its braid begins to where the bun
+# hides it. Those on top are traced on the front view and the rest on the
+# profile, in order round her left side from the middle of the forehead to
+# behind the ear. Her right side mirrors them, and the nape is laid to match.
+[[hair.row]]
+view = "front"
+points = [[347, 188], [346, 150], [345, 118]]
+
+[[hair.row]]
+view = "front"
+points = [[395, 188], [396, 150], [398, 120]]
+
+[[hair.row]]
+view = "front"
+points = [[440, 192], [446, 160], [452, 128]]
+
+[[hair.row]]
+view = "front"
+points = [[478, 203], [490, 170], [497, 140]]
+
+[[hair.row]]
+view = "side"
+points = [[1540, 215], [1600, 193], [1660, 172], [1720, 160]]
+
+[[hair.row]]
+view = "side"
+points = [[1580, 240], [1640, 222], [1700, 205], [1750, 192]]
+
+[[hair.row]]
+view = "side"
+points = [[1565, 272], [1620, 255], [1680, 238], [1740, 222], [1780, 212]]
+
+[[hair.row]]
+view = "side"
+points = [[1605, 303], [1660, 290], [1720, 272], [1770, 258]]
+
+[[hair.row]]
+view = "side"
+points = [[1640, 335], [1700, 320], [1760, 303], [1800, 290]]
+
+[[hair.row]]
+view = "side"
+points = [[1715, 390], [1760, 355], [1800, 325], [1830, 300]]
+
+[[hair.row]]
+view = "side"
+points = [[1735, 445], [1780, 405], [1815, 375], [1838, 348]]
+

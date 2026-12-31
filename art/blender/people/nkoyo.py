@@ -1,5 +1,7 @@
 """Mma Nkoyo. Surface landmarks on the 1983 × 793 turnaround, in pixels."""
 
+import sys
+
 import dad
 import mum
 import numpy as np
@@ -13,8 +15,9 @@ BODY = mum.BODY
 HEAD_SCALE = 1.0
 BEARD = False
 TONGUE = False
+TOOTH_WIDTH = 1.0
 GAZE = (0, -1.6, -0.12)
-SCLERA = 0.95
+SCLERA = 0.85
 BLINK = 0.0
 # The folds are drawn in contour below.
 LID_RELIEF = {"crease_depth": 0, "lid_depth": 0}
@@ -197,7 +200,7 @@ SURFACE_MARKS = [
 ]
 
 
-def hairline(angle):
+def hair_edge(angle):
     """Millimetres from the eyes up to the hairline, by the angle round the crown."""
     # Level across the forehead, down the temple to the tip of the sideburn
     # at 98 degrees, over the ear, and down behind it to the nape.
@@ -211,7 +214,32 @@ def hairline(angle):
 def scalp_edge(x, y, z):
     """Millimetres above the hairline, and the angle round the crown."""
     angle = np.degrees(np.arctan2(abs(x), 72 - y))
-    return z - hairline(angle), angle
+    return z - hair_edge(angle), angle
+
+
+def curl_edge(angle):
+    """Millimetres from the eyes up to the edge of her loose curls, by that angle."""
+    # They reach down the temple, well in front of the rows, to the opening
+    # of the ear. They rise over the ear, and lie below the rows at the nape.
+    return np.interp(
+        abs(angle),
+        [0, 15, 35, 47, 59, 68, 73, 77, 82, 88, 95, 104, 112, 119, 130, 154, 180],
+        [73, 76, 61, 49, 34, 19, 5, -11, -5, 10, 19, 20, 20, -12, -32, -53, -72],
+    )
+
+
+def loose(x, y, z):
+    """How thickly loose curls lie on the skin, and how silver they are.
+
+    The third value is nought at their outer edge and one at the hairline.
+    The last is one where the ear begins, behind the sideburn.
+    """
+    above, angle = scalp_edge(x, y, z)
+    band = np.maximum(hair_edge(angle) - curl_edge(angle), 5.0)
+    rise = 1 + above / band
+    thick = smooth(0.0, 0.7, rise) * smooth(30.0, 12.0, above)
+    # Behind the ears they are still dark.
+    return thick, smooth(125.0, 105.0, angle), rise, smooth(88.0, 96.0, angle)
 
 
 # The fold from the wing of the nose round the corner of the mouth, in
@@ -462,3 +490,179 @@ def relax_collar(bm, eye_z):
             * smooth(0.046, -0.005, y)
             * (7.9 * band - 2.8 * throat + 0.75 * ring)
         )
+
+
+BAKE_SOURCES = ("nkoyo", "age_lines", "work", "soft")
+L0_HAIR_BUDGET = 26000
+SKIN_TINT = (1.60, 1.25, 1.07)
+# The clay takes FOLD_STRENGTH. A normal map under skin that scatters light
+# needs more to show the same line.
+SKIN_FOLDS = 0.8
+ENAMEL = (0.40, 0.31, 0.21)
+NAIL_EDGE = (0.33, 0.19, 0.107)
+HAND_CREASE = 1.7
+SCLERA_WHITE = (0.25, 0.17, 0.105)
+# The picture of the iris is stored as it is displayed, so these are far
+# brighter than the brown they give.
+IRIS_COLOUR = (0.26, 0.15, 0.07)
+IRIS_VEIL = 0.10
+IRIS_LIMBUS = 0.50
+EYE_STAIN = 0.78
+LASH_TINT = 0.55
+SCLERA_SHADOW = 0.85
+# Raised moles on her left cheek, the largest under the eye: millimetres from
+# the eyes across, back and up, then the radius.
+MOLES = (
+    (35.1, -3.5, -16.6, 1.6),
+    (45.2, -3.6, -23.3, 0.75),
+    (51.6, -2.4, -38.9, 0.5),
+)
+
+
+def complexion(g, v, L, colour, height, roughness):
+    import age_lines
+
+    colour, height, roughness = age_lines.skin(
+        g,
+        v,
+        L,
+        colour,
+        height,
+        roughness,
+        strength=SKIN_FOLDS,
+        creases=age_lines.traced(CREASES),
+    )
+    # Her upper lip is a darker brown than her skin and the lower one is
+    # rosier. They part along a line that rises to the corners.
+    x, _, z = (g.n("SeparateXYZ", i, Vector=v) for i in range(3))
+    middle, corner = (float(L[pair, 2].mean()) for pair in ([62, 66], [48, 54]))
+    half = float(abs(L[[48, 54], 0] - L[62, 0]).mean())
+    across = g.add(x, -float(L[62, 0]))
+    seam = g.add(middle, g.mul(g.mul(across, across), (corner - middle) / half**2))
+    above = g.ma("SUBTRACT", z, seam)
+    lip = g.at("lip")
+    upper = g.mul(lip, g.step(-0.0005, 0.0015, above))
+    colour = g.mix(g.mul(upper, 0.55), colour, (0.050, 0.021, 0.015))
+    lower = g.mul(lip, g.step(0.0005, -0.0015, above))
+    colour = g.mix(g.mul(lower, 0.30), colour, (0.16, 0.055, 0.042))
+    eye = L[36:48].mean(0)
+    for *centre, radius in MOLES:
+        at = tuple(float(c) for c in eye + np.array(centre) / 1000)
+        away = g.n("VectorMath", 1, {"operation": "DISTANCE"}, _0=v, _1=at)
+        mole = g.step(0.001 * radius, 0.0006 * radius, away)
+        colour = g.mix(g.mul(mole, 0.94), colour, (0.019, 0.009, 0.007))
+        # A low dome with a slight sheen.
+        dome = g.step(0.0011 * radius, 0.0, away)
+        height = g.add(height, g.mul(dome, 0.4 * radius))
+        roughness = g.add(roughness, g.mul(mole, -0.10))
+    # A brow hair is narrower than a pixel from across a room, so the dark
+    # of her brows is in the skin and the hairs lie over it.
+    streak = g.step(0.35, 0.65, g.noise(v, 0.0009, 3.0))
+    brow = g.mul(g.at("brow"), g.add(0.24, g.mul(streak, 0.22)))
+    colour = g.mix(brow, colour, (0.030, 0.019, 0.014))
+    # Her loose hair is thin, and the skin under it is in its shade: that
+    # skin, still her own brown, is most of what shows from across a room.
+    # The silver curls are cards that lie over it. Behind her ears the hair
+    # is thick, and what shows under it is its dark roots.
+    lock = g.step(0.30, 0.70, g.noise(v, 0.0022, 3.0))
+    for name, root in (
+        ("haze", (0.062, 0.027, 0.016)),
+        ("nape", (0.030, 0.022, 0.018)),
+    ):
+        veil = g.mul(g.at(name), g.add(0.45, g.mul(lock, 0.40)))
+        colour = g.mix(veil, colour, root)
+        roughness = g.add(roughness, g.mul(veil, 0.25))
+    # The finest of the silver curls are painted on that skin: the level
+    # lines of a noise are thin, kinked loops. A card's strand is lost below
+    # a pixel across, and paint only goes soft.
+    # A line covers four times its half width in the noise, whatever the
+    # size of the noise: two lines of 0.013 are a tenth of the skin.
+    curls = None
+    for size, shift in ((0.0050, (0.0, 0.0, 0.0)), (0.0070, (0.31, 0.17, 0.53))):
+        at = g.n("VectorMath", 0, {"operation": "ADD"}, _0=v, _1=shift)
+        swell = g.noise(at, size, 1.0)
+        line = g.step(0.013, 0.005, g.ma("ABSOLUTE", g.add(swell, -0.5)))
+        curls = line if curls is None else g.ma("MAXIMUM", curls, line)
+    colour = g.mix(g.mul(curls, g.mul(g.at("haze"), 0.65)), colour, (0.40, 0.34, 0.28))
+    return colour, height, roughness
+
+
+def growth(surface, L, source):
+    """Dark roots where the rows cover her scalp, then the bed of her loose hair.
+
+    The bed comes twice: under the silver curls, and under the dark ones
+    behind her ears. It starts thin at the edge of the curls, is whole by the
+    hairline, and runs on under the first of each row.
+    """
+    p = surface[0]
+    x, y, z = (p - L[36:48].mean(0)).T * 1000
+    above = scalp_edge(x, y, z)[0]
+    inside = (
+        above + 1.4 * np.sin(0.41 * x + 0.23 * z) + 1.1 * np.sin(0.52 * y - 0.37 * z)
+    )
+    # The scalp is in the shade of the rows from where they begin, and
+    # covered by them further in.
+    crown = 0.25 * smooth(2.0, 14.0, inside) + 0.75 * smooth(38.0, 58.0, inside)
+    _, pale, rise, behind = loose(x, y, z)
+    bed = smooth(0.0, 0.5, rise) * smooth(46.0, 26.0, above)
+    crown[source >= 11248] = bed[source >= 11248] = 0
+    return (
+        (crown, np.zeros(len(p)), np.full(len(p), 0.004)),
+        bed * pale,
+        bed * (1 - pale),
+        behind,
+    )
+
+
+def prepare(sc, o, H, L, joints, out, size):
+    import age_lines
+    import bake
+    import bpy
+    import coils
+    import hands
+    import skin
+    import strands
+    import work
+
+    profile = sys.modules[__name__]
+    work.sculpt(o, joints, L)
+    age_lines.hands(o.data, joints)
+    nails = hands.build(sc, o, joints)
+    skin.masks(o.data, L, L[8, 2] - 0.06, profile)
+    o.modifiers.clear()
+    bpy.context.view_layer.update()
+    field, *veils, behind = growth(strands.surface(o), L, bake.source_indices(o.data))
+    o.data.attributes["scalp_tint"].data.foreach_set("value", field[0].astype("f"))
+    ear = np.zeros(len(field[0]), "f")
+    o.data.attributes["ear"].data.foreach_get("value", ear)
+    for name, veil in zip(("haze", "nape"), veils):
+        o.data.attributes.new(name, "FLOAT", "POINT").data.foreach_set(
+            "value", (veil * (1 - ear * behind)).astype("f")
+        )
+    # Her brows hang below the line traced along the top of each, and
+    # the right one stops short of its last mark.
+    surface = strands.surface(o)[0]
+    low = np.array([0, 0, 0.0022])
+    right = np.vstack((L[21:17:-1], 0.8 * L[18] + 0.2 * L[17]))
+    brow = np.minimum(skin.seg(surface, right - low), skin.seg(surface, L[22:27] - low))
+    o.data.attributes.new("brow", "FLOAT", "POINT").data.foreach_set(
+        "value", smooth(0.0055, 0.0020, brow).astype("f")
+    )
+    o.data.materials[0] = skin.skin(L, profile)
+    work.colour(o.data.materials[0])
+    bake.unwrap(o, len(H))
+    # Her brows are thin and dark. The hair on her scalp is pulled flat.
+    coils.undercoat(
+        o,
+        L,
+        growth=field,
+        inner_brow=0.46,
+        root_colours=((0.014, 0.010, 0.008), (0.060, 0.050, 0.044)),
+    )
+    return bake.maps(o, out, size, profile), field, nails
+
+
+def groom(o, L, out, growth, cameras, R):
+    import nkoyo_braids
+
+    return nkoyo_braids.build(o, L, out, growth, cameras, R)

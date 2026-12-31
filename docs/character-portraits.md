@@ -847,7 +847,7 @@ What went wrong, so you can skip it:
 
 ### Her braids, as mass first
 
-Her hair is the largest form on her head, so its bulk is built and measured before any strand. [nkoyo_braids.py](../art/blender/people/nkoyo_braids.py) makes three plain forms: a bed of pulled hair over the skull, a cornrow from each root to the bun, and the bun as one braid wound round a ball. `[hair.outline]` in the fit file is the outer edge of her hair traced in each view.
+Her hair is the largest form on her head, so its bulk is built and measured before any strand. [nkoyo_braids.py](../art/blender/people/nkoyo_braids.py) starts from three plain forms: a bed of pulled hair over the skull, a cornrow from each root to the bun, and the bun as a ball. `[hair.outline]` in the fit file is the outer edge of her hair traced in each view.
 
 - **Fit the bun as a ball before placing it.** Guessed by eye it was 40 mm too small and too far forward. A least-squares fit of an ellipsoid to the traced edge in the profile and the front view put its middle 186 mm behind her eyes and 99 mm above them, behind the crown, 170 mm across.
 - **Measure how far the hair stands off the skull.** Hers stands 19 mm off on top and at the sides. A cornrow alone is 8 mm high, so the rows lie in a bed 12 mm deep.
@@ -855,6 +855,42 @@ Her hair is the largest form on her head, so its bulk is built and measured befo
 - **The three-quarter drawing turns the bun about 10° further than her face.** The profile and the front view agree with each other, so the mass is held to those two.
 
 The mass is within 2.4 mm of the outline in the front view and 2.8 mm in profile, on average. In the three-quarter view it is 13 mm out.
+
+### Her skin and her braids in the game
+
+```sh
+timeout 1700 blender -b -t 4 --factory-startup --python-exit-code 1 \
+  -P art/blender/elder.py -- out/art --person nkoyo --size 2048 --label portrait
+```
+
+This writes `nkoyo_L0.glb` to `out/art/nkoyo-real/portrait/`. A profile with a `groom` function builds its own hair. Etebom has none, and takes `silver.build`.
+
+Her hair is one mesh of about 25,000 triangles on one sheet of 1024 pixels:
+
+- **Rows.** `[[hair.row]]` in the fit file traces eleven rows on her left side, four in the front view and seven in profile. Each is carried on over her head to the bun, two more rise from the nape, and her right side mirrors the left. A row is a solid plait: `plait.lobes` puts the crossing of the three strands into a half tube of four sides, and the same plait is the picture on it.
+- **The bun** is eight braids wound round a ball and three laid across them. The ball under them carries a picture of more braids.
+- **Partings.** A strip of combed hair lies between each row and the next. It is open to the scalp for the first 3 to 4 cm of a row and closed by 6 cm.
+- **Loose hair** is in three layers: fine curls painted on the skin, a thin mat of curls 1 mm over them, and about 300 cards of one to three curls that stand clear.
+- **Brows** are 140 flat hairs each, over a dark band in the skin.
+
+[nkoyo_strands.py](../art/blender/people/nkoyo_strands.py) renders the loose hair for the sheet from strands, and keeps a rank for every strand beside the picture. A strand's alpha is its rank, so a card that lets less of its picture through loses whole strands and never thins them all. `thinned(share)` gives the vertex alpha that shows that share of the strands.
+
+Her skin takes its own colours in `nkoyo.complexion`: the two lips, her moles, the dark of her brows, the skin under her loose hair and the finest curls on it. `SKIN_TINT`, `EYE_STAIN` and the eye colours in `nkoyo.py` are read by the shared skin.
+
+What went wrong, so you can skip it:
+
+- **Measure areas, then count what is pale.** A point sample of the bun said it was half as dark as drawn, and the mean of an area said it was right. The mean of her hairline was right too, while half of it was white curls: in the drawing a fiftieth of that skin is as pale as a hair, and the rest is her own brown at four tenths of the forehead's brightness. Counting the pale, the dark and the other pixels in fixed boxes found it.
+- **Her silver is one lock of three.** White hairs spread evenly through a plait read as dusty rope. `plait.greying` takes a share for each of the three bundles, and a plait with one white bundle shows it as every other lump along a side. At 85% white the lumps are beads; she has 75% in that bundle, 30% and 12% in the others.
+- **Give each row its own amount.** One row took a white lock and the next almost none. The rows of her right side are not the mirror of her left in this.
+- **A braid is open below.** It is a half tube, so the engine looked under its edge to the sky. Run the edges of the partings up inside the braids, seat the braids of the bun into the ball, and draw both faces of the sheet.
+- **Bands cut into different numbers of faces leave cracks** where they meet on one circle. Each band of the ball goes a little way under the next.
+- **A braid that ends short of the seat leaves a pit.** Every braid of the bun runs on into the hair on her head.
+- **Hide where a row begins.** At full width it reads as a post, and tapered from nothing as a tooth. It starts a little over half width, under the loose curls.
+- **Paint what is finer than a pixel.** A strand on a card is a quarter of a millimetre wide. At 400 pixels to a head the engine keeps a few specks of it, where Cycles shows a haze. The level lines of a noise are thin kinked loops, and painted on the skin they only go soft with distance. The same holds for a brow: flat hairs alone are a pencil line, so the dark is in the skin.
+- **The skin under thin hair is skin.** A bed of dark neutral roots under her silver curls made a grey brim. It is her own brown, darkened.
+- **A positive yaw shows her left side**, the side the drawing shows, with her mole.
+
+Frame her at (0, 1.665, −0.01) metres from 1.6 m away, in a square of 640 pixels at 400 pixels to a head and 208 at 130. Her bun stands 9 cm over her head and as far behind it, so a head's frame cuts it off. Turn the camera 0°, 25° and 76°.
 
 ## Pack skin for the engine
 

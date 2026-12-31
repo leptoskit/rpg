@@ -150,14 +150,14 @@ points = [[-22.8, 53.9], [-9.6, 55.3], [4.7, 55.8], [19.1, 56.0], [36.2, 55.8]]
 
 [[crease]]
 part = "frown"
-depth = 0.4
-width = 0.6
+depth = 0.3
+width = 1.1
 clay = false
 points = [[-7.4, 28.2], [-6.7, 23.5], [-5.5, 18.9]]
 
 [[crease]]
 part = "frown"
-depth = 0.4
-width = 0.6
+depth = 0.3
+width = 1.1
 clay = false
 points = [[4.9, 29.3], [5.1, 24.6], [4.8, 19.9]]
