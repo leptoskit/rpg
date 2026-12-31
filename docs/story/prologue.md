@@ -166,6 +166,8 @@ The tales are in [belief-and-medicine.md](belief-and-medicine.md#three-tales). T
 
 **He keeps:** one seed. **The world keeps:** the plant. **The player should half notice:** nervous goats, sore stomachs.
 
+**The Spring matters later, and nobody says so.** He comes back here on day four to fill a small cup, and as a grown man he drinks here and [sees his whole family](generations.md#the-awakening). In the prologue it is only water. Let the pool reflect clearly, so the player has once seen the boy's face in it, and leave it at that: no glow, no music, no lingering camera, no line.
+
 ---
 
 ## Quest 2: The Goat on the Roof
