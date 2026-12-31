@@ -22,6 +22,7 @@ def colour(mesh, name, rgb):
 
 
 def mesh(name, material, points, faces, uv, tint=1, wet=None):
+    """`uv` is per vertex, or per face corner where a sheet meets its own edge."""
     data = bpy.data.meshes.new(name)
     data.vertices.add(len(points))
     data.vertices.foreach_set("co", np.asarray(points, np.float32).ravel())
@@ -33,7 +34,8 @@ def mesh(name, material, points, faces, uv, tint=1, wet=None):
     data.polygons.foreach_set("use_smooth", np.ones(len(faces), bool))
     data.update()
     uv_layer = data.uv_layers.new()
-    uv_layer.data.foreach_set("uv", np.asarray(uv, np.float32)[faces.ravel()].ravel())
+    uv = np.asarray(uv, np.float32)
+    uv_layer.data.foreach_set("uv", (uv if len(uv) == faces.size else uv[faces.ravel()]).ravel())
     colour(data, "tint", tint)
     if wet is not None:
         colour(data, "wet", wet)
