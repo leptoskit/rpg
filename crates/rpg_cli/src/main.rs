@@ -6,8 +6,10 @@
 mod commands;
 mod files;
 mod map;
+mod mark;
 mod models;
 mod moment;
+mod picture;
 mod script;
 mod words;
 
@@ -169,6 +171,9 @@ enum Command {
         /// Keep the result as a saved game.
         #[arg(long, value_name = "FILE")]
         out: Option<PathBuf>,
+        /// Where it can't finish, leave a mark in `out/marks`.
+        #[arg(long)]
+        mark: bool,
     },
     /// Read the quests as a script, and change a line of one.
     Script {
@@ -181,6 +186,11 @@ enum Command {
     Moment {
         #[command(subcommand)]
         command: moment::MomentCommand,
+    },
+    /// Say what is wrong at a moment, make it a public issue, and prove a fix.
+    Mark {
+        #[command(subcommand)]
+        command: mark::MarkCommand,
     },
 }
 

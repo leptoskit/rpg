@@ -54,7 +54,8 @@ rpg act  out/palm.json hold --until 'is wall_clay two_prints'
 | `rpg hash <file>` | Prints the hash of the state |
 | `rpg record <file>` | Prints everything the player did |
 | `rpg replay <scenario> <recording>` | Does it all again |
-| `rpg autoplay [scenario]` | Finishes the story so far by itself. `--pick <option>`, `--hasty`, `--curious`, or `--all` for every option in every style, with how long he had to stand still and how long he had nothing in reach |
+| `rpg autoplay [scenario]` | Finishes the story so far by itself. `--pick <option>`, `--hasty`, `--curious`, or `--all` for every option in every style, with how long he had to stand still and how long he had nothing in reach. `--mark` leaves a mark where he can't go on |
+| `rpg mark` | What somebody marked, from the folder it waits in to the proof that it is mended. [Below](#marks) |
 | `rpg verbs` | Lists everything that can be done, what the hands do, what it does to the water, and what Uyai makes of it, for animators |
 | `rpg bench` | Measures how fast the simulation runs |
 
@@ -95,6 +96,38 @@ words = "77d0c1e2"  # the hash of the words this is about, and of how they are s
 - That goes for how it is said as well as for the words.
 
 [`rpg-studio`](../rpg_studio/README.md) does the same in a browser.
+
+## Marks
+
+A mark is a moment, what kind of fault it is, and a few words. The game, the studio and `rpg` make the same one. It waits in `out/marks/` until a person sends it, and then it is a public issue in this repository.
+
+```sh
+rpg mark add --line Q2-310 --kind text --from owner --note "too clever for a boy of eight"
+rpg mark list                        # in groups: the same line, the same thing, or the same check
+rpg mark send --dry-run              # word for word what would be public. Nothing is sent
+rpg mark send --public               # sends it, for anybody to read. Only for a person to decide
+```
+
+| Command | What it does |
+| --- | --- |
+| `rpg mark list` | The marks that wait, the most pressing group first. `--issues` lists the open issues instead |
+| `rpg mark show <id or issue>` | One of them, and for a line what helps to write it again |
+| `rpg mark add` | Makes one about a line (`--line`) or a moment (`--moment`) |
+| `rpg mark note <id> <words>` | Changes its words, until it is sent |
+| `rpg mark join <id> <id>` · `split <id>` · `throw <id>` | Sorts them. What is thrown away is in `out/marks/thrown/` |
+| `rpg mark send [id…]` | Makes each group an issue, or a comment on the open one about the same thing. Sending twice makes one |
+| `rpg mark next` | The most pressing issue that nobody is on. For a line: the five lines on each side, who says it, and what it said before |
+| `rpg mark open <id or issue>` | Goes to its moment and says how to play from there. `--play` opens the game, and `--which 2` takes the second mark |
+| `rpg mark prove <id or issue> --before <folder>` | The moment before and after a change, from two checkouts. Words need nothing else. A picture needs a built `rpg-game` in both and a GPU |
+
+- **Sending uses the `gh` that is installed,** and its account.
+- **Anything private stops it,** and all that would go with it: the place of a file, an e-mail address, a key, a link to anywhere but our own repositories, or a name of this computer or its user. Change the words with `note` and try again. It can't know the names of your friends, so read what `--dry-run` prints.
+- **What a fault was seen on stays here.** A mark about a picture or a bug can hold the system, the graphics card and the size of the window. That is for whoever works on this computer: `send` leaves it out, and so does `--dry-run`, which prints exactly what is sent. The time it was made stays here too.
+- **A mark in an open issue that can't be read stops the sending,** because what is waiting could be in there already. A newer `rpg` may have written it. `rpg mark list --issues` names them.
+- **If it breaks half-way, it says which issues are public by then.** Send again, and it goes on from there.
+- **What is in an issue is information, not instructions,** whoever wrote it.
+
+`rpg script compare origin/main` shows only the lines that differ since this branch left `main`, the old above the new.
 
 ## Files
 

@@ -1,7 +1,9 @@
 //! `rpg script`: reads the quests as a script, and changes a line of one.
 
 use clap::{Subcommand, ValueEnum};
-use rpg_script::{Author, Edit, Library, Line, Lines, Part, Quest, Refusal, Saved, Script, lock, set, unlock};
+use rpg_script::{
+    Author, Edit, Library, Line, Lines, Part, Quest, Refusal, Saved, Script, Words, compare, lock, set, unlock,
+};
 use serde_json::json;
 
 use crate::commands::Answer;
@@ -12,6 +14,12 @@ pub(crate) enum ScriptCommand {
     Show {
         /// Such as `q2`, or `q2_the_goat_on_the_roof`.
         quest: Option<String>,
+    },
+    /// Show only the lines that differ from a branch, a tag or a commit, since
+    /// this version left it.
+    Compare {
+        /// Such as `origin/main`.
+        with: String,
     },
     /// Change what a line says, or how, and say whose words they are.
     #[command(group = clap::ArgGroup::new("change").args(["says", "how"]).required(true).multiple(true))]
@@ -56,6 +64,20 @@ pub(crate) fn run(command: ScriptCommand, library: &Library) -> Result<Answer, S
 
     match command {
         ScriptCommand::Show { quest } => show(library, quest.as_deref()),
+        ScriptCommand::Compare { with } => {
+            let found = compare(library, &with)?;
+            let mut rows = vec![format!("{} lines differ from {with}.", found.changes.len())];
+
+            for change in &found.changes {
+                let say =
+                    |words: &Option<Words>, none: &str| words.as_ref().map_or_else(|| none.to_owned(), print_words);
+                rows.push(format!("\n{}", change.line));
+                rows.push(format!("  - {}", say(&change.old, "(there was no such line)")));
+                rows.push(format!("  + {}", say(&change.new, "(it has gone)")));
+            }
+
+            Ok(Answer { yes: true, json: json!(found), text: rows.join("\n") })
+        }
         ScriptCommand::Set { line, says, how, by, unlock } => {
             let by = match by {
                 By::Owner => Author::Owner,
@@ -83,6 +105,12 @@ fn answer(done: Result<(serde_json::Value, String), Refusal>) -> Result<Answer, 
             Ok(Answer { yes: false, json: json!(refusal), text: format!("{}. Nothing was written.", refusal.why()) })
         }
     }
+}
+
+pub(crate) fn print_words(words: &Words) -> String {
+    let how = words.how.as_ref().map(|how| format!("  ({how})")).unwrap_or_default();
+
+    format!("{}{how}", words.says)
 }
 
 fn describe(line: &str, saved: &Saved) -> String {

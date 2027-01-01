@@ -8,7 +8,7 @@ use rpg_core::{Action, Condition, Content, Event, HERO, Happened, Recording, Sce
 use rpg_script::{BEGINNING, Empty, Library, Lines, Played, Prologue, find_boredom, play, read_text, style};
 use serde_json::{Value, json};
 
-use crate::{Command, Out, Span, files, map, models, moment, script, words};
+use crate::{Command, Out, Span, files, map, mark, models, moment, script, words};
 
 /// What a command found out.
 pub(crate) struct Answer {
@@ -64,8 +64,10 @@ pub(crate) fn run(command: Command, folder: Option<PathBuf>) -> Result<Answer, S
 
             Ok(Answer::yes(json!({ "hash": hash }), hash))
         }
-        Command::Autoplay { scenario, all: true, .. } => autoplay_all(content, &library.read(&scenario)?),
-        Command::Autoplay { scenario, pick, hasty, curious, out, .. } => {
+        Command::Autoplay { scenario, all: true, mark, .. } => {
+            autoplay_all(&library, &library.read(&scenario)?, mark.then_some(&scenario))
+        }
+        Command::Autoplay { scenario, pick, hasty, curious, out, mark, .. } => {
             let style = match (hasty, curious) {
                 (true, _) => Style::Hasty,
                 (_, true) => Style::Curious,
@@ -73,12 +75,13 @@ pub(crate) fn run(command: Command, folder: Option<PathBuf>) -> Result<Answer, S
             };
             let player = Player { picks: pick.into_iter().collect(), style };
 
-            autoplay(content, library.read(&scenario)?, &player, out.as_deref())
+            autoplay(&library, library.read(&scenario)?, &player, out.as_deref(), mark.then_some(&scenario))
         }
         Command::Verbs => Ok(Answer::yes(json!(content.doings()), words::doings(content))),
         Command::Script { command } => script::run(command, &library),
         Command::Bench => bench(content, &library.read("quest1-start")?),
         Command::Moment { command } => moment::run(&library, command),
+        Command::Mark { command } => mark::run(&library, command),
     }
 }
 
@@ -310,7 +313,42 @@ fn assert(content: &Content, scenario: &Scenario, conditions: &[Condition]) -> R
     Ok(Answer { yes, json: json!({ "ok": yes, "conditions": json }), text: text.join("\n") })
 }
 
-fn autoplay(content: &Content, mut scenario: Scenario, player: &Player, out: Option<&Path>) -> Result<Answer, String> {
+/// Leaves a mark where a player was stuck. `name` is what he started from.
+fn mark_stuck(
+    library: &Library,
+    start: &Scenario,
+    stuck: &Scenario,
+    name: &str,
+    player: &Player,
+) -> Result<String, String> {
+    // Somebody's saved game says nothing to anybody else, and its name could
+    // say too much.
+    let is_shipped = library.scenarios()?.contains_key(name);
+    let mut command = format!("rpg autoplay {}", if is_shipped { name } else { "<a saved game>" });
+    player.picks.iter().for_each(|pick| command.push_str(&format!(" --pick {pick}")));
+
+    match player.style {
+        Style::Careful => {}
+        Style::Curious => command.push_str(" --curious"),
+        Style::Hasty => command.push_str(" --hasty"),
+    }
+
+    let said = words::events(&library.content, &stuck.history.events);
+    let said = said[said.len().saturating_sub(5)..].to_vec();
+    let start = (is_shipped && start.state.tick == 0).then_some(name);
+    let mark = mark::stuck(library, stuck, start, command, said)?;
+
+    Ok(mark.id.to_string())
+}
+
+fn autoplay(
+    library: &Library,
+    mut scenario: Scenario,
+    player: &Player,
+    out: Option<&Path>,
+    mark: Option<&String>,
+) -> Result<Answer, String> {
+    let content = &library.content;
     let options: Vec<&str> = content.choices().into_iter().flat_map(|(_, options)| options).collect();
 
     if let Some(unknown) = player.picks.iter().find(|pick| !options.contains(&pick.as_str())) {
@@ -318,7 +356,10 @@ fn autoplay(content: &Content, mut scenario: Scenario, player: &Player, out: Opt
     }
 
     let before = scenario.history.events.len();
+    let start = scenario.clone();
     let finished = play(content, &mut scenario, player).finished;
+    let mark =
+        mark.filter(|_| !finished).map(|name| mark_stuck(library, &start, &scenario, name, player)).transpose()?;
 
     if let Some(out) = out {
         files::write(out, &scenario)?;
@@ -332,15 +373,23 @@ fn autoplay(content: &Content, mut scenario: Scenario, player: &Player, out: Opt
         if finished { "Finished" } else { "NOT finished" },
         seconds(scenario.state.tick)
     ));
+    text.extend(mark.iter().map(|id| format!("Marked: {id}")));
 
     Ok(Answer {
         yes: finished,
-        json: json!({ "finished": finished, "tick": scenario.state.tick, "hash": hash, "events": new }),
+        json: json!({
+            "finished": finished,
+            "tick": scenario.state.tick,
+            "hash": hash,
+            "events": new,
+            "mark": mark,
+        }),
         text: text.join("\n"),
     })
 }
 
-fn autoplay_all(content: &Content, start: &Scenario) -> Result<Answer, String> {
+fn autoplay_all(library: &Library, start: &Scenario, mark: Option<&String>) -> Result<Answer, String> {
+    let content = &library.content;
     let mut yes = true;
     let mut runs = Vec::new();
     let mut text = Vec::new();
@@ -363,6 +412,8 @@ fn autoplay_all(content: &Content, start: &Scenario) -> Result<Answer, String> {
         uncopied
             .retain(|id| !scenario.state.cast.iter().any(|(who, person)| who != HERO && person.did.contains_key(*id)));
         yes &= finished;
+        let mark =
+            mark.filter(|_| !finished).map(|name| mark_stuck(library, start, &scenario, name, &player)).transpose()?;
         text.push(format!(
             "{:<12} {style:<8} {:>6.1} s  {:>3} lines  held {:>5.1} s, {:>4.1} s at most  nothing in reach {:>4.1} s at most  {hash}  {}",
             if finished { "finished" } else { "NOT finished" },
@@ -373,6 +424,7 @@ fn autoplay_all(content: &Content, start: &Scenario) -> Result<Answer, String> {
             seconds(empty.ticks),
             picks.join(" "),
         ));
+        text.extend(mark.iter().map(|id| format!("             marked: {id}")));
         emptiest = if empty.ticks > emptiest.0.ticks { (empty.clone(), style) } else { emptiest };
         runs.push(json!({
             "picks": picks,
@@ -384,6 +436,7 @@ fn autoplay_all(content: &Content, start: &Scenario) -> Result<Answer, String> {
             "longest_held_seconds": seconds(longest),
             "longest_empty_seconds": seconds(empty.ticks),
             "hash": hash,
+            "mark": mark,
         }));
     }
 

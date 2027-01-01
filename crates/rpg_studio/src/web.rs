@@ -7,11 +7,11 @@ use gloo_net::http::{Request, Response};
 use leptoskit::prelude::*;
 use leptoskit::reactive::{Effect, Owner};
 use leptoskit::web::{mount_element_to_body, set_timeout};
-use rpg_script::{Refusal, Saved, Script};
+use rpg_script::Refusal;
 use wasm_bindgen::prelude::wasm_bindgen;
 use wasm_bindgen_futures::spawn_local;
 
-use crate::ask::{Ask, SCRIPT};
+use crate::ask::{Answer, Ask, DESK, Papers};
 use crate::page::{Desk, Page};
 
 #[wasm_bindgen(start)]
@@ -39,19 +39,19 @@ pub fn start() {
 
 async fn open(desk: Desk) {
     match read().await {
-        Ok(script) => desk.read(script),
+        Ok(papers) => desk.read(papers),
         Err(why) => desk.fail(&why),
     }
 }
 
-/// Asks, and reads the script again: whatever the answer is, the files may have
+/// Asks, and reads everything again: whatever the answer is, the files may have
 /// changed.
 async fn send(desk: Desk, ask: Ask) {
     let answer = post(&ask).await;
 
     match (answer, read().await) {
-        (Ok(answer), Ok(script)) => {
-            desk.read(script);
+        (Ok(answer), Ok(papers)) => {
+            desk.read(papers);
             desk.answer(&ask, answer);
         }
         (Err(why), _) | (_, Err(why)) => desk.fail(&why),
@@ -59,8 +59,8 @@ async fn send(desk: Desk, ask: Ask) {
 }
 
 /// What the server answers: what it did, or why it won't.
-async fn post(ask: &Ask) -> Result<Result<Option<Saved>, Refusal>, String> {
-    let request = Request::post(SCRIPT).json(ask).map_err(|error| error.to_string())?;
+async fn post(ask: &Ask) -> Result<Result<Answer, Refusal>, String> {
+    let request = Request::post(DESK).json(ask).map_err(|error| error.to_string())?;
     let response = request.send().await.map_err(gone)?;
 
     // 403 is the guard, which is in plain text.
@@ -71,8 +71,8 @@ async fn post(ask: &Ask) -> Result<Result<Option<Saved>, Refusal>, String> {
     }
 }
 
-async fn read() -> Result<Script, String> {
-    let response = Request::get(SCRIPT).send().await.map_err(gone)?;
+async fn read() -> Result<Papers, String> {
+    let response = Request::get(DESK).send().await.map_err(gone)?;
 
     match response.status() {
         200 => response.json().await.map_err(|error| error.to_string()),

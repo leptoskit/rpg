@@ -287,7 +287,7 @@ fn check(library: &Library, spec: &str, from_start: bool, out: Option<&Path>) ->
     }
 }
 
-fn load_moment(spec: &str) -> Result<Moment, String> {
+pub(crate) fn load_moment(spec: &str) -> Result<Moment, String> {
     if is_short(spec) {
         return Moment::from_short(spec);
     }
@@ -295,7 +295,7 @@ fn load_moment(spec: &str) -> Result<Moment, String> {
     Moment::parse(&text).map_err(|error| format!("{spec}: {error}"))
 }
 
-fn write_moment(path: &Path, moment: &Moment) -> Result<(), String> {
+pub(crate) fn write_moment(path: &Path, moment: &Moment) -> Result<(), String> {
     let wrong = |error: std::io::Error| format!("{}: {error}", path.display());
     let unfinished = path.with_extension("json.part");
     if let Some(folder) = path.parent()

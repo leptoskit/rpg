@@ -12,12 +12,23 @@ publish.workspace = true
 name = "rpg"
 path = "src/main.rs"
 
+# It has a `main` of its own: called `gh`, the same program is the `gh` of the
+# tests. So that is never built with the game's.
+[[test]]
+name = "mark"
+harness = false
+
 [dependencies]
 clap.workspace = true
+png = "0.18"
 rpg_core.workspace = true
+rpg_mark.workspace = true
 rpg_moment.workspace = true
 rpg_script.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+libtest-mimic = "0.8.2"
 
 [lints]
 workspace = true
