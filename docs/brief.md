@@ -32,6 +32,7 @@ This is the owner's vision, written down so every contributor works from the sam
 - **Open world.** The references for feel are *Red Dead Redemption* for what you can do and how people respond to you, and *The Witcher* for fighting. Nothing is copied from either.
 - **Photoreal.** Graphics come first. The game should look as real as we can make it: a modern game, in full HDR, that feels filmed. The bar for fidelity is *Grand Theft Auto VI*. It is a bar to measure against, never assets, names, places or designs to copy.
 - **Full of things to do.** The world has many points of interaction. Things can be picked up, moved, opened, climbed, broken and used, and the world shows it: footprints, bent grass, wet clothes, ripples, dust.
+- **Solid.** Things have weight. A chair can be knocked over, and destroyed with the right weapon: a stick, a spear. Buildings can be damaged. All of it can be repaired, by the player and by others. [physical-world.md](physical-world.md) is the plan.
 - **Fast.** Great looks that miss the frame budget do not count.
 - **Voiced.** Full voice acting with ElevenLabs. The game is in English. Lisbon's people have authentic Portuguese accents and the village has authentic West African ones.
 - **Playable everywhere.** Web and desktop first, Xbox controllers, and mobile web.
@@ -68,6 +69,7 @@ This is the owner's vision, written down so every contributor works from the sam
 | The game spans many generations, into the modern age. Its point is how your choices affect your progeny | 31 December 2026 |
 | Only the first generation is being built now | 31 December 2026 |
 | It is a large game, several RPGs in one, and each era downloads as its own pack | 31 December 2026 |
+| Things can be toppled and destroyed, buildings damaged, and all of it repaired by the player or by others | 1 January 2027 |
 
 ## How we treat the subject
 
