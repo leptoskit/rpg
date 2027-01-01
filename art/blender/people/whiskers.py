@@ -14,6 +14,8 @@ from sculpt import smooth
 from surface_map import finish
 
 CUTOFF = 0.088
+# How strongly to paint the brows that have no hairs. follicles squares it.
+BROW_PAINT = 0.97
 # Atlas squares in PNG coordinates, followed by the opacity gain.
 BANDS = {
     "jaw": (0, 512, 512, 1.24),
@@ -61,6 +63,22 @@ def roots(points):
     return np.maximum.reduce((mask, 0.91 * moustache, 0.58 * chin, 0.76 * corner))
 
 
+def brows(points):
+    """Cover his brow bone as the hairs of level 0 do, for levels without any."""
+    x, y, _ = (1000 * points).T
+    x = abs(x)
+    line = np.interp(
+        x, [13, 18, 28, 38, 55, 66], [1629.5, 1630.5, 1632.5, 1633, 1632.5, 1631]
+    )
+    high = np.interp(x, [13, 24, 42, 55, 66], [4.5, 5.5, 5.5, 4, 2.5])
+    return (
+        BROW_PAINT
+        * smooth(high, 0.55 * high, abs(y - line))
+        * smooth(12, 19, x)
+        * smooth(67, 60, x)
+    )
+
+
 def follicles(grid):
     """Leave bare skin between short, slightly hooked hairs at the edges."""
     rng = np.random.default_rng(7031)
@@ -96,7 +114,8 @@ def ear_fold(points):
 
 def paint(doc, data, path, *, visibility=False):
     """Rasterize the fade on the actual face islands, leaving other skin alone."""
-    face = next(m for m in doc["meshes"] if m["name"] == "Face")["primitives"][0]
+    parts = {m["name"]: m["primitives"][0] for m in doc["meshes"]}
+    face, hairs = parts["Face"], "Whiskers" in parts
     mat = doc["materials"][face["material"]]
     slot = (
         mat["occlusionTexture"]
@@ -131,6 +150,8 @@ def paint(doc, data, path, *, visibility=False):
             layer = grid[y:v, x:u]
             points = xyz[0] + ab[inside] @ (xyz[1:] - xyz[0])
             shade = roots(points)
+            if not hairs and not visibility:
+                shade = np.maximum(shade, brows(points))
             if visibility:
                 # The engine samples sky at the skin, even underneath
                 # several layers of hair. Cycles shadows those roots directly.
@@ -164,23 +185,39 @@ def paint(doc, data, path, *, visibility=False):
             other["byteOffset"] += len(png) + (-len(png) % 4) - (stop - start)
 
 
-def thicken_brows(doc, data, part):
+# Level 1 keeps 120 of the 380 hairs in his brows and 46 of the 116 lashes.
+# Draw each that much wider, so that his eyes do not change at the switch.
+BROW_FILL = {"dad_L1.glb": 380 / 120}
+LASH_FILL = {"dad_L1.glb": 116 / 46}
+
+
+def thicken_brows(doc, data, part, actor):
+    """Widen the hairs over his eyes by what their number leaves bare."""
     # The brow quads share their solid texel with the lashes. Widen only
-    # paired edges across the brow shaft, leaving both tips tapered.
+    # paired edges across the shaft, leaving both tips tapered.
     points = accessor(doc, data, part["attributes"]["POSITION"])
     uv = accessor(doc, data, part["attributes"]["TEXCOORD_0"])
     tri = accessor(doc, data, part["indices"]).reshape(-1, 3)
-    tri = tri[(uv[tri, 1].max(1) < 0.08) & (points[tri, 1].mean(1) > 1.623)]
-    edges = np.concatenate([tri[:, [i, (i + 1) % 3]] for i in range(3)])
-    pairs = np.unique(
-        np.sort(edges[np.ptp(uv[edges, 1], axis=1) < 1e-6], axis=1), axis=0
-    )
-    if not len(pairs) or len(np.unique(pairs)) != pairs.size:
-        raise ValueError("Expected separate tapered brow ribbons")
-    a, b = pairs.T
-    add = (points[b] - points[a]) * 0.46
-    points[a] -= add
-    points[b] += add
+    tri = tri[uv[tri, 1].max(1) < 0.08]
+    brow = points[tri, 1].mean(1) > 1.623
+    grow = {True: 0.46}
+    if fill := BROW_FILL.get(actor.name):
+        grow = {
+            True: (1.92 * fill - 1) / 2,
+            False: (LASH_FILL[actor.name] - 1) / 2,
+        }
+    for above, share in grow.items():
+        part_tri = tri[brow == above]
+        edges = np.concatenate([part_tri[:, [i, (i + 1) % 3]] for i in range(3)])
+        pairs = np.unique(
+            np.sort(edges[np.ptp(uv[edges, 1], axis=1) < 1e-6], axis=1), axis=0
+        )
+        if not len(pairs) or len(np.unique(pairs)) != pairs.size:
+            raise ValueError("Expected separate tapered ribbons")
+        a, b = pairs.T
+        add = (points[b] - points[a]) * share
+        points[a] -= add
+        points[b] += add
 
 
 def fine_curls(path, source):
@@ -304,7 +341,7 @@ def fit(doc, data, actor):
         for mesh in doc["meshes"]:
             part = mesh["primitives"][0]
             if mesh["name"] == "Whiskers":
-                thicken_brows(doc, data, part)
+                thicken_brows(doc, data, part, actor)
                 facial_atlas(doc, data, part, Path(temp) / "fibres.png")
             if mesh["name"] == "Coils":
                 # The approved cotton export predates the finer hooks. Set
