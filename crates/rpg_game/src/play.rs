@@ -312,8 +312,9 @@ impl Game {
         self.snapshots.record(&self.rules.scenario, &events);
         timed(Part::People);
         self.people.follow(world, (&self.rules, &self.things), &self.map, &self.ground, TICK);
+        let dad = self.people.drawn(DAD);
         for item in &mut self.things.furniture {
-            item.follow(world, &self.rules, &events, self.people.boy.as_mut(), &self.map, &self.ground);
+            item.follow(world, &self.rules, &events, (self.people.boy.as_mut(), dad), &self.map, &self.ground);
         }
         self.things.follow(world, (&self.rules, &self.people), (&self.map, &self.ground), TICK);
         if let Some(quest) = &mut self.quest {
