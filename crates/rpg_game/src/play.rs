@@ -312,6 +312,10 @@ impl Game {
         self.snapshots.record(&self.rules.scenario, &events);
         timed(Part::People);
         self.people.follow(world, (&self.rules, &self.things), &self.map, &self.ground, TICK);
+        let dad = self.people.drawn(DAD);
+        for item in &mut self.things.furniture {
+            item.follow(world, &self.rules, &events, (self.people.boy.as_mut(), dad), &self.map, &self.ground);
+        }
         self.things.follow(world, (&self.rules, &self.people), (&self.map, &self.ground), TICK);
         if let Some(quest) = &mut self.quest {
             quest.follow(world, &self.people, &self.rules, &self.map, &self.ground, self.goat.as_ref());
@@ -671,10 +675,18 @@ impl Game {
             return Some(stand(&self.map, &self.ground, person.at, f32::NAN, TICK) + Vec3::Y * 1.1);
         }
 
+        if let Some(item) = self.things.furniture.iter().find(|item| item.id == id) {
+            return Some(item.top());
+        }
         let at = self.map.point(at);
         let node = self.nodes.get(id).filter(|node| node.with_y(0.0).distance(at.with_y(0.0)) < AT_HOME);
         let on_ground = || at.with_y(self.ground.height(at).unwrap_or(self.feet.y) + at.y + 0.2);
         Some(node.copied().unwrap_or_else(on_ground))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn furniture(&self, id: &str) -> &crate::furniture::Furniture {
+        self.things.furniture.iter().find(|item| item.id == id).expect("furniture")
     }
 
     #[cfg(test)]
@@ -759,7 +771,8 @@ pub(crate) fn app_checked(
     if let Some(target_state) = drawn_check {
         crate::moment::check_drawn(target_state, &rules.content, &map, &ground)?;
     }
-    let things = Things::new(app.world_mut(), art, (&rules.content, &rules.scenario.state), scenery)?;
+    let mut things = Things::new(app.world_mut(), art, (&rules.content, &rules.scenario.state), scenery)?;
+    things.furniture = crate::furniture::load(app.world_mut(), scenery, place, &rules, &map, &ground)?;
     let people = People::new(&mut app, art, place, (&rules, &things), &map, &ground)?;
     let detail = village.detail.clone();
     let landing_pinned = Things::pinned_nodes(&rules.content, &rules.scenario.state);

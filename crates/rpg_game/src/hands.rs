@@ -132,6 +132,7 @@ pub(crate) struct Hands {
     /// Radians to turn, left and up.
     turned: Vec2,
     sticks: [Vec2; 2],
+    held_at_tap: Option<Vec2>,
     /// Whether he has clicked in the window and wants the mouse to be his eyes.
     wants_pointer: bool,
     /// How far the mouse turns him, beside what is usual.
@@ -145,6 +146,7 @@ impl Default for Hands {
             pressed: Vec::new(),
             turned: Vec2::ZERO,
             sticks: [Vec2::ZERO; 2],
+            held_at_tap: None,
             wants_pointer: false,
             turns: 1.0,
         }
@@ -165,7 +167,12 @@ impl Hands {
 
         if is_down {
             self.down.push(from);
-            self.pressed.extend(TABLE.iter().find(|(row, _)| *row == from).map(|(_, does)| *does));
+            if let Some(&(_, action)) = TABLE.iter().find(|(row, _)| *row == from) {
+                if matches!(action, Ahead | Back | Left | Right | Run) {
+                    self.held_at_tap = None;
+                }
+                self.pressed.push(action);
+            }
         } else {
             self.down.retain(|held| *held != from);
         }
@@ -218,6 +225,23 @@ impl Hands {
         let axis = |more, less| f32::from(i8::from(self.holds(more)) - i8::from(self.holds(less)));
         let keys = Vec2::new(axis(Right, Left), axis(Ahead, Back));
         (keys + eased(self.sticks[0])).clamp_length_max(1.0)
+    }
+
+    /// A stick still held from walking up to the prompt isn't a second command.
+    pub(crate) fn begin_approach(&mut self) {
+        let way = self.way();
+        self.held_at_tap = (way.length() >= 0.05).then(|| way.normalize());
+    }
+
+    /// Recentering, steering to a new direction or pressing another movement
+    /// key gives control back, even while the approach is still running.
+    pub(crate) fn movement(&mut self) -> Vec2 {
+        let way = self.way();
+        if way.length() >= 0.05 && self.held_at_tap.is_some_and(|held| held.dot(way.normalize()) > 0.95) {
+            return Vec2::ZERO;
+        }
+        self.held_at_tap = None;
+        way
     }
 
     /// How far to turn, left and up, in radians, for a step of `seconds`.
@@ -290,5 +314,21 @@ mod tests {
     fn a_stick_at_rest_does_nothing() {
         assert_eq!(eased(Vec2::new(0.1, -0.1)), Vec2::ZERO);
         assert!((eased(Vec2::Y) - Vec2::Y).length() < 1e-6);
+    }
+
+    #[test]
+    fn a_fresh_direction_or_a_second_push_overrides_the_approach() {
+        let mut hands = Hands::default();
+        hands.sticks[0] = Vec2::Y;
+        hands.begin_approach();
+        hands.sticks[0] = Vec2::new(0.03, 0.95);
+        assert_eq!(hands.movement(), Vec2::ZERO);
+        hands.sticks[0] = Vec2::X;
+        assert_eq!(hands.movement(), Vec2::X);
+        hands.begin_approach();
+        hands.sticks[0] = Vec2::ZERO;
+        assert_eq!(hands.movement(), Vec2::ZERO);
+        hands.sticks[0] = Vec2::X;
+        assert_eq!(hands.movement(), Vec2::X);
     }
 }

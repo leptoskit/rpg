@@ -248,7 +248,9 @@ fn is_drawn(thing: &str, shown: &Shown) -> bool {
     matches!(
         thing,
         "wall_clay" | "brown_hen" | "grey_hen" | "stepping_stones" | "shed_pod" | "bend_pod" | "home_pod" | "tide_twig"
-    ) || shown.mark.is_none() && !shown.wet && (MOVES.contains(&thing) || shown.hidden && shown.node.is_none())
+    ) || shown.mark.is_none()
+        && !shown.wet
+        && (MOVES.contains(&thing) || crate::furniture::IDS.contains(&thing) || shown.hidden && shown.node.is_none())
 }
 
 /// Breaks a line between words.

@@ -9,6 +9,7 @@ mod carving;
 mod crabs;
 mod files;
 mod film;
+mod furniture;
 mod gaze;
 mod goat;
 mod ground;

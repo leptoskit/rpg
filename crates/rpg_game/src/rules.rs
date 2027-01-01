@@ -68,6 +68,12 @@ impl Rules {
             Who::Hands => self.by_hand(hands, camera, map, ground),
         };
         let events = self.scenario.step(&self.content, action.as_ref());
+        if matches!(self.who, Who::Hands)
+            && events.iter().any(|e| matches!(e, Event::Began { .. }))
+            && self.scenario.state.pressing.as_ref().is_some_and(|p| p.approach.is_some())
+        {
+            hands.begin_approach();
+        }
         self.view = self.scenario.state.view(&self.content);
         self.picked = self.picked.min(self.view.prompts.len().saturating_sub(1));
 
@@ -82,9 +88,10 @@ impl Rules {
 
     /// One thing the player does this tick. What he does with his hands comes before where he goes.
     fn by_hand(&mut self, hands: &mut Hands, camera: &Camera, map: &Map, ground: &Ground) -> Option<Action> {
-        let pressing = self.scenario.state.pressing.is_some();
+        let pressing = self.scenario.state.pressing.as_ref();
+        let approaching = pressing.is_some_and(|p| p.approach.is_some());
 
-        if pressing && !hands.holds(Does::Touch) {
+        if pressing.is_some() && !approaching && !hands.holds(Does::Touch) {
             return Some(Action::Release);
         }
 
@@ -115,7 +122,8 @@ impl Rules {
 
         // Everything else that was pressed has no use now.
         hands.settle();
-        self.go(hands, camera, map, ground).or_else(|| if pressing { None } else { self.look(camera, map) })
+        self.go(hands, camera, map, ground, approaching)
+            .or_else(|| if pressing.is_some() { None } else { self.look(camera, map) })
     }
 
     fn touch(&self) -> Option<Action> {
@@ -130,13 +138,13 @@ impl Rules {
     }
 
     /// Sets off, turns or stops, if that is not what he does already.
-    fn go(&self, hands: &Hands, camera: &Camera, map: &Map, ground: &Ground) -> Option<Action> {
+    fn go(&self, hands: &mut Hands, camera: &Camera, map: &Map, ground: &Ground, approaching: bool) -> Option<Action> {
         let hero = self.scenario.state.cast.get(HERO)?;
         let going = hero.going.as_ref();
-        let way = if camera.is_free { leptoskit_game::glam::Vec2::ZERO } else { hands.way() };
+        let way = if camera.is_free { leptoskit_game::glam::Vec2::ZERO } else { hands.movement() };
 
         if way.length() < 0.05 {
-            return going.map(|_| Action::Stop);
+            return going.filter(|_| !approaching).map(|_| Action::Stop);
         }
 
         if !self.view.free {

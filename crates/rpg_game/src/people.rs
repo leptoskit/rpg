@@ -145,6 +145,7 @@ pub(crate) const WALKERS: [Walks; 4] = [
             Move::once("sit_down"),
             Move::loops("sit"),
             Move::extra_once("carve"),
+            Move::once("pick_up"),
             Move::once("get_up"),
             Move::once(TAKE),
             Move::loops(CARRY),
@@ -397,6 +398,24 @@ impl People {
             let speed = (walker.at - before).with_y(0.0).length() / seconds;
 
             if let Some(character) = world.get_component_mut::<Character>(walker.entity) {
+                // The rules give him a pause before he heads back. Let the
+                // last step die out, then bend to the seat and stay there
+                // while the left hand follows it. A load has no pending lift.
+                if walker.who == DAD
+                    && let Some(mend) = &person.mending
+                    && mend.leg == rpg_core::Leg::Back
+                    && mend.ticks >= rpg_core::ticks(0.16)
+                    && person.going.is_none()
+                    && speed < STANDS
+                    && turn_between(walker.yaw, yaw).abs() < 0.10
+                    && things.furniture.iter().any(|item| item.dad_is_lifting(mend))
+                {
+                    character.play(Cue::new("pick_up").from(0.43).speed(0.).over(0.36));
+                    continue;
+                }
+                if walker.who == DAD && character.motion() == Some("pick_up") {
+                    character.let_go(leptoskit_game::Hand::Left);
+                }
                 let clip = match taken {
                     _ if speed > STANDS => "walk",
                     Some(_) => TAKE,

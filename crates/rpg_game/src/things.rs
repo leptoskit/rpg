@@ -20,7 +20,7 @@ use crate::rules::Rules;
 const FOLDER: &str = "props";
 
 /// The things whose parts of the place move. The others say so in the panel.
-pub(crate) const MOVES: [&str; 1] = ["gift"];
+pub(crate) const MOVES: [&str; 2] = ["gift", "loose_log"];
 
 /// How far above its place a net is let go, in metres, and how fast it falls and is lifted, in metres a second.
 const DROP: f32 = 0.55;
@@ -47,6 +47,7 @@ struct Loose {
 
 #[derive(Default)]
 pub(crate) struct Things {
+    pub(crate) furniture: Vec<crate::furniture::Furniture>,
     loose: Vec<Loose>,
     /// The place, and what its parts are on their way to.
     scenery: Option<Entity>,
@@ -107,7 +108,7 @@ impl Things {
             }
         }
         world.insert_component(scenery, parts);
-        Ok(Self { loose, scenery: Some(scenery), parts: BTreeMap::new() })
+        Ok(Self { loose, scenery: Some(scenery), ..Self::default() })
     }
 
     /// Nodes on the Landing that must stay on level 0 (hidden preview stand-ins and parts moved by rules).
@@ -115,7 +116,7 @@ impl Things {
         let mut pinned: std::collections::BTreeSet<String> =
             crate::home::PREVIEW.iter().map(|name| (*name).to_owned()).collect();
         let things = &content.place(state).things;
-        for id in MOVES {
+        for id in MOVES.into_iter().chain(crate::furniture::IDS) {
             let Some(thing) = things.get(id) else { continue };
             let own = || thing.node.clone();
             pinned.extend(thing.shows.values().flatten().filter_map(|shown| shown.node.clone().or_else(own)));
@@ -147,8 +148,7 @@ impl Things {
                 gone: 1.0,
                 takes: 1.0,
             }],
-            scenery: None,
-            parts: BTreeMap::new(),
+            ..Self::default()
         }
     }
 
@@ -229,6 +229,14 @@ impl Things {
 
         for id in MOVES {
             let Some(thing) = things.get(id) else { continue };
+            if id == "loose_log"
+                && let Some(node) = &thing.node
+            {
+                let state = &rules.scenario.state;
+                let rolled = part(thing.shown(Some("rolled")).first(), map);
+                self.parts.insert(node.clone(), log_pose(rolled, state.things.get(id), state.tick));
+                continue;
+            }
             let shows = rules.view.things.iter().find(|view| view.id == id).map_or(&[][..], |view| &view.shows);
             let own = || thing.node.clone();
             // All that any of its states moves, so that it can go back.
@@ -252,6 +260,23 @@ impl Things {
             }
         }
     }
+}
+
+/// The node is on the clay. Turn about the line through the centres of the cut ends,
+/// 13.5 cm above it. Using the tick of the change also gives the right pose on reload.
+fn log_pose(rolled: Part3d, change: Option<&rpg_core::Changed>, tick: u64) -> Part3d {
+    let Some(change) = change else { return Part3d::REST };
+    let age = tick.saturating_sub(change.since);
+    let t = (age as f32 * crate::play::TICK / crate::furniture::SLIDE_SECONDS).min(1.);
+    let slide = t * (2. - t);
+    let fraction = match change.is.as_deref() {
+        Some("rolled") => slide,
+        Some("rolled_back") => 1. - slide,
+        _ => return Part3d::REST,
+    };
+    let axis = Vec3::Y * 0.135;
+    let rotation = Quat::IDENTITY.slerp(rolled.rotation, fraction);
+    Part3d { translation: rolled.translation * fraction + axis - rotation * axis, rotation, visible: true }
 }
 
 /// How a part of the place is, in the model.
@@ -303,6 +328,26 @@ mod tests {
     use super::*;
     use crate::boy::HAND_THEN;
     use crate::people::WALKERS;
+
+    #[test]
+    fn the_log_turns_about_its_middle_as_it_pushes_the_stool_and_rolls_back() {
+        let content = crate::files::tests::content();
+        let village = &content.places["village"];
+        let map = Map::new(village, "landing").expect("Landing");
+        let rolled = part(village.things["loose_log"].shown(Some("rolled")).first(), &map);
+        let mut change = rpg_core::Changed { is: Some("rolled".into()), since: 100, ..Default::default() };
+        let axis = Vec3::Y * 0.135;
+        let middle = |p: Part3d| p.translation + p.rotation * axis;
+        let halfway = log_pose(rolled, Some(&change), 108);
+        assert!((middle(halfway).y - axis.y).abs() < 1e-6);
+        assert!((middle(halfway).distance(axis) - 0.388).abs() < 0.001);
+        let end = log_pose(rolled, Some(&change), 117);
+        assert!(middle(end).distance(axis + rolled.translation) < 1e-6);
+        assert!(end.rotation.abs_diff_eq(rolled.rotation, 1e-6));
+        change.is = Some("rolled_back".into());
+        assert_eq!(log_pose(rolled, Some(&change), 100), end);
+        assert_eq!(log_pose(rolled, Some(&change), 117), Part3d::REST);
+    }
 
     /// Draws each small thing in his hand as it closes, from three sides, for somebody to look at. Whether it floats or
     /// goes into a finger shows nowhere else.
