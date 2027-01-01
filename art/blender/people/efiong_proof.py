@@ -28,6 +28,14 @@ from close_hair import read
 from lap_shape import accessor
 from sash_cover import primitive, skinned
 
+
+def load(sc, actor, motion, names):
+    # Both the shared clips and Efiong's cloth tracks use Dad's rig. The
+    # jaw and eyes fit Efiong's own face. Like the eight limb twists, they
+    # neither move in this library nor carry a joint that does.
+    return clip_proof.load(sc, actor, motion, names, borrowed_rig=True)
+
+
 KEPT = (
     "idle",
     "idle_look",
@@ -160,7 +168,7 @@ def under(args):
     per = {"bind": test(None)}
     sc = studio.new(1)
     sc.render.fps = 30
-    arm = clip_proof.load(sc, args.actor, args.motion, list(KEPT))
+    arm = load(sc, args.actor, args.motion, list(KEPT))
     for ob in list(sc.objects):
         if ob != arm:
             bpy.data.objects.remove(ob, do_unlink=True)
@@ -224,7 +232,7 @@ def through(args):
     """
     sc = studio.new(1)
     sc.render.fps = 30
-    arm = clip_proof.load(sc, args.actor, args.motion, list(KEPT))
+    arm = load(sc, args.actor, args.motion, list(KEPT))
     meshes = {o.data.name: o for o in sc.objects if o.type == "MESH"}
     cloth, skin = meshes["Lap wrap"], meshes["Body"]
     mesh = cloth.data
@@ -338,7 +346,7 @@ def record(actor, motion, pitch):
     vs = np.arange(LOW, HIGH + 1e-9, pitch) - 0.8
     sc = studio.new(1)
     sc.render.fps = 30
-    arm = clip_proof.load(sc, actor, motion, sorted({name for name, _ in POSES}))
+    arm = load(sc, actor, motion, sorted({name for name, _ in POSES}))
     # His hair is cards, and hides nothing of his cloth. His head closes his neck.
     parts = [
         o

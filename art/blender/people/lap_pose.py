@@ -269,7 +269,9 @@ def main():
     )
     sc = studio.new(1)
     sc.render.fps = 30
-    arm = clip_proof.load(sc, args.actor, args.motion, ["sit"])
+    arm = clip_proof.load(
+        sc, args.actor, args.motion, ["sit"], borrowed_rig=args.profile == "efiong"
+    )
     skin = next(o for o in sc.objects if o.type == "MESH" and o.data.name == "Body")
     for obj in list(sc.objects):
         if obj not in (arm, skin):
