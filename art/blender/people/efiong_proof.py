@@ -1,15 +1,17 @@
-"""Three proofs of Efiong's cloth, for any of his levels, in the clips he keeps.
+"""Four proofs of Efiong's cloth, for any of his levels, in the clips he keeps.
 
     blender -b -t 4 --factory-startup --python-exit-code 1 \
       -P art/blender/people/efiong_proof.py -- under efiong_L1.glb adult_4.glb
     ... -- through dressed/efiong_L1.glb efiong_clips.glb
     ... -- covered efiong_clips.glb records dressed/efiong_L0.glb dressed/efiong_L1.glb
+    ... -- shown efiong_clips.glb dressed/efiong_L0.glb dressed/efiong_L1.glb
 
 `under` finds the cloth of his chest that lies under his skin, clip by clip.
 `through` finds the faded length that stands through the indigo over it, past
 the near level, where the two are one mesh. `covered` records what a far camera
 first meets on him from every side, and sets each level against the first.
-None of them fails a build: each prints what it found, to be read.
+`shown` fails if the rear camera sees skin between the roll and the hem of
+any level. The first three proofs print their measurements for inspection.
 """
 
 import argparse
@@ -327,6 +329,23 @@ CLOTH, TRUNK_SKIN, LEG_SKIN, HEAD, INSIDE_TRUNK, INSIDE_LEG, NOTHING = (
 )
 
 
+def skin_parts(obj, faces):
+    # Trunk, leg or arm, by where most of a triangle's weight is.
+    share = np.zeros((len(obj.data.vertices), 3))
+    column = {
+        group.index: 0
+        if group.name in TRUNK
+        else 1
+        if group.name.startswith(LEG)
+        else 2
+        for group in obj.vertex_groups
+    }
+    for vertex in obj.data.vertices:
+        for g in vertex.groups:
+            share[vertex.index, column[g.group]] += g.weight
+    return (share[faces].sum(1).argmax(1) + 1).astype("u1")
+
+
 def record(actor, motion, pitch):
     """What level lines from a far camera first meet, and how far along, for every pose and side.
 
@@ -354,20 +373,7 @@ def record(actor, motion, pitch):
         elif obj.data.name != "Body":
             kinds.append(np.full(len(faces), HEAD, dtype="u1"))
         else:
-            # Trunk, leg or arm, by where most of a triangle's weight is.
-            share = np.zeros((len(obj.data.vertices), 3))
-            column = {
-                group.index: 0
-                if group.name in TRUNK
-                else 1
-                if group.name.startswith(LEG)
-                else 2
-                for group in obj.vertex_groups
-            }
-            for vertex in obj.data.vertices:
-                for g in vertex.groups:
-                    share[vertex.index, column[g.group]] += g.weight
-            kinds.append((share[faces].sum(1).argmax(1) + 1).astype("u1"))
+            kinds.append(skin_parts(obj, faces))
     kind_of = np.concatenate(kinds)
     seen = np.full((len(POSES), len(VIEWS), len(vs), len(us)), NOTHING, dtype="u1")
     depth = np.zeros(seen.shape, dtype="f2")
@@ -475,6 +481,106 @@ def covered(args):
         )
 
 
+def shown(args):
+    """Measure skin directly through the back of the wrapper, including cut edges.
+
+    The waist itself has no skin left. A line through a gap can reach the
+    inside of a knee. Count either face of the first skin the camera meets.
+    Follow the pelvis with the close rear camera, looking down from the same
+    angle as the seated picture. Measure on the plane of the cloth, in cm².
+    """
+    if args.step < 1 or not 0 < args.pitch <= 0.01:
+        raise ValueError("Use a positive frame step and a camera pitch up to 1 cm")
+    failed = False
+    # Metres relative to the pelvis. Stay inside the sides of the wrapper.
+    eye = np.array([0, 2.6, 0.73])
+    aim = np.array([0, 0.12, -0.02])
+    forward = aim - eye
+    distance = np.linalg.norm(forward)
+    forward /= distance
+    up = np.array([0, forward[2], -forward[1]])
+    across = np.arange(-0.12, 0.12, args.pitch)
+    # Test the whole library, even takes outside the usual selection.
+    clips = [track["name"] for track in read(args.motion)[1]["animations"]]
+    if not clips:
+        raise ValueError("The motion library contains no clips")
+    origin = Vector(eye)
+    for actor in args.actors:
+        sc = studio.new(1)
+        sc.render.fps = 30
+        arm = clip_proof.load(sc, actor, args.motion, clips)
+        meshes = {o.data.name: o for o in arm.children_recursive if o.type == "MESH"}
+        body, cloth = meshes["Body"], meshes["Lap wrap"]
+        skin = triangles(body.data)
+        # His hands swing in front of the cloth. They occlude it legitimately.
+        hidden = np.isin(skin_parts(body, skin), (TRUNK_SKIN, LEG_SKIN))
+        faces = np.vstack((skin, triangles(cloth.data) + len(body.data.vertices)))
+        # The wrapper occupies the bottom rectangle of Drape. Its last row
+        # gives the hem, which moves up the legs as he sits.
+        mesh = cloth.data
+        uv = mesh.uv_layers[1].data
+        hem = np.unique(
+            [
+                loop.vertex_index
+                for loop in mesh.loops
+                if 0.64 < uv[loop.index].uv.y < 0.66
+            ]
+        )
+        hip = arm.pose.bones["pelvis"]
+        for clip in clips:
+            end = round(clip_proof.select_clip(sc, arm, clip))
+            most = 0
+            worst = 0
+            # The fold changes quickly as he sits or rises. Include the
+            # held camera frame at one second as well as the last key.
+            step = 1 if clip in ("sit_down", "get_up") else args.step
+            for frame in sorted({*range(0, end, step), min(30, end), end}):
+                sc.frame_set(frame)
+                graph = bpy.context.evaluated_depsgraph_get()
+                # Follow turns, keeping the camera upright.
+                matrix = (
+                    arm.matrix_world @ hip.matrix @ hip.bone.matrix_local.inverted()
+                )
+                back = matrix.to_3x3() @ Vector((0, 1, 0))
+                back.z = 0
+                back.normalize()
+                axes = np.array([(back.y, -back.x, 0), back, (0, 0, 1)])
+                centre = np.array(arm.matrix_world @ hip.head)
+                points = np.vstack((posed(body, graph), posed(cloth, graph)))
+                points = (points - centre) @ axes.T
+                tree = BVHTree.FromPolygons(
+                    points.tolist(), faces.tolist(), all_triangles=True
+                )
+                edge = points[hem + len(body.data.vertices)] - eye
+                low = (distance * (edge @ up) / (edge @ forward)).max()
+                if low >= 0.12:
+                    raise ValueError(
+                        f"No wrapper between hem and roll in {clip} at {frame}"
+                    )
+                hits = 0
+                for height in np.arange(low + args.pitch, 0.12, args.pitch):
+                    line = Vector(aim - eye + height * up)
+                    for x in across:
+                        line.x = x
+                        face = tree.ray_cast(origin, line)[2]
+                        if face is not None and face < len(skin) and hidden[face]:
+                            hits += 1
+                if clip == "sit" and frame == 30:
+                    print(
+                        f"{actor.name} rear at 1 s: {hits * args.pitch**2 * 1e4:.3f} cm2",
+                        flush=True,
+                    )
+                if hits > most:
+                    most, worst = hits, frame
+            print(
+                f"{actor.name} {clip:16s} {most * args.pitch**2 * 1e4:.3f} cm2 at frame {worst}",
+                flush=True,
+            )
+            failed |= most > 0
+    if failed:
+        raise SystemExit("Skin visible through the wrapper")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     checks = parser.add_subparsers(dest="check", required=True)
@@ -512,6 +618,18 @@ def main():
         "--keep", action="store_true", help="read a record that is already there"
     )
     three.set_defaults(run=covered)
+    four = checks.add_parser(
+        "shown", help="skin visible through the back of the wrapper"
+    )
+    four.add_argument(
+        "motion", type=Path, help="his own clips, written beside the dressed levels"
+    )
+    four.add_argument("actors", type=Path, nargs="+", help="dressed levels")
+    four.add_argument(
+        "--pitch", type=float, default=0.001, help="metres between camera rays"
+    )
+    four.add_argument("--step", type=int, default=6, help="frames between samples")
+    four.set_defaults(run=shown)
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
     args.run(args)
 
