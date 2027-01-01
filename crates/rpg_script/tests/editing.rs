@@ -8,10 +8,6 @@ use rpg_script::{Author, Edit, Entry, Library, Lines, Prologue, Refusal, Script,
 const Q1: &str = "quests/q1_the_shy_leaf.toml";
 const Q2: &str = "quests/q2_the_goat_on_the_roof.toml";
 
-/// The page has the direction in the middle of these, where only a person can
-/// put it.
-const BY_HAND: [&str; 2] = ["Q2-131", "Q2-493"];
-
 /// A copy of the content, and of the page with the same lines.
 fn copy(name: &str) -> PathBuf {
     let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -109,17 +105,6 @@ fn change_every(step: usize, first: usize) -> usize {
         } else {
             format!("\"Eh\" isn't C:\\new.{}", " Eh.".repeat(words - 3))
         };
-
-        if BY_HAND.contains(&id.as_str()) {
-            for edit in [says(id, &new), how(id, "as if for the first time")] {
-                let refusal = set(&content, &edit, None).expect_err("only a person can write that row");
-                assert!(refusal.why().contains(&format!("prologue.md:{}: {id}", place(&told, id))), "{refusal:?}");
-            }
-
-            assert!(read(&content, file) == before && page(&content) == told, "{id}");
-            count += 1;
-            continue;
-        }
 
         set(&content, &says(id, &new), None).unwrap_or_else(|refusal| panic!("{id}: {}", refusal.why()));
         let after = read(&content, file);
@@ -253,6 +238,9 @@ fn a_row_that_cannot_be_changed_safely_stops_the_edit() {
     refused("row_twice", &row.repeat(2), &edit, "Q2-310 is on the page twice");
     // Somebody changed the page first, and those words are nowhere else.
     refused("row_ahead", &row.replace("what he leaves", "the bones"), &edit, "have to agree about Q2-310");
+    // The page has no way to say where in a line a direction belongs.
+    let between = "- `Q2-310` · **Mum** · You can have · (softer) what he leaves.\n";
+    refused("row_between", between, &edit, "have to agree about Q2-310");
     refused("row_strange", row, &says("Q2-310", "Him · (you) · `Q2-320`"), "can't hold these words");
 
     let content = copy("page_gone");

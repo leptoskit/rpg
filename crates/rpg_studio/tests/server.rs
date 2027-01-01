@@ -236,16 +236,12 @@ async fn a_line_is_saved_as_the_owners_and_can_be_locked() {
     assert!(refusal(&reply).why().contains("has to say something"));
     assert!(studio.quest().contains("whatever he leaves"));
 
-    // Nor would it have this one without its row on the page.
-    let ask = Ask::Save {
-        line: "Q2-131".to_owned(),
-        says: "Hm.".to_owned(),
-        how: String::new(),
-        revision: studio.revision().await,
-    };
-    let (quest, before) = (studio.quest(), page());
-    let reply = studio.ask(&ask).await;
+    // Nor would it have one that the page says in other words.
+    let ahead = page().replace("whatever he leaves", "the bones");
+    fs::write(studio.content.join("../docs/story/prologue.md"), &ahead).expect("our own copy");
+    let quest = studio.quest();
+    let reply = studio.ask(&save("You can have nothing.", studio.revision().await)).await;
     assert_eq!(reply.status, 422);
     assert!(refusal(&reply).why().contains("docs/story/prologue.md:"), "{}", reply.body);
-    assert_eq!((studio.quest(), page()), (quest, before));
+    assert_eq!((studio.quest(), page()), (quest, ahead));
 }

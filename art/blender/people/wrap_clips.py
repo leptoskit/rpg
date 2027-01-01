@@ -66,6 +66,7 @@ def build(
     include=None,
     foot_weights=cloth.foot_weights,
     scaled=False,
+    borrowed_rig=False,
     panels=(),
     pressed=None,
     keep=None,
@@ -97,7 +98,9 @@ def build(
     if not clips or (include is not None and len(clips) != len(include)):
         raise ValueError("Expected a full body clip for each requested cloth track")
     selected = {c["name"] for c in clips}
-    arm = clip_proof.load(sc, actor, source, selected, scaled=scaled)
+    arm = clip_proof.load(
+        sc, actor, source, selected, scaled=scaled, borrowed_rig=borrowed_rig
+    )
     meshes = [o for o in sc.objects if o.type == "MESH"]
     wrap = next(o for o in meshes if o.data.name == mesh_name)
     names = [k.name for k in wrap.data.shape_keys.key_blocks[1:]]
@@ -213,9 +216,18 @@ if __name__ == "__main__":
     parser.add_argument("actor", type=Path)
     parser.add_argument("motion", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--profile", default="dad", help="Efiong borrows Dad's rig")
     parser.add_argument("--scale", type=float, default=1.0)
     parser.add_argument("--keep", nargs="+", help="Ship only these clips and layers")
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
     sc = studio.new(1)
     sc.render.fps = 30
-    build(sc, args.actor, args.motion, args.output, args.scale, keep=args.keep)
+    build(
+        sc,
+        args.actor,
+        args.motion,
+        args.output,
+        args.scale,
+        keep=args.keep,
+        borrowed_rig=args.profile == "efiong",
+    )

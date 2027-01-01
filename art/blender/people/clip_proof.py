@@ -24,7 +24,7 @@ def turned(doc):
     return {doc["nodes"][i].get("name") for i in nodes}
 
 
-def stage(file, motion, output, names, *, scaled=False):
+def stage(file, motion, output, names, *, scaled=False, borrowed_rig=False):
     """Copy only the requested tracks into a scratch GLB, remapping by joint name."""
     _, actor, mesh = read(file)
     _, clips, data = read(motion)
@@ -59,9 +59,9 @@ def stage(file, motion, output, names, *, scaled=False):
             source["pelvis"][1][12:15]
         )
         data = bytearray(data)
-    # A joint that no clip moves, and that carries none that one does, is the
-    # person's own: the jaw and eyes of each face, and the twist joints.
-    shared = turned(clips)
+    # On a borrowed rig, check every animated joint and its ancestors.
+    # A character's own rig must match even at joints the clips never move.
+    shared = turned(clips) if borrowed_rig else person
     for name, (_, inverse) in person.items():
         if name not in shared:
             continue
@@ -186,9 +186,9 @@ def select_clip(sc, arm, name):
     return arm.animation_data.action.frame_range[1]
 
 
-def load(sc, file, motion, names, *, scaled=False):
+def load(sc, file, motion, names, *, scaled=False, borrowed_rig=False):
     with TemporaryDirectory() as directory:
         glb = Path(directory) / "test.glb"
-        stage(file, motion, glb, names, scaled=scaled)
+        stage(file, motion, glb, names, scaled=scaled, borrowed_rig=borrowed_rig)
         bpy.ops.import_scene.gltf(filepath=str(glb))
     return next(o for o in sc.objects if o.type == "ARMATURE")

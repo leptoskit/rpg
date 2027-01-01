@@ -213,7 +213,7 @@ The tales are in [belief-and-medicine.md](belief-and-medicine.md#three-tales). T
 
 **C, "Can I do one?"**
 - `Q2-130` · **Boy** · Can I do one?
-- `Q2-131` · **Mum** · With those hands? · (then, thinking) Hm. With those hands.
+- `Q2-131` · **Mum** · With those hands? Hm. With those hands. · (then, thinking, after the question)
 
 *[Rejoin.]*
 
@@ -375,7 +375,7 @@ He gives one to Dad.
 - `Q2-490` · **Boy** · Are you and Eka quarrelling?
 - `Q2-491` · **Dad** · Who says so?
 - `Q2-492` · **Boy** · She won't walk here. You won't walk there.
-- `Q2-493` · **Dad** · Hm. No. We are not quarrelling. · (nearly a smile) What did she say?
+- `Q2-493` · **Dad** · Hm. No. We are not quarrelling. What did she say? · (nearly a smile, before the question)
 - `Q2-494` · **Boy** · The goat is still on the roof.
 
 *[Rejoin.]*
