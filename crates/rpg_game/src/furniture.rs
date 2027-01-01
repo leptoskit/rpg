@@ -76,6 +76,32 @@ struct Move {
 }
 
 impl Move {
+    /// The rules have already stood it up. Leave enough of Dad's pause
+    /// for the whole roll, even if his hand never finds the seat.
+    fn release_if_interrupted(&mut self, world: &mut World, rules: &Rules, id: &str, drawn: Option<Entity>) {
+        let Some(dad) = self.grip.and_then(|grip| grip.dad) else { return };
+        // The pause starts at StoodUp (STAYS in rpg_core::mend).
+        let remaining = self.duration - self.elapsed;
+        let deadline = rpg_core::ticks(1.5 - f64::from(remaining));
+        let waiting = rules
+            .scenario
+            .state
+            .cast
+            .get(DAD)
+            .filter(|person| person.going.is_none())
+            .and_then(|person| person.mending.as_ref())
+            .is_some_and(|mend| mend.on == id && mend.leg == rpg_core::Leg::Back && mend.ticks < deadline);
+        let present = drawn == Some(dad) && world.get_component::<Transform3d>(dad).is_some();
+        if let Some(actor) = world.get_component_mut::<Character>(dad) {
+            if waiting && present {
+                return;
+            }
+            actor.let_go(Hand::Left);
+        }
+        // Keep the same arc and elapsed time, but stop driving the arm.
+        self.grip = None;
+    }
+
     fn pose(&self, to: Pose, edge: f32, half: f32) -> Pose {
         let mut t = (self.elapsed / self.duration).clamp(0., 1.);
         if t >= 1. {
@@ -297,7 +323,7 @@ impl Furniture {
         let to = Pose::new(map.point(at), changed.over.map(|way| map.direction(way)));
         let mut action = None;
         let mut by_hand = false;
-        let mut mender = None;
+        let mut by_dad = false;
         for event in events {
             match event {
                 Event::Did { who, verb, on, .. }
@@ -308,12 +334,7 @@ impl Furniture {
                 Event::WentOver { thing, .. } if thing == self.id => action = Some(Action::Fall),
                 Event::StoodUp { thing, by, .. } if thing == self.id => {
                     action = Some(Action::Lift);
-                    if by.as_deref() == Some(DAD)
-                        && let Some(dad) = dad
-                        && let Some(place) = world.get_component::<Transform3d>(dad)
-                    {
-                        mender = Some(self.dad_grip(dad, place.translation));
-                    }
+                    by_dad = by.as_deref() == Some(DAD);
                 }
                 Event::Slid { thing, .. } if thing == self.id => action = Some(Action::Slide),
                 Event::CameToRest { thing, .. } if thing == self.id && self.movement.is_none() && self.pose != to => {
@@ -322,19 +343,22 @@ impl Furniture {
                 _ => {}
             }
         }
-        if action == Some(Action::Lift) && !by_hand && mender.is_none() {
+        if action == Some(Action::Lift) && !by_hand && !by_dad {
             self.movement = None;
             self.draw(world, ground, to, 0.);
             return;
         }
         if let Some(action) = action {
-            let grip = boy
-                .as_deref_mut()
-                .filter(|_| by_hand)
-                .map(|boy| self.approach(boy, ground, action == Action::Lift))
-                .or(mender);
+            let grip = if by_dad && action == Action::Lift {
+                dad.and_then(|dad| {
+                    let place = world.get_component::<Transform3d>(dad)?;
+                    Some(self.dad_grip(dad, place.translation))
+                })
+            } else {
+                boy.as_deref_mut().filter(|_| by_hand).map(|boy| self.approach(boy, ground, action == Action::Lift))
+            };
             let duration = match action {
-                Action::Lift if mender.is_some() => 0.58,
+                Action::Lift if by_dad => 0.58,
                 Action::Lift => 0.72,
                 _ if grip.is_some() => 0.42,
                 Action::Fall => {
@@ -352,6 +376,7 @@ impl Furniture {
             }
             return;
         };
+        motion.release_if_interrupted(world, rules, self.id, dad);
         let grip = motion.grip;
         // Leaving the stance or failing to reach never starts a push.
         // A later event can supersede an interrupted attempt.
@@ -638,18 +663,94 @@ mod tests {
         assert!(!boy.is_busy());
     }
 
+    const BANK: &str = r#"{"version":2,"title":"The stool","about":"At the shelter",
+            "state":{"place":"village","day":1,"time_of_day":"golden_hour","seed":1612,"tick":2670,
+            "cast":{"hero":{"at":[36.12,89.5,0],"look":"stool"},
+            "dad":{"at":"by_the_net","look":"gift","order":{"look":"gift","pose":"carve",
+            "doing":"carving something long, with his thumb along the wood","why":"It was promised for yesterday."}}},
+            "things":{"stool":{"is":"over","at":[43.349,93.64,0.32],"over":[1,0,0],"since":0}}}}"#;
+
+    #[test]
+    #[ignore = "requires the game art and motion clips"]
+    fn a_missed_or_interrupted_grip_releases_dad_and_finishes_the_roll() {
+        let art = rpg_look::nearest_art().expect("art");
+        let place = Place::read(crate::LANDING, Some(&art)).expect("Landing");
+        let ground = Ground::new(place.model(), place.materials(), place.nodes()).expect("ground");
+        let content = library().content;
+        let bank = Scenario::parse("bank", BANK, &content).expect("scenario");
+        let map = Map::new(content.place(&bank.state), "landing").expect("map");
+        let (model, body, motions) = crate::people::WALKERS[1].read(&art).expect("Dad");
+        #[derive(Debug)]
+        enum Failure {
+            Miss,
+            Interrupted,
+            Despawned,
+        }
+        for case in [Failure::Miss, Failure::Interrupted, Failure::Despawned] {
+            let mut rules = Rules::new(content.clone(), bank.clone(), Who::Hands);
+            let mut app = leptoskit_game::GameApp::new();
+            app.add_plugin(leptoskit_game::CharacterPlugin);
+            // Keep the rig at the model origin, well out of reach of the actual seat.
+            let actor = Character::new(&body, &motions).playing("pick_up");
+            let dad = app.world_mut().spawn((Transform3d::IDENTITY, Mesh3d::new(Arc::clone(&model)), actor));
+            let scenery = app.world_mut().spawn((Parts3d::default(),));
+            let mut items = load(app.world_mut(), scenery, &place, &rules, &map, &ground).expect("items");
+            let stool = &mut items[0];
+            let mut first = None;
+            let mut steps = 0;
+            let mut reset = None;
+            for _ in 0..500 {
+                let events = rules.scenario.step(&rules.content, None);
+                let tick = rules.scenario.state.tick;
+                if events.iter().any(|e| matches!(e, Event::StoodUp { thing, .. } if thing == "stool")) {
+                    reset = Some(tick);
+                }
+                let Some(start) = reset else { continue };
+                let elapsed = tick - start;
+                if elapsed == 20 {
+                    let actor = app.world().get_component::<Character>(dad).expect("reaching");
+                    assert!(matches!(actor.hand(Hand::Left), Reach::OutOfReach(_)));
+                    match case {
+                        Failure::Interrupted => rules.scenario.state.cast.get_mut(DAD).expect("Dad").mending = None,
+                        Failure::Despawned => assert!(app.world_mut().despawn(dad)),
+                        Failure::Miss => {}
+                    }
+                }
+                let before = stool.part;
+                stool.follow(app.world_mut(), &rules, &events, (None, Some(dad)), &map, &ground);
+                app.step_fixed();
+                if stool.part != before {
+                    first.get_or_insert(elapsed);
+                    steps += 1;
+                    assert!(before.rotation.angle_between(stool.part.rotation) < 0.08);
+                    assert!(before.translation.distance(stool.part.translation) < 0.03);
+                }
+                if first.is_some()
+                    && let Some(actor) = app.world().get_component::<Character>(dad)
+                {
+                    assert_eq!(actor.hand(Hand::Left), Reach::Free);
+                }
+                if elapsed == 89 {
+                    assert!(stool.movement.is_none(), "still moving when Dad walks back");
+                    break;
+                }
+            }
+            let delay = first.expect("roll starts");
+            println!("Dad {case:?}: roll begins after {delay} ticks, {steps} steps");
+            assert_eq!(delay, if matches!(case, Failure::Miss) { 55 } else { 20 });
+            assert!(steps >= 30);
+            let fresh = load(app.world_mut(), scenery, &place, &rules, &map, &ground).expect("reload");
+            assert_eq!(stool.part, fresh[0].part);
+            assert_eq!(stool.part.rotation, Quat::IDENTITY);
+        }
+    }
+
     #[test]
     #[ignore = "requires the game art and motion clips"]
     fn dad_stops_and_takes_hold_before_the_stool_turns() {
         let art = rpg_look::nearest_art().expect("art");
         let place = Place::read(crate::LANDING, Some(&art)).expect("Landing");
         let content = library().content;
-        let bank = r#"{"version":2,"title":"The stool","about":"At the shelter",
-            "state":{"place":"village","day":1,"time_of_day":"golden_hour","seed":1612,"tick":2670,
-            "cast":{"hero":{"at":[36.12,89.5,0],"look":"stool"},
-            "dad":{"at":"by_the_net","look":"gift","order":{"look":"gift","pose":"carve",
-            "doing":"carving something long, with his thumb along the wood","why":"It was promised for yesterday."}}},
-            "things":{"stool":{"is":"over","at":[43.349,93.64,0.32],"over":[1,0,0],"since":0}}}}"#;
         let play = |json| {
             let scenario = Scenario::parse("bank", json, &content).expect("scenario");
             let replay = rpg_core::Recording { actions: vec![], until_tick: 3160 };
@@ -657,7 +758,7 @@ mod tests {
             let finish = Finish { edges: AntiAliasing::OverTime, visibility: None, has_contact_shadows: true };
             play::app(rules, &place, &art, false, finish).expect("game")
         };
-        let mut app = play(bank);
+        let mut app = play(BANK);
         let mut grip = None;
         let mut contact = None;
         let mut turned = 0;

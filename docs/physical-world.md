@@ -415,7 +415,7 @@ Rules for all: read `CLAUDE.md` first. Branch from `origin/main`. Run `cargo` th
 
 > **There now.** The rules live in `crates/rpg_core/src/make.rs` and `furniture.rs`. Criteria 1 to 4 and 6 have tests in `going_over.rs` and `crates/rpg_wasm`. For criterion 5, run `mbx test --release --locked furniture -- --include-ignored --nocapture --test-threads=1` in `crates/rpg_game` with the local game art. The test reads the Landing part transforms, checks every stool vertex against the ground on each tick of six runs, measures the horizontal distance to the ruled centre over the last two ticks and reloads each fall. Another test checks the boy's hand during the shove and lift.
 >
-> **Dad still needs to walk over.** The timed change can set the stool up with Dad twelve metres away when the boy is more than eight metres away. The picture applies the reset without moving Dad. To show his hand on it, the rules need to bring him within reach first.
+> **Dad walks over to the stool.** The rules send him within reach and give him a moment before he walks back. He stops, bends and takes hold of the seat before it rolls upright. If he leaves or misses his grip, the picture releases his hand and finishes the roll. A save made during the lift already records the stool standing, so loading it shows the stool upright.
 >
 > What turned out differently:
 >
