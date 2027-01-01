@@ -1383,6 +1383,18 @@ def relaid(line, grow):
     return out
 
 
+def seated_roll(delta, position, uv):
+    """Tuck the inner lip into the seated lap at the back, in glTF axes."""
+    # Only the first of the roll's 2.17 turns holds the lap. Keep the
+    # outer turn's section and weave intact, including the crease.
+    along, across = uv.T
+    height = 1 - across
+    inner = (height > 0.66) & (height < 0.70) & (along < 0.01 + 0.98 / 2.17)
+    edge = smooth(0.694, 0.669, height[inner]) * smooth(0, 0.06, -position[inner, 2])
+    delta[inner, 1] = -0.011 * edge
+    delta[inner, 2] = 0.005 * edge
+
+
 def hung(lower, level):
     """Hang each warp of the wrapper level with the warps beside it, and past the near level as wide as it hangs near.
 

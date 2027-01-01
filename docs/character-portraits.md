@@ -646,8 +646,8 @@ level fails at the others, where each has a tenth of its crossings.
   it. `efiong_wrap.hung` levels the warps at every level. At levels 1 and 2 it
   lets the wrapper out again to the near level's width.
 
-Run [the three proofs](../art/blender/people/efiong_proof.py) on every level.
-Each prints what it found. Nothing here fails a build, so read the numbers.
+Run [the four proofs](../art/blender/people/efiong_proof.py) on every level.
+Read the measurements from the first three. The fourth fails if it finds skin.
 
 ```sh
 proof() {
@@ -662,6 +662,7 @@ for level in 1 2 3; do
   proof through "$work/dressed/efiong_L$level.glb" "$work/efiong_clips.glb"
 done
 proof covered "$work/efiong_clips.glb" "$work/proof" "$work/dressed/"efiong_L?.glb
+proof shown "$work/efiong_clips.glb" "$work/dressed/"efiong_L?.glb
 ```
 
 `under` counts the cloth of his chest that lies under his skin in each clip he
@@ -670,6 +671,13 @@ keeps. `through` counts the faded length standing through the indigo.
 records what each line meets first, and sets every level against the nearest.
 His skin is cut away where his wrapper always hides it. A line that meets the
 inside of his skin has got past his cloth.
+
+`shown` checks each level on its own, including level zero. From behind,
+it counts trunk or leg skin visible in the middle 24 cm of the wrapper
+from the roll to the highest point of the hem. A gap at the waist can
+show the inside of a knee. The rays are 1 mm apart. It checks every frame
+of sitting down and getting up, and every sixth frame of the other clips
+in the file, including the first and last. Use `--step 1` for every frame.
 
 ## Short coils in the game
 

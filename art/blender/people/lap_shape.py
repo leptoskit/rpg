@@ -174,6 +174,15 @@ def bake(actor, pose, output, coverage=None, profile="dad", length=None):
         (doc["accessors"][p["attributes"]["POSITION"]]["count"], 3), dtype="f"
     )
     xyz[ids] = delta[roots][:, [0, 2, 1]] * [1, 1, -1]
+    if profile == "efiong":
+        import efiong_wrap
+
+        attrs = p["attributes"]
+        efiong_wrap.seated_roll(
+            xyz,
+            accessor(doc, data, attrs["POSITION"]),
+            accessor(doc, data, attrs["TEXCOORD_1"]),
+        )
     p["targets"].append({"POSITION": store(xyz, "VEC3")})
     # The two travelling takes are for the study. Game playback comes
     # exclusively from the separate library with all five controls.
