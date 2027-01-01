@@ -8,6 +8,7 @@ use leptoskit::prelude::*;
 use leptoskit::reactive::Owner;
 use leptoskit::remember::ScreenState;
 use leptoskit_testing::{Finder, WidgetTester};
+use leptoskit_web::MemoryDom;
 use rpg_moment::mark::{Group, Kind, Mark, MarkId, Source, at_line};
 use rpg_script::{Change, Comparison, Library, Lines, Part, Refusal, Saved, Script, Words};
 use rpg_studio::ask::{Answer, Ask, Papers, Preview};
@@ -86,9 +87,6 @@ impl Bench {
         self.tester.pump();
     }
 
-    /// The tester draws the page again after every event, and a browser doesn't.
-    /// So a field that forgets what is typed in it still passes here: look at
-    /// it in a browser.
     fn fill(&mut self, label: &str, text: &str) {
         self.tester.enter_text(&Finder::label(label), text).expect(label);
     }
@@ -182,6 +180,43 @@ fn enter_saves_what_was_written() {
     assert!(!bench.is_open());
     assert!(bench.is_shown(&says));
     assert!(bench.is_shown("Q2-310 is saved, and it is yours."));
+}
+
+/// [`Bench`] draws the page again after every event. A browser doesn't: it puts
+/// a field back to what the page last said is in it, and only what follows a
+/// signal moves. So this is the part of a browser that does that.
+#[test]
+fn a_field_keeps_every_letter() {
+    let script = Bench::new(1000.0).script;
+    let owner = Owner::new();
+    let desk = owner.with(|| Desk::new(|_, _| {}));
+    desk.read(papers(&script, None, &[]));
+    let dom = MemoryDom::new();
+    let _page = {
+        let desk = desk.clone();
+
+        dom.mount_element(move || Page(desk.clone()))
+    };
+    let type_in = |id: &str, text: &str| {
+        for letter in text.chars() {
+            let field = dom.find_by_attr("id", id).expect(id);
+            let shown = dom.node_prop(field, "value").unwrap_or_default();
+            dom.dispatch_input(field, &format!("{shown}{letter}"));
+        }
+
+        dom.node_prop(dom.find_by_attr("id", id).expect(id), "value")
+    };
+    let mut lines = script.lines().filter(|line| line.how.is_none()).map(|line| line.id.as_str());
+    let (line, other) = (lines.next().expect("a line"), lines.next().expect("another"));
+    let find = |id: &str| dom.find_by_testid(id).expect(id);
+
+    dom.dispatch_event(find(other), &NativeEvent::Key(KeyPress::new("d")));
+    assert_eq!(type_in("note", "too clever").as_deref(), Some("too clever"));
+
+    let note = dom.find_by_attr("id", "note").expect("a field");
+    dom.dispatch_event(note, &NativeEvent::Key(KeyPress::new("Escape")));
+    dom.dispatch_click(find(line));
+    assert_eq!(type_in("how", "slowly now").as_deref(), Some("slowly now"));
 }
 
 #[test]
@@ -390,7 +425,7 @@ fn nothing_is_sent_before_it_is_shown() {
     let preview = Preview {
         mark: id.clone(),
         issue: None,
-        title: "Q2-310, Mum".to_owned(),
+        title: Some("Q2-310, Mum".to_owned()),
         labels: vec!["mark".to_owned(), "text".to_owned()],
         posts: vec!["All of it, word for word".to_owned()],
         digest: "abc".to_owned(),
@@ -405,6 +440,52 @@ fn nothing_is_sent_before_it_is_shown() {
     bench.answer(Ok(Answer::Sent(12)));
     assert!(bench.is_shown("It is in https://github.com/leptoskit/rpg/issues/12"));
     assert!(!bench.is_shown("All of it, word for word"));
+}
+
+#[test]
+fn a_send_that_breaks_says_only_what_is_so() {
+    let mut bench = Bench::open_with(1000.0, None, marks(&[(MUM, 1), ("Q2-340", 1)]));
+    bench.tap("Marks (2)");
+    let id = ids(&bench.marks)[0].clone();
+    let preview = |posts: &[&str], issue| Preview {
+        mark: id.clone(),
+        issue,
+        title: None,
+        labels: vec!["mark".to_owned()],
+        posts: posts.iter().map(|post| (*post).to_owned()).collect(),
+        digest: "abc".to_owned(),
+    };
+    let send = |bench: &mut Bench, refusal: Refusal| {
+        bench.press(id.as_str(), "s");
+        bench.answer(Ok(Answer::Preview(preview(&["All of it"], Some(3)))));
+        bench.tap("Send it, for anybody to read");
+        bench.answer(Err(refusal));
+    };
+
+    send(&mut bench, Refusal::Stale("it has changed".to_owned()));
+    assert!(bench.is_shown("it has changed. Nothing was sent."));
+    send(&mut bench, Refusal::Failed("this was made public: #1".to_owned()));
+    assert!(bench.is_shown("this was made public: #1."));
+
+    // The mark was in the part that got there, and the page still says so.
+    let all = bench.marks.clone();
+    bench.press(id.as_str(), "s");
+    bench.answer(Ok(Answer::Preview(preview(&["All of it"], Some(3)))));
+    bench.tap("Send it, for anybody to read");
+    bench.marks.retain(|group| *group.id() != id);
+    bench.answer(Err(Refusal::Failed("this was made public: #2".to_owned())));
+    assert!(bench.is_shown("this was made public: #2."));
+
+    // One that is there already is only put away.
+    bench.marks = all;
+    bench.desk.read(papers(&bench.script, None, &bench.marks));
+    bench.tester.pump();
+    bench.press(id.as_str(), "s");
+    bench.answer(Ok(Answer::Preview(preview(&[], Some(3)))));
+    assert!(bench.is_shown("It is in issue #3 already. Nothing more would be sent."));
+    assert!(!bench.is_shown("Send it, for anybody to read"));
+    bench.tap("Put it away");
+    assert!(matches!(bench.asked().last(), Some(Ask::Send { .. })));
 }
 
 /// [`MUM`] and another line, which say something else than they did.

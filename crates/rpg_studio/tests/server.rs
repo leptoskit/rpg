@@ -437,6 +437,41 @@ async fn only_what_was_read_is_sent() {
 }
 
 #[tokio::test]
+async fn a_mark_that_is_in_an_issue_already_is_put_away() {
+    let studio = Studio::open_with("there", true).await;
+    studio.answer(&dislike("Q2-310", "shorter")).await;
+    let mark = studio.papers().await.marks[0].marks[0].id.clone();
+    let digest = preview(&studio, &mark).await.digest;
+    assert_eq!(studio.answer(&Ask::Send { mark: mark.clone(), digest }).await, Answer::Sent(1));
+
+    // As if nobody had heard that it got there.
+    let folder = studio.content.join("../out/marks");
+    fs::rename(folder.join(format!("sent/1/{mark}.json")), folder.join(format!("{mark}.json"))).expect("it is back");
+    let read = preview(&studio, &mark).await;
+    assert_eq!((read.issue, read.title, read.posts), (Some(1), None, Vec::new()));
+    assert_eq!(studio.papers().await.marks.len(), 1, "looking changes nothing");
+    assert_eq!(studio.answer(&Ask::Send { mark, digest: read.digest }).await, Answer::Sent(1));
+    assert_eq!((studio.issues.count(), studio.papers().await.marks.len()), (1, 0));
+}
+
+#[tokio::test]
+async fn what_got_there_is_named_when_the_rest_does_not() {
+    let studio = Studio::open_with("half", true).await;
+
+    // Too much for an issue, so the rest goes under it, and here nothing can.
+    for _ in 0..5 {
+        studio.answer(&dislike("Q2-310", &"far too clever ".repeat(900))).await;
+    }
+
+    let mark = studio.papers().await.marks[0].marks[0].id.clone();
+    let digest = preview(&studio, &mark).await.digest;
+    let reply = studio.ask(&Ask::Send { mark, digest }).await;
+    let why = refusal(&reply);
+    assert!(matches!(&why, Refusal::Failed(why) if why.contains("this was made public: #1.")), "{why:?}");
+    assert_eq!((reply.status, studio.issues.count()), (500, 1));
+}
+
+#[tokio::test]
 async fn a_line_that_was_rewritten_can_be_put_back() {
     let studio = Studio::serve("compare", false, Some("before")).await;
     let before = studio.quest();

@@ -202,9 +202,12 @@ impl Desk {
         let answer = match answer {
             Ok(answer) => answer,
             Err(refusal) => {
-                let nothing = match ask {
-                    Ask::Preview { .. } | Ask::Send { .. } => "Nothing was sent",
-                    _ => "Nothing was saved",
+                let nothing = match (ask, &refusal) {
+                    // It went wrong on the way, so some of it can be public. The
+                    // answer says what.
+                    (Ask::Send { .. }, Refusal::Failed(_)) => "",
+                    (Ask::Preview { .. } | Ask::Send { .. }, _) => " Nothing was sent.",
+                    _ => " Nothing was saved.",
                 };
                 // What was written in a line that has gone is on the page already.
                 let is_gone = matches!(ask, Ask::Save { .. })
@@ -212,7 +215,10 @@ impl Desk {
                     && self.line(about).is_none();
 
                 if !is_gone {
-                    self.tell(Some(about.to_owned()), Tone::Bad, format!("{}. {nothing}.", refusal.why()));
+                    // A mark that was put away has nothing beside it any more.
+                    let is_put_away = matches!(ask, Ask::Send { .. }) && !self.pile.has(about);
+                    let about = (!is_put_away).then(|| about.to_owned());
+                    self.tell(about, Tone::Bad, format!("{}.{nothing}", refusal.why()));
                 }
 
                 return;

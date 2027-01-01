@@ -119,15 +119,17 @@ pub enum Answer {
     Sent(u64),
 }
 
-/// All that sending a group would make public.
+/// All that sending a group would make public. With no [`posts`](Self::posts),
+/// it is in an issue already, and is only put away.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Preview {
     /// The mark that was asked about.
     pub mark: MarkId,
-    /// The open issue that it would go under. Without one, it is a new issue.
+    /// The issue that it would go under, or is in. Without one, it is a new
+    /// issue.
     pub issue: Option<u64>,
-    /// The title of a new issue.
-    pub title: String,
+    /// The title, if it is a new issue.
+    pub title: Option<String>,
     /// Its labels.
     pub labels: Vec<String>,
     /// The issue, and then the comments under it.

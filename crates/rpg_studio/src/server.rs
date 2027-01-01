@@ -28,7 +28,7 @@ use leptoskit_axum::axum::routing::get;
 use leptoskit_axum::axum::{Json, Router};
 use leptoskit_axum::static_files;
 use leptoskit_axum::tokio::task::spawn_blocking;
-use rpg_mark::{Forge, Private, To, Tray};
+use rpg_mark::{Draft, Forge, Private, To, Tray};
 use rpg_moment::mark::{Group, Kind, Mark, MarkId, Source, at_line};
 use rpg_script::{Author, Edit, Library, Lines, Refusal, Script, compare, lock, set, unlock, version};
 use subtle::ConstantTimeEq;
@@ -227,17 +227,26 @@ impl Studio {
             return Err(Refusal::Wrong(format!("It would make something private public. {}", refused.why)));
         }
 
-        let parcel = plan.parcels.first().ok_or_else(|| Refusal::Wrong("it is in an issue already".to_owned()))?;
-        let preview = Preview {
-            mark,
-            issue: match parcel.to {
-                To::New => None,
-                To::Issue(number) => Some(number),
-            },
-            title: parcel.draft.title.clone(),
-            labels: parcel.draft.labels.clone(),
-            posts: parcel.draft.posts.iter().map(|post| post.text.clone()).collect(),
-            digest: parcel.digest(),
+        let digest = plan.digest();
+        let preview = if let Some(parcel) = plan.parcels.first() {
+            if let Some(unread) = plan.unread.iter().find(|unread| unread.is_open) {
+                return Err(Refusal::Wrong(format!("This could be in an issue already: {unread}")));
+            }
+
+            let Draft { title, labels, posts } = &parcel.draft;
+            let (issue, title) = match parcel.to {
+                To::New => (None, Some(title.clone())),
+                // A comment has no title, and the issue keeps its own.
+                To::Issue(number) => (Some(number), None),
+            };
+            let posts = posts.iter().map(|post| post.text.clone()).collect();
+
+            Preview { mark, issue, title, labels: labels.clone(), posts, digest }
+        } else {
+            // It got there, and nobody heard.
+            let issue = plan.there.first().map(|(_, issue)| *issue);
+
+            Preview { mark, issue, title: None, labels: Vec::new(), posts: Vec::new(), digest }
         };
 
         Ok((plan, preview))
@@ -248,7 +257,10 @@ impl Studio {
             return Err(Refusal::Wrong("rpg-studio was started without --public, so it sends nothing".to_owned()));
         }
 
-        let (plan, preview) = self.plan(tray, mark)?;
+        let (plan, preview) = self.plan(tray, mark).map_err(|refusal| match refusal {
+            Refusal::Failed(why) => Refusal::Failed(format!("Nothing was sent: {why}")),
+            other => other,
+        })?;
 
         if preview.digest != digest {
             return Err(Refusal::Stale("what would be sent has changed since you read it".to_owned()));
@@ -256,7 +268,11 @@ impl Studio {
 
         let sent = rpg_mark::send(tray, &plan, &*self.forge).map_err(Refusal::Failed)?;
 
-        sent.first().map(|sent| Answer::Sent(sent.issue)).ok_or_else(|| Refusal::Failed("nothing was sent".to_owned()))
+        sent.first()
+            .map(|sent| sent.issue)
+            .or(preview.issue)
+            .map(Answer::Sent)
+            .ok_or_else(|| Refusal::Failed("Nothing was sent: there was nothing to send".to_owned()))
     }
 }
 

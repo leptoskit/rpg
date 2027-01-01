@@ -43,7 +43,9 @@ Every edit is checked before it is written, which takes a few seconds, because t
 mbx run --release --manifest-path crates/rpg_studio/Cargo.toml -- --public
 ```
 
-Then what `S` shows has a button that sends exactly that, as an issue that anybody can read. If anything has changed since you read it, nothing is sent. If something in it is private, such as the place of a file, it isn't even shown, and you are told what it is.
+Then what `S` shows has a button that sends exactly that, as an issue that anybody can read. If anything has changed since you read it, nothing is sent. If something in it is private, such as the place of a file, it isn't even shown, and you are told what it is. The system, the graphics card and the size of the window that a mark was made on are never sent, and stay in its file.
+
+If a mark is in an issue already, because the answer never came back, `S` says which one, and the button only puts it away. If sending breaks half-way, the page says which issues anybody can read by then.
 
 ## What an AI rewrote
 

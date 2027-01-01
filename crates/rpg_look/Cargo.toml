@@ -22,6 +22,7 @@ leptoskit_game = { git = "https://github.com/leptoskit/leptoskit", rev = "23dc7e
 leptoskit = { git = "https://github.com/leptoskit/leptoskit", rev = "23dc7e915830f2b472a733d8929578d57e39e7ce" }
 leptoskit_axum = { git = "https://github.com/leptoskit/leptoskit", rev = "23dc7e915830f2b472a733d8929578d57e39e7ce" }
 leptoskit_canvist = { git = "https://github.com/leptoskit/leptoskit", rev = "23dc7e915830f2b472a733d8929578d57e39e7ce" }
+leptoskit_web = { git = "https://github.com/leptoskit/leptoskit", rev = "23dc7e915830f2b472a733d8929578d57e39e7ce" }
 leptoskit_testing = { git = "https://github.com/leptoskit/leptoskit", rev = "23dc7e915830f2b472a733d8929578d57e39e7ce" }
 leptoskit_native = { git = "https://github.com/leptoskit/leptoskit", rev = "23dc7e915830f2b472a733d8929578d57e39e7ce" }
 

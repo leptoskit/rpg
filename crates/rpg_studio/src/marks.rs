@@ -74,6 +74,12 @@ impl Pile {
         self.to_preview.request();
     }
 
+    /// Whether a mark with this id still waits.
+    pub(crate) fn has(&self, id: &str) -> bool {
+        self.groups
+            .with_untracked(|groups| groups.iter().flat_map(|group| &group.marks).any(|mark| mark.id.as_str() == id))
+    }
+
     fn group(&self, mark: &MarkId) -> Option<Group> {
         self.groups
             .with(|groups| groups.iter().find(|group| group.marks.iter().any(|other| other.id == *mark)).cloned())
@@ -329,10 +335,13 @@ fn keys(desk: &Desk, mark: &MarkId, has_company: bool) -> impl Fn(&KeyPress) -> 
 
 /// All that would be public, word for word.
 fn preview(desk: &Desk, preview: &Preview) -> Element {
+    let is_there = preview.posts.is_empty();
     let place = match preview.issue {
         None => "This would be a new issue. Anybody can read it.".to_owned(),
+        Some(number) if is_there => format!("It is in issue #{number} already. Nothing more would be sent."),
         Some(number) => format!("This would be a comment on issue #{number}. Anybody can read it."),
     };
+    let label = if is_there { "Put it away" } else { "Send it, for anybody to read" };
     let is_waiting = desk.news.get().as_ref().is_some_and(News::is_waiting);
     let id = preview.mark.clone();
     let send = {
@@ -359,14 +368,12 @@ fn preview(desk: &Desk, preview: &Preview) -> Element {
             }
         }
     };
-    let send = desk
-        .pile
-        .sends
-        .get()
-        .then(|| Button("Send it, for anybody to read").class(FIRST_BUTTON).enabled(!is_waiting).on_press(send));
+    let send = desk.pile.sends.get().then(|| Button(label).class(FIRST_BUTTON).enabled(!is_waiting).on_press(send));
     let how = send.is_none().then(|| {
+        let does = if is_there { "puts it away" } else { "sends it" };
+
         Text(format!(
-            "Nothing is sent from here, because rpg-studio was started without --public. This sends it too: \
+            "Nothing is sent from here, because rpg-studio was started without --public. This {does} too: \
              rpg mark send {id} --public"
         ))
         .class(QUIET)
@@ -379,8 +386,8 @@ fn preview(desk: &Desk, preview: &Preview) -> Element {
         .class("w-full gap-2 p-3 rounded-md bg-stone-100")
         .on_key(escape)
         .child(Text(place).class("text-sm leading-5 font-semibold text-stone-900"))
-        .child(Text(preview.title.clone()).class("text-base font-bold text-stone-900"))
-        .child(Text(format!("Labels: {}", preview.labels.join(", "))).class(QUIET))
+        .children(preview.title.clone().map(|title| Text(title).class("text-base font-bold text-stone-900")))
+        .children((!is_there).then(|| Text(format!("Labels: {}", preview.labels.join(", "))).class(QUIET)))
         .children(preview.posts.iter().map(|post| {
             Text(post.clone()).class("w-full p-2 rounded-md bg-white font-mono text-xs leading-5 text-stone-900")
         }))

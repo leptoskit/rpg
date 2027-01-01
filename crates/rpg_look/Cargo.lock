@@ -3447,6 +3447,7 @@ dependencies = [
  "leptoskit_axum",
  "leptoskit_canvist",
  "leptoskit_testing",
+ "leptoskit_web",
  "rpg_mark",
  "rpg_moment",
  "rpg_script",
