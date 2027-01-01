@@ -17,6 +17,9 @@ use crate::rules::Rules;
 
 pub(crate) const IDS: [&str; 3] = ["stool", "basket_path", "crab_basket"];
 
+/// The log and anything it pushes move together.
+pub(crate) const SLIDE_SECONDS: f32 = 0.28;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Pose {
     // The rules give the horizontal centre, including when lying down.
@@ -298,7 +301,7 @@ impl Furniture {
                 Action::Fall => {
                     changed.falling.map_or(TICK, |f| f.lands.saturating_sub(changed.since).max(1) as f32 * TICK)
                 }
-                Action::Slide => 0.28,
+                Action::Slide => SLIDE_SECONDS,
                 Action::Settle => 0.15,
             };
             self.movement = Some(Move { action, from: self.pose, elapsed: 0., duration, grip });
