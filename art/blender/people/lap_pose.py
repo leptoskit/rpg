@@ -46,22 +46,24 @@ def pattern(columns):
     return start, u, v
 
 
-def collider(arm):
+def collider(arm, profile):
     """Use the complete fitted body, before the game mesh loses hidden thighs."""
     import bake
     import bmesh
-    import dad
     import model
     import rig
     import work
 
     body, head, landmarks, _, _, joints, ids, weights, _, _ = model.build(
-        dad, studio.simple("Collision", (0.3, 0.3, 0.3), 0.8)
+        profile, studio.simple("Collision", (0.3, 0.3, 0.3), 0.8)
     )
-    original = joints.copy()
-    work.reach(body, joints)
-    work.sculpt(body, joints, landmarks)
-    work.fit_rig(joints, original, dad.BODY)
+    if hasattr(profile, "reach"):
+        original = profile.reach(body, joints)
+    else:
+        original = joints.copy()
+        work.reach(body, joints)
+        work.sculpt(body, joints, landmarks)
+    work.fit_rig(joints, original, getattr(profile, "FRAME", profile.BODY))
     body.modifiers.clear()
     bm = bmesh.new()
     try:
@@ -76,7 +78,13 @@ def collider(arm):
         body,
         arm,
         rig.skin_weights(
-            body, bake.source_indices(body.data), len(head), joints, ids, weights, dad
+            body,
+            bake.source_indices(body.data),
+            len(head),
+            joints,
+            ids,
+            weights,
+            profile,
         ),
     )
     body.hide_render = True
@@ -239,8 +247,6 @@ def place(person, pose, hands, *, start, uv, width, length):
 
 
 def main():
-    import sitting
-
     parser = argparse.ArgumentParser()
     parser.add_argument("actor", type=Path)
     parser.add_argument("motion", type=Path)
@@ -251,13 +257,21 @@ def main():
     parser.add_argument(
         "--save-placed", type=Path, help="Keep the first physics pass for fitting"
     )
+    parser.add_argument("--profile", default="dad", help="Whose body the cloth is on")
+    parser.add_argument(
+        "--fitted",
+        action="store_true",
+        help="Lay the slack beside the thighs in broad folds on this wearer's body",
+    )
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
     os.environ["PEOPLE_SOURCES"] = str(
         args.actor.resolve().parent.parent / "people-study/downloads"
     )
     sc = studio.new(1)
     sc.render.fps = 30
-    arm = clip_proof.load(sc, args.actor, args.motion, ["sit"])
+    arm = clip_proof.load(
+        sc, args.actor, args.motion, ["sit"], borrowed_rig=args.profile == "efiong"
+    )
     skin = next(o for o in sc.objects if o.type == "MESH" and o.data.name == "Body")
     for obj in list(sc.objects):
         if obj not in (arm, skin):
@@ -272,6 +286,15 @@ def main():
             for b in BONES
         ]
     )
+    person = seat = None
+    if args.fitted or not args.placed:
+        import importlib
+
+        # bases reads PEOPLE_SOURCES when sitting first imports the model.
+        import sitting
+
+        person = collider(arm, importlib.import_module(args.profile))
+        seat = sitting.block()
     if args.placed:
         with np.load(args.placed) as old:
             if (
@@ -281,8 +304,6 @@ def main():
                 raise ValueError("Initial drape belongs to another pose")
             placed = old["positions"][0]
     else:
-        person = collider(arm)
-        sitting.block()
         start, u, v = pattern(68)
         # Put more of the original cut over the fronts of both thighs.
         # Catch the two layers inside the same fold beneath the belt.
@@ -318,7 +339,13 @@ def main():
     skin_pose = {
         b.name: b.matrix @ b.bone.matrix_local.inverted() for b in arm.pose.bones
     }
-    result = resting_lap.drape(skin, skin_pose, placed, (44, 75))
+    result = resting_lap.drape(
+        skin,
+        skin_pose,
+        placed,
+        (44, 75),
+        fitted=(person, seat) if args.fitted else None,
+    )
     np.savez(args.output, positions=result[None], matrices=actual[None], bones=BONES)
 
 

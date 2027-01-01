@@ -86,6 +86,10 @@ def build(target, clay, fit_only=False):
         t[0] = 0
     print("icp residual mm", round(float(d[k].mean() * 1000), 2))
     H = H @ R.T + t
+    if hasattr(target, "physique"):
+        # A build of the profile's own below the collar. The head is already placed.
+        bv = target.physique(bv, joints)
+        bt = BVHTree.FromPolygons(bv.tolist(), bf.tolist())
     C = H[F.L[36:48]].mean(0)
     if not fit_only:
         H = sculpt.lids_lips(H, C, F.L, **getattr(target, "LID_RELIEF", {}))

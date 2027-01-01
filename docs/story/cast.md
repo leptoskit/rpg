@@ -153,6 +153,16 @@ Options: **Ekaete**, Ibibio, "father's mother". **Ikwo**, Efik, a girl born on t
 Efik, a boy born on the *Ofiong* day. Seventeen. Handsome, and aware of it.
 Options: **Udo**, Ibibio, "second son". **Edet**, Efik, born on the *Ederi* day.
 
+Lean, 1.72 m tall, with a long neck and ears that stick out. His short twists
+point every which way. One brow sits higher than the other. A half smile
+dents his right cheek. He wears an ochre bead on a cord and an indigo wrapper
+with two fine cream stripes along the edge, tied on his right shoulder.
+
+A canoe line took the ring and little fingers of his left hand at the first
+joint above each knuckle. The ends healed smooth long ago. That's the hand
+he waves with as he goes past. He holds up the two long fingers he has left
+when he says "two rains".
+
 - **Wants:** to be done owing. His dead father owed iron to an Ozuren lender, and he is going west to work it off, "for two rains".
 - **Manner:** sings while he works. Gives his things away and says he was tired of them.
 - **Speaks:** big and cheerful. Changes the subject.

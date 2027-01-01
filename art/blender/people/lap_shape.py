@@ -63,18 +63,26 @@ def panel(doc, data, primitive, bones):
     return pos[grid], weights, ids, roots
 
 
-def shape(rest, weights, posed, matrices):
-    """Invert the actual four-way skinning map at every warp and weft crossing."""
+def shape(rest, weights, posed, matrices, length=None):
+    """Invert the actual four-way skinning map at every warp and weft crossing.
+
+    The lap is settled at Dad's length. A shorter cut is the top of it and ends
+    higher on the shin: length is that cut below the roll, in metres.
+    """
+    from lap_pose import LENGTH, WIDTH
+
+    length = length or LENGTH
+    if length > LENGTH:
+        raise ValueError("The settled lap is shorter than this cut")
     h, w, _ = posed.shape
     v, u = np.mgrid[0 : 1 : complex(len(rest)), 0 : 1 : complex(rest.shape[1])]
-    goal = sample(posed, np.stack([u * (w - 1), v * (h - 1)], 2))
+    goal = sample(posed, np.stack([u * (w - 1), v * (h - 1) * length / LENGTH], 2))
     # Interpolating across a bend shortens a thread. Restore its pitch
     # in the seated pose before undoing the five joint transforms.
-    from lap_pose import LENGTH, WIDTH
     from thread_length import constrain, strain
 
-    flat = np.stack((u * WIDTH, v * LENGTH), 2)
-    if rest.shape != posed.shape:
+    flat = np.stack((u * WIDTH, v * length), 2)
+    if rest.shape != posed.shape or length < LENGTH:
         constrain(goal, flat)
     peak = max(np.max(abs(s)) for s in strain(goal, flat))
     if peak > 0.03:
@@ -121,7 +129,7 @@ def trim(doc, binary, coverage):
     print("Covered skin removed", int(inside.sum()), "triangles", flush=True)
 
 
-def bake(actor, pose, output, coverage=None):
+def bake(actor, pose, output, coverage=None, profile="dad", length=None):
     """Keep the four existing walking keys, add one absolute seated cut."""
     if output.resolve() in {actor.resolve(), pose.resolve()}:
         raise ValueError("Write the dressed test to its own file")
@@ -135,7 +143,7 @@ def bake(actor, pose, output, coverage=None):
     data = payload[8:]
     with np.load(pose) as sim:
         rest, wt, ids, roots = panel(doc, data, p, sim["bones"])
-        delta = shape(rest, wt, sim["positions"][0], sim["matrices"][0])
+        delta = shape(rest, wt, sim["positions"][0], sim["matrices"][0], length)
     if not np.isfinite(delta).all():
         raise ValueError("Non-finite seated cut")
     binary = bytearray(data)
@@ -174,10 +182,11 @@ def bake(actor, pose, output, coverage=None):
     mesh["weights"].append(0.0)
     cloth_normals.add_cloth_normals(doc, binary)
     clip_proof.write(output, doc, binary)
-    import dad
+    import importlib
+
     import game
 
-    game.inspect(output, expected_clips=(), profile=dad)
+    game.inspect(output, expected_clips=(), profile=importlib.import_module(profile))
     print(
         output.name,
         "grid",
@@ -196,5 +205,7 @@ if __name__ == "__main__":
     parser.add_argument("pose", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--cover", type=Path)
+    parser.add_argument("--profile", default="dad", help="Whose budgets to check")
+    parser.add_argument("--length", type=float, help="Metres of his cut below the roll")
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
-    bake(args.actor, args.pose, args.output, args.cover)
+    bake(args.actor, args.pose, args.output, args.cover, args.profile, args.length)

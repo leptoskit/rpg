@@ -218,6 +218,21 @@ def split_face(o, ids):
     return body, source
 
 
+def let_through(doc, sheets):
+    """Light passes through some materials, which Blender's exporter leaves out."""
+    name = "KHR_materials_diffuse_transmission"
+    for material in doc["materials"]:
+        if material.get("name") in sheets:
+            share, colour = sheets[material["name"]]
+            picture = material["pbrMetallicRoughness"]["baseColorTexture"]
+            material.setdefault("extensions", {})[name] = {
+                "diffuseTransmissionFactor": share,
+                "diffuseTransmissionColorFactor": list(colour),
+                "diffuseTransmissionColorTexture": picture.copy(),
+            }
+            doc["extensionsUsed"] = sorted({*doc.get("extensionsUsed", []), name})
+
+
 def split_groom(groom, H, delta):
     """Keep the crown rigid and give each facial fibre one moving root."""
     roots = np.empty((len(groom.data.vertices), 3), dtype="f")
@@ -268,7 +283,7 @@ def split_groom(groom, H, delta):
 SCLERA_WHITE = (0.165, 0.115, 0.075)
 
 
-def iris_texture(white=SCLERA_WHITE):
+def iris_texture(white=SCLERA_WHITE, stroma=(0.155, 0.094, 0.047)):
     """Radial stroma, dark limbus and pupil on a single shared disc."""
     y, x = (np.mgrid[:512, :512] + 0.5) / 256 - 1
     r = np.hypot(x, y)
@@ -286,7 +301,7 @@ def iris_texture(white=SCLERA_WHITE):
         fibres += np.interp(k, np.arange(frequency), noise, period=frequency)
     band = 0.12 * np.sin(27 * r + 0.32 * fibres)
     brightness = np.clip(0.80 + 0.15 * fibres + band, 0.42, 1.48)
-    colour = brightness[:, :, None] * [0.155, 0.094, 0.047]
+    colour = brightness[:, :, None] * stroma
     colour *= 1 - 0.59 * smooth(0.75, 0.88, r[:, :, None])
     pupil = smooth(0.323, 0.34, r[:, :, None])
     colour = colour * pupil + (1 - pupil) * [0.012, 0.008, 0.005]
@@ -319,7 +334,10 @@ def cornea_depth(radius, theta, rim_angle, rise, recess=0.0):
 def eyes(H, level, profile):
     from eyes import sphere
 
-    image = iris_texture(getattr(profile, "SCLERA_WHITE", SCLERA_WHITE))
+    image = iris_texture(
+        getattr(profile, "SCLERA_WHITE", SCLERA_WHITE),
+        getattr(profile, "IRIS_STROMA", (0.155, 0.094, 0.047)),
+    )
     disc = studio.simple("Iris beneath cornea", (1, 1, 1), TEAR_ROUGHNESS)
     tree = disc.node_tree
     tex = tree.nodes.new("ShaderNodeTexImage")
@@ -420,6 +438,9 @@ def eyes(H, level, profile):
         # The lid hides the sky at the top of the iris. Let its reflection
         # recover sooner over the convex cornea than at the recessed corners.
         cover = 0.58 * shadow**2 * (1 - sclera) + 0.89 * lid * shadow * sclera
+        # Brow, nose, cheek and lashes hide more of the sky from a deep-set
+        # eye. Without them a dark iris turns grey under a bright sky.
+        cover = np.maximum(cover, getattr(profile, "IRIS_SHADE", 0) * (1 - sclera))
         occlusion.visibility(
             o.data,
             1 - cover,
@@ -442,6 +463,9 @@ def oral_parts(o, H, f, profile, level):
     ):
         obj.data.materials[0] = studio.simple(obj.name, tint, 0.28)
         obj["budget"] = budget[level]
+    if hasattr(profile, "ENAMEL_SPECULAR"):
+        enamel = parts[1].data.materials[0].node_tree.nodes["Principled BSDF"]
+        enamel.inputs["Specular IOR Level"].default_value = profile.ENAMEL_SPECULAR
     parts[1].name = parts[1].data.name = "Teeth"
     return parts
 
@@ -467,7 +491,15 @@ def mouth_surface(obj, laugh):
             blocks[name].value = weight
 
 
-def mouth_shadows(head, parts, *, pack=False, laugh=expression.POSES["laugh"]):
+def mouth_shadows(
+    head,
+    parts,
+    *,
+    pack=False,
+    laugh=expression.POSES["laugh"],
+    enamel_visibility=1.0,
+    enamel_floor=1.0,
+):
     """Bake indirect visibility when the teeth first show through the lips."""
     from mathutils import Vector
     from mathutils.bvhtree import BVHTree
@@ -517,7 +549,10 @@ def mouth_shadows(head, parts, *, pack=False, laugh=expression.POSES["laugh"]):
                 # shade between teeth and fade the allowance at the molars.
                 near = smooth(0.012, 0.004, point.y - front)
                 floor = near * (0.35 + 0.20 * smooth(0.0, 0.55, -n.y))
-                values[i] = min(0.06 + 0.49 * near, max(values[i], floor))
+                floor *= enamel_floor
+                values[i] = enamel_visibility * min(
+                    0.06 + 0.49 * near, max(values[i], floor)
+                )
         print(
             "Mouth visibility",
             obj.name,
@@ -551,6 +586,7 @@ def serialize_pose(path, arm, sitting, hem_motion, motion_path=None, *, profile=
     for material in doc["materials"]:
         if material.get("name") in strengths:
             material["occlusionTexture"]["strength"] = strengths[material["name"]]
+    let_through(doc, getattr(profile, "THIN", {}))
     if sitting:
         rig.sit(arm)
         for node in doc["nodes"]:
@@ -570,9 +606,10 @@ def serialize_pose(path, arm, sitting, hem_motion, motion_path=None, *, profile=
     for image in doc.get("images", []):
         source = bpy.data.images.get(image.get("name", ""))
         if source is not None and "alphaTiles" in source:
-            image.setdefault("extras", {})["alphaTiles"] = source[
-                "alphaTiles"
-            ].to_dict()
+            extras = image.setdefault("extras", {})
+            extras["alphaTiles"] = source["alphaTiles"].to_dict()
+            if "alphaRidge" in source:
+                extras["alphaRidge"] = source["alphaRidge"]
     tail = raw[20 + size :]
     if motion_path is not None:
         import movement
@@ -601,6 +638,8 @@ def serialize_pose(path, arm, sitting, hem_motion, motion_path=None, *, profile=
     print("Cache FIFO32", [row for row in cache if row[1] > 250], flush=True)
     binary = bytearray(tail[8:])
     cloth_normals.add_cloth_normals(doc, binary)
+    if hasattr(profile, "face_normals"):
+        profile.face_normals(doc, binary)
     clip_proof.write(path, doc, binary)
 
 
@@ -956,6 +995,8 @@ def build(
         delta = profile.shapes(H, names, level, out)
     else:
         delta = {key: expression.displacement(key, H, R, rest) for key in names}
+    if names and hasattr(profile, "correct_shapes"):
+        profile.correct_shapes(H, delta)
     if names:
         whiskers = split_groom(groom, H, delta)
         # The copy already carries the same Head weights and armature.
@@ -1011,6 +1052,8 @@ def build(
         o,
         parts,
         pack=level > 0,
+        enamel_visibility=getattr(profile, "ENAMEL_VISIBILITY", 1.0),
+        enamel_floor=getattr(profile, "ENAMEL_FLOOR", 1.0),
         laugh=getattr(profile, "LAUGH_WEIGHTS", expression.POSES["laugh"]),
     )
     if level:
@@ -1044,7 +1087,7 @@ def build(
             item.hide_render = True
     if sitting:
         rig.sit(arm)
-    else:
+    elif walk is not None:
         arm.animation_data.action = walk
         arm.animation_data.action_slot = walk.slots[0]
         sc.frame_set(0)
@@ -1067,14 +1110,14 @@ def build(
             export_format="GLB",
             export_vertex_color="ACTIVE",
             use_selection=True,
-            export_animations=not sitting,
+            export_animations=not sitting and walk is not None,
             export_animation_mode="ACTIONS"
             if "Stand" in clips and not finish_clips
             else "ACTIVE_ACTIONS",
             export_current_frame=sitting,
             export_force_sampling=False,
             export_optimize_animation_size=False,
-            # Only the cloth gets normal targets, after triangulation.
+            # Bake selected normal targets after triangulation.
             export_morph_normal=False,
             export_try_sparse_sk=True,
             export_yup=True,

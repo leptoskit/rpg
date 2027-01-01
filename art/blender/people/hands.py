@@ -29,7 +29,7 @@ def material():
     )
 
 
-def build(sc, skin, joints, scale=1.0):
+def build(sc, skin, joints, scale=1.0, *, omit_nails=()):
     bpy.context.view_layer.update()
     tree = BVHTree.FromObject(skin, bpy.context.evaluated_depsgraph_get())
     p = np.array([v.co for v in skin.data.vertices])
@@ -61,6 +61,15 @@ def build(sc, skin, joints, scale=1.0):
             * smooth(0.23, 0.14, np.linalg.norm(p - wrist, axis=1) / scale)
         )
         for finger, width in zip(FINGERS, (0.0064, 0.0051, 0.00535, 0.0048, 0.0042)):
+            short = (side, finger) in omit_nails
+            for i in (1,) if short else (1, 2, 3):
+                centre = joint(finger + str(i))
+                knuckles = np.maximum(
+                    knuckles,
+                    smooth(0.019, 0.005, np.linalg.norm(p - centre, axis=1) / scale),
+                )
+            if short:
+                continue
             width *= scale
             base = joint(finger + "3")
             tip = joint(finger + "_null")
@@ -68,12 +77,6 @@ def build(sc, skin, joints, scale=1.0):
             outward = dorsal if finger != "thumb" else norm(-along + 1.2 * dorsal)
             across_nail = norm(np.cross(tangent, outward))
             direct = np.cross(across_nail, tangent)
-            for i in (1, 2, 3):
-                centre = joint(finger + str(i))
-                knuckles = np.maximum(
-                    knuckles,
-                    smooth(0.019, 0.005, np.linalg.norm(p - centre, axis=1) / scale),
-                )
             points = []
             faces = []
             edge = []

@@ -4,8 +4,14 @@ import numpy as np
 
 
 def normal(size, warp_pairs, pick_pairs):
-    """One tile in Blender row order. Whole pairs keep both seams periodic."""
-    y, x = np.mgrid[:size, :size] * (2 * np.pi / size)
+    """One tile in Blender row order. Whole pairs keep both seams periodic.
+
+    size is the side of a square tile, or its rows and columns.
+    """
+    rows, cols = (size, size) if isinstance(size, int) else size
+    y, x = np.mgrid[:rows, :cols]
+    x = x * (2 * np.pi / cols)
+    y = y * (2 * np.pi / rows)
     x *= warp_pairs
     y *= pick_pairs
     height = 0.077 * np.cos(x) * np.cos(y) + 0.048 * np.cos(2 * x)

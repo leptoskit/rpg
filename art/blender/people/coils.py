@@ -464,6 +464,30 @@ def groom(
     return crown, face, lengths
 
 
+def join(xyz, faces, uv, slots, paint, lighting, visibility, roots, materials):
+    """Make one mesh with the vertex data that every game groom carries."""
+    o = mesh("Coils", np.vstack(xyz), faces, None, 0)
+    o.data.attributes.new("HairRoot", "FLOAT_VECTOR", "POINT").data.foreach_set(
+        "vector", np.vstack(roots).astype("f").ravel()
+    )
+    o.data.uv_layers.new().data.foreach_set("uv", np.vstack(uv).astype("f").ravel())
+    colour = o.data.color_attributes.new(
+        name="Growth", type="FLOAT_COLOR", domain="POINT"
+    )
+    colour.data.foreach_set("color", np.vstack(paint).astype("f").ravel())
+    for m in materials:
+        o.data.materials.append(m)
+    o.data.polygons.foreach_set("material_index", np.array(slots, dtype=np.int32))
+    o.data.update()
+    direction = np.vstack(lighting).astype("f")
+    o.data.attributes.new("FibreNormal", "FLOAT_VECTOR", "POINT").data.foreach_set(
+        "vector", direction.ravel()
+    )
+    o.data.normals_split_custom_set_from_vertices(direction.tolist())
+    occlusion.visibility(o.data, np.concatenate(visibility))
+    return o
+
+
 def build(
     skin_object,
     landmarks,
@@ -830,25 +854,7 @@ def build(
             )
     if sum(len(f) - 2 for f in faces) > (60000 if close else 15000):
         raise ValueError("Groom exceeds its triangle budget")
-    o = mesh("Coils", np.vstack(xyz), faces, None, 0)
-    o.data.attributes.new("HairRoot", "FLOAT_VECTOR", "POINT").data.foreach_set(
-        "vector", np.vstack(roots).astype("f").ravel()
-    )
-    o.data.uv_layers.new().data.foreach_set("uv", np.vstack(uv).astype("f").ravel())
-    colour = o.data.color_attributes.new(
-        name="Growth", type="FLOAT_COLOR", domain="POINT"
-    )
-    colour.data.foreach_set("color", np.vstack(paint).astype("f").ravel())
-    for m in materials:
-        o.data.materials.append(m)
-    o.data.polygons.foreach_set("material_index", np.array(slots, dtype=np.int32))
-    o.data.update()
-    direction = np.vstack(lighting).astype("f")
-    o.data.attributes.new("FibreNormal", "FLOAT_VECTOR", "POINT").data.foreach_set(
-        "vector", direction.ravel()
-    )
-    o.data.normals_split_custom_set_from_vertices(direction.tolist())
-    occlusion.visibility(o.data, np.concatenate(visibility))
+    o = join(xyz, faces, uv, slots, paint, lighting, visibility, roots, materials)
     print(
         "Coil triangles",
         sum(len(f) - 2 for f in faces),

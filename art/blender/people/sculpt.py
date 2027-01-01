@@ -8,7 +8,9 @@ def smooth(a, b, x):
     return t * t * (3 - 2 * t)
 
 
-def lids_lips(head, centre, landmarks, *, crease_height=8.7, lid_depth=1.25):
+def lids_lips(
+    head, centre, landmarks, *, crease_height=8.7, crease_depth=1.85, lid_depth=1.25
+):
     """Only the lid fold, lower lid and vermilion border need local relief."""
     p = (head - centre) * 1000
     u, y, z = abs(p[:, 0]), p[:, 1], p[:, 2]
@@ -20,7 +22,7 @@ def lids_lips(head, centre, landmarks, *, crease_height=8.7, lid_depth=1.25):
     mask = smooth(-10, 2, z)
     mask[11248:] = 0
     p[:, 2] += mask * (
-        -1.85 * spot(32, crease, 16, 1.35)
+        -crease_depth * spot(32, crease, 16, 1.35)
         + lid_depth * spot(32, crease - 2.6, 14, 1.7)
         + 0.85 * spot(32, -7, 15, 3.6)
         - 0.4 * spot(31, -11, 15, 2.2)
