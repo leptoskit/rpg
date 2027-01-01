@@ -35,9 +35,6 @@ const RESTS: f64 = 30.0;
 /// How much closer than they have to be they try to stand, in metres.
 const CLOSER: f64 = 0.1;
 
-/// How close to a point they look for a way to, in metres. The rest is one step.
-const BESIDE_IT: f64 = 0.3;
-
 /// Somebody is putting something right.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -192,14 +189,14 @@ impl State {
     }
 
     fn take_hold(&mut self, content: &Content, who: &str, change: &Change, events: &mut Vec<Event>) {
-        let Some(home) = change.at.filter(|home| self.is_far_from(content, &change.on, *home)) else {
+        if change.at.is_none_or(|home| self.is_one_pull_from(content, &change.on, home)) {
             self.do_change(content, change, events);
             self.turn_back(content, who);
 
             return;
-        };
+        }
 
-        if self.pull_towards(content, &change.on, home, who, events) {
+        if change.at.is_some_and(|home| self.pull_towards(content, &change.on, home, who, events)) {
             // That was one. Then they bend down again.
             self.set_mending(who, Some((Leg::There, 0)));
         } else {
@@ -211,7 +208,7 @@ impl State {
     fn way_to_reach(&self, content: &Content, who: &str, id: &str) -> Option<Vec<Vec3>> {
         let it = self.locate(content, id)?;
 
-        self.way_to(content, who, it, |at| at.distance(it) <= BESIDE - CLOSER && self.is_clear(content, at, it))
+        self.find_way(content, who, it, |at| at.distance(it) <= BESIDE - CLOSER && self.is_clear(content, at, it))
     }
 
     /// Whether somebody is close enough to take hold of it, with no wall between.
@@ -261,12 +258,7 @@ impl State {
         };
         let from = person.mending.as_ref().map_or(person.at, |mending| mending.from);
         let next = person.order.as_ref().and_then(|order| content.place(self).spots.get(order.route.first()?));
-        let way_to = |to: Vec3| {
-            let mut way = self.way_to(content, who, to, |at| at.distance(to) <= BESIDE_IT)?;
-            way.push(to);
-
-            Some(way)
-        };
+        let way_to = |to: Vec3| self.way_to(content, who, to);
 
         // Something may stand where they stood. They get as close to it as they can.
         next.and_then(|next| way_to(next.at)).or_else(|| way_to(from)).unwrap_or_else(|| vec![from])

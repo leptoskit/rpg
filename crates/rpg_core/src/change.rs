@@ -64,6 +64,7 @@ impl State {
                 && thing.held_by.as_deref() != Some(HERO)
                 && self.tick.saturating_sub(thing.since) >= u64::from(change.ticks)
         }) && change.when.iter().all(|condition| condition.holds(self, content))
+            && self.has_room_to_be(content, &change.on, Some(&change.becomes))
     }
 
     /// Something is different now, and nobody has just done it with their hands.
@@ -76,11 +77,12 @@ impl State {
         by: Option<&str>,
         events: &mut Vec<Event>,
     ) {
+        self.push_along(content, on, is, events);
         self.change(on, Some(is.to_owned()));
 
         if let Some(at) = moves_to {
             let from = self.locate(content, on).unwrap_or(at);
-            self.put_back(content, on, at);
+            self.put_back(content, on, at, by.is_some());
 
             // Whoever draws it has to know whose hands are on it.
             if let (Some(by), Some(at)) = (by, self.locate(content, on)) {

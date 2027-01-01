@@ -193,6 +193,27 @@ impl Shape {
         }
     }
 
+    /// Whether it overlaps a shape with corners by more than `slack` metres.
+    pub(crate) fn overlaps(&self, other: &Self, slack: f64) -> bool {
+        let corners = match self {
+            Self::Circle { centre: [x, y], radius } => {
+                let middle = Vec3::new(*x, *y, 0.0);
+
+                return *radius > slack && other.is_between(middle, middle, *radius - slack);
+            }
+            Self::Box { min, max } => vec![*min, [min[0], max[1]], *max, [max[0], min[1]]],
+            Self::Outline { corners, .. } => corners.clone(),
+        };
+        let is_within = match other {
+            Self::Outline { corners, .. } => {
+                corners.first().is_some_and(|[x, y]| self.contains(Vec3::new(*x, *y, 0.0)))
+            }
+            _ => false,
+        };
+
+        is_within || sides(&corners).any(|(one, other_end)| other.is_between(one, other_end, 0.0))
+    }
+
     /// Points this far off its corners, straight out from its middle. A circle
     /// has none.
     pub(crate) fn off_its_corners(&self, room: f64) -> Vec<Vec3> {

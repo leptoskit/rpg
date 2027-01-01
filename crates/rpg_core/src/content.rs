@@ -167,6 +167,9 @@ pub struct Place {
     pub patches: BTreeMap<String, Patch>,
     /// What a body cannot walk through.
     pub obstacles: Vec<Obstacle>,
+    /// What stops things that slide or fall, but not people: cloth, and the last few
+    /// centimetres of what people squeeze past.
+    pub(crate) barriers: Vec<Shape>,
     /// The things that have a make.
     pub(crate) furniture: Vec<Furniture>,
     /// The small spots that a quest needs. Nothing that is pushed stops on one.
@@ -302,7 +305,7 @@ pub struct Thing {
 }
 
 /// The room that something long takes up on the ground as it lies there, such as a
-/// log. Nobody walks through it. Unlike an [`Obstacle`], it can be somewhere else
+/// log. Nothing slides through it, and nobody walks through it. Unlike an [`Obstacle`], it can be somewhere else
 /// once it is in another state.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -162,7 +162,7 @@ fn a_basket_comes_home_under_his_hands() {
     let content = content();
     let home = home_of(&content, "basket_path");
 
-    for (east, north, at_least) in [(0.5, 0.0, 1), (0.2, -1.6, 2), (4.0, 3.0, 5)] {
+    for (east, north, at_least) in [(-0.5, 0.0, 1), (0.2, -1.6, 2), (1.1, 0.0, 2), (4.0, 3.0, 5)] {
         let mut game = at_work(&content);
         left_askew(&mut game, Vec3::new(home.x + east, home.y + north, home.z));
         assert!(sets_off(&mut game, &content, 46.0));

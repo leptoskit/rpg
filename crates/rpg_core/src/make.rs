@@ -9,6 +9,7 @@
 use serde::Deserialize;
 
 use crate::Vec3;
+use crate::geometry::Shape;
 
 /// Metres a second, every second.
 const GRAVITY: f64 = 9.81;
@@ -91,6 +92,21 @@ impl Make {
             let part = if count > 1 { f64::from(nth) / f64::from(count - 1) - 0.5 } else { 0.0 };
 
             over.map_or(at, |way| at.along(way, spare * part))
+        })
+    }
+
+    /// The ground that it covers. Standing it is round. On its side it is as long as it
+    /// was high, and has corners.
+    pub(crate) fn footprint(&self, at: Vec3, over: Option<Vec3>) -> Vec<Shape> {
+        let Stands { high, wide, .. } = self.stands;
+        let round = || vec![Shape::Circle { centre: [at.x, at.y], radius: self.radius() }];
+
+        over.map_or_else(round, |way| {
+            let aside = Vec3::new(-way.y, way.x, 0.0);
+            let corner = |along: f64, across: f64| at.along(way, along * high / 2.0).along(aside, across * wide / 2.0);
+            let corners = [corner(-1.0, -1.0), corner(1.0, -1.0), corner(1.0, 1.0), corner(-1.0, 1.0)];
+
+            vec![Shape::outline(corners.map(|corner| [corner.x, corner.y]).to_vec())]
         })
     }
 

@@ -177,7 +177,9 @@ impl State {
         // Nobody can push what somebody sits on.
         let has_what_it_takes = has_what_it_takes && (verb.pushes <= 0.0 || !self.is_sat_on(&verb.on));
 
-        has_what_it_takes && verb.when.iter().all(|condition| condition.holds(self, content))
+        has_what_it_takes
+            && verb.when.iter().all(|condition| condition.holds(self, content))
+            && self.has_room_to_be(content, &verb.on, verb.becomes.as_deref())
     }
 
     /// Whether he is close enough, or would be after going this much further.
@@ -295,8 +297,13 @@ impl State {
             pressing.ticks += 1;
 
             if pressing.ticks >= verb.ticks {
-                self.pressing = None;
-                self.finish(content, verb, events);
+                // Somebody can have come to stand there in the meantime.
+                if self.has_room_to_be(content, &verb.on, verb.becomes.as_deref()) {
+                    self.pressing = None;
+                    self.finish(content, verb, events);
+                } else {
+                    self.let_go(content, events);
+                }
             }
         }
     }
@@ -339,7 +346,8 @@ impl State {
         becomes: Option<&String>,
         events: &mut Vec<Event>,
     ) {
-        if becomes.is_some() {
+        if let Some(is) = becomes {
+            self.push_along(content, &verb.on, is, events);
             self.change(&verb.on, becomes.cloned());
         }
 
