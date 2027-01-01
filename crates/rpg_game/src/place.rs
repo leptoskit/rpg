@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use leptoskit_game::glam::{Quat, Vec2, Vec3};
-use leptoskit_game::leptoskit_3d::{Asset, ProceduralMaterial};
+use leptoskit_game::leptoskit_3d::{Asset, Piece, ProceduralMaterial};
 use leptoskit_game::{Entity, Mesh3d, MeshCollider, Parts3d, Transform3d, TriangleMesh, World};
 use rpg_core::{Detail, Place};
 use rpg_look::MaterialKind;
@@ -225,25 +225,38 @@ impl Square {
 
 /// Only the inner apron is walkable. The rest closes the horizon beyond the village.
 fn clay_edges(ground: &mut Ground, model: &PlaceModel) -> Result<(), String> {
-    let place = model.place;
+    let apron = model.asset.pieces().find(|piece| piece.node() == APRON).ok_or("missing outer yard")?;
+    let mesh = collision_patch(apron, model.place, |p| (-16.0..=36.).contains(&p.x) && (-52.0..=40.).contains(&p.z))?;
+    let empty = BTreeMap::new();
+    ground.add_place(&mesh, Transform3d::IDENTITY, &empty, &empty, |_| true)
+}
+
+/// Collision only. The full mesh still draws when looking out of its own place.
+pub(crate) fn collision_patch(
+    piece: Piece<'_>,
+    place: Transform3d,
+    keep: impl Fn(&Vec3) -> bool,
+) -> Result<Asset, String> {
     let mut points = Vec::new();
     let mut uvs = Vec::new();
     let mut indices = Vec::new();
-    let apron = model.asset.pieces().find(|piece| piece.node() == APRON).ok_or("missing outer yard")?;
-    for triangle in apron.triangles() {
-        if triangle.iter().all(|p| (-16.0..=36.).contains(&p.x) && (-52.0..=40.).contains(&p.z)) {
+    for triangle in piece.triangles() {
+        if triangle.iter().all(&keep) {
             for p in triangle {
-                indices.push(u32::try_from(points.len()).map_err(|_| "too many yard vertices")?);
+                indices.push(u32::try_from(points.len()).map_err(|_| "too many collider vertices")?);
                 points.push(place.translation + place.rotation * p);
                 uvs.push(Vec2::new(p.x, p.z));
             }
         }
     }
-    let clay = ProceduralMaterial::new();
-    let mesh = Asset::from_mesh_data("clay edges", &points, &vec![Vec3::Y; points.len()], &uvs, &indices, clay);
-    let empty = BTreeMap::new();
-    ground.add_place(&mesh, Transform3d::IDENTITY, &empty, &empty, |_| true)?;
-    Ok(())
+    Ok(Asset::from_mesh_data(
+        piece.node(),
+        &points,
+        &vec![Vec3::Y; points.len()],
+        &uvs,
+        &indices,
+        ProceduralMaterial::new(),
+    ))
 }
 
 #[cfg(test)]
@@ -308,6 +321,12 @@ mod tests {
         let start = at("by_the_board");
         assert!(ground.floor(start).is_none());
         let square = Square::load(&art, village, &map, &mut ground).expect("Square");
+        // Home's distant trunks used to collapse the camera halfway down the first leg.
+        for i in 0..=100 {
+            let p = start.lerp(at("home_south_east"), i as f32 / 100.);
+            let shoulder = p.with_y(ground.height(p).expect("clay") + 0.96);
+            assert!(!ground.touches_hard(shoulder, 0.17), "blocked at {:?}", map.on_map(p));
+        }
         let loose = &square.model.loose;
         assert_eq!(loose.len(), 86);
         assert!(square.model.asset.pieces().all(|piece| !loose.contains_key(piece.node())));

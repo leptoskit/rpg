@@ -189,7 +189,19 @@ impl Ground {
         let _ = self.world.spawn((place, MeshCollider::new(floor_mesh).on_layers(FEET)));
 
         for (layer, include) in [(HARD, &hard as &dyn Fn(&Piece<'_>) -> bool), (BRUSH, &brush), (TERRAIN, &terrain)] {
-            if let Ok(mesh) = TriangleMesh::new(model.pieces().filter(include)) {
+            // Home's shade tree and its eastern backdrop trunks share a mesh. Keep the tree
+            // in the yard, but stop its hidden backdrop at the verge (84 m east, 75 m origin).
+            let mut clipped = Vec::new();
+            let mut whole = Vec::new();
+            for piece in model.pieces().filter(include) {
+                if matches!(piece.node(), "shade_tree" | "forest") {
+                    clipped.push(crate::place::collision_patch(piece, Transform3d::IDENTITY, |p| p.x <= 9.)?);
+                } else {
+                    whole.push(piece);
+                }
+            }
+            let pieces = whole.into_iter().chain(clipped.iter().flat_map(Asset::pieces));
+            if let Ok(mesh) = TriangleMesh::new(pieces) {
                 let _ = self.world.spawn((place, MeshCollider::new(Arc::new(mesh)).on_layers(layer)));
             }
         }
