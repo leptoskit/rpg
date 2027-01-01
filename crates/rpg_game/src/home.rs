@@ -3,11 +3,9 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
-use std::sync::Arc;
 
 use leptoskit_game::glam::{Quat, Vec3};
-use leptoskit_game::leptoskit_3d::Asset;
-use leptoskit_game::{Character, Entity, Mesh3d, Part3d, Parts3d, Transform3d, World};
+use leptoskit_game::{Character, Entity, Part3d, Parts3d, Transform3d, World};
 use rpg_core::{HERO, Pose};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -15,6 +13,7 @@ use serde_json::{Value, json};
 use crate::ground::Ground;
 use crate::map::Map;
 use crate::people::{MUM, People};
+use crate::place::PlaceModel;
 use crate::rules::Rules;
 
 const HOME: &str = "home-real/home-03/shared";
@@ -52,7 +51,7 @@ struct Maps {
 
 pub(crate) struct Home {
     entity: Entity,
-    place: Transform3d,
+    model: PlaceModel,
     roof_edge: Vec3,
     bowl: String,
     base: Vec3,
@@ -63,29 +62,33 @@ pub(crate) struct Home {
 impl Home {
     pub(crate) fn new(world: &mut World, art: &Path, map: &Map, ground: &mut Ground) -> Result<Self, String> {
         let folder = art.join(HOME);
-        let read = |file: &str| {
-            let path = folder.join(file);
-            fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
-        };
-        let placement: Placement = serde_json::from_slice(&read("placement.json")?).map_err(|e| e.to_string())?;
+        let path = folder.join("placement.json");
+        let placement: Placement =
+            serde_json::from_slice(&fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?)
+                .map_err(|e| format!("{}: {e}", path.display()))?;
         let [east, north] = placement.origin_xy;
-        let translation = map.point(rpg_core::Vec3::new(east, north, placement.height_above_landing_m));
-        let x = map.direction(rpg_core::Vec3::new(1.0, 0.0, 0.0));
-        let rotation = Quat::from_rotation_y((-x.z).atan2(x.x));
-        let place = Transform3d { translation, rotation, ..Transform3d::IDENTITY };
-        let bytes = read("home_lod0.glb")?;
-        let (model, walls) = model(&bytes, &placement.wall_materials, &read)?;
+        let place = map.at(
+            rpg_core::Vec3::new(east, north, 0.),
+            rpg_core::Vec3::new(1., 0., 0.),
+            placement.height_above_landing_m,
+        );
+        let (model, walls) =
+            PlaceModel::load(folder.join("home_lod0.glb"), place, &std::collections::BTreeSet::new(), None, |doc| {
+                wall_variants(doc, &placement.wall_materials)
+            })?;
         let bowl = placement.thing_nodes.get(BOWL).ok_or("no paint bowl in placement.json")?.clone();
-        let base = model.parts().find(|part| part.name == bowl).ok_or("missing white bowl")?.rest.translation;
-        let brush = model.parts().find(|part| part.name == "brush").ok_or("missing brush")?.rest.translation;
-        ground.add_home(&model, place, &placement.materials, &placement.nodes)?;
+        let base = model.asset.parts().find(|part| part.name == bowl).ok_or("missing white bowl")?.rest.translation;
+        let brush = model.asset.parts().find(|part| part.name == "brush").ok_or("missing brush")?.rest.translation;
         let mut parts = Parts3d::default();
         for node in walls.values().filter(|node| *node != WALL) {
             *parts.part(node) = Part3d::HIDDEN;
         }
         let roof_edge = Vec3::from(*placement.anchors.get("roof_edge").ok_or("no roof_edge in placement.json")?);
-        let entity = world.spawn((place, Mesh3d::new(Arc::new(model)), parts));
-        Ok(Self { entity, place, roof_edge, bowl, base, brush, walls })
+        ground.add_place(&model.asset, place, &placement.materials, &placement.nodes, |piece| {
+            piece.node().starts_with("home_ground_") || matches!(piece.node(), "verge" | "step")
+        })?;
+        let entity = model.spawn(world, parts);
+        Ok(Self { entity, model, roof_edge, bowl, base, brush, walls })
     }
 
     pub(crate) fn roof_edge_local(&self) -> Vec3 {
@@ -93,31 +96,27 @@ impl Home {
     }
 
     pub(crate) fn elevation(&self) -> f32 {
-        self.place.translation.y
-    }
-
-    pub(crate) fn entity(&self) -> Entity {
-        self.entity
+        self.model.place.translation.y
     }
 
     pub(crate) fn place(&self) -> Transform3d {
-        self.place
+        self.model.place
     }
 
-    pub(crate) fn asset(&self, world: &World) -> Option<Arc<Asset>> {
-        world.get_component::<Mesh3d>(self.entity).map(|mesh| Arc::clone(&mesh.asset))
-    }
-
-    pub(crate) fn model_path(art: &Path) -> std::path::PathBuf {
-        art.join(HOME).join("home_lod0.glb")
-    }
-
-    /// Nodes whose state or transform is driven directly on level 0.
-    pub(crate) fn pinned(&self) -> std::collections::BTreeSet<String> {
+    pub(crate) fn levels(
+        &self,
+        world: &mut World,
+        detail: &rpg_core::Detail,
+    ) -> Result<Option<crate::lod::LevelSet>, String> {
+        // These nodes are driven directly on level zero.
         let mut pinned: std::collections::BTreeSet<String> = self.walls.values().cloned().collect();
         pinned.insert(self.bowl.clone());
         pinned.insert("brush".to_owned());
-        pinned
+        const BACKDROP: &[&str] = &["forest", "shade_tree", "canopy", "palm_0_fruit", "palm_1_fruit", "palm_2_fruit"];
+        Ok(self
+            .model
+            .levels(world, self.entity, detail, &pinned)?
+            .map(|set| set.with_backdrop(self.place(), BACKDROP, None)))
     }
 
     pub(crate) fn shift(&self, world: &mut World, rules: &Rules, people: &People) {
@@ -134,7 +133,9 @@ impl Home {
             let hand = actor.bone("middle_01_r")?;
             let at = boy.at + crate::boy::turned(boy.yaw) * hand.translation;
             // The origin is the base. Keep the paint level as his wrist turns.
-            Some(self.place.rotation.inverse() * (at + Vec3::Y * 0.015 - self.place.translation) - self.base)
+            Some(
+                self.model.place.rotation.inverse() * (at + Vec3::Y * 0.015 - self.model.place.translation) - self.base,
+            )
         });
         let offset = palm.unwrap_or_default();
         let brush = people
@@ -144,7 +145,7 @@ impl Home {
                 let place = world.get_component::<Transform3d>(mum)?;
                 let hand = actor.bone("middle_01_r")?;
                 let at = place.translation + place.rotation * hand.translation;
-                let local = self.place.rotation.inverse() * (at - self.place.translation);
+                let local = self.model.place.rotation.inverse() * (at - self.model.place.translation);
                 let working = working_at(rules).is_some();
                 if !working && !holds_bowl(&rules.scenario.state) {
                     return None;
@@ -215,21 +216,7 @@ fn append(list: &mut Value, item: Value) -> Result<usize, String> {
 
 /// The locked renderer can show a part but cannot replace its texture bindings. Give only the patch
 /// alternate materials in memory, sharing its original geometry, so a press never reloads the house.
-fn model(
-    bytes: &[u8],
-    maps: &BTreeMap<String, Maps>,
-    read: &impl Fn(&str) -> Result<Vec<u8>, String>,
-) -> Result<(Asset, BTreeMap<String, String>), String> {
-    let length = match bytes.get(..20) {
-        Some([b'g', b'l', b'T', b'F', _, _, _, _, _, _, _, _, a, b, c, d, b'J', b'S', b'O', b'N']) => {
-            u32::from_le_bytes([*a, *b, *c, *d]) as usize
-        }
-        _ => return Err("Home needs a binary glTF".into()),
-    };
-    let mut doc: Value =
-        serde_json::from_slice(bytes.get(20..20 + length).ok_or("short Home JSON")?).map_err(|e| e.to_string())?;
-    let bin = bytes.get(28 + length..).ok_or("short Home geometry")?;
-    doc["buffers"][0]["uri"] = json!("home.bin");
+fn wall_variants(doc: &mut Value, maps: &BTreeMap<String, Maps>) -> Result<BTreeMap<String, String>, String> {
     let node = doc["nodes"]
         .as_array()
         .and_then(|nodes| nodes.iter().find(|node| node["name"] == WALL))
@@ -258,15 +245,7 @@ fn model(
         append(&mut doc["scenes"][0]["nodes"], json!(n))?;
         walls.insert(state.clone(), name);
     }
-    let json = serde_json::to_vec(&doc).map_err(|e| e.to_string())?;
-    let model = Asset::from_slice_with(&json, |name| {
-        if name == "home.bin" {
-            return Ok(bin.to_vec());
-        }
-        read(name)
-    })
-    .map_err(|e| format!("Home: {e}"))?;
-    Ok((model, walls))
+    Ok(walls)
 }
 
 #[cfg(test)]
@@ -306,7 +285,7 @@ mod tests {
         println!("yard {yard}, step {step}");
         assert!((yard - 1.30).abs() < 0.04 && (step - 1.45).abs() < 0.02);
         let wall = map.point(rpg_core::Vec3::new(67.0, 118.0, 2.2));
-        assert!((home.place.translation + home.place.rotation * Vec3::new(-8.0, 0.9, -1.0)).distance(wall) < 0.001);
+        assert!((home.place().translation + home.place().rotation * Vec3::new(-8.0, 0.9, -1.0)).distance(wall) < 0.001);
         for state in ["dry", "wet", "pressed", "printed", "two_prints", "dry"] {
             rules.view.things.iter_mut().find(|thing| thing.id == WALL).expect("wall").is = Some(state.into());
             home.shift(&mut world, &rules, &People::none());

@@ -249,6 +249,11 @@ impl Camera {
         self.pace += ((pivot - self.pivot) * TRAILS - self.pace) * (1.0 - (-TRAILS * seconds).exp());
         self.pivot = pivot + (self.pivot - pivot) * (-TRAILS * seconds).exp();
 
+        // Trail his stride horizontally, but keep his shoulders in frame on a descent.
+        if self.pace.with_y(0.0).length() > 0.1 {
+            self.pivot.y = self.pivot.y.clamp(pivot.y - 0.05, pivot.y + 0.05);
+        }
+
         // He was put somewhere else, or the trailing pivot crossed a trunk or wall.
         if self.pivot.distance(pivot) > 1.0 || ground.swept_blocked(pivot, self.pivot, SWEEP * 0.6).is_some() {
             if self.pivot.distance(pivot) > 1.0 {

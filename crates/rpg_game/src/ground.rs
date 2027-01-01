@@ -66,7 +66,7 @@ const NET: &str = "_net";
 
 /// The layers that each kind of thing is on.
 pub(crate) const FEET: u32 = 1;
-const HARD: u32 = 2;
+pub(crate) const HARD: u32 = 2;
 const NETS: u32 = 4;
 const BRUSH: u32 = 8;
 /// Non-walkable `ground` surfaces (banks beyond the modelled clay): the camera stays above them, feet do not walk them.
@@ -105,14 +105,28 @@ const SIDE: f32 = 0.25;
 impl Ground {
     /// Classifies each mesh piece using the pack's `look.json` `nodes` and `materials` maps (falling back to the
     /// built-in tables when a pack omits them). Unknown materials safely default to `HARD`.
+    #[cfg(test)]
     pub(crate) fn new(
         model: &Asset,
         materials: &BTreeMap<String, MaterialKind>,
         nodes: &BTreeMap<String, MaterialKind>,
     ) -> Result<Self, String> {
+        Self::with_bank(model, materials, nodes, None)
+    }
+
+    pub(crate) fn with_bank(
+        model: &Asset,
+        materials: &BTreeMap<String, MaterialKind>,
+        nodes: &BTreeMap<String, MaterialKind>,
+        bank: Option<&Asset>,
+    ) -> Result<Self, String> {
         let solid = |is_in: &dyn Fn(&Piece<'_>) -> bool| {
             TriangleMesh::new(
-                model.pieces().filter(|piece| !crate::home::PREVIEW.contains(&piece.node()) && is_in(piece)),
+                model
+                    .pieces()
+                    .filter(|p| bank.is_none() || !crate::seam::BANK.contains(&p.node()))
+                    .chain(bank.into_iter().flat_map(Asset::pieces))
+                    .filter(|piece| !crate::home::PREVIEW.contains(&piece.node()) && is_in(piece)),
             )
             .map_err(|error| error.to_string())
         };
@@ -156,32 +170,47 @@ impl Ground {
     }
 
     /// Both ray casts and the engine's foot solver need the same translated and rotated tiles.
-    pub(crate) fn add_home(
+    pub(crate) fn add_place(
         &mut self,
         model: &Asset,
         place: Transform3d,
         materials: &BTreeMap<String, MaterialKind>,
         nodes: &BTreeMap<String, MaterialKind>,
+        is_floor: fn(&Piece<'_>) -> bool,
     ) -> Result<(), String> {
-        let is_floor = |piece: &Piece<'_>| {
-            let name = piece.node();
-            name.starts_with("home_ground_") || matches!(name, "verge" | "step")
-        };
         let hard = |piece: &Piece<'_>| piece_layer(piece, materials, nodes, is_floor(piece)) == HARD;
         let brush = |piece: &Piece<'_>| piece_layer(piece, materials, nodes, is_floor(piece)) == BRUSH;
         let terrain = |piece: &Piece<'_>| piece_layer(piece, materials, nodes, is_floor(piece)) == TERRAIN;
 
         let floor_mesh =
-            Arc::new(TriangleMesh::new(model.pieces().filter(is_floor)).map_err(|e| format!("Home floor: {e}"))?);
+            Arc::new(TriangleMesh::new(model.pieces().filter(is_floor)).map_err(|e| format!("place floor: {e}"))?);
+        self.corners.get_mut().clear();
         self.floors.push((place, Arc::clone(&floor_mesh)));
         let _ = self.world.spawn((place, MeshCollider::new(floor_mesh).on_layers(FEET)));
 
         for (layer, include) in [(HARD, &hard as &dyn Fn(&Piece<'_>) -> bool), (BRUSH, &brush), (TERRAIN, &terrain)] {
-            if let Ok(mesh) = TriangleMesh::new(model.pieces().filter(include)) {
+            // Home's shade tree and its eastern backdrop trunks share a mesh. Keep the tree
+            // in the yard, but stop its hidden backdrop at the verge (84 m east, 75 m origin).
+            let mut clipped = Vec::new();
+            let mut whole = Vec::new();
+            for piece in model.pieces().filter(include) {
+                if matches!(piece.node(), "shade_tree" | "forest") {
+                    clipped.push(crate::place::collision_patch(piece, Transform3d::IDENTITY, |p| p.x <= 9.)?);
+                } else {
+                    whole.push(piece);
+                }
+            }
+            let pieces = whole.into_iter().chain(clipped.iter().flat_map(Asset::pieces));
+            if let Ok(mesh) = TriangleMesh::new(pieces) {
                 let _ = self.world.spawn((place, MeshCollider::new(Arc::new(mesh)).on_layers(layer)));
             }
         }
         Ok(())
+    }
+
+    /// Keep each loose collider independent in the camera's query world too.
+    pub(crate) fn add_loose(&mut self, at: Transform3d, shape: MeshCollider) {
+        let _ = self.world.spawn((at, shape));
     }
 
     /// Adds a standalone solid mesh (such as the hollow silk-cotton root and its trunk) to `HARD`.
@@ -192,9 +221,9 @@ impl Ground {
     }
 
     /// Puts the ground in the game's world, for the feet of whoever is in it.
-    pub(crate) fn lay(&self, world: &mut World) {
-        for (place, floor) in &self.floors {
-            let _ = world.spawn((*place, MeshCollider::new(Arc::clone(floor)).on_layers(FEET)));
+    pub(crate) fn lay(&mut self, world: &mut World) {
+        for (place, floor) in self.floors.drain(..) {
+            let _ = world.spawn((place, MeshCollider::new(floor).on_layers(FEET)));
         }
     }
 

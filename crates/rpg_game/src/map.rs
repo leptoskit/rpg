@@ -23,6 +23,25 @@ impl Map {
         Ok(Self { origin, sin, cos })
     }
 
+    /// Put a second model in this one's frame, including its own bearing.
+    pub(crate) fn placement(&self, local: &Self, elevation: f64) -> leptoskit_game::Transform3d {
+        self.at(local.origin, local.heading(Vec3::X), elevation)
+    }
+
+    pub(crate) fn at(
+        &self,
+        origin: rpg_core::Vec3,
+        right: rpg_core::Vec3,
+        elevation: f64,
+    ) -> leptoskit_game::Transform3d {
+        let x = self.direction(right);
+        leptoskit_game::Transform3d {
+            translation: self.point(rpg_core::Vec3::new(origin.x, origin.y, elevation)),
+            rotation: leptoskit_game::glam::Quat::from_rotation_y((-x.z).atan2(x.x)),
+            ..leptoskit_game::Transform3d::IDENTITY
+        }
+    }
+
     /// A point on the map, in the model. Its height is above the ground, not the model's own zero.
     pub(crate) fn point(&self, at: rpg_core::Vec3) -> Vec3 {
         self.direction(rpg_core::Vec3::new(at.x - self.origin.x, at.y - self.origin.y, at.z))

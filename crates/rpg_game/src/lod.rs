@@ -1,4 +1,4 @@
-//! Distance-based level-of-detail switching for static place models (Landing and Home).
+//! Distance-based level-of-detail switching for static place models.
 //!
 //! Switch thresholds live in the content file (`[detail]` in `content/places/*.toml`),
 //! using one screen-size rule with optional overrides for merged batches or moving parts.
@@ -79,6 +79,15 @@ pub(crate) struct LevelSet {
     entities: [Option<Entity>; LEVELS],
     nodes: Vec<Node>,
     hysteresis: f32,
+    range: Option<(Vec3, f32, Vec<Entity>)>,
+    backdrop: Option<Backdrop>,
+}
+
+struct Backdrop {
+    frame: Transform3d,
+    names: &'static [&'static str],
+    visible: bool,
+    replacement: Option<Entity>,
 }
 
 impl LevelSet {
@@ -185,16 +194,72 @@ impl LevelSet {
             entities[idx + 1] = Some(entity);
         }
 
-        Ok(Some(Self { entities, nodes, hysteresis }))
+        Ok(Some(Self { entities, nodes, hysteresis, range: None, backdrop: None }))
+    }
+
+    /// Cull a distant place as one unit, including the pieces that never simplify.
+    pub(crate) fn within(mut self, centre: Vec3, radius: f32, extras: Vec<Entity>) -> Self {
+        self.range = Some((centre, radius, extras));
+        self
+    }
+
+    /// Switch the western backdrop and its optional replacement together on the path east.
+    pub(crate) fn with_backdrop(
+        mut self,
+        place: Transform3d,
+        names: &'static [&'static str],
+        replacement: Option<Entity>,
+    ) -> Self {
+        self.backdrop = Some(Backdrop { frame: place, names, visible: true, replacement });
+        self
     }
 
     /// Updates node visibility across the four LOD entities for the given camera eye and
     /// vertical field of view (radians). Only writes `Parts3d` on levels that actually changed.
     pub(crate) fn update(&mut self, world: &mut World, eye: Vec3, fov_y: f32) {
         let view_scale = 2.0 * (fov_y * 0.5).tan().max(1e-4);
+        if let Some((centre, radius, extras)) = &self.range {
+            let visible = eye.distance_squared(*centre) <= radius * radius;
+            for entity in self.entities.into_iter().flatten().chain(extras.iter().copied()) {
+                if world.get_component::<Mesh3d>(entity).is_some_and(|mesh| mesh.visible != visible)
+                    && let Some(mesh) = world.get_component_mut::<Mesh3d>(entity)
+                {
+                    mesh.visible = visible;
+                }
+            }
+            if !visible {
+                return;
+            }
+        }
         let mut changes: [Vec<(usize, bool)>; LEVELS] = Default::default();
 
+        let mut hidden = &[][..];
+        if let Some(backdrop) = &mut self.backdrop {
+            let show = (backdrop.frame.rotation.inverse() * (eye - backdrop.frame.translation)).x < 2.;
+            if show != backdrop.visible {
+                for &name in backdrop.names {
+                    let level = self.nodes.iter().find(|node| node.name == name).map_or(0, |node| node.active);
+                    if let Some(id) = self.entities[usize::from(level)]
+                        && let Some(parts) = world.get_component_mut::<Parts3d>(id)
+                    {
+                        parts.part(name).visible = show;
+                    }
+                }
+                if let Some(id) = backdrop.replacement
+                    && let Some(mesh) = world.get_component_mut::<Mesh3d>(id)
+                {
+                    mesh.visible = !show;
+                }
+                backdrop.visible = show;
+            }
+            if !show {
+                hidden = backdrop.names;
+            }
+        }
         for (node_idx, node) in self.nodes.iter_mut().enumerate() {
+            if hidden.contains(&node.name.as_str()) {
+                continue;
+            }
             let distance = eye.clamp(node.min, node.max).distance(eye);
             let next_desired = choose_level(node.rule, distance, view_scale, node.desired, self.hysteresis);
             node.desired = next_desired;
@@ -349,7 +414,7 @@ fn asset_triangle_counts(asset: &Asset) -> BTreeMap<String, usize> {
 }
 
 /// Splits a GLB into its JSON document and BIN chunk byte slice range.
-fn parse_glb(bytes: &[u8]) -> Result<(Value, usize, usize), String> {
+pub(crate) fn parse_glb(bytes: &[u8]) -> Result<(Value, usize, usize), String> {
     let json_len = match bytes.get(..20) {
         Some([b'g', b'l', b'T', b'F', _, _, _, _, _, _, _, _, a, b, c, d, b'J', b'S', b'O', b'N']) => {
             u32::from_le_bytes([*a, *b, *c, *d]) as usize
@@ -403,7 +468,7 @@ fn glb_triangle_counts(doc: &Value) -> BTreeMap<String, usize> {
 }
 
 /// Prunes unkept nodes and unreferenced meshes from a static GLB document before loading it.
-fn load_pruned(
+pub(crate) fn load_pruned(
     bytes: &[u8],
     doc: &mut Value,
     bin_start: usize,
@@ -451,9 +516,12 @@ fn load_pruned(
         }
     }
 
+    load_model(doc, &bytes[bin_start..bin_end], folder)
+}
+
+pub(crate) fn load_model(doc: &mut Value, bin: &[u8], folder: &Path) -> Result<Asset, String> {
     doc["buffers"][0]["uri"] = json!("lod.bin");
     let json_bytes = serde_json::to_vec(doc).map_err(|e| e.to_string())?;
-    let bin = &bytes[bin_start..bin_end];
     Asset::from_slice_with(&json_bytes, |name| {
         if name == "lod.bin" {
             return Ok(bin.to_vec());
@@ -574,18 +642,7 @@ mod tests {
         .expect("landing lods")
         .expect("landing has lods");
 
-        let home_asset = home.asset(&world).expect("home asset");
-        let mut home_lods = LevelSet::new(
-            &mut world,
-            home.entity(),
-            &home_asset,
-            &Home::model_path(&art),
-            home.place(),
-            &village.detail,
-            &home.pinned(),
-        )
-        .expect("home lods")
-        .expect("home has lods");
+        let mut home_lods = home.levels(&mut world, &village.detail).expect("home lods").expect("home has lods");
 
         let fov = 40.2_f32.to_radians();
         // At the log: Home is ~56 m away so most of Home drops to LOD2/LOD3; Landing has all 4 levels active.
