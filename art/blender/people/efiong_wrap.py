@@ -1384,20 +1384,15 @@ def relaid(line, grow):
 
 
 def seated_roll(delta, position, uv):
-    """Unroll the bottom turn into the seated lap at the back, in glTF axes."""
-    # The roll occupies its own strip of Drape (wrap.cloth_maps). The
-    # first of its 2.17 turns holds the lap, the second lies over it.
+    """Tuck the inner lip into the seated lap at the back, in glTF axes."""
+    # Only the first of the roll's 2.17 turns holds the lap. Keep the
+    # outer turn's section and weave intact, including the crease.
     along, across = uv.T
     height = 1 - across
-    roll = (height > 0.66) & (height < 0.70)
-    first = roll & (along < 0.01 + 0.98 / 2.17)
-    edge = smooth(0.694, 0.669, height) * smooth(0, 0.06, -position[:, 2])
-    # Open the outer fold as the lap pulls on the inner one. Keep both
-    # upper edges fixed and tuck the lower one just inside the lap.
-    delta[roll, 1] = -0.008 * edge[roll]
-    delta[roll, 2] = -0.018 * edge[roll]
-    delta[first, 1] = -0.011 * edge[first]
-    delta[first, 2] = 0.005 * edge[first]
+    inner = (height > 0.66) & (height < 0.70) & (along < 0.01 + 0.98 / 2.17)
+    edge = smooth(0.694, 0.669, height[inner]) * smooth(0, 0.06, -position[inner, 2])
+    delta[inner, 1] = -0.011 * edge
+    delta[inner, 2] = 0.005 * edge
 
 
 def hung(lower, level):
