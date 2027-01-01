@@ -319,6 +319,11 @@ impl State {
         let person = self.cast.get(who)?;
         let entry = content.cast.get(who)?;
         let (doing, why) = match &person.order {
+            _ if self.is_off_to(who).is_some() => {
+                let on = self.is_off_to(who).unwrap_or_default();
+
+                (format!("going over to put {} right", content.name(on)), "Nobody else has.".to_owned())
+            }
             Some(order) => match self.copied(content, who) {
                 Some((_, copied)) => (copied.hands.clone(), "He did it first.".to_owned()),
                 None if self.is_hiding(content, who) => (entry.when_seen.clone()?, order.why.clone()),

@@ -10,7 +10,7 @@ use crate::{
 };
 
 /// How close to stop beside a person, a thing or a leaf, in metres.
-const BESIDE: f64 = 0.9;
+pub(crate) const BESIDE: f64 = 0.9;
 
 /// How far inside the edge of a spot to stop, in metres. On the edge itself,
 /// rounding could say that somebody who has arrived is not there.
@@ -50,6 +50,7 @@ impl State {
         self.walk_into_things(content, &mut events);
         self.move_everyone(content, &mut events);
         self.make_way(content, &mut events);
+        self.mend(content, &mut events);
         self.turn_heads(content);
         self.keep_pressing(content, &mut events);
         self.copy_him(content, &mut events);
@@ -171,6 +172,10 @@ impl State {
     /// Where somebody goes from now on, if they change their mind. `Some(None)`
     /// is to stop.
     fn decide(&self, content: &Content, who: &str, person: &Character) -> Option<Option<Going>> {
+        if let Some(going) = self.go_and_mend(content, who, person) {
+            return going.map(Some);
+        }
+
         match (&person.order, &person.going) {
             (Some(Order { follow: Some(whom), route, .. }), _) if route.is_empty() => {
                 if self.is_copying(who) {

@@ -704,6 +704,10 @@ impl Content {
 
         report.check(&change.on, change.by.as_ref().map_or(Ok(()), |who| self.check_person(who)));
 
+        if change.by.as_deref() == Some(HERO) {
+            report.add(&change.on, "`by` is for the others. What he does is a verb");
+        }
+
         for condition in &change.when {
             report.check(&change.on, condition.check(self));
         }

@@ -106,7 +106,7 @@ from = "wobbly"               # or a list
 after = 30                    # seconds
 when = ["not near hero it 8"] # and not before this is true
 becomes = "upright"
-# by = "dad"                 # who does it, if it is somebody
+# by = "dad"                 # who does it, if it is somebody. They walk there first
 # at = [57, 122]              # where it is by then
 # then = [{ see = "stool", sight = "somebody has put it back" }]
 ```
@@ -144,6 +144,7 @@ state = "standing"            # it needs a word for how it stands
 - **Its state and how it lies go together.** Pushed over, it is `over`. A verb or a `[[change]]` that makes it `over` lays it down, away from whoever did it. Anything else that it becomes stands it up again. So *set up* is a verb with `when = ["is stool over"]` and `becomes = "standing"`.
 - **It needs no `shows` for lying down.** Whoever draws it has the way it lies.
 - **The events** are `slid`, `went_over`, `came_to_rest` when it lands, and `stood_up`.
+- **A `[[change]]` with a `by` is done by hand.** Once it is due, whoever it names walks there, does it when they can reach it, and goes back the way they came. What has gone far from its `at` comes home a pull at a time. They don't leave a scene, a meal, a seat or a route for it, nor with something in their hands, and they turn back if one of those comes up, or if a `when` no longer holds. Their order stands all the while, so they take it up again. If they can't get there in twenty seconds they give up, and try again after thirty.
 - **Nobody is shut in.** Whoever can't get past for two seconds moves it out of their way. Nothing that is pushed stops in a gap that people go through, or on a spot of half a metre or less that a quest sends somebody to.
 
 Put verbs that are always there in the map's file, and verbs that belong to a quest in the quest's.

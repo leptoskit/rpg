@@ -42,6 +42,9 @@ const PATIENCE: f64 = 2.0;
 const ASIDE: f64 = 2.0;
 const STEPS: u8 = 20;
 
+/// How far somebody moves a thing in one pull, in metres.
+const A_PULL: f64 = 1.0;
+
 /// How far from the rules' own answer the engine may say that something stopped,
 /// in metres.
 const NEAR_ENOUGH: f64 = 1.0;
@@ -271,6 +274,45 @@ impl State {
         });
 
         self.place_at(id, at);
+    }
+
+    /// Whether it takes more than one pull to get it there.
+    pub(crate) fn is_far_from(&self, content: &Content, id: &str, to: Vec3) -> bool {
+        let stands = content.place(self).furniture(id).and_then(|furniture| self.stands(furniture));
+
+        stands.is_some_and(|(at, _)| at.distance(to) > A_PULL)
+    }
+
+    /// Somebody takes hold of it and brings it closer to there, as far as one pull
+    /// goes. Returns whether it got any closer.
+    pub(crate) fn pull_towards(
+        &mut self,
+        content: &Content,
+        id: &str,
+        to: Vec3,
+        by: &str,
+        events: &mut Vec<Event>,
+    ) -> bool {
+        let Some(furniture) = content.place(self).furniture(id) else {
+            return false;
+        };
+        let Some((from, over)) = self.stands(furniture) else {
+            return false;
+        };
+        let Some(way) = from.direction_to(to) else {
+            return false;
+        };
+        let pull = Push { way, hard: 0.0, by: Some(by), after: 0 };
+        let at = self.skid(content, furniture, (from, over), (pull, A_PULL), true);
+
+        // Round a corner it would only go to and fro.
+        if from.distance(to) - at.distance(to) < FEELS {
+            return false;
+        }
+
+        self.slide_to(id, (from, at), Some(by), events);
+
+        true
     }
 
     /// Somebody, or something that fell, pushes it. It slides, goes over, or stays.

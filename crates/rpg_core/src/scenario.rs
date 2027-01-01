@@ -294,6 +294,8 @@ impl State {
             check(who, person.order.as_ref().map_or(Ok(()), |order| content.check_order(order)));
             check(who, person.sits_on.as_ref().map_or(Ok(()), |seat| content.check_findable(seat)));
 
+            check(who, person.mending.as_ref().map_or(Ok(()), |mending| content.check_findable(&mending.on)));
+
             let route = person.order.iter().flat_map(|order| &order.route);
 
             for spot in route.chain(&person.grazes_at) {
