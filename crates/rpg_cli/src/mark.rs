@@ -612,13 +612,18 @@ fn preview(plan: &Plan, unknown: Option<&str>) -> Answer {
         text.push(format!("The list of issues couldn't be read, so one of these may be there already: {problem}"));
     }
 
-    text.push("Nothing was sent. `--public` sends it.".to_owned());
+    let can = plan.refused.is_empty() && !is_stopped;
+    text.push(if can {
+        "Nothing was sent. `--public` sends it.".to_owned()
+    } else {
+        "Nothing was sent. Until that is mended, `--public` sends nothing at all.".to_owned()
+    });
 
     let refused: Vec<Value> =
         plan.refused.iter().map(|refused| json!({ "group": refused.group, "why": refused.why })).collect();
 
     Answer {
-        yes: plan.refused.is_empty() && !is_stopped,
+        yes: can,
         json: json!({
             "would_send": json,
             "refused": refused,

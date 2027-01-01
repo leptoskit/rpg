@@ -319,6 +319,7 @@ fn a_secret_by_its_name_is_never_sent() {
         assert!(!yes && answer.to_string().contains(&format!("a key: {secret}")), "{answer}");
     }
 
+    assert!(desk.no(&["mark", "send", "--dry-run"]).contains("`--public` sends nothing at all"));
     assert_eq!(desk.issues(), Vec::<Value>::new(), "not the other one either");
 }
 
