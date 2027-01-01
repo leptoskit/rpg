@@ -135,8 +135,7 @@ pub(crate) const WALKERS: [Walks; 4] = [
         who: DAD,
         model: "people-skin/dad/dad",
         height: 1.756,
-        // Return Dad's second switch to 6 m once the L2 hem and belt are fixed.
-        distances: [4.5, 8.5, 20.0],
+        distances: [4.5, 6.0, 20.0],
         clips: ADULT,
         clips_sha256: Some(ADULT_SHA256),
         extra_clips: Some(ADULT_CARVE),
@@ -749,7 +748,7 @@ mod tests {
     #[test]
     fn each_person_crosses_three_borders_and_has_room_to_sway() {
         for (who, distances) in
-            [(HERO, [4.0, 6.0, 20.0]), (DAD, [4.5, 8.5, 20.0]), (MUM, [4.5, 7.5, 20.0]), (UYAI, [3.5, 6.0, 20.0])]
+            [(HERO, [4.0, 6.0, 20.0]), (DAD, [4.5, 6.0, 20.0]), (MUM, [4.5, 7.5, 20.0]), (UYAI, [3.5, 6.0, 20.0])]
         {
             let walks = WALKERS.iter().find(|walks| walks.who == who).expect("a family member");
             for (distance, threshold) in distances.into_iter().zip(walks.level_shares()) {
