@@ -110,7 +110,7 @@ def stride(body, source, name, speed):
     return track(name, local, pelvis[count:-count], duration, labels)
 
 
-def arm(body, local, hips, side, target, aim, weight):
+def arm(body, local, hips, side, target, aim, weight, *, pinch=False):
     """Place a wrist and direct the hand independently, keeping an elbow pole outside."""
     world, at = body.world(local, hips)
     turns = {name: world[:, i] for name, i in body.index.items()}
@@ -134,6 +134,8 @@ def arm(body, local, hips, side, target, aim, weight):
     pole = np.column_stack(
         (sign * (0.93 + 0.24 * down), -down, 0.12 * down - 0.68 * (1 - down))
     )
+    if pinch:
+        pole = np.broadcast_to([0.12, -1.0, 0.28], axis.shape)
     out = unit(pole - axis * (axis * pole).sum(1, keepdims=True))
     along = (a * a - b * b + far * far) / (2 * far)
     elbow = (
@@ -257,6 +259,8 @@ def gesture(body, name):
         local[:, i] = local[:, i] @ rotate(X, bend)
         return track(name, local, hips, 1.6)
     shoulder = body.at("upperarm_r")
+    release = smooth((0.49 - t) / 0.07) if name == "pinch" else smooth((0.79 - t) / 0.08)
+    close = smooth((t - 0.32) / 0.09) * release
     if name == "point":
         hold = peek
         target = shoulder + [-0.15, 0.060, 0.220]
@@ -282,18 +286,21 @@ def gesture(body, name):
         turn = -0.15 * hold
         nod = 0.236 * hold
     else:
-        target = [-0.2527, 0.6411, 0.0578]
-        aim = [-0.95, 0.159, -0.337]
         turn = -0.66 * hold
         nod = -0.14 * hold
-    arm(body, local, hips, "r", target, aim, hold)
+        # Keep watching him while the wrist arcs around his forearm and back.
+        hold = peek * smooth((0.60 - t) / 0.175)
+        target = np.tile([-0.259, 0.6411, 0.091], (len(t), 1))
+        target[:, 0] += 0.019 * smooth((0.41 - t) / 0.09)
+        target[:, 2] += 0.10 * np.sin(np.pi * hold) + 0.016 * (1 - close)
+        aim = [-0.95, 0.159, -0.92]
+    arm(body, local, hips, "r", target, aim, hold, pinch=name == "pinch")
     if name in ("look_hand", "pinch"):
         i = body.index["hand_r"]
-        roll = 1.76 if name == "look_hand" else 0.199
+        roll = 1.76 if name == "look_hand" else -1.16
         local[:, i] = local[:, i] @ rotate(Y, roll * hold)
     i = body.index["Head"]
     local[:, i] = local[:, i] @ rotate(Y, turn) @ rotate(X, nod)
-    close = smooth((t - 0.32) / 0.09) * smooth((0.79 - t) / 0.08)
     for finger in ("index", "middle", "ring", "pinky"):
         for j in range(1, 4):
             bone = body.index[f"{finger}_0{j}_r"]
@@ -303,7 +310,7 @@ def gesture(body, name):
             elif name in ("pinch", "point", "take", "eat"):
                 curl = hold if name == "point" else close
                 bend = (
-                    (0.498 if finger == "index" else 0.628) if name == "pinch" else 0.47
+                    (0.60 if finger == "index" else 0.628) if name == "pinch" else 0.47
                 )
                 if name == "point":
                     bend = (0.79, 1.31, 0.87)[j - 1]
@@ -325,7 +332,7 @@ def gesture(body, name):
         end = body.index["thumb_03_r"]
         direction = at[:, end] - at[:, i]
         grasp = hands.swung(
-            turns[:, i], direction, direction + [-0.014, -0.0065, -0.0114]
+            turns[:, i], direction, direction + [-0.014, -0.009, -0.0114]
         )
         local[:, i] = mix(
             local[:, i], turns[:, body.parents[i]].transpose(0, 2, 1) @ grasp, close
