@@ -28,8 +28,10 @@ pub(crate) const UYAI: &str = "uyai";
 /// A model of somebody on their feet, and how they move.
 pub(crate) struct Walks {
     who: &'static str,
-    /// In the art folder. The next export is a new name here.
-    file: &'static str,
+    /// In the art folder, before the level suffix (`_L0.glb` through `_L3.glb`).
+    model: &'static str,
+    /// Standing height in metres as measured by the engine on this rig.
+    height: f32,
     /// The file with their clips (relative to `art`, e.g. `../motion/ready/...`).
     clips: &'static str,
     /// Optional expected SHA-256 fallback when the clips live outside a sealed manifest folder.
@@ -92,7 +94,8 @@ const MUM_SHA256: (&str, &str) =
 pub(crate) const WALKERS: [Walks; 4] = [
     Walks {
         who: HERO,
-        file: "people-skin/boy/boy_L0.glb",
+        model: "people-skin/boy/boy",
+        height: 1.270,
         clips: CHILD,
         clips_sha256: Some(CHILD_SHA256),
         extra_clips: Some(FLINCH),
@@ -127,7 +130,8 @@ pub(crate) const WALKERS: [Walks; 4] = [
     },
     Walks {
         who: DAD,
-        file: "people-skin/dad/dad_L0.glb",
+        model: "people-skin/dad/dad",
+        height: 1.756,
         clips: ADULT,
         clips_sha256: Some(ADULT_SHA256),
         extra_clips: Some(ADULT_CARVE),
@@ -152,7 +156,8 @@ pub(crate) const WALKERS: [Walks; 4] = [
     },
     Walks {
         who: MUM,
-        file: "people-skin/mum/mum_L0.glb",
+        model: "people-skin/mum/mum",
+        height: 1.633,
         clips: MUM_CLIPS,
         clips_sha256: Some(MUM_SHA256),
         extra_clips: None,
@@ -172,7 +177,8 @@ pub(crate) const WALKERS: [Walks; 4] = [
     },
     Walks {
         who: UYAI,
-        file: "uyai-real/sunny03/final/scatter/uyai_L0.glb",
+        model: "uyai-real/sunny03/final/scatter/uyai",
+        height: 1.008,
         clips: "uyai-real/sunny03/final/scatter/uyai_clips.glb",
         clips_sha256: None,
         extra_clips: Some(PINCH),
@@ -540,6 +546,14 @@ impl People {
 pub(crate) type Read = (Arc<Asset>, Arc<Body>, Arc<Motions>);
 
 impl Walks {
+    /// Shares of the frame height at the three distances on the Landing's wide lens.
+    /// The engine brings a finer model back at 110% of its share. Leave room for
+    /// that on the boy so even a returning shoulder camera (about 2.8 m) sees L0.
+    fn level_shares(&self) -> [f32; 3] {
+        let near = if self.who == HERO { 3.2 } else { 2.0 };
+        [near, 6.0, 20.0].map(|distance| self.height / (2.0 * crate::camera::LENS * distance))
+    }
+
     pub(crate) fn read(&self, art: &Path) -> Result<Read, String> {
         let steps: Vec<_> = self
             .moves
@@ -547,7 +561,16 @@ impl Walks {
             .filter(|one| !one.is_extra && matches!(one.name, "walk" | "run" | "walk_head"))
             .map(|one| one.clip)
             .collect();
-        let (model, body) = labelled(&art.join(self.file), &[], None)?;
+        // Keep one character on the original skeleton. Only the renderer changes meshes.
+        let path = |level| art.join(format!("{}_L{level}.glb", self.model));
+        let model = rpg_look::read_model(&path(0))?;
+        let mut body = Body::new(&model).map_err(|error| format!("{}: {error}", path(0).display()))?;
+        for (level, share) in (1..).zip(self.level_shares()) {
+            let file = path(level);
+            let mesh = rpg_look::read_model(&file)?;
+            body = body.with_level(&mesh, share).map_err(|error| format!("{}: {error}", file.display()))?;
+        }
+        let body = Arc::new(body);
         let (_, mover) = labelled(&art.join(self.clips), &steps, self.clips_sha256)?;
         let extra = match self.extra_clips {
             Some(path) => {
@@ -595,7 +618,7 @@ impl Walks {
         if self.who == HERO {
             motions = motions
                 .with(&body, &Motion::new("Stand").clip("Stand"))
-                .map_err(|error| format!("{}: Stand: {error}", self.file))?;
+                .map_err(|error| format!("{}: Stand: {error}", path(0).display()))?;
         }
         let motions = crate::quest::arms::layers(art, self.clips, self.who, &body, &mover, motions)?;
         Ok((model, body, Arc::new(motions)))
@@ -679,6 +702,46 @@ pub(crate) fn rise(floor: f32, height: f32, seconds: f32) -> f32 {
 mod tests {
     use super::*;
     use rpg_look::read_model;
+
+    /// Use the renderer's projection without opening a GPU. The choice itself
+    /// is private to Body: it switches below the share and returns at 110%.
+    fn share(walks: &Walks, distance: f32) -> f32 {
+        use leptoskit_game::leptoskit_3d::{NodeId, Op, Transform, World};
+
+        let mut scene = World::new();
+        let node = NodeId(1);
+        scene.apply([
+            Op::Spawn { node, asset: None, parent: None },
+            Op::SetCamera {
+                transform: Transform::from_translation(0.0, 0.9, distance),
+                fov_y: 40.16735_f32.to_radians(),
+                near: 0.1,
+                far: 100.0,
+            },
+        ]);
+        scene.share_of_model(node, walks.height)
+    }
+
+    #[test]
+    fn each_person_crosses_three_borders_and_has_room_to_sway() {
+        for walks in &WALKERS {
+            let near = if walks.who == HERO { 3.2 } else { 2.0 };
+            for (distance, threshold) in [near, 6.0, 20.0].into_iter().zip(walks.level_shares()) {
+                assert!(share(walks, distance * 1.01) < threshold);
+                // Just inside, keep whichever mesh was already showing.
+                let inside = share(walks, distance * 0.99);
+                assert!((threshold..threshold * 1.1).contains(&inside));
+                assert!(share(walks, distance * 0.90) > threshold * 1.1);
+            }
+        }
+    }
+
+    #[test]
+    fn even_coming_back_to_his_shoulder_the_boy_has_full_detail() {
+        let boy = WALKERS.iter().find(|walks| walks.who == HERO).expect("the player");
+        assert!(share(boy, 2.8) > boy.level_shares()[0] * 1.1);
+        assert!(share(boy, 3.3) < boy.level_shares()[0]);
+    }
 
     /// The engine turns a clip to the way the model faces. If it got that wrong, he would go sideways.
     #[test]
