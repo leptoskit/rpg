@@ -805,14 +805,9 @@ pub(crate) fn app_checked(
         "He can move stones, mangoes, the paint bowl and parts of {}. Only the slip beside Mum keeps prints.",
         MOVES.join(", ")
     ));
-    game.not_drawn.push(
-        if game.lods.is_empty() {
-            "The place and the people have one level of detail each, at every distance."
-        } else {
-            "The people have one level of detail each, at every distance."
-        }
-        .to_owned(),
-    );
+    if game.lods.is_empty() {
+        game.not_drawn.push("The place has one level of detail at every distance.".to_owned());
+    }
 
     if let Some(metres) = visibility {
         game.not_drawn.push(format!("The haze is not the scene's own: one sees {metres} m through it."));

@@ -97,9 +97,9 @@ Then one output pass maps tones, lays the interface over at paper white and enco
 
 https://github.com/leptoskit/leptoskit/pull/1794 is merged into `feat/rpg-engine`. It gives us a game in a window, a game in a browser, a scene kept from frame to frame, and frame times from the GPU. Still missing:
 
-1. **Skinned characters.** `Mesh3d` has no clip, blend or bone attachment, and clips replace each other rather than layer.
+1. **Skinned characters.** Done since: `Character` blends motions, lays one over another, and puts hands and feet where they belong.
 2. **Input.** No gamepad, no pointer lock, no touch sticks, no action mapping.
-3. **Combat.** No animation layers or masks, so a character cannot aim while walking. No root motion, animation events, weapon hit volumes or lock-on camera. The physics has no joints, so there are no ragdolls. Time can only be slowed for everything at once, so a hit cannot pause just the two fighters.
+3. **Combat.** Motions can be laid over one another now, and a clip can carry labels for its moments. Still no root motion, weapon hit volumes or lock-on camera. The physics has no joints, so there are no ragdolls, and a body [falls through a ground made of triangles](physical-world.md#1-what-there-is-today) (**run**). Time can only be slowed for everything at once, so a hit cannot pause just the two fighters.
 4. **Blood and wounds.** `Asset::project_decal_onto` in `procedural.rs` cuts a decal mesh to fit a still model on the CPU. Only tests call it. Nothing puts a decal on a moving, skinned character, or fades one over time. **(11)** provides the drawing.
 5. **Large worlds.** No streaming of places as the player walks.
 6. **Debugging.** `SceneInspectorSnapshot` reports counters. There is no pause, step, free camera, entity inspector or scenario loading.

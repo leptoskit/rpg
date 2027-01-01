@@ -40,7 +40,7 @@ Each claim carries one of these marks:
 | 13 | Pipelines are created synchronously. wgpu 30's device offers no asynchronous call. | crate, [wgpu docs](https://docs.rs/wgpu/30.0.2/wgpu/struct.Device.html) | The first sight of a new material can stall |
 | 14 | `bake_and_set_environment` is called only by tests | `renderer.rs` | Ambient light stays at the built-in studio |
 | 15 | `Asset::project_decal_onto` clips a decal onto a mesh, and only a test calls it | `procedural.rs` | Marks on walls are closer than they look |
-| 16 | The game physics is deterministic but has no joints | `leptoskit_game/src/physics.rs` | No ragdolls yet |
+| 16 | The game physics has no joints. It gives the same result twice on one machine, but [not natively and in WebAssembly](../physical-world.md#1-what-there-is-today) | `leptoskit_game/src/physics.rs` | No ragdolls yet |
 | 17 | Time can be slowed only for everything at once | `leptoskit_game/src/ecs/schedule.rs` | Hit-stop needs time per actor |
 
 What already works and helps us, also **Read**:
@@ -193,7 +193,7 @@ No published timings transfer to our engine. Costs below are counts we can compu
 | **Blood in the air** | Two or three ribbons per hit and 20–60 drops, each leaving a mark | 600 drops | 120 drops | None draws. [Step 11](realism.md#8-the-order-of-work). | Same, on the CPU |
 | **Wounds** | The mask darkens and dents through the normal. Deep wounds use a prepared wound mesh behind a hole cut by an ellipsoid. | 2 deep wounds per person | 1 | New | Mask only |
 | **Lost limbs** | Characters are built in parts with hidden caps at neck, elbow, shoulder, knee and hip. Hide the part, show the cap, drop a loose limb. Never slice at run time. | 4 loose limbs | 2 | `SetPartVisible` can hide a named part today | Same |
-| **Ragdolls** | Animation first, then physics takes over, settles and freezes. For show only; the simulation decides who died. | 6 at once, 14 bones each | 2, 10 bones | `physics.rs` is deterministic but has **no joints** | Same, on the CPU |
+| **Ragdolls** | Animation first, then physics takes over, settles and freezes. For show only; the simulation decides who died. | 6 at once, 14 bones each | 2, 10 bones | `physics.rs` has **no joints**, and a body [falls through our ground](../physical-world.md#1-what-there-is-today) | Same, on the CPU |
 | **Muzzle flash** | One bright card for 30–60 ms and a short light with no shadow | Clustered light | Same, or card only | Clustered lights exist | Card only |
 | **Powder smoke** | Large soft cards lit from six directions, using [two baked textures](https://unity.com/blog/engine-platform/realistic-smoke-with-6-way-lighting-in-vfx-graph), drawn at half resolution, moved by the shared wind | 200 cards | 60 cards | New | Same, with one baked light direction |
 | **Cannon strike** | Flash, dirt column, prepared debris, dust ring, scar on the stain map | 60 pieces | 20 pieces | New | Same |

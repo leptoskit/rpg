@@ -20,7 +20,7 @@ const WIDEST: f32 = 1.2;
 const INSIDE: Vec2 = Vec2::new(0.9, 0.84);
 
 /// Half the picture's height at a metre, and how much wider than high it is. Near enough for any window.
-const LENS: f32 = 0.366;
+pub(crate) const LENS: f32 = 0.366;
 const ASPECT: f32 = 16.0 / 9.0;
 
 /// With less behind him than this, in metres, it looks for a better place.
