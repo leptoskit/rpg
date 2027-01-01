@@ -153,7 +153,7 @@ pub(crate) fn touch(game: &mut Scenario, content: &Content, verb: &str, on: &str
     let hold = prompt.unwrap_or_else(|| panic!("nobody offers to {verb} {on}: {prompts:?}")).hold_ticks;
 
     if hold == 0 {
-        return act(game, content, &format!("use {verb}"));
+        return tap(game, content, &format!("use {verb}"));
     }
 
     let before = game.history.events.len();
@@ -162,6 +162,25 @@ pub(crate) fn touch(game: &mut Scenario, content: &Content, verb: &str, on: &str
     for _ in 0..hold {
         game.step(content, None);
     }
+
+    game.history.events[before..].iter().map(|happened| happened.event.clone()).collect()
+}
+
+/// Taps the button, and waits while he goes up to it and until his hands are on it.
+/// Returns what happened up to then.
+pub(crate) fn tap(game: &mut Scenario, content: &Content, action: &str) -> Vec<Event> {
+    let before = game.history.events.len();
+    act(game, content, action);
+
+    for _ in 0..ticks(5.0) {
+        if game.state.pressing.is_none() {
+            break;
+        }
+
+        game.step(content, None);
+    }
+
+    assert_eq!(game.state.pressing, None, "he never got there");
 
     game.history.events[before..].iter().map(|happened| happened.event.clone()).collect()
 }

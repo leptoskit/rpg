@@ -93,6 +93,6 @@ impl State {
         let at = self.locate(content, on).unwrap_or_default();
 
         events.push(Event::Became { on: on.to_owned(), is: is.to_owned(), at });
-        self.lie_as_it_says(content, on, by, events);
+        self.lie_as_it_says(content, on, (by, None), events);
     }
 }

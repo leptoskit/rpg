@@ -162,7 +162,7 @@ impl State {
             return;
         }
 
-        self.note(content, &who, verb, copied.becomes.as_ref(), events);
+        self.note(content, (&who, None), verb, copied.becomes.as_ref(), events);
 
         if copied.sends > 0.0 {
             self.send(content, &verb.on, &who, copied.sends, events);

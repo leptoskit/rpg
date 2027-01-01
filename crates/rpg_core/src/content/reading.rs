@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use super::{Detail, Model, Obstacle, Patch, Place, Problem, Report, Spot, Step, Thing};
+use crate::approach::Stances;
 use crate::change::Change;
 use crate::condition::Condition;
 use crate::copy::Copied;
@@ -97,6 +98,11 @@ pub(super) struct VerbEntry {
     reach: f64,
     #[serde(default)]
     hold: f64,
+    /// From the middle of the thing: how far along, and how far to the left.
+    #[serde(default)]
+    stands: Vec<[f64; 2]>,
+    #[serde(default)]
+    braces: f64,
     meanwhile: Option<String>,
     becomes: Option<String>,
     #[serde(default)]
@@ -493,6 +499,23 @@ pub(super) fn read_verbs(entries: Vec<VerbEntry>, report: &mut Report<'_>) -> Ve
             report.add(&entry.id, "`meanwhile` is for a verb with a `hold`");
         }
 
+        let is_a_step_off = |[far, aside]: &[f64; 2]| (0.2..=entry.reach).contains(&(far * far + aside * aside).sqrt());
+
+        if !entry.stands.iter().all(is_a_step_off) {
+            report.add(&entry.id, "`stands` is in metres from the middle of it, 0.2 or more and within his `reach`");
+        }
+
+        if entry.stands.is_empty() != (entry.braces == 0.0) || !(0.0..=5.0).contains(&entry.braces) {
+            report.add(&entry.id, "`stands` and `braces` go together, and `braces` is no more than 5 seconds");
+        }
+
+        if !entry.stands.is_empty() && entry.hold > 0.0 {
+            report.add(&entry.id, "`stands` is for a tap. This one has a `hold`");
+        }
+
+        let stances =
+            (!entry.stands.is_empty()).then(|| Stances { places: entry.stands.clone(), brace: ticks(entry.braces) });
+
         // One for each thing it can be done to, so that nothing else has to know
         // that they were written as one.
         for (nth, on) in entry.on.into_vec().into_iter().enumerate() {
@@ -509,6 +532,7 @@ pub(super) fn read_verbs(entries: Vec<VerbEntry>, report: &mut Report<'_>) -> Ve
                 hands: entry.hands.clone(),
                 reach: entry.reach,
                 ticks: ticks(entry.hold),
+                stances: stances.clone(),
                 meanwhile: entry.meanwhile.clone(),
                 becomes: entry.becomes.clone(),
                 even_held: entry.even_held,

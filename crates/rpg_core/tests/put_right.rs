@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{act, content, files, is, put, reload, scenario, wait};
+use common::{act, content, files, is, put, reload, scenario, tap, wait};
 use rpg_core::{Content, Event, HERO, Heading, Leg, Pace, Pose, Scenario, Vec3, ticks};
 
 /// Where the rules let somebody take hold of a thing from, in metres.
@@ -350,7 +350,7 @@ fn he_turns_back_when_the_boy_has_done_it() {
 
     put(&mut game, HERO, stool.x + 0.6, stool.y);
     act(&mut game, &content, "look at stool");
-    act(&mut game, &content, "use set_up");
+    tap(&mut game, &content, "use set_up");
     assert!(is(&game, &content, "is stool standing"));
     until_he_is_back(&mut game, &content);
 

@@ -10,8 +10,8 @@ use std::collections::BinaryHeap;
 
 use crate::bodies::Body;
 use crate::geometry::{BODY_RADIUS, Shape, settle};
-use crate::near::Near;
-use crate::{Character, Content, State, Vec3};
+use crate::near::{Apart, Near};
+use crate::{Content, State, Vec3};
 
 /// From the middle of one square to the next, in metres.
 const A_SQUARE: f64 = 0.2;
@@ -40,10 +40,15 @@ const SPARE: f64 = 0.02;
 const LOOKS: f64 = 0.1;
 
 /// Less than this is rounding, in metres.
-const A_HAIR: f64 = 1e-6;
+pub(crate) const A_HAIR: f64 = 1e-6;
+
+/// Further than anybody looks, in metres.
+const ANY_DISTANCE: f64 = f64::INFINITY;
 
 /// What is in the way of somebody.
-struct Ground<'a> {
+pub(crate) struct Ground<'a> {
+    /// What they could get through, and keep clear of all the same.
+    cloth: Near<&'a Shape>,
     bodies: Near<Body>,
     walls: Near<&'a Shape>,
     size: [f64; 2],
@@ -63,12 +68,19 @@ impl Ground<'_> {
 
         // Walls push people out, so nobody is ever in one. Right beside it, rounding
         // could say so.
+        let is_out_of = |cloth: &&Shape| {
+            let apart = cloth.apart(at);
+
+            apart >= self.body || apart >= cloth.apart(from)
+        };
+
         self.bodies.to(at).iter().all(is_clear_of)
+            && self.cloth.to(at).iter().all(is_out_of)
             && settle(at, self.walls.to(at).iter().copied(), self.size).distance(at) < A_HAIR
     }
 
     /// Whether they can walk there in a straight line: every bit of it, to the end.
-    fn is_open_to(&self, from: Vec3, to: Vec3) -> bool {
+    pub(crate) fn is_open_to(&self, from: Vec3, to: Vec3) -> bool {
         let Some(way) = from.direction_to(to) else {
             return true;
         };
@@ -76,7 +88,10 @@ impl Ground<'_> {
         let is_on_the_map = (0.0..=self.size[0]).contains(&to.x) && (0.0..=self.size[1]).contains(&to.y);
 
         // Most of the ground is open, and there is nothing to ask for a step there.
-        if far <= A_STEP && is_on_the_map && self.bodies.to(from).is_empty() && self.walls.to(from).is_empty() {
+        let is_open_ground =
+            || self.bodies.to(from).is_empty() && self.walls.to(from).is_empty() && self.cloth.to(from).is_empty();
+
+        if far <= A_STEP && is_on_the_map && is_open_ground() {
             return true;
         }
 
@@ -100,10 +115,11 @@ fn square(east: i32, north: i32) -> Option<usize> {
 }
 
 /// The points to go to, one after the other, to be somewhere that will do. `to` is
-/// about where that is. `None` when there is no way.
+/// about where that is. `None` when there is no way, or none that is about this short,
+/// in metres.
 pub(crate) fn search(
     from: Vec3,
-    to: Vec3,
+    (to, no_further): (Vec3, f64),
     will_do: impl Fn(Vec3) -> bool,
     is_open: impl Fn(Vec3, Vec3) -> bool,
 ) -> Option<Vec<Vec3>> {
@@ -112,6 +128,8 @@ pub(crate) fn search(
     };
     let squares_to = |metres: f64| (-FAR..FAR).find(|far| f64::from(*far) * A_SQUARE >= metres).unwrap_or(FAR);
     let goal = (squares_to(to.x - from.x), squares_to(to.y - from.y));
+    // Along the squares it is up to a twelfth longer than straight there.
+    let most = (no_further + A_SQUARE) / A_SQUARE * f64::from(STRAIGHT) * 1.1;
     let squares = usize::try_from(ROW * ROW).ok()?;
     let mut costs = vec![u32::MAX; squares];
     let mut came_from: Vec<Option<(i32, i32)>> = vec![None; squares];
@@ -142,7 +160,7 @@ pub(crate) fn search(
             let Some(index) = square(there.0, there.1) else { continue };
             let costs_now = cost + if east == 0 || north == 0 { STRAIGHT } else { ASLANT };
 
-            if costs_now >= costs[index] || !is_open(at(here), at(there)) {
+            if costs_now >= costs[index] || f64::from(costs_now) > most || !is_open(at(here), at(there)) {
                 continue;
             }
 
@@ -155,14 +173,60 @@ pub(crate) fn search(
     None
 }
 
+/// The points to walk to, one after the other, to be right there.
+fn way_over(ground: &Ground<'_>, from: Vec3, to: Vec3, no_further: f64) -> Option<Vec<Vec3>> {
+    let is_open = |from: Vec3, to: Vec3| ground.is_open_to(from, to);
+
+    let mut way = search(from, (to, no_further), |at| at.distance(to) < A_SQUARE && is_open(at, to), is_open)?;
+    way.push(to);
+
+    Some(way)
+}
+
 impl State {
     /// The points to walk to, one after the other, to be right there.
     pub(crate) fn way_to(&self, content: &Content, who: &str, to: Vec3) -> Option<Vec<Vec3>> {
-        let ground = self.ground_for(content, who, self.cast.get(who)?);
-        let mut way = self.find_way(content, who, to, |at| at.distance(to) < A_SQUARE && ground.is_open_to(at, to))?;
-        way.push(to);
+        way_over(&self.ground_for(content, who, false)?, self.cast.get(who)?.at, to, ANY_DISTANCE)
+    }
+
+    /// The same, if it is no further than this, in metres. It doesn't lead through
+    /// cloth or anybody, or close past what people otherwise squeeze by.
+    pub(crate) fn way_up_to(&self, content: &Content, who: &str, to: Vec3, no_further: f64) -> Option<Vec<Vec3>> {
+        let (ground, from) = (self.ground_for(content, who, true)?, self.cast.get(who)?.at);
+        let mut way = way_over(&ground, from, to, no_further)?;
+
+        // The last square is no reason to turn aside.
+        while let Some(before) = way.len().checked_sub(2)
+            && ground.is_open_to(before.checked_sub(1).map_or(from, |nth| way[nth]), to)
+        {
+            way.remove(before);
+        }
 
         Some(way)
+    }
+
+    /// Whether somebody can stand there, with nothing and nobody else in that place.
+    pub(crate) fn has_room_at(&self, content: &Content, who: &str, at: Vec3) -> bool {
+        let Some(person) = self.cast.get(who) else {
+            return false;
+        };
+        let place = content.place(self);
+        let body = content.cast.get(who).map_or(0.0, |entry| entry.body);
+        let is_clear_of = |other: Body| at.distance(other.at) >= other.radius + body + SPARE;
+        let (posts, walls): (Vec<_>, Vec<_>) = place
+            .obstacles
+            .iter()
+            .filter(|obstacle| obstacle.is_in_the_way_of(person))
+            .partition(|obstacle| obstacle.circle().is_some());
+
+        self.furniture_bodies(content)
+            .into_iter()
+            .chain(self.solid_bodies(content))
+            .chain(posts.into_iter().filter_map(crate::Obstacle::circle))
+            .chain(self.people_beside(content, who))
+            .all(is_clear_of)
+            && place.barriers.iter().all(|cloth| cloth.apart(at) >= body)
+            && settle(at, walls.iter().map(|obstacle| &obstacle.shape), place.size).distance(at) < A_HAIR
     }
 
     /// The points to walk to, one after the other, to be somewhere that will do.
@@ -174,13 +238,27 @@ impl State {
         to: Vec3,
         will_do: impl Fn(Vec3) -> bool,
     ) -> Option<Vec<Vec3>> {
-        let person = self.cast.get(who)?;
-        let ground = self.ground_for(content, who, person);
+        let ground = self.ground_for(content, who, false)?;
 
-        search(person.at, to, will_do, |from, to| ground.is_open_to(from, to))
+        search(self.cast.get(who)?.at, (to, ANY_DISTANCE), will_do, |from, to| ground.is_open_to(from, to))
     }
 
-    fn ground_for<'a>(&self, content: &'a Content, who: &str, person: &Character) -> Ground<'a> {
+    /// Everybody else who stands on the ground.
+    fn people_beside(&self, content: &Content, who: &str) -> impl Iterator<Item = Body> {
+        let others = self.cast.iter().filter(move |(other, person)| other.as_str() != who && person.at.z <= 0.0);
+
+        others.map(|(other, person)| {
+            let radius = content.cast.get(other).map_or(0.0, |entry| entry.body);
+
+            Body { at: person.at, radius, is_going: false }
+        })
+    }
+
+    /// What is in the way of somebody around where they are. People move, so a long way
+    /// round them makes no sense. Whoever `is_careful` keeps clear of them as they stand
+    /// now all the same, and of cloth.
+    pub(crate) fn ground_for<'a>(&self, content: &'a Content, who: &str, is_careful: bool) -> Option<Ground<'a>> {
+        let person = self.cast.get(who)?;
         let place = content.place(self);
         // To the corner of the furthest square, and a wall can be as thick as it likes.
         let furthest = f64::from(FAR) * A_SQUARE * 1.5;
@@ -192,16 +270,22 @@ impl State {
         let (posts, walls): (Vec<_>, Vec<_>) = walls.partition(|obstacle| obstacle.circle().is_some());
         let posts = posts.into_iter().filter_map(crate::Obstacle::circle);
 
-        let bodies = self.furniture_bodies(content).into_iter().chain(self.solid_bodies(content)).chain(posts);
+        let people = self.people_beside(content, who).filter(|_| is_careful);
+
+        let bodies =
+            self.furniture_bodies(content).into_iter().chain(self.solid_bodies(content)).chain(posts).chain(people);
         let walls = walls.into_iter().map(|obstacle| &obstacle.shape);
         let body = content.cast.get(who).map_or(0.0, |entry| entry.body);
 
-        Ground {
+        let cloth = place.barriers.iter().filter(|_| is_careful);
+
+        Some(Ground {
+            cloth: Near::new(cloth.collect(), body + A_STEP, person.at, AS_FAR),
             bodies: Near::new(bodies.collect(), body + SPARE + A_STEP, person.at, AS_FAR),
             walls: Near::new(walls.collect(), BODY_RADIUS + A_STEP, person.at, AS_FAR),
             size: place.size,
             body,
-        }
+        })
     }
 }
 

@@ -19,8 +19,8 @@ use crate::action::COMPASS;
 use crate::bodies::Body;
 use crate::geometry::{BODY_RADIUS, Shape, settle_with};
 use crate::make::Make;
-use crate::near::Near;
-use crate::way::{A_STEP, AS_FAR, search};
+use crate::near::{Apart, Near};
+use crate::way::{A_HAIR, A_STEP, AS_FAR, search};
 use crate::{Content, Event, Going, HERO, Heading, Pace, State, TICKS_PER_SECOND, Vec3, ticks};
 
 /// How much of somebody's weight and speed goes into what they walk into, when
@@ -29,10 +29,6 @@ const PUTS_IN: [f64; 2] = [0.1, 0.25];
 
 /// The most that fall one on top of the other from one push.
 const DEEPEST: u8 = 3;
-
-/// How far something goes before it feels for a wall again, in metres. It is less
-/// than any of them is wide, so that nothing gets through one.
-const FEELS: f64 = 0.1;
 
 /// Less than this is not a move, in metres.
 const STIRS: f64 = 0.001;
@@ -59,6 +55,15 @@ const NEAR_ENOUGH: f64 = 1.0;
 /// How far into a wall the engine can have put it, in metres. Its legs are not a
 /// circle.
 const ROUGHLY: f64 = 0.01;
+
+/// How much room is left between what was pushed and what stopped it, in metres. Bark
+/// isn't smooth.
+const CLEAR: f64 = 0.005;
+
+/// How much shorter the next place is where it could come down, in metres, and how
+/// many of those there are.
+const A_STOP: f64 = 0.01;
+const MOST_STOPS: u8 = 200;
 
 /// How much room people need to get past, in metres.
 const TO_PASS: f64 = 2.0 * BODY_RADIUS;
@@ -149,6 +154,28 @@ impl Room<'_> {
         self.fixed().any(|it| it.is_between(from, to, room) && !it.is_between(from, from, room))
     }
 
+    /// Whether it would strike something that never gives, on its way down to there or
+    /// where it lies. What it stood in already it may leave.
+    fn is_struck(&self, make: &Make, (from, at): (Vec3, Vec3), over: Option<Vec3>) -> bool {
+        let footprint = make.footprint(at, over);
+
+        self.is_walled(make, from, at)
+            || footprint.iter().any(|ground| self.fixed().any(|it| it.overlaps(ground, -CLEAR)))
+    }
+
+    /// Whether something would stop it on its way along the ground to there. What it is
+    /// in or up against already it may leave, and not go further into.
+    fn is_stopped(&self, make: &Make, (from, at): (Vec3, Vec3), over: Option<Vec3>) -> bool {
+        let room = make.radius() - A_HAIR;
+        let (before, after) = (make.footprint(from, over), make.footprint(at, over));
+        let leaves = |it: &Shape| it.apart(at) >= it.apart(from) - A_HAIR;
+        let is_hit = |it: &Shape| it.is_between(from, at, room) && !(it.is_between(from, from, room) && leaves(it));
+        let is_in = |it: &Shape, footprint: &[Shape]| footprint.iter().any(|ground| it.overlaps(ground, -CLEAR));
+
+        self.fixed().chain(&self.others).any(is_hit)
+            || self.fixed().any(|it| is_in(it, &after) && !(is_in(it, &before) && leaves(it)))
+    }
+
     /// Where it ends up when it tries to be there.
     fn settle(&self, make: &Make, at: Vec3, over: Option<Vec3>) -> Vec3 {
         let shapes = || self.fixed().chain(&self.others);
@@ -183,12 +210,23 @@ impl Room<'_> {
     }
 }
 
-/// Points further and further off, in eight directions.
+/// Points further and further off, in eight directions, and then in the eight
+/// between those. Beside something long there can be room in one of them only.
 fn around(at: Vec3) -> impl Iterator<Item = Vec3> {
-    (1..=STEPS).flat_map(move |step| {
-        let far = ASIDE * f64::from(step) / f64::from(STEPS);
+    let between = |(nth, (_, x, y)): (usize, &(&str, f64, f64))| {
+        let (_, next_x, next_y) = COMPASS[(nth + 1) % COMPASS.len()];
 
-        COMPASS.iter().map(move |(_, x, y)| at.along(Vec3::new(*x, *y, 0.0), far))
+        Vec3::default().direction_to(Vec3::new(x + next_x, y + next_y, 0.0)).unwrap_or_default()
+    };
+    let eight = COMPASS.iter().map(|(_, x, y)| Vec3::new(*x, *y, 0.0)).collect::<Vec<_>>();
+    let others = COMPASS.iter().enumerate().map(between).collect::<Vec<_>>();
+
+    [eight, others].into_iter().flat_map(move |ways| {
+        (1..=STEPS).flat_map(move |step| {
+            let far = ASIDE * f64::from(step) / f64::from(STEPS);
+
+            ways.clone().into_iter().map(move |way| at.along(way, far))
+        })
     })
 }
 
@@ -258,15 +296,18 @@ impl State {
     pub(crate) fn room_for<'a>(&self, content: &'a Content, id: &str, by: Option<&str>, with_things: bool) -> Room<'a> {
         let place = content.place(self);
         let people = self.cast.iter().filter(|(who, person)| Some(who.as_str()) != by && person.at.z <= 0.0);
-        let people = people.map(|(who, person)| (person.at, content.cast.get(who).map_or(0.0, |entry| entry.body)));
+        let people = people.map(|(who, person)| Shape::Circle {
+            centre: [person.at.x, person.at.y],
+            radius: content.cast.get(who).map_or(0.0, |entry| entry.body),
+        });
         let things = place.furniture.iter().filter(|other| with_things && other.id != id);
-        let things = things.flat_map(|other| self.bodies_of(other)).map(|body| (body.at, body.radius));
-        let others = people.chain(things).map(|(at, radius)| Shape::Circle { centre: [at.x, at.y], radius });
+        // What lies on its side has corners, and nothing is left on top of those.
+        let things = things.filter_map(|other| self.stands(other).map(|(at, over)| other.make.footprint(at, over)));
 
         Room {
             walls: place.obstacles.iter().map(|obstacle| &obstacle.shape).collect(),
             solid: self.solid_shapes(content, None),
-            others: others.collect(),
+            others: people.chain(things.flatten()).collect(),
             size: place.size,
         }
     }
@@ -322,32 +363,27 @@ impl State {
         around(at).find(|to| is_good(*to))
     }
 
-    /// Goes along the ground until something stops it. `None` when there is nowhere
-    /// for it to stop that will do.
-    fn skid(
+    /// As far along its way as it gets, up to there, before it strikes something. It
+    /// never slides along what it strikes. By a door, or where somebody has to stand,
+    /// there is nothing to strike, and it may come to rest to the side if that will do.
+    /// `None` when there is nowhere for it to stop.
+    #[expect(clippy::too_many_arguments, reason = "a fall and a slide differ in what stops them")]
+    fn stop_short(
         &self,
         content: &Content,
         furniture: &Furniture,
         (from, over): (Vec3, Option<Vec3>),
-        (push, far): (Push<'_>, f64),
-        with_things: bool,
+        (way, far): (Vec3, f64),
+        room: &Room<'_>,
+        is_open: impl Fn(Vec3) -> bool,
         will_do: impl Fn(Vec3) -> bool,
     ) -> Option<Vec3> {
-        let room = self.room_for(content, &furniture.id, push.by, with_things);
-        let (mut at, mut left) = (from, far);
+        let shorter = (0..=MOST_STOPS).map(|nth| far - f64::from(nth) * A_STOP).take_while(|far| *far > 0.0);
+        let mut open = shorter.chain([0.0]).map(|far| from.along(way, far)).filter(|at| is_open(*at)).peekable();
+        let first = *open.peek()?;
+        let good = open.find(|at| self.is_good_place(content, furniture, (*at, over), room));
 
-        while left > 0.0 {
-            at = room.settle(&furniture.make, at.along(push.way, left.min(FEELS)), over);
-            left -= FEELS;
-        }
-
-        let room = self.room_for(content, &furniture.id, None, with_things);
-
-        let make = &furniture.make;
-        let is_open = |to: Vec3| will_do(to) && !room.is_walled(make, from, to);
-
-        self.rest_near(content, furniture, (at, over), &room, is_open)
-            .or_else(|| Some(at).filter(|at| is_open(*at) && !room.is_buried(make, *at, over)))
+        good.or_else(|| self.rest_near(content, furniture, (first, over), room, |at| is_open(at) && will_do(at)))
     }
 
     /// The rules have moved something. What the engine said before is over.
@@ -409,7 +445,7 @@ impl State {
         let is_good = |at: Vec3| self.is_good_place(content, furniture, (at, over), &to_stay);
         // From there the last pull gets it home.
         let will_do = |at: Vec3| at.distance(to) <= A_PULL && !to_pass.is_walled(make, at, to) && is_good(at);
-        let way = if is_open(from, to) { Some(vec![to]) } else { search(from, to, will_do, is_open) };
+        let way = if is_open(from, to) { Some(vec![to]) } else { search(from, (to, f64::INFINITY), will_do, is_open) };
 
         // Between two walls it is in the way, but only until the next pull.
         let is_free = |at: Vec3| self.is_free(content, make, (at, over), &to_stay);
@@ -430,7 +466,10 @@ impl State {
 
     /// Somebody, or something that fell, pushes it. It slides, goes over, or stays.
     fn push(&mut self, content: &Content, furniture: &Furniture, push: Push<'_>, events: &mut Vec<Event>) {
-        let Some((from, over)) = self.stands(furniture).filter(|_| !self.is_sat_on(&furniture.id)) else {
+        // On its way down it is out of everybody's reach, until it lies there.
+        let is_falling = self.things.get(&furniture.id).is_some_and(|thing| thing.falling.is_some());
+        let Some((from, over)) = self.stands(furniture).filter(|_| !is_falling && !self.is_sat_on(&furniture.id))
+        else {
             return;
         };
 
@@ -446,7 +485,9 @@ impl State {
             return;
         }
 
-        let at = self.skid(content, furniture, (from, over), (push, far), true, |_| true);
+        let room = self.room_for(content, &furniture.id, None, true);
+        let is_open = |at: Vec3| !room.is_stopped(&furniture.make, (from, at), over);
+        let at = self.stop_short(content, furniture, (from, over), (push.way, far), &room, is_open, |_| true);
 
         if let Some(at) = at.filter(|at| at.distance(from) >= STIRS) {
             self.slide_to(&furniture.id, (from, at), push.by, events);
@@ -481,10 +522,15 @@ impl State {
         };
         let make = &furniture.make;
         let far = make.reaches() + make.slides(push.hard - enough);
-        // Against a wall it only leans, and comes back.
-        let is_over = |at: Vec3| Vec3::new(at.x - from.x, at.y - from.y, 0.0).agrees(push.way) > make.stands.edge;
+        let over = Some(push.way);
         // Other things are no reason to stop. It comes down on them.
-        let Some(at) = self.skid(content, furniture, (from, Some(push.way)), (push, far), false, is_over) else {
+        let room = self.room_for(content, &furniture.id, None, false);
+        // What it strikes on its way down stops it there. It comes down short of that,
+        // and its feet slip back if they have to.
+        let is_open = |at: Vec3| !room.is_struck(make, (from, at), over);
+        let is_over = |at: Vec3| Vec3::new(at.x - from.x, at.y - from.y, 0.0).agrees(push.way) > make.stands.edge;
+        let Some(at) = self.stop_short(content, furniture, (from, over), (push.way, far), &room, is_open, is_over)
+        else {
             return false;
         };
 
@@ -516,7 +562,14 @@ impl State {
 
     /// The word for how it is has changed. If that is the word for lying on its
     /// side, it does, and if it isn't any longer, somebody has set it up.
-    pub(crate) fn lie_as_it_says(&mut self, content: &Content, id: &str, by: Option<&str>, events: &mut Vec<Event>) {
+    /// It goes over the way that somebody pushed it, or away from them.
+    pub(crate) fn lie_as_it_says(
+        &mut self,
+        content: &Content,
+        id: &str,
+        (by, way): (Option<&str>, Option<Vec3>),
+        events: &mut Vec<Event>,
+    ) {
         let Some(furniture) = content.place(self).furniture(id) else {
             return;
         };
@@ -528,7 +581,8 @@ impl State {
                 return;
             };
             let enough = furniture.make.goes_over_at().unwrap_or(0.0);
-            let push = Push { way: self.away_from(by.unwrap_or(HERO), from), hard: enough, by, after: 0 };
+            let way = way.unwrap_or_else(|| self.away_from(by.unwrap_or(HERO), from));
+            let push = Push { way, hard: enough, by, after: 0 };
 
             if !self.go_over(content, furniture, push, enough, events) {
                 let room = self.room_for(content, id, None, true);
@@ -555,12 +609,20 @@ impl State {
         person.and_then(|person| person.at.direction_to(at)).unwrap_or(Vec3::new(0.0, 1.0, 0.0))
     }
 
-    /// Somebody pushes it with their hands, this hard.
-    pub(crate) fn shove(&mut self, content: &Content, id: &str, by: &str, hard: f64, events: &mut Vec<Event>) {
+    /// Somebody pushes it with their hands, this hard, and this way or away from them.
+    pub(crate) fn shove(
+        &mut self,
+        content: &Content,
+        id: &str,
+        (by, way): (&str, Option<Vec3>),
+        hard: f64,
+        events: &mut Vec<Event>,
+    ) {
         if let Some(furniture) = content.place(self).furniture(id)
             && let Some((at, _)) = self.stands(furniture)
         {
-            let push = Push { way: self.away_from(by, at), hard, by: Some(by), after: 0 };
+            let way = way.unwrap_or_else(|| self.away_from(by, at));
+            let push = Push { way, hard, by: Some(by), after: 0 };
 
             self.push(content, furniture, push, events);
         }

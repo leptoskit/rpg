@@ -91,6 +91,8 @@ becomes = "wobbly"
 # reach = 1.2                 # metres
 # hold = 2                    # seconds with the button down. Letting go puts it back
 # meanwhile = "leaning"       # how it is while the button is down
+# stands = [[-0.52, 0.22]]    # where he has to be for it, in metres from its middle
+# braces = 0.6                # seconds he stands there before his hands are on it
 # even_held = true            # also while a scene keeps him where he is
 # sends = 5                   # how far a loose thing rolls away from him
 # pushes = 5                  # how hard it pushes a thing with a `make`, in newton seconds
@@ -117,8 +119,9 @@ becomes = "upright"
 - **Make sure somebody notices.** Whatever he does has to leave something behind and come up again: somebody mentions it, time or the tide changes it, or it makes something else possible. `rpg check` names a verb that nothing ever asks about. The world counts what he does, so `did hero kick_a_pod 2` can start a scene.
 - **Uyai copies him** from the moment she follows him in Quest 2, if the verb has `copied`. She watches for two seconds, waits until nobody is speaking, goes to where he stood and does it her way. Nothing else in the content needs to know. She can't move a quest on.
 - **None of it may stop the story.** Give a scene that answers him no `holds`, and let nothing in a quest wait for it.
+- **`stands` is for a thing that he has to get behind or beside.** Each place is how far along, and how far to the left. Along is the way he pushes what stands, and the way that what lies there lies. It is still a tap: he walks to the closest of them that he can get to, two metres at most, stands there for `braces`, and only then is it done. Nothing has happened to the thing if he is steered away, if it moves, if somebody is in the way, or if a scene wants him first. Take both numbers from the animation. Without room for it, it isn't offered.
 - **Its state is saved**, and anything can ask about it: `is stool upright`, in a scene, a verb, `--until` or `assert`.
-- **Doing it sends one event**, `did`, with the verb, the thing and how it is now. A held one also sends `began`, and `let_go` if he stops too soon.
+- **Doing it sends one event**, `did`, with the verb, the thing and how it is now. A held one, and one with `stands`, also sends `began`, and `let_go` if he stops too soon.
 - **The core says where a thing ends up**: kicked, thrown, put down or carried off by the tide. `came_to_rest` and `became` say where that is, and the engine draws the way there. If its physics stops the thing somewhere else, it says so with the action `rest stool 58.9,124.2`, or `rest stool 58.9,124.2 over 0.6,0.8` for one that lies on its side with its top to the north-east. That counts if it is on the map, within a metre of the core's own answer, clear of walls and doorways, and off any small spot that a quest needs. Otherwise the core's answer stands, and `came_to_rest` says where that is. It is in the recording, so a replay is exact, and in the save.
 - **A verb that does something no beat can do** is one small function called from `finish` in `crates/rpg_core/src/verb.rs`. There are five: `take`, for a shy leaf, `sit`, `climb`, which leaves him standing at the thing's own height, `carry`, for a `loose` thing, and `throw`, which throws what he carries at whatever the verb is on. `put down` is an action, and works anywhere.
 
@@ -201,6 +204,7 @@ To keep a bug, keep the recording: `rpg record out/a.json > bug.json`, and later
 - **`--until` gives up** after 120 seconds of the game with exit code 1, and still saves, so you can see why.
 - **Exit code 1 means no. 2 means the question made no sense**, such as a misspelt id.
 - **`hold` lasts until `release`.** `rpg act out/a.json hold --seconds 2` holds for two seconds and is still holding.
+- **`use` can take a second or two**, when the verb has `stands`: `rpg act out/a.json use shove --until 'is stool over'`.
 - **Look straight at a thing to use it.** `inspect` says what he is looking at. A roof is up: looking at the wall below it is not enough.
 - **A scenario made by hand has to list the scenes that are over** in `scenes_done`, or those whose `when` is still true will play. Starting from a saved game does it for you.
 - **Put lasting checks in `crates/rpg_core/tests`**, next to the ones for these quests. They use the same words.

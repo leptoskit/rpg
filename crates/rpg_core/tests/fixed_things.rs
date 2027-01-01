@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{act, content, files, is, put, reload, scenario, touch, wait, wait_until};
+use common::{act, content, files, is, put, reload, scenario, tap, touch, wait, wait_until};
 use rpg_core::{Content, Event, HERO, Scenario, Vec3, ticks};
 
 /// From one end to the other of its middle, and how far it reaches from there. These
@@ -68,6 +68,19 @@ fn log(is_rolled: bool) -> Measured {
     Measured { name: "the log", ends, radius: LOG_RADIUS }
 }
 
+/// The log's ends are flat, and nothing may lie on a corner of them either: at rest
+/// there is no tolerance at all.
+fn is_off_the_log(said: &str, middle: Vec3, over: Option<Vec3>, size: [f64; 2], is_rolled: bool) {
+    let ends = [at(43.063, 93.193), at(42.228, 93.452)].map(|end| if is_rolled { by(end, ROLLS) } else { end });
+    let way = ends[0].direction_to(ends[1]).expect("it is long");
+
+    for side in [-1.0, -0.5, 0.0, 0.5, 1.0] {
+        let [one, other] = ends.map(|end| on(end, at(-way.y, way.x), side * LOG_RADIUS));
+        let left = room(&Measured { name: "the log", ends: [one, other], radius: 0.0 }, middle, over, size);
+        assert!(if over.is_some() { left > 0.0 } else { left > -1e-6 }, "{said}: {middle:?} is {left} m from the log");
+    }
+}
+
 /// How much room there is between one of them and something that stands, or lies this way.
 fn room(it: &Measured, middle: Vec3, over: Option<Vec3>, [high, wide]: [f64; 2]) -> f64 {
     let [one, other] = it.ends;
@@ -128,6 +141,7 @@ fn all_is_clear(said: &str, game: &Scenario) {
             && let Some(to) = now.at
         {
             is_clear(said, to, to, now.over, size, is_rolled);
+            is_off_the_log(said, to, now.over, size, is_rolled);
         }
     }
 
@@ -193,17 +207,46 @@ fn the_stool_goes_over_from_every_side_and_lies_in_nothing() {
         assert!(over.x * side.0 + over.y * side.1 > 0.9, "{said}: it went {over:?}");
         // As far as a fall and the slide after it go, and as far as the rules look for room.
         assert!(now.distance(stool) < 1.3, "{said}: {} m", now.distance(stool));
+        it_came_down_on_its_line(&said, &game);
         lies.push(now);
     }
 
-    // West is where the stump is, southwest the log and the basket, and south the net.
-    assert!(is_close(lies[2], 41.799, 93.846), "west: {:?}", lies[2]);
-    assert!(is_close(lies[3], 42.231, 93.804), "southwest: {:?}", lies[3]);
-    assert!(is_close(lies[4], 43.624, 92.808), "south: {:?}", lies[4]);
-    // Nothing is in the way there, so nothing is different.
+    // The log and the net are right behind it on these, so it comes down short of them.
+    assert!(is_close(lies[2], 42.960, 93.640), "west: {:?}", lies[2]);
+    assert!(is_close(lies[3], 42.979, 93.638), "southwest: {:?}", lies[3]);
+    assert!(is_close(lies[4], 43.050, 93.620), "south: {:?}", lies[4]);
+    assert!(is_close(lies[5], 43.050, 93.640), "southeast: {:?}", lies[5]);
+    // And on these there is nothing in its way.
     assert!(is_close(lies[0], 44.246, 93.212), "east: {:?}", lies[0]);
     assert!(is_close(lies[1], 42.288, 94.656), "northwest: {:?}", lies[1]);
-    assert!(is_close(lies[5], 43.812, 92.624), "southeast: {:?}", lies[5]);
+}
+
+/// What stops it on its way down stops it there, with room to spare. It never skates to
+/// the side along the face of the log. Once it lies there he may run on into it, and
+/// that is a push of its own.
+fn it_came_down_on_its_line(said: &str, game: &Scenario) {
+    let mut fell = None;
+
+    for happened in &game.history.events {
+        match &happened.event {
+            Event::WentOver { thing, from, at, way, .. } if thing == "stool" => {
+                let (x, y) = (at.x - from.x, at.y - from.y);
+                let (along, aside) = (x * way.x + y * way.y, y * way.x - x * way.y);
+                assert!(aside.abs() < 0.001, "{said}: it went {aside} m to the side");
+                assert!(along >= 0.0, "{said}: it went {along} m toward him");
+                let left = room(&log(false), *at, Some(*way), STOOL);
+                assert!(left > 0.004, "{said}: it is {left} m from the log");
+                fell = Some(*at);
+            }
+            Event::CameToRest { thing, at } if thing == "stool" => {
+                assert_eq!(Some(*at), fell, "{said}: it moved as it fell");
+            }
+            _ => {}
+        }
+    }
+
+    let (fell, now) = (fell.expect("it went over"), game.state.things["stool"].at.expect("it lies there"));
+    assert!(now.distance(fell) < 0.08, "{said}: he pushed it {} m after that", now.distance(fell));
 }
 
 /// The log is right behind it. It still goes over, and lies up against the log.
@@ -212,7 +255,7 @@ fn a_shove_toward_the_log_puts_it_over() {
     let content = content();
     let stool = content.places["village"].things["stool"].at;
     let mut game = on_film(&content, on(stool, at(-0.6, -0.8), -0.5), "stool");
-    act(&mut game, &content, "use shove");
+    tap(&mut game, &content, "use shove");
     wait(&mut game, &content, 1.0);
     all_is_clear("a shove", &game);
     assert!(is(&game, &content, "is stool over"), "{:?}", game.history.events);
@@ -224,19 +267,19 @@ fn the_basket_slides_as_far_as_the_net() {
     let basket = content.places["village"].things["basket_path"].at;
     let mut game = on_film(&content, on(basket, at(1.0, 0.0), -0.6), "basket_path");
     wait(&mut game, &content, 20.0 / 60.0);
-    act(&mut game, &content, "use shove");
+    tap(&mut game, &content, "use shove");
     wait(&mut game, &content, 1.0);
     all_is_clear("a shove", &game);
 
     let now = game.state.things["basket_path"].at.expect("it slid");
-    assert!(is_close(now, 42.870, 92.558), "{now:?}");
+    assert!(is_close(now, 42.697, 92.820), "{now:?}");
 
     // However often he does it, and from wherever he stands.
     for side in SIDES {
         let mut game = on_film(&content, on(basket, at(side.0, side.1), -0.6), "basket_path");
 
         for _ in 0..6 {
-            act(&mut game, &content, "use shove");
+            tap(&mut game, &content, "use shove");
             wait(&mut game, &content, 0.6);
             act(&mut game, &content, &format!("run dir:{},{}", side.0, side.1));
             wait(&mut game, &content, 0.6);
