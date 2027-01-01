@@ -1,17 +1,19 @@
-"""Four proofs of Efiong's cloth, for any of his levels, in the clips he keeps.
+"""Five proofs of Efiong's cloth, for any of his levels, in the clips he keeps.
 
     blender -b -t 4 --factory-startup --python-exit-code 1 \
       -P art/blender/people/efiong_proof.py -- under efiong_L1.glb adult_4.glb
     ... -- through dressed/efiong_L1.glb efiong_clips.glb
     ... -- covered efiong_clips.glb records dressed/efiong_L0.glb dressed/efiong_L1.glb
     ... -- shown efiong_clips.glb dressed/efiong_L0.glb dressed/efiong_L1.glb
+    ... -- tail efiong_clips.glb dressed/efiong_L?.glb
 
 `under` finds the cloth of his chest that lies under his skin, clip by clip.
 `through` finds the faded length that stands through the indigo over it, past
 the near level, where the two are one mesh. `covered` records what a far camera
 first meets on him from every side, and sets each level against the first.
 `shown` fails if the rear camera sees skin between the roll and the hem of
-any level. The first three proofs print their measurements for inspection.
+any level. `tail` checks the right arm against the loose end at every frame.
+The first three proofs print their measurements for inspection.
 """
 
 import argparse
@@ -589,6 +591,108 @@ def shown(args):
         raise SystemExit("Skin visible through the wrapper")
 
 
+def tail_meshes(actor):
+    """Find the disjoint loose end and the skin of his right arm in the export."""
+    import efiong_wrap
+
+    _, doc, binary = read(actor)
+    data = binary[8:]
+    body, wrap = (primitive(doc, name) for name in ("Body", "Lap wrap"))
+
+    def field(part, name):
+        return accessor(doc, data, part["attributes"][name])
+
+    def faces(part):
+        return accessor(doc, data, part["indices"]).reshape(-1, 3)
+
+    # The tail shares the knot's flat visibility sample. Follow its
+    # connected triangles from beyond the shoulder, including the turned rim.
+    uv = field(wrap, "TEXCOORD_1")
+    u, v = efiong_wrap.LIT
+    lit = np.all(abs(uv - (u, 1 - v)) < 1e-5, axis=1)
+    cloth = faces(wrap)
+    cloth = cloth[lit[cloth].all(1)]
+    keep = lit & (field(wrap, "POSITION")[:, 0] < -0.30)
+    if not keep[cloth].any():
+        raise ValueError("Missing right shoulder tail")
+    while True:
+        reached = cloth[keep[cloth].any(1)]
+        if keep[reached].all():
+            break
+        keep[reached] = True
+    ids, tri = np.unique(reached, return_inverse=True)
+    tri = tri.reshape(-1, 3)
+    # Include the transition at the shoulder and the bent forearm.
+    joints = [doc["nodes"][j]["name"] for j in doc["skins"][0]["joints"]]
+    right = np.array(
+        [
+            name.startswith(("upperarm", "lowerarm")) and name.endswith("_r")
+            for name in joints
+        ]
+    )
+    share = (right[field(body, "JOINTS_0")] * field(body, "WEIGHTS_0")).sum(1)
+    skin = faces(body)
+    indices, arm_faces = np.unique(
+        skin[(share[skin] > 0.1).any(1)], return_inverse=True
+    )
+    if not len(indices):
+        raise ValueError("Missing right arm")
+    arm_faces = arm_faces.reshape(-1, 3).tolist()
+    follow = skinned(doc, data, body, indices)
+    fall = skinned(doc, data, wrap, ids)
+    return follow, arm_faces, fall, tri
+
+
+def tail(args):
+    """Check triangle crossings and measure clearance on every frame of every clip."""
+    clips = [track["name"] for track in read(args.motion)[1]["animations"]]
+    if not clips:
+        raise ValueError("The motion library contains no clips")
+    failed = False
+    for actor in args.actors:
+        follow, arm_faces, fall, tri = tail_meshes(actor)
+        which, mix = lattice(fall(None)[0][tri], 0.008, ends=False)
+        sc = studio.new(1)
+        sc.render.fps = 30
+        arm = load(sc, actor, args.motion, clips)
+        polygons = tri.tolist()
+        for clip in clips:
+            end = round(clip_proof.select_clip(sc, arm, clip))
+            worst = gap = (0.0, 0)
+            crossings = 0
+            for frame in range(end + 1):
+                sc.frame_set(frame)
+                skin = BVHTree.FromPolygons(
+                    follow(arm)[0].tolist(), arm_faces, all_triangles=True
+                )
+                points = fall(arm)[0]
+                sheet = BVHTree.FromPolygons(
+                    points.tolist(), polygons, all_triangles=True
+                )
+                hits = skin.overlap(sheet)
+                crossings += bool(hits)
+                inside = outside = 0.0
+                between = np.einsum("ij,ijk->ik", mix, points[tri[which]])
+                for point in np.vstack((points, between)).tolist():
+                    hit, normal, _, distance = skin.find_nearest(point)
+                    if hits and normal.dot(Vector(point) - hit) < 0:
+                        inside = max(inside, distance)
+                    else:
+                        outside = max(outside, distance)
+                worst = max(worst, (inside, frame))
+                gap = max(gap, (outside, frame))
+            print(
+                f"{actor.name} {clip} frames {end + 1} crossing {crossings} "
+                f"penetration {1000 * worst[0]:.2f} mm at {worst[1]} "
+                f"gap {1000 * gap[0]:.2f} mm at {gap[1]}",
+                flush=True,
+            )
+            # Allow a fold over the shoulder, but no more than 3 cm of air.
+            failed |= bool(crossings) or gap[0] > 0.030
+    if failed:
+        raise SystemExit("Shoulder tail intersects the arm or stands over 30 mm away")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     checks = parser.add_subparsers(dest="check", required=True)
@@ -638,6 +742,10 @@ def main():
     )
     four.add_argument("--step", type=int, default=6, help="frames between samples")
     four.set_defaults(run=shown)
+    five = checks.add_parser("tail", help="right shoulder tail against the moving arm")
+    five.add_argument("motion", type=Path)
+    five.add_argument("actors", type=Path, nargs="+")
+    five.set_defaults(run=tail)
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
     args.run(args)
 

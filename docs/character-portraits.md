@@ -644,10 +644,12 @@ level fails at the others, where each has a tenth of its crossings.
   gathers, Dad's cutter takes them up in height. Whole warps then hang 2 cm
   high and low by turns, the hem has teeth, and the wrapper is 17% short round
   it. `efiong_wrap.hung` levels the warps at every level. At levels 1 and 2 it
-  lets the wrapper out again to the near level's width.
+  lets the wrapper out again to the near level's width. The last row extends
+  19 mm into a masked strip of yarn in the unused end of the indigo tile.
+  At level three the fringe falls below two pixels at 21 m and 1080p.
 
-Run [the four proofs](../art/blender/people/efiong_proof.py) on every level.
-Read the measurements from the first three. The fourth fails if it finds skin.
+Run [the five proofs](../art/blender/people/efiong_proof.py) on every level.
+Read the measurements from the first three. The last two fail on exposure or poor fit.
 
 ```sh
 proof() {
@@ -663,6 +665,7 @@ for level in 1 2 3; do
 done
 proof covered "$work/efiong_clips.glb" "$work/proof" "$work/dressed/"efiong_L?.glb
 proof shown "$work/efiong_clips.glb" "$work/dressed/"efiong_L?.glb
+proof tail "$work/efiong_clips.glb" "$work/dressed/"efiong_L?.glb
 ```
 
 `under` counts the cloth of his chest that lies under his skin in each clip he
@@ -678,6 +681,11 @@ from the roll to the highest point of the hem. A gap at the waist can
 show the inside of a knee. The rays are 1 mm apart. It checks every frame
 of sitting down and getting up, and every sixth frame of the other clips
 in the file, including the first and last. Use `--step 1` for every frame.
+
+`tail` checks the loose end of the shoulder knot against the right arm at
+every frame. Triangle crossings fail even when no vertex pierces the arm.
+It reports the deepest sampled penetration and widest gap per clip, sampling
+the vertices and a lattice at 8 mm pitch. A gap over 30 mm fails the check.
 
 ## Short coils in the game
 

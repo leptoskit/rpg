@@ -154,9 +154,13 @@ def bake(actor, pose, output, coverage=None, profile="dad", length=None):
     with np.load(pose) as sim:
         rest, wt, ids, roots = panel(doc, data, p, sim["bones"])
         stations = None
+        thigh_normals = False
         if profile == "efiong":
             import efiong_wrap
+            import wrap
 
+            cut = (rest.shape[1] - 1, rest.shape[0] - 1)
+            thigh_normals = cut == wrap.CUTS[2]
             u, v = efiong_wrap.far_lap()
             if rest.shape[:2] == (len(v), len(u)):
                 stations = u, v
@@ -164,6 +168,9 @@ def bake(actor, pose, output, coverage=None, profile="dad", length=None):
         delta = shape(
             rest, wt, sim["positions"][0], matrices, length, stations=stations
         )
+    if profile == "efiong" and cut in wrap.CUTS[1:3]:
+        # Carry the extra yarn past the seated hem as well as the standing one.
+        delta[-rest.shape[1] :, 2] -= efiong_wrap.FRINGE
     if not np.isfinite(delta).all():
         raise ValueError("Non-finite seated cut")
     binary = bytearray(data)
@@ -209,9 +216,15 @@ def bake(actor, pose, output, coverage=None, profile="dad", length=None):
     names.append(cloth.SEAT_SHAPE)
     mesh["weights"].append(0.0)
     lap = None
-    if stations is not None:
+    if stations is not None or thigh_normals:
         joint = (wt @ matrices.reshape(-1, 12)).reshape(-1, 3, 4)
-        normals = efiong_wrap.far_normals(rest + delta.reshape(rest.shape), joint)
+        normals, seated = efiong_wrap.far_normals(
+            rest + delta.reshape(rest.shape), joint
+        )
+        if thigh_normals:
+            # Keep the original normals behind the seat and below the knees.
+            keep = (seated[roots, 1] < -0.06) & (seated[roots, 2] > 0.40)
+            ids, roots = ids[keep], roots[keep]
         lap = ids, normals[roots][:, [0, 2, 1]] * [1, 1, -1]
     cloth_normals.add_cloth_normals(doc, binary, lap=lap)
     clip_proof.write(output, doc, binary)
