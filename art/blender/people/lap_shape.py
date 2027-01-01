@@ -63,7 +63,7 @@ def panel(doc, data, primitive, bones):
     return pos[grid], weights, ids, roots
 
 
-def shape(rest, weights, posed, matrices, length=None):
+def shape(rest, weights, posed, matrices, length=None, *, stations=None):
     """Invert the actual four-way skinning map at every warp and weft crossing.
 
     The lap is settled at Dad's length. A shorter cut is the top of it and ends
@@ -75,14 +75,24 @@ def shape(rest, weights, posed, matrices, length=None):
     if length > LENGTH:
         raise ValueError("The settled lap is shorter than this cut")
     h, w, _ = posed.shape
-    v, u = np.mgrid[0 : 1 : complex(len(rest)), 0 : 1 : complex(rest.shape[1])]
+    rows, cols = rest.shape[:2] if stations is None else (h, w)
+    v, u = np.mgrid[0 : 1 : complex(rows), 0 : 1 : complex(cols)]
     goal = sample(posed, np.stack([u * (w - 1), v * (h - 1) * length / LENGTH], 2))
     # Interpolating across a bend shortens a thread. Restore its pitch
     # in the seated pose before undoing the five joint transforms.
     from thread_length import constrain, strain
 
     flat = np.stack((u * WIDTH, v * length), 2)
-    if rest.shape != posed.shape or length < LENGTH:
+    if goal.shape != posed.shape or length < LENGTH:
+        constrain(goal, flat)
+    if stations is not None:
+        import efiong_wrap
+        import wrap
+
+        goal = wrap.fit_grid(goal, stations)
+        efiong_wrap.shape_far_lap(goal)
+        u, v = np.meshgrid(*stations)
+        flat = np.stack((u * WIDTH, v * length), 2)
         constrain(goal, flat)
     peak = max(np.max(abs(s)) for s in strain(goal, flat))
     if peak > 0.03:
@@ -143,7 +153,17 @@ def bake(actor, pose, output, coverage=None, profile="dad", length=None):
     data = payload[8:]
     with np.load(pose) as sim:
         rest, wt, ids, roots = panel(doc, data, p, sim["bones"])
-        delta = shape(rest, wt, sim["positions"][0], sim["matrices"][0], length)
+        stations = None
+        if profile == "efiong":
+            import efiong_wrap
+
+            u, v = efiong_wrap.far_lap()
+            if rest.shape[:2] == (len(v), len(u)):
+                stations = u, v
+        matrices = sim["matrices"][0]
+        delta = shape(
+            rest, wt, sim["positions"][0], matrices, length, stations=stations
+        )
     if not np.isfinite(delta).all():
         raise ValueError("Non-finite seated cut")
     binary = bytearray(data)
@@ -175,13 +195,12 @@ def bake(actor, pose, output, coverage=None, profile="dad", length=None):
     )
     xyz[ids] = delta[roots][:, [0, 2, 1]] * [1, 1, -1]
     if profile == "efiong":
-        import efiong_wrap
-
         attrs = p["attributes"]
         efiong_wrap.seated_roll(
             xyz,
             accessor(doc, data, attrs["POSITION"]),
             accessor(doc, data, attrs["TEXCOORD_1"]),
+            far=stations is not None,
         )
     p["targets"].append({"POSITION": store(xyz, "VEC3")})
     # The two travelling takes are for the study. Game playback comes
@@ -189,7 +208,12 @@ def bake(actor, pose, output, coverage=None, profile="dad", length=None):
     del doc["animations"]
     names.append(cloth.SEAT_SHAPE)
     mesh["weights"].append(0.0)
-    cloth_normals.add_cloth_normals(doc, binary)
+    lap = None
+    if stations is not None:
+        joint = (wt @ matrices.reshape(-1, 12)).reshape(-1, 3, 4)
+        normals = efiong_wrap.far_normals(rest + delta.reshape(rest.shape), joint)
+        lap = ids, normals[roots][:, [0, 2, 1]] * [1, 1, -1]
+    cloth_normals.add_cloth_normals(doc, binary, lap=lap)
     clip_proof.write(output, doc, binary)
     import importlib
 

@@ -42,11 +42,11 @@ def field(doc, data, index):
     return result
 
 
-def add_cloth_normals(doc, data):
+def add_cloth_normals(doc, data, *, lap=None):
     """Append NORMAL to each exported cloth target. data is the mutable BIN body.
 
-    Use Blender on the final indexed triangles so the seated shape follows
-    the same rule as the walking cuts. Leave facial and hair targets alone.
+    The seated lap may supply bind-space normals on its grid. Keep the
+    ordinary mesh normals for the roll and the other parts of that draw.
     """
     for mesh in doc.get("meshes", []):
         if mesh["name"] not in {"Lap wrap", "Shoulder wrapper"}:
@@ -68,6 +68,9 @@ def add_cloth_normals(doc, data):
                     surface.update()
                     posed = np.empty_like(normal)
                     surface.vertices.foreach_get("normal", posed.ravel())
+                    if lap is not None and mesh["name"] == "Lap wrap":
+                        ids, normals = lap
+                        posed[ids] = normals
                     delta = posed - normal
                     # The shoulder wrap and tie may share this draw.
                     # Preserve their authored split normals exactly.
@@ -145,6 +148,12 @@ def samples(actor, library, mesh, joints, scaled):
             yield row, np.asarray(matrices, dtype="f")[:, :3], importance
 
 
+def unskin_normals(linear, posed):
+    """Pull the surface normals back through the shader's inverse transpose."""
+    desired = np.einsum("ijk,ij->ik", linear, posed)
+    return desired / np.linalg.norm(desired, axis=1, keepdims=True).clip(1e-9)
+
+
 def fit(doc, data, part, poses):
     """Minimise normal error without changing positions, clocks or the rest pose."""
     from lap_shape import accessor
@@ -174,10 +183,7 @@ def fit(doc, data, part, poses):
             surface.vertices.foreach_set("co", points.ravel())
             surface.update()
             surface.vertices.foreach_get("normal", posed.ravel())
-            # The shader applies the inverse transpose. Pull the true
-            # deformed normal back through it before fitting the deltas.
-            desired = np.einsum("ijk,ij->ik", linear, posed)
-            desired /= np.linalg.norm(desired, axis=1, keepdims=True).clip(1e-9)
+            desired = unskin_normals(linear, posed)
             gram += importance * np.outer(row, row)
             rhs += importance * row[:, None, None] * (desired - normal)
     finally:

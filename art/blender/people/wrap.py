@@ -1085,12 +1085,31 @@ def walking_cuts(rest):
             yield phase + " " + side, shape_hem(rest, lift, sign)
 
 
-def game_cut(lower, pattern, sitting, level, out, wearer="dad"):
+CUTS = [(74, 43), (42, 20), (26, 13), (16, 7)]
+
+
+def fit_grid(points, stations):
+    """Fit a coarse grid to the entire settled surface, including the folds between its vertices."""
+
+    def projection(count, kept):
+        # Each fine crossing interpolates between two retained neighbours.
+        # Solve the least-squares fit along each thread direction in turn.
+        at = np.linspace(0, 1, count)
+        basis = np.stack([np.interp(at, kept, row) for row in np.eye(len(kept))], 1)
+        return np.linalg.pinv(basis)
+
+    u, v = stations
+    rows = projection(len(points), v)
+    cols = projection(points.shape[1], u)
+    return np.einsum("ij,jkl,mk->iml", rows, points, cols, optimize=True)
+
+
+def game_cut(lower, pattern, sitting, level, out, wearer="dad", *, stations=None):
     """Keep complete warp and weft lines at every budget, including at the roll."""
     import thread_length
     from skin_from_target import sample
 
-    width, height = [(74, 43), (42, 20), (26, 13), (16, 7)][level]
+    width, height = CUTS[0 if stations is not None else level]
     h, w = pattern.shape
     grid = np.array([v.co[:] for v in lower.data.vertices]).reshape(h, w, 3)
     v, u = np.mgrid[0 : 1 : complex(height + 1), 0 : 1 : complex(width + 1)]
@@ -1112,7 +1131,7 @@ def game_cut(lower, pattern, sitting, level, out, wearer="dad"):
         # At 16 intervals the 56 mm gathers alias across 96 mm cells.
         # Carry the open fold used for skinning instead of pinching the
         # sides through the calves when straightening the hanging threads.
-        if level == 3:
+        if level == 3 and stations is None:
             neutral = binding.copy()
         else:
             neutral = gather_lap(rest, u, v, pattern.height)
@@ -1121,6 +1140,28 @@ def game_cut(lower, pattern, sitting, level, out, wearer="dad"):
         for _, points in cuts[1:]:
             thread_length.constrain(points, flat)
         rest = cuts[0][1]
+    if stations is not None:
+        # Settle the gathers where the grid still resolves them. Fit the
+        # retained lines to the whole surface and restore their yarn lengths.
+        cuts = [(name, fit_grid(points, stations)) for name, points in cuts]
+        if binding is not None:
+            binding = fit_grid(binding, stations)
+        u, v = np.meshgrid(*stations)
+        v = (0.06 + v * (pattern.height - 0.06)) / pattern.height
+        height, width = np.array(u.shape) - 1
+        flat = np.stack((u * pattern.width, v * pattern.height), 2)
+        for name, points in cuts:
+            if name == "Rest":
+                # Alternate the hanging outline and the thread lengths.
+                # Restoring lengths alone pushes the gathers out at the hip.
+                outline = points[:, :, :2].copy()
+                for _ in range(18):
+                    points[:, :, :2] = (points[:, :, :2] + outline) / 2
+                    thread_length.constrain(points, flat)
+            else:
+                thread_length.constrain(points, flat)
+        rest = cuts[0][1]
+
     label = "seat" if sitting else "walk"
     thread_length.chart(
         out / f"cycles_{wearer}_threads_{label}_L{level}.png", cuts, flat
@@ -1149,7 +1190,7 @@ def game_cut(lower, pattern, sitting, level, out, wearer="dad"):
             a.uv[:] for a in me.uv_layers[1].data
         ]
         source = (source - [0.01, 0.01]) / [0.98, 0.64]
-        col = np.rint(source[:, 0] * width).astype(int)
+        col = np.rint(np.interp(source[:, 0], u[0], np.arange(width + 1))).astype(int)
         row = np.rint(np.interp(source[:, 1], v[:, 0], np.arange(height + 1))).astype(
             int
         )
