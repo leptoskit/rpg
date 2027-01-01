@@ -1,17 +1,20 @@
-"""Four proofs of Efiong's cloth, for any of his levels, in the clips he keeps.
+"""Five proofs of Efiong's cloth, for any of his levels, in the clips he keeps.
 
     blender -b -t 4 --factory-startup --python-exit-code 1 \
-      -P art/blender/people/efiong_proof.py -- under efiong_L1.glb adult_4.glb
+      -P art/blender/people/efiong_proof.py -- under dressed/efiong_L1.glb efiong_clips.glb
     ... -- through dressed/efiong_L1.glb efiong_clips.glb
     ... -- covered efiong_clips.glb records dressed/efiong_L0.glb dressed/efiong_L1.glb
     ... -- shown efiong_clips.glb dressed/efiong_L0.glb dressed/efiong_L1.glb
+    ... -- tail efiong_clips.glb dressed/efiong_L?.glb
 
 `under` finds the cloth of his chest that lies under his skin, clip by clip.
 `through` finds the faded length that stands through the indigo over it, past
 the near level, where the two are one mesh. `covered` records what a far camera
 first meets on him from every side, and sets each level against the first.
 `shown` fails if the rear camera sees skin between the roll and the hem of
-any level. The first three proofs print their measurements for inspection.
+any level, or skin or daylight through the rear shoulder. `tail` checks the
+right arm against the loose end and measures its fall at every frame.
+The first three proofs print their measurements for inspection.
 """
 
 import argparse
@@ -122,23 +125,29 @@ def under(args):
     limb = (weights * ~on_trunk[joints]).sum(1)[body_faces].mean(1) > 0.5
     body_faces = body_faces.tolist()
     skin_pose = skinned(doc, data, torso, near)
+    # The shoulder end now has its own controls. Sample the evaluated
+    # cloth so the backswing gets the same clearance as in the engine.
+    sc = studio.new(1)
+    sc.render.fps = 30
+    arm = load(sc, args.actor, args.motion, list(KEPT))
+    meshes = {o.data.name: o for o in arm.children_recursive if o.type == "MESH"}
     cloths = {}
     for name in CLOTHS:
-        if not any(m["name"] == name for m in doc["meshes"]):
+        if name not in meshes:
             continue
-        p = primitive(doc, name)
-        place = accessor(doc, data, p["attributes"]["POSITION"])
-        # The cloth of his chest: above the roll of his wrapper, the knot counted apart.
-        keep = np.flatnonzero((place[:, 1] > 1.085) & (place[:, 1] < 1.45))
+        mesh = meshes[name].data
+        place = np.array([v.co[:] for v in mesh.vertices])
+        # Above the roll of his wrapper, the knot counted apart.
+        keep = np.flatnonzero((place[:, 2] > 1.085) & (place[:, 2] < 1.45))
         slot = np.full(len(place), -1)
         slot[keep] = np.arange(len(keep))
-        tri = slot[accessor(doc, data, p["indices"]).reshape(-1, 3)]
+        tri = slot[triangles(mesh)]
         tri = tri[(tri >= 0).all(1)]
         which, mix = lattice(place[keep][tri], args.pitch, ends=False)
         between = np.einsum("nk,nkd->nd", mix, place[keep][tri[which]])
         cloths[name] = (
             np.concatenate((place[keep], between)),
-            skinned(doc, data, p, keep),
+            keep,
             tri[which],
             mix,
         )
@@ -156,9 +165,12 @@ def under(args):
             skin_pose(arm)[0].tolist(), body_faces, all_triangles=True
         )
         out = {}
-        for name, (_, pose, corners, mix) in cloths.items():
-            q, _ = pose(arm)
-            q = np.concatenate((q, np.einsum("nk,nkd->nd", mix, q[corners])))
+        for name, (rest, keep, corners, mix) in cloths.items():
+            if arm is None:
+                q = rest
+            else:
+                q = posed(meshes[name], bpy.context.evaluated_depsgraph_get())[keep]
+                q = np.concatenate((q, np.einsum("nk,nkd->nd", mix, q[corners])))
             depth = np.zeros((2, len(q)))
             for j, point in enumerate(q):
                 hit, normal, face, _ = tree.find_nearest(Vector(point), 0.06)
@@ -168,12 +180,6 @@ def under(args):
         return out
 
     per = {"bind": test(None)}
-    sc = studio.new(1)
-    sc.render.fps = 30
-    arm = load(sc, args.actor, args.motion, list(KEPT))
-    for ob in list(sc.objects):
-        if ob != arm:
-            bpy.data.objects.remove(ob, do_unlink=True)
     for name in KEPT:
         end = clip_proof.select_clip(sc, arm, name)
         deep = None
@@ -185,9 +191,7 @@ def under(args):
             )
         per[name] = deep
     for kind in per["bind"]:
-        # glTF to Blender: x, then z forward to minus y, then y up to z.
-        x, z, y = cloths[kind.replace(" in a limb", "")][0].T
-        y = -y
+        x, y, z = cloths[kind.replace(" in a limb", "")][0].T
         worst = np.min([per[c][kind] for c in KEPT], 0)
         for zone, m in (
             ("knot, above 1.42 m", z > 1.42),
@@ -489,6 +493,12 @@ def covered(args):
         )
 
 
+def shoulder_rays(pitch):
+    """Look straight at the back of the deltoid, just below the knot, in bind axes."""
+    x, z = np.mgrid[-0.204:-0.122:pitch, 1.315:1.403:pitch]
+    return np.stack((x, np.full_like(x, 0.27), z), axis=-1).reshape(-1, 3)
+
+
 def shown(args):
     """Measure skin directly through the back of the wrapper, including cut edges.
 
@@ -513,6 +523,7 @@ def shown(args):
     if not clips:
         raise ValueError("The motion library contains no clips")
     origin = Vector(eye)
+    shoulder = shoulder_rays(args.pitch)
     for actor in args.actors:
         sc = studio.new(1)
         sc.render.fps = 30
@@ -535,10 +546,12 @@ def shown(args):
             ]
         )
         hip = arm.pose.bones["pelvis"]
+        clavicle = arm.pose.bones["clavicle_r"]
         for clip in clips:
             end = round(clip_proof.select_clip(sc, arm, clip))
             most = 0
             worst = 0
+            exposed = (0, 0, 0, 0)
             # The fold changes quickly as he sits or rises. Include the
             # held camera frame at one second as well as the last key.
             step = 1 if clip in ("sit_down", "get_up") else args.step
@@ -559,6 +572,23 @@ def shown(args):
                 tree = BVHTree.FromPolygons(
                     points.tolist(), faces.tolist(), all_triangles=True
                 )
+                # Stop at the shoulder centre so the front wrap cannot hide a hole.
+                joint = np.array(
+                    arm.matrix_world
+                    @ clavicle.matrix
+                    @ clavicle.bone.matrix_local.inverted()
+                )
+                rotation = axes @ joint[:3, :3]
+                starts = shoulder @ rotation.T + axes @ (joint[:3, 3] - centre)
+                direction = Vector(-rotation[:, 1])
+                bare = holes = 0
+                for ray in starts.tolist():
+                    face = tree.ray_cast(ray, direction, 0.27)[2]
+                    if face is None:
+                        holes += 1
+                    elif face < len(skin):
+                        bare += 1
+                exposed = max(exposed, (bare + holes, bare, holes, frame))
                 edge = points[hem + len(body.data.vertices)] - eye
                 low = (distance * (edge @ up) / (edge @ forward)).max()
                 if low >= 0.12:
@@ -581,22 +611,153 @@ def shown(args):
                 if hits > most:
                     most, worst = hits, frame
             print(
-                f"{actor.name} {clip:16s} {most * args.pitch**2 * 1e4:.3f} cm2 at frame {worst}",
+                f"{actor.name} {clip:16s} {most * args.pitch**2 * 1e4:.3f} cm2 at frame {worst} "
+                f"shoulder skin {exposed[1] * args.pitch**2 * 1e4:.3f} cm2 "
+                f"open {exposed[2] * args.pitch**2 * 1e4:.3f} cm2 at frame {exposed[3]}",
                 flush=True,
             )
-            failed |= most > 0
+            failed |= most > 0 or exposed[0] > 0
     if failed:
-        raise SystemExit("Skin visible through the wrapper")
+        raise SystemExit("Exposed skin or open cloth at the wrapper or rear shoulder")
+
+
+def tail_meshes(actor, mesh):
+    """Find the disjoint loose end and the skin of his right arm in the export."""
+    import efiong_wrap
+
+    _, doc, binary = read(actor)
+    data = binary[8:]
+    body = primitive(doc, "Body")
+
+    def field(part, name):
+        return accessor(doc, data, part["attributes"][name])
+
+    def faces(part):
+        return accessor(doc, data, part["indices"]).reshape(-1, 3)
+
+    # Use Blender's vertex order for the evaluated cloth, including shape keys.
+    loops = np.array([loop.vertex_index for loop in mesh.loops])
+    uv = np.zeros((len(mesh.vertices), 2))
+    uv[loops] = [loop.uv[:] for loop in mesh.uv_layers[1].data]
+    u, v = efiong_wrap.LIT
+    lit = np.all(abs(uv - (u, v)) < 1e-5, axis=1)
+    cloth = triangles(mesh)
+    cloth = cloth[lit[cloth].all(1)]
+    # Follow the lit island in from beyond the shoulder, including the turned rim.
+    keep = lit & np.array([vertex.co.x < -0.225 for vertex in mesh.vertices])
+    if not keep[cloth].any():
+        raise ValueError("Missing right shoulder tail")
+    while True:
+        reached = cloth[keep[cloth].any(1)]
+        if keep[reached].all():
+            break
+        keep[reached] = True
+    ids, tri = np.unique(reached, return_inverse=True)
+    tri = tri.reshape(-1, 3)
+    # Include the transition at the shoulder and the bent forearm.
+    joints = [doc["nodes"][j]["name"] for j in doc["skins"][0]["joints"]]
+    right = np.array(
+        [
+            name.startswith(("upperarm", "lowerarm")) and name.endswith("_r")
+            for name in joints
+        ]
+    )
+    share = (right[field(body, "JOINTS_0")] * field(body, "WEIGHTS_0")).sum(1)
+    skin = faces(body)
+    indices, arm_faces = np.unique(
+        skin[(share[skin] > 0.1).any(1)], return_inverse=True
+    )
+    if not len(indices):
+        raise ValueError("Missing right arm")
+    arm_faces = arm_faces.reshape(-1, 3).tolist()
+    follow = skinned(doc, data, body, indices)
+    along = np.empty(len(mesh.vertices))
+    along[loops] = [loop.uv.y for loop in mesh.uv_layers[0].data]
+    down = along[ids]
+    return (
+        follow,
+        arm_faces,
+        ids,
+        tri,
+        np.isclose(down, down.min()),
+        np.isclose(down, down.max()),
+    )
+
+
+def tail(args):
+    """Check triangle crossings and measure clearance on every frame of every clip."""
+    clips = [track["name"] for track in read(args.motion)[1]["animations"]]
+    if not clips:
+        raise ValueError("The motion library contains no clips")
+    failed = False
+    for actor in args.actors:
+        sc = studio.new(1)
+        sc.render.fps = 30
+        arm = load(sc, actor, args.motion, clips)
+        cloth = next(
+            o
+            for o in arm.children_recursive
+            if o.type == "MESH" and o.data.name == "Lap wrap"
+        )
+        follow, arm_faces, ids, tri, top, bottom = tail_meshes(actor, cloth.data)
+        rest = np.array([v.co[:] for v in cloth.data.vertices])[ids]
+        which, mix = lattice(rest[tri], 0.008, ends=False)
+        polygons = tri.tolist()
+        for clip in clips:
+            end = round(clip_proof.select_clip(sc, arm, clip))
+            worst = gap = angle = contact = (0.0, 0)
+            crossings = 0
+            for frame in range(end + 1):
+                sc.frame_set(frame)
+                skin = BVHTree.FromPolygons(
+                    follow(arm)[0].tolist(), arm_faces, all_triangles=True
+                )
+                points = posed(cloth, bpy.context.evaluated_depsgraph_get())[ids]
+                axis = points[bottom].mean(0) - points[top].mean(0)
+                angle = max(
+                    angle,
+                    (np.degrees(np.arctan2(np.linalg.norm(axis[:2]), -axis[2])), frame),
+                )
+                nearest = float("inf")
+                sheet = BVHTree.FromPolygons(
+                    points.tolist(), polygons, all_triangles=True
+                )
+                hits = skin.overlap(sheet)
+                crossings += bool(hits)
+                inside = outside = 0.0
+                between = np.einsum("ij,ijk->ik", mix, points[tri[which]])
+                for point in np.vstack((points, between)).tolist():
+                    hit, normal, _, distance = skin.find_nearest(point)
+                    nearest = min(nearest, distance)
+                    if hits and normal.dot(Vector(point) - hit) < 0:
+                        inside = max(inside, distance)
+                    else:
+                        outside = max(outside, distance)
+                worst = max(worst, (inside, frame))
+                gap = max(gap, (outside, frame))
+                contact = max(contact, (nearest, frame))
+            print(
+                f"{actor.name} {clip} frames {end + 1} crossing {crossings} "
+                f"penetration {1000 * worst[0]:.2f} mm at {worst[1]} "
+                f"gap {1000 * gap[0]:.2f} mm at {gap[1]} "
+                f"nearest {1000 * contact[0]:.2f} mm at {contact[1]} "
+                f"angle {angle[0]:.2f} deg at {angle[1]}",
+                flush=True,
+            )
+            # A reach must open space at the tip. Check that the shoulder
+            # stays close and the tail never follows the arm to horizontal.
+            limit = 20 if clip in ("sit", "sit_look", "give_sit", "take_sit") else 60
+            failed |= bool(crossings) or contact[0] > 0.030 or angle[0] > limit
+    if failed:
+        raise SystemExit("Shoulder tail crosses, detaches or lifts too far")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     checks = parser.add_subparsers(dest="check", required=True)
     one = checks.add_parser("under", help="cloth of his chest under his skin")
-    one.add_argument(
-        "actor", type=Path, help="a level as built, before its seated shapes"
-    )
-    one.add_argument("motion", type=Path, help="the adults' clip library")
+    one.add_argument("actor", type=Path, help="a dressed level")
+    one.add_argument("motion", type=Path, help="his own clips with cloth controls")
     one.add_argument("--step", type=int, default=6, help="frames between samples")
     one.add_argument(
         "--pitch", type=float, default=0.006, help="metres between points on a face"
@@ -626,9 +787,7 @@ def main():
         "--keep", action="store_true", help="read a record that is already there"
     )
     three.set_defaults(run=covered)
-    four = checks.add_parser(
-        "shown", help="skin visible through the back of the wrapper"
-    )
+    four = checks.add_parser("shown", help="exposure at the rear shoulder and wrapper")
     four.add_argument(
         "motion", type=Path, help="his own clips, written beside the dressed levels"
     )
@@ -638,6 +797,10 @@ def main():
     )
     four.add_argument("--step", type=int, default=6, help="frames between samples")
     four.set_defaults(run=shown)
+    five = checks.add_parser("tail", help="right shoulder tail against the moving arm")
+    five.add_argument("motion", type=Path)
+    five.add_argument("actors", type=Path, nargs="+")
+    five.set_defaults(run=tail)
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
     args.run(args)
 
