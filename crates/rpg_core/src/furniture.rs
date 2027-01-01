@@ -183,12 +183,23 @@ impl Room<'_> {
     }
 }
 
-/// Points further and further off, in eight directions.
+/// Points further and further off, in eight directions, and then in the eight
+/// between those. Beside something long there can be room in one of them only.
 fn around(at: Vec3) -> impl Iterator<Item = Vec3> {
-    (1..=STEPS).flat_map(move |step| {
-        let far = ASIDE * f64::from(step) / f64::from(STEPS);
+    let between = |(nth, (_, x, y)): (usize, &(&str, f64, f64))| {
+        let (_, next_x, next_y) = COMPASS[(nth + 1) % COMPASS.len()];
 
-        COMPASS.iter().map(move |(_, x, y)| at.along(Vec3::new(*x, *y, 0.0), far))
+        Vec3::default().direction_to(Vec3::new(x + next_x, y + next_y, 0.0)).unwrap_or_default()
+    };
+    let eight = COMPASS.iter().map(|(_, x, y)| Vec3::new(*x, *y, 0.0)).collect::<Vec<_>>();
+    let others = COMPASS.iter().enumerate().map(between).collect::<Vec<_>>();
+
+    [eight, others].into_iter().flat_map(move |ways| {
+        (1..=STEPS).flat_map(move |step| {
+            let far = ASIDE * f64::from(step) / f64::from(STEPS);
+
+            ways.clone().into_iter().map(move |way| at.along(way, far))
+        })
     })
 }
 
@@ -258,15 +269,18 @@ impl State {
     pub(crate) fn room_for<'a>(&self, content: &'a Content, id: &str, by: Option<&str>, with_things: bool) -> Room<'a> {
         let place = content.place(self);
         let people = self.cast.iter().filter(|(who, person)| Some(who.as_str()) != by && person.at.z <= 0.0);
-        let people = people.map(|(who, person)| (person.at, content.cast.get(who).map_or(0.0, |entry| entry.body)));
+        let people = people.map(|(who, person)| Shape::Circle {
+            centre: [person.at.x, person.at.y],
+            radius: content.cast.get(who).map_or(0.0, |entry| entry.body),
+        });
         let things = place.furniture.iter().filter(|other| with_things && other.id != id);
-        let things = things.flat_map(|other| self.bodies_of(other)).map(|body| (body.at, body.radius));
-        let others = people.chain(things).map(|(at, radius)| Shape::Circle { centre: [at.x, at.y], radius });
+        // What lies on its side has corners, and nothing is left on top of those.
+        let things = things.filter_map(|other| self.stands(other).map(|(at, over)| other.make.footprint(at, over)));
 
         Room {
             walls: place.obstacles.iter().map(|obstacle| &obstacle.shape).collect(),
             solid: self.solid_shapes(content, None),
-            others: others.collect(),
+            others: people.chain(things.flatten()).collect(),
             size: place.size,
         }
     }

@@ -68,6 +68,19 @@ fn log(is_rolled: bool) -> Measured {
     Measured { name: "the log", ends, radius: LOG_RADIUS }
 }
 
+/// The log's ends are flat, and nothing may lie on a corner of them either: at rest
+/// there is no tolerance at all.
+fn is_off_the_log(said: &str, middle: Vec3, over: Option<Vec3>, size: [f64; 2], is_rolled: bool) {
+    let ends = [at(43.063, 93.193), at(42.228, 93.452)].map(|end| if is_rolled { by(end, ROLLS) } else { end });
+    let way = ends[0].direction_to(ends[1]).expect("it is long");
+
+    for side in [-1.0, -0.5, 0.0, 0.5, 1.0] {
+        let [one, other] = ends.map(|end| on(end, at(-way.y, way.x), side * LOG_RADIUS));
+        let left = room(&Measured { name: "the log", ends: [one, other], radius: 0.0 }, middle, over, size);
+        assert!(if over.is_some() { left > 0.0 } else { left > -1e-6 }, "{said}: {middle:?} is {left} m from the log");
+    }
+}
+
 /// How much room there is between one of them and something that stands, or lies this way.
 fn room(it: &Measured, middle: Vec3, over: Option<Vec3>, [high, wide]: [f64; 2]) -> f64 {
     let [one, other] = it.ends;
@@ -128,6 +141,7 @@ fn all_is_clear(said: &str, game: &Scenario) {
             && let Some(to) = now.at
         {
             is_clear(said, to, to, now.over, size, is_rolled);
+            is_off_the_log(said, to, now.over, size, is_rolled);
         }
     }
 
@@ -197,13 +211,13 @@ fn the_stool_goes_over_from_every_side_and_lies_in_nothing() {
     }
 
     // West is where the stump is, southwest the log and the basket, and south the net.
-    assert!(is_close(lies[2], 41.799, 93.846), "west: {:?}", lies[2]);
-    assert!(is_close(lies[3], 42.231, 93.804), "southwest: {:?}", lies[3]);
-    assert!(is_close(lies[4], 43.624, 92.808), "south: {:?}", lies[4]);
-    // Nothing is in the way there, so nothing is different.
+    assert!(is_close(lies[2], 41.821, 93.892), "west: {:?}", lies[2]);
+    assert!(is_close(lies[3], 42.620, 93.795), "southwest: {:?}", lies[3]);
+    assert!(is_close(lies[4], 43.640, 93.154), "south: {:?}", lies[4]);
+    // And on these it only has to clear the end of the log.
     assert!(is_close(lies[0], 44.246, 93.212), "east: {:?}", lies[0]);
     assert!(is_close(lies[1], 42.288, 94.656), "northwest: {:?}", lies[1]);
-    assert!(is_close(lies[5], 43.812, 92.624), "southeast: {:?}", lies[5]);
+    assert!(is_close(lies[5], 43.987, 92.812), "southeast: {:?}", lies[5]);
 }
 
 /// The log is right behind it. It still goes over, and lies up against the log.

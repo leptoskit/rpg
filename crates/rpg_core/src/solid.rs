@@ -26,10 +26,31 @@ pub(crate) struct Shift {
 }
 
 impl Solid {
+    /// The middles of its two ends when it is like this.
+    fn ends(&self, is: Option<&str>) -> [Vec3; 2] {
+        let [east, north] = is.and_then(|is| self.moved.get(is)).copied().unwrap_or_default();
+
+        self.ends.map(|[x, y]| Vec3::new(x + east, y + north, 0.0))
+    }
+
+    /// All the ground under it when it is like this. People slip past the corners of
+    /// its ends, which are flat. What lies on the ground would show there.
+    fn footprint(&self, is: Option<&str>) -> Shape {
+        let [from, to] = self.ends(is);
+        let way = from.direction_to(to).unwrap_or_default();
+        let aside = Vec3::new(-way.y, way.x, 0.0);
+        let corners = [(from, -1.0), (to, -1.0), (to, 1.0), (from, 1.0)].map(|(end, side)| {
+            let corner = end.along(aside, side * self.radius);
+
+            [corner.x, corner.y]
+        });
+
+        Shape::outline(corners.to_vec())
+    }
+
     /// The circles that it fills when it is like this, from one end to the other.
     fn bodies(&self, is: Option<&str>) -> impl Iterator<Item = Body> + use<> {
-        let [east, north] = is.and_then(|is| self.moved.get(is)).copied().unwrap_or_default();
-        let [from, to] = self.ends.map(|[x, y]| Vec3::new(x + east, y + north, 0.0));
+        let [from, to] = self.ends(is);
         let radius = self.radius;
         // The first and the last just reach its ends.
         let long = from.distance(to) - 2.0 * radius;
@@ -68,7 +89,7 @@ impl State {
             Some((is.or_else(|| self.how_is(content, id)), thing.solid.as_ref()?))
         });
 
-        let solid = solid.flat_map(|(is, solid)| solid.bodies(is)).map(circle);
+        let solid = solid.map(|(is, solid)| solid.footprint(is));
 
         content.place(self).barriers.iter().cloned().chain(solid).collect()
     }
@@ -104,7 +125,8 @@ impl State {
 
         let in_front = place.furniture.iter().filter_map(|furniture| {
             let (at, over) = self.stands(furniture)?;
-            let is_hit = furniture.make.footprint(at, over).iter().any(passes);
+            let footprint = furniture.make.footprint(at, over);
+            let is_hit = footprint.iter().any(|it| passes(it) || solid.footprint(Some(is)).overlaps(it, 0.0));
 
             is_hit.then_some((furniture, at, over))
         });
