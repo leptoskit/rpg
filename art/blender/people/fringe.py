@@ -1,4 +1,10 @@
-"""Carry the loose warp into L1 as a cutout in the existing cotton draw."""
+"""Carry the loose warp of the hem into levels 1, 2 and 3, in the cotton's own draw.
+
+Level 0 hangs 488 bundles of undyed yarn from the hem. Together they read as a
+bright frayed line. Level 1 cuts the same share of bundles out of a strip,
+level 2 hangs plain teeth and level 3, where a bundle is a fraction of a pixel,
+a narrow band that covers as much as they do.
+"""
 
 import sys
 from pathlib import Path
@@ -11,27 +17,75 @@ import surface_map
 from lap_shape import accessor
 from sash_cover import primitive
 
+# Spans of the hem at each level, and the pieces of fringe on each span.
+SPANS = {1: (42, 9), 2: (26, 8), 3: (16, 1)}
+
+
+def pattern(level, rng):
+    """Places along the hem in spans, how far each hangs in metres, and the faces."""
+    spans, pieces = SPANS[level]
+    count = spans * pieces
+    line = np.linspace(0, spans, count + 1)
+    i = np.arange(count)
+    if level == 2:
+        # One tooth to a piece, its root as wide as the piece.
+        tip = line[:-1] + (0.5 + rng.uniform(-0.3, 0.3, count)) / pieces
+        along = np.r_[line, tip]
+        drop = np.r_[np.zeros(count + 1), rng.uniform(0.012, 0.021, count)]
+        return along, drop, np.stack((i, i + count + 1, i + 1), 1)
+    # A whole bundle is 10 to 19 mm long and the far band half as much,
+    # because half of what hangs there is the gaps between them.
+    reach = (0.011, 0.020) if level == 1 else (0.0075, 0.0085)
+    along = np.r_[line, line]
+    drop = np.r_[np.zeros(count + 1), rng.uniform(*reach, count + 1)]
+    low = i + count + 1
+    quads = np.stack((i, low, i + 1, i + 1, low, low + 1), 1)
+    return along, drop, quads.reshape(-1, 3)
+
+
+def cut_out(doc, part, cloth, n, rng, changed):
+    """Leave bundles of yarn between gaps, all of it cream and the cloth as it was."""
+    half = n // 2
+    colour = np.full((cloth + n, 4), 255, dtype="u1")
+    colour[cloth:, :3] = rng.integers(205, 256, size=(n, 1))
+    # A bundle is two thirds of its eight millimetres at the root and a third
+    # at the tip. Break up the two rows separately.
+    peak = np.arange(half) % 2
+    colour[cloth:-half, 3] = rng.integers(0, 60, half) + 195 * peak
+    colour[-half:, 3] = rng.integers(0, 24, half) + 140 * peak
+    part["attributes"]["COLOR_0"] = len(doc["accessors"])
+    doc["accessors"].append(
+        {
+            "bufferView": len(doc["bufferViews"]),
+            "componentType": 5121,
+            "normalized": True,
+            "count": len(colour),
+            "type": "VEC4",
+        }
+    )
+    changed[len(doc["bufferViews"])] = colour.tobytes()
+    doc["bufferViews"].append({"buffer": 0, "target": 34962})
+    doc["materials"][part["material"]].update(alphaMode="MASK", alphaCutoff=0.44)
+
 
 def fringe(doc, data, actor):
-    """Extend the fitted L1 hem, including all five animated cloth controls."""
-    if actor.name != "dad_L1.glb":
-        raise ValueError("Expected Dad at L1")
+    """Extend the fitted hem, including all five animated cloth controls."""
+    level = {f"dad_L{n}.glb": n for n in SPANS}[actor.name]
     src = bytes(data)
     part = primitive(doc, "Lap wrap")
     attrs = part["attributes"]
     uv = accessor(doc, src, attrs["TEXCOORD_1"])
     rim = np.flatnonzero(abs(uv[:, 1] - 0.35) < 1e-5)
     rim = rim[np.argsort(uv[rim, 0])]
-    if len(rim) != 43 or "COLOR_0" in attrs:
-        raise ValueError("Expected the original 42 spans of the L1 hem")
-    # Nine intervals per span give 756 new triangles. Join both rows
-    # continuously so the fringe follows the same bends as the cloth.
-    n = 9 * (len(rim) - 1) + 1
-    s = np.linspace(0, len(rim) - 1, n)
+    if len(rim) != SPANS[level][0] + 1 or "COLOR_0" in attrs:
+        raise ValueError(f"Expected the original {SPANS[level][0]} spans of the hem")
+    # Join both rows continuously so the fringe follows the same bends as
+    # the cloth.
+    rng = np.random.default_rng(2016)
+    s, drop, tri = pattern(level, rng)
+    n = len(s)
     i = np.minimum(s.astype(int), len(rim) - 2)
     a, b, t = rim[i], rim[i + 1], (s - i)[:, None]
-    rng = np.random.default_rng(2016)
-    lengths = rng.uniform(0.006, 0.018, n)
     changed = {}
 
     def extend(index, base, rows):
@@ -42,8 +96,10 @@ def fringe(doc, data, actor):
             acc.update(min=new.min(0).tolist(), max=new.max(0).tolist())
         if sparse := acc.get("sparse"):
             ids = np.flatnonzero(new.any(1))
-            if sparse["indices"]["componentType"] != 5123 or "bufferView" in acc:
+            if "bufferView" in acc:
                 raise ValueError("Expected the sparse Blender walk controls")
+            # The smallest level counts its points in bytes until this adds some.
+            sparse["indices"]["componentType"] = 5123
             sparse["count"] = len(ids)
             changed[sparse["indices"]["bufferView"]] = ids.astype("<u2").tobytes()
             changed[sparse["values"]["bufferView"]] = new[ids].tobytes()
@@ -73,41 +129,18 @@ def fringe(doc, data, actor):
             line[:] = (31 / 512, 1 - 29 / 512)
         elif name == "NORMAL":
             line /= np.linalg.norm(line, axis=1, keepdims=True)
-        rows = np.vstack((line, line))
         if name == "POSITION":
-            rows[n:, 1] -= lengths
-        extend(index, base, rows)
+            line[:, 1] -= drop
+        extend(index, base, line)
     for target in part["targets"]:
         for index in target.values():
             base = cloth_normals.field(doc, src, index)
             line = base[a] * (1 - t) + base[b] * t
-            extend(index, base, np.vstack((line, line)))
+            extend(index, base, line)
     index = part["indices"]
-    start = np.arange(n - 1) + len(uv)
-    tri = np.stack(
-        (start, start + n, start + 1, start + 1, start + n, start + n + 1), 1
-    )
-    extend(index, accessor(doc, src, index), tri.reshape(-1, 1))
-    colour = np.full((len(uv) + 2 * n, 4), 255, dtype="u1")
-    colour[-2 * n :, :3] = rng.integers(50, 219, size=(2 * n, 1))
-    # A peak just above cutoff leaves about one millimetre of yarn in
-    # each eight-millimetre interval. Break up the roots and tips separately.
-    peak = np.arange(n) % 2
-    colour[-2 * n : -n, 3] = rng.integers(0, 44, n) + 120 * peak
-    colour[-n:, 3] = rng.integers(0, 24, n) + 111 * peak
-    attrs["COLOR_0"] = len(doc["accessors"])
-    doc["accessors"].append(
-        {
-            "bufferView": len(doc["bufferViews"]),
-            "componentType": 5121,
-            "normalized": True,
-            "count": len(colour),
-            "type": "VEC4",
-        }
-    )
-    changed[len(doc["bufferViews"])] = colour.tobytes()
-    doc["bufferViews"].append({"buffer": 0, "target": 34962})
-    doc["materials"][part["material"]].update(alphaMode="MASK", alphaCutoff=0.44)
+    extend(index, accessor(doc, src, index), (tri + len(uv)).reshape(-1, 1))
+    if level == 1:
+        cut_out(doc, part, len(uv), n, rng, changed)
     data.clear()
     for j, view in enumerate(doc["bufferViews"]):
         payload = changed.get(j)

@@ -340,7 +340,8 @@ moving their UVs. The proof reopens the GLB and measures the lengths of
 both sets of edges against the flat pattern on the original walking
 cuts and basis. UV1 identifies the cut. The folded edge and loose yarn copy their
 roots' coordinates and have no UV area. A missing set of threads or any
-change over 3% fails the proof. See the adjacent `.threads.json` for the
+change over 3% fails the proof. The standing cuts of L2 and L3 are outside it:
+see [below](#keep-him-the-same-at-every-switch). See the adjacent `.threads.json` for the
 edge counts and the worst compression and extension of each cut. This
 measures the authored shapes. It does not bound strain between keys or
 after skeletal skinning.
@@ -376,9 +377,9 @@ Use the `dad_tool` function above, the uncompressed cotton exports and
 the matching approved library. Use fresh output directories. Keep the
 source library and the delivered notices together. The first pass fits
 the beard before packing so the jaw, chin and moustache each keep their
-own alpha threshold. The next two passes fit the existing seated shape
-and its normals. Only L1 gets a cutout fringe and loses the covered
-tops of the knees.
+own alpha threshold. The next passes fit the existing seated shape,
+keep the skin under the two far cuts and fit the normals. Every level past
+L0 gets its fringe last. Only L1 loses the covered tops of the knees.
 
 ```sh
 cotton=out/art/boy-real/cotton01
@@ -390,12 +391,12 @@ mkdir -p "$game"
 dad_tool carve "$source_dir/dad_clips.glb" "$work"
 dad_tool whiskers "$work/raw" "$cotton/first/"dad_L?.glb
 dad_tool hem_cover "$work/dad_clips.glb" "$work/draped" "$work/raw/"dad_L?.glb
-dad_tool cloth_normals "$work/dad_clips.glb" "$work/fitted" "$work/draped/"dad_L?.glb
-dad_tool fringe "$work/final" "$work/fitted/dad_L1.glb"
-for level in 0 2 3
-do
-  cp "$work/fitted/dad_L$level.glb" "$work/final/"
-done
+dad_tool far_cover "$work/covered" out/motion/ready/adult_5.glb "$work/dad_clips.glb" \
+  --actors "$work/draped/"dad_L[23].glb
+cp "$work/draped/"dad_L[01].glb "$work/covered/"
+dad_tool cloth_normals "$work/dad_clips.glb" "$work/fitted" "$work/covered/"dad_L?.glb
+dad_tool fringe "$work/final" "$work/fitted/"dad_L[123].glb
+cp "$work/fitted/dad_L0.glb" "$work/final/"
 for actor in "$work/final/"dad_L?.glb
 do
   timeout 500 blender -b -t 4 --factory-startup --python-exit-code 1 \
@@ -421,6 +422,56 @@ tools and actor in the generated look folder. Render the corresponding
 1080, 360 and 108 pixels square. These centre crops preserve the pixel
 pitch of the Landing's 1080p wide camera. Inspect far contacts at that
 scale. The close-up depth test alone rejects hidden overlaps on those cuts.
+
+### Keep him the same at every switch
+
+He changes level at about 4.5, 6 and 20 m. Four things used to jump there.
+
+- **The hem.** 26 columns cannot fold what 74 gather at L0, and 16 still less.
+  Settled alone they stood up in teeth, 5 cm deep at L2, and bared his shins. The two
+  far cuts now lie on the near cut instead, so the hem hangs at one height.
+  They skip the 3% thread check on purpose: a grid laid across gathers is up
+  to 66% narrower than its yarn. `wrap.game_cut(restore=False)` does this.
+- **The fringe.** L0's undyed yarn reads as one bright line. L1 carries it as a
+  masked strip, L2 as 208 opaque teeth and L3 as an 8 mm band.
+- **The shoulder.** Five pleats in 13 columns are three spikes. The far sash
+  settles on L1's grid, and the coarse one lies over the crests.
+- **His brows.** L1 keeps a third of L0's hairs, so `whiskers` draws each that
+  much wider. L2 and L3 have none, so it paints them on the skin.
+
+[far_cover.py](../art/blender/people/far_cover.py) then keeps his skin under the
+far cloth in every clip. Skin that no frame bares sinks by up to 25 mm, and the
+cloth rises only where that is not enough. It also covers the cloth with its
+weights at zero, because the shared clips carry no cloth weights yet and the
+engine takes them from the clip. Where a shin comes through the cloth for that
+reason, as it does at L0, the frame's legs are left out: the cure is to write the
+weights into the clips, not to inflate the cloth. The deep bends `lift`,
+`set_down`, `pick_up` and `put_down` open his wrapper at every level, L0 included.
+
+[dad_proof.py](../art/blender/people/dad_proof.py) fails on each of these faults.
+Give `belt` crops from the game's engine, from 6 m at twice 1080p, L1 first.
+
+```sh
+shared=out/motion/ready/adult_5.glb
+dad_tool dad_proof skin "$shared" "$work/dad_clips.glb" --actors "$work/final/"dad_L[23].glb
+dad_tool dad_proof hem "$shared" --actors "$work/final/"dad_L?.glb
+dad_tool dad_proof shoulder "$shared" --actors "$work/final/"dad_L[123].glb
+dad_tool dad_proof belt engine_belt_L1.png engine_belt_L2.png
+```
+
+| Check | Limit | L1 | L2 | L3 |
+| --- | --- | --- | --- | --- |
+| Skin through the cloth, worst frame | 1 cm² | not limited | 0.32 cm² | 0.27 cm² |
+| Hem from L0, standing and walking | 8 mm | −2.1, −1.2 mm | +2.4, +3.2 mm | +2.6, +4.1 mm |
+| Deepest tooth in the hem | 30 mm | 25 mm | 14 mm | 20 mm |
+| Shoulder outline from L1 | 8 mm, then 13.5 mm | | 5.1, 7.1 mm | 9.0, 10.7 mm |
+| Triangles | 25,000, 8,000, 2,500 | 24,983 | 7,989 | 2,482 |
+
+**Leave the skin sources alone to keep L0 as it is.** `bake.py` names the maps
+after a hash of `dad.py`, `people/dad.py`, `work.py` and nine more, and the
+normal bake is not the same twice. An edit to any of them changes every level.
+
+### The fold report
 
 The fold report counts each lap quad whose area normal opposes the sum
 of its edge neighbours' unit normals. This can flag a deep pleat. Inspect

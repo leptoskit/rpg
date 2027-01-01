@@ -789,7 +789,9 @@ def clearance(o, body, level):
     from mathutils import Vector
 
     tree = BVHTree.FromObject(body, bpy.context.evaluated_depsgraph_get())
-    height, width = [(64, 40), (36, 21), (24, 13), (14, 8)][level]
+    # Thirteen columns cannot fold five pleats. Settle the far cuts where the
+    # grid still can, then lay the coarse one over the outside of the folds.
+    height, width = SASH_CUTS[min(level, 1)]
     grid = np.array([v.co[:] for v in o.data.vertices]).reshape(53, 49, 3)
     grid[:, 1:-1] = 0.65 * grid[:, 1:-1] + 0.175 * (grid[:, 2:] + grid[:, :-2])
     # Preserve the pleat spacing when budgeting each crossing.
@@ -815,6 +817,19 @@ def clearance(o, body, level):
         *[round(abs(s).max(), 4) for s in thread_length.strain(grid, flat)],
         flush=True,
     )
+    if level > 1:
+        height, width = SASH_CUTS[level]
+        grid = fit_grid(grid, stations(width, height))
+        # What is left of a pleat in two columns is a tooth on his shoulder.
+        for _ in range(2):
+            grid[:, 1:-1] = (grid[:, :-2] + 2 * grid[:, 1:-1] + grid[:, 2:]) / 4
+        v, u = np.mgrid[-0.5 : 0.5 : complex(height + 1), 0 : 1 : complex(width + 1)]
+        # The average lies between the crests and the hollows. Stand it on the
+        # crests, where his outline is. Both ends stay tucked in the roll.
+        out = np.array(
+            [tree.find_nearest(Vector(p))[1] for p in grid.reshape(-1, 3)]
+        ).reshape(grid.shape)
+        grid += (LOFT[level] * smooth(0.5, 0.38, abs(v)))[:, :, None] * out
     material = o.data.materials[0]
     bpy.data.objects.remove(o, do_unlink=True)
     return panel("Shoulder cloth", grid, np.stack((u * 4, v * 12), 2), material)
@@ -1086,6 +1101,14 @@ def walking_cuts(rest):
 
 
 CUTS = [(74, 43), (42, 20), (26, 13), (16, 7)]
+SASH_CUTS = [(64, 40), (36, 21), (24, 13), (14, 8)]
+# How far the pleats stand out from their average past level 1, in metres.
+LOFT = {2: 0.005, 3: 0.007}
+
+
+def stations(width, height):
+    """Evenly spaced warps and wefts, as fractions of a cut."""
+    return np.linspace(0, 1, width + 1), np.linspace(0, 1, height + 1)
 
 
 def fit_grid(points, stations):
@@ -1104,8 +1127,23 @@ def fit_grid(points, stations):
     return np.einsum("ij,jkl,mk->iml", rows, points, cols, optimize=True)
 
 
-def game_cut(lower, pattern, sitting, level, out, wearer="dad", *, stations=None):
-    """Keep complete warp and weft lines at every budget, including at the roll."""
+def game_cut(
+    lower,
+    pattern,
+    sitting,
+    level,
+    out,
+    wearer="dad",
+    *,
+    stations=None,
+    restore=True,
+):
+    """Keep complete warp and weft lines at every budget, including at the roll.
+
+    stations fits a coarse grid to the near cut. restore then brings its yarns
+    back to length. Without it the grid stays on the fitted surface, shorter
+    than its yarn where the near cloth is gathered.
+    """
     import thread_length
     from skin_from_target import sample
 
@@ -1150,7 +1188,7 @@ def game_cut(lower, pattern, sitting, level, out, wearer="dad", *, stations=None
         v = (0.06 + v * (pattern.height - 0.06)) / pattern.height
         height, width = np.array(u.shape) - 1
         flat = np.stack((u * pattern.width, v * pattern.height), 2)
-        for name, points in cuts:
+        for name, points in cuts if restore else ():
             if name == "Rest":
                 # Alternate the hanging outline and the thread lengths.
                 # Restoring lengths alone pushes the gathers out at the hip.
@@ -1268,7 +1306,12 @@ def outfit(
     )
     roll = belt(arm, cloth, sitting, level)
     cloth_maps(lower, sash, roll, level)
-    lower, binding = game_cut(lower, pattern, sitting, level, out)
+    # The far grids fold the gathers over themselves and through the roll when
+    # they settle alone. Fit them to the near cut at their usual spacing.
+    far = stations(*CUTS[level]) if level > 1 and not sitting else None
+    lower, binding = game_cut(
+        lower, pattern, sitting, level, out, stations=far, restore=False
+    )
     objects = [sash, lower]
     if not level:
         finish(sash)
