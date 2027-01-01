@@ -43,12 +43,13 @@ mod state;
 mod step;
 mod verb;
 mod view;
+mod way;
 
 pub use action::{Action, Going, Heading, Highlight, Pace};
 pub use condition::Condition;
 pub use content::{
-    Content, Detail, DetailException, Doing, Model, Obstacle, Patch, Person, Place, Problem, Problems, Prop, Spot,
-    Thing,
+    Content, Detail, DetailException, Doing, Model, Obstacle, Patch, Person, Place, Problem, Problems, Prop, Solid,
+    Spot, Thing,
 };
 pub use copy::Copying;
 pub use event::{Event, Happened};

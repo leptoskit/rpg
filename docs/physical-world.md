@@ -425,7 +425,8 @@ Rules for all: read `CLAUDE.md` first. Branch from `origin/main`. Run `cargo` th
 > - **One push moves nothing further than a metre.**
 > - **Whoever moves a thing out of their way puts it an arm's length off.** Going by straight lines alone, Dad stayed between the crab basket, a post and the net rack for ever.
 > - **Nothing stops in any gap that people go through,** not only in a door. Dad's way home is between two posts of his own shelter.
-> - **Dad walks over to do it,** in `mend.rs`. He goes when he has nothing else to do, acts when he can reach it, and goes back the way he came. The basket comes home a pull at a time. He walks round what is in front of him and doesn't plan, so what lies behind the back rack, the hull or the mangroves he can't get to, and leaves.
+> - **Dad walks over to do it,** in `mend.rs`. He goes when he has nothing else to do, acts when he can reach it, and goes back. The basket comes home a pull at a time. He looks for a way before he sets off, in `way.rs`, because what is in between closes the straight one. Where there is no way, he stays at work.
+> - **Dad's short log is solid too,** and doesn't give. Its footprint was measured on the model, and goes where the model goes when he rolls it. Rolled, it lies 23 cm into where the stool stands. It did before, too.
 
 ### Slice 2: things in pieces
 

@@ -190,7 +190,8 @@ fn a_basket_comes_home_under_his_hands() {
             );
         }
 
-        assert!(now_at(&game, "basket_path").distance(home) < 0.11, "{:?}", now_at(&game, "basket_path"));
+        // It is never put down on his own feet, and he may be standing there.
+        assert!(now_at(&game, "basket_path").distance(home) < 0.45, "{:?}", now_at(&game, "basket_path"));
         assert!(pulls >= at_least, "{pulls}");
         until_he_is_back(&mut game, &content);
     }
@@ -217,7 +218,7 @@ fn for_each_place(places: &[Vec3], does: impl Fn(Vec3) + Sync) {
     });
 }
 
-/// Wherever it lies, he gets there and back, or gives up and gets back.
+/// Wherever it lies, he gets there and back, round whatever is in between.
 #[test]
 fn he_is_never_lost_on_the_way() {
     let content = content();
@@ -239,10 +240,7 @@ fn he_is_never_lost_on_the_way() {
     });
 
     let left = left.into_inner().expect("nobody has failed");
-    // He walks round what is in front of him, and doesn't plan. Behind the back rack, the hull and
-    // the mangroves is too much for him. Everywhere on his own side of them he gets to.
-    assert!(left.iter().all(|at| at.y < 91.0), "{left:?}");
-    assert!(places.len() > 3 * left.len(), "of {} he left {left:?}", places.len());
+    assert!(left.is_empty(), "of {} he left {left:?}", places.len());
 }
 
 /// The story sends him somewhere while he is furthest off, and he gets there.
@@ -306,27 +304,36 @@ fn walled_in(content_files: &mut std::collections::BTreeMap<String, String>, at:
 fn what_he_cannot_reach_stays_as_it_is() {
     let at = Vec3::new(46.0, 97.0, 0.32);
 
-    // In the wide one he can't get near. Through the wall of the narrow one he is near enough.
+    // In the wide one he can't get near. Through the wall of the narrow one he would be near enough.
     for far in [1.6, 0.5] {
         let mut files = files();
         walled_in(&mut files, at, far);
         let content = Content::load(&files).unwrap_or_else(|problems| panic!("{problems}"));
+
+        // He sees that there is no way, and stays at work.
         let mut game = at_work(&content);
         let from = dad(&game).at;
         lies(&mut game, at);
-        assert!(sets_off(&mut game, &content, 46.0));
 
+        for _ in 0..ticks(120.0) {
+            let events = tick(&mut game, &content);
+            assert!(!events.iter().any(|event| is_about(event, "stool")), "{events:?}");
+            assert_eq!(dad(&game).at, from);
+        }
+
+        assert!(is(&game, &content, "is stool over") && now_at(&game, "stool") == at);
+
+        // It gets in there while he is on his way, and he finds out.
+        let mut game = at_work(&content);
+        lies(&mut game, Vec3::new(at.x - far - 1.0, at.y, 0.32));
+        assert!(sets_off(&mut game, &content, 46.0));
+        wait(&mut game, &content, 1.0);
+        assert!(dad(&game).at.distance(from) > 0.5, "he is on his way");
+        game.state.things.get_mut("stool").expect("the stool").at = Some(at);
         let events = until_he_is_back(&mut game, &content);
         assert!(!events.iter().any(|event| is_about(event, "stool")), "{events:?}");
         assert!(is(&game, &content, "is stool over") && now_at(&game, "stool") == at);
         assert!(dad(&game).at.distance(from) < 0.02, "he goes back to work");
-
-        // He leaves it for a while, and has another look.
-        assert_eq!(dad(&game).mending.as_ref().map(|mending| mending.leg), Some(Leg::Rests));
-        wait(&mut game, &content, 29.0);
-        assert!(dad(&game).at.distance(from) < 0.02);
-        wait(&mut game, &content, 3.0);
-        assert_eq!(dad(&game).mending.as_ref().map(|mending| mending.leg), Some(Leg::There));
     }
 }
 

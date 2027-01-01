@@ -5,6 +5,8 @@
 //! like any other: it slides, or it goes over and lies there, and falls on
 //! whatever stood next to it.
 //!
+//! A thing that is `solid` is in the way too, and doesn't give.
+//!
 //! The rules settle all of that on the tick of the push. The fall itself is for
 //! whoever draws it, and only the tick it lands on is kept, because what it comes
 //! down on is pushed then. So a game can be saved in the middle of a fall.
@@ -15,7 +17,7 @@ use crate::action::COMPASS;
 use crate::bodies::Body;
 use crate::geometry::{BODY_RADIUS, Shape, settle_with};
 use crate::make::Make;
-use crate::{Content, Event, Going, HERO, Heading, Pace, State, TICKS_PER_SECOND, Vec3, ticks};
+use crate::{Content, Event, Going, HERO, Heading, Pace, Solid, State, TICKS_PER_SECOND, Vec3, ticks};
 
 /// How much of somebody's weight and speed goes into what they walk into, when
 /// they feel it and check their step, and when they run.
@@ -30,6 +32,10 @@ const FEELS: f64 = 0.1;
 
 /// Less than this is not a move, in metres.
 const STIRS: f64 = 0.001;
+
+/// How far apart the circles are that a log is made of, compared with how thick it
+/// is. At this, its side is straight to a centimetre or so.
+const IN_A_ROW: f64 = 0.75;
 
 /// For how long it has to have been still before it is a new scrape, in seconds.
 const ONE_SCRAPE: f64 = 0.5;
@@ -145,6 +151,25 @@ impl Room<'_> {
     }
 }
 
+impl Solid {
+    /// The circles that it fills when it is like this, from one end to the other.
+    fn bodies(&self, is: Option<&str>) -> impl Iterator<Item = Body> + use<> {
+        let [east, north] = is.and_then(|is| self.moved.get(is)).copied().unwrap_or_default();
+        let [from, to] = self.ends.map(|[x, y]| Vec3::new(x + east, y + north, 0.0));
+        let radius = self.radius;
+        // The first and the last just reach its ends.
+        let long = from.distance(to) - 2.0 * radius;
+        let way = from.direction_to(to).unwrap_or_default();
+        let gaps = (1..u8::MAX).find(|gaps| long / f64::from(*gaps) <= radius * IN_A_ROW).unwrap_or(u8::MAX);
+
+        (0..=gaps).map(move |nth| {
+            let far = radius + long * f64::from(nth) / f64::from(gaps);
+
+            Body { at: from.along(way, far), radius, is_going: false }
+        })
+    }
+}
+
 /// Points further and further off, in eight directions.
 fn around(at: Vec3) -> impl Iterator<Item = Vec3> {
     (1..=STEPS).flat_map(move |step| {
@@ -178,6 +203,15 @@ impl State {
         content.place(self).furniture.iter().flat_map(|furniture| self.bodies_of(furniture)).collect()
     }
 
+    /// Everything that is solid and doesn't give, where it is now. Whoever is in one
+    /// of them, because it came to them, can walk out and not further in.
+    pub(crate) fn solid_bodies(&self, content: &Content) -> Vec<Body> {
+        let things = content.place(self).things.iter();
+        let solid = things.filter_map(|(id, thing)| Some((self.how_is(content, id), thing.solid.as_ref()?)));
+
+        solid.flat_map(|(is, solid)| solid.bodies(is)).collect()
+    }
+
     pub(crate) fn is_sat_on(&self, id: &str) -> bool {
         self.cast.values().any(|person| person.sits_on.as_deref() == Some(id))
     }
@@ -188,7 +222,8 @@ impl State {
         let people = self.cast.iter().filter(|(who, person)| Some(who.as_str()) != by && person.at.z <= 0.0);
         let people = people.map(|(who, person)| (person.at, content.cast.get(who).map_or(0.0, |entry| entry.body)));
         let things = place.furniture.iter().filter(|other| with_things && other.id != id);
-        let things = things.flat_map(|other| self.bodies_of(other)).map(|body| (body.at, body.radius));
+        let solid = if with_things { self.solid_bodies(content) } else { Vec::new() };
+        let things = things.flat_map(|other| self.bodies_of(other)).chain(solid).map(|body| (body.at, body.radius));
         let others = people.chain(things).map(|(at, radius)| Shape::Circle { centre: [at.x, at.y], radius });
 
         Room {

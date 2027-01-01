@@ -937,6 +937,8 @@ name = "a short log, by Dad's stump"
 at = [42.65, 93.32, 0.17]
 node = "loose_log"
 state = "settled"
+# Measured on the model. Rolling it turns it about its own length, so it only lies further on.
+solid = { ends = [[43.063, 93.193], [42.228, 93.452]], radius = 0.178, moved.rolled = [0.16, 0.51] }
 shows.rolled = [
   { moved = [0.16, 0.51, 0], turned = [-172, 53, 0] },
   { mark = { what = "damp_hollow", size = 0.85, from = [0, 0, -0.17] } },

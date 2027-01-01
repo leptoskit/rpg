@@ -172,7 +172,7 @@ impl State {
     /// Where somebody goes from now on, if they change their mind. `Some(None)`
     /// is to stop.
     fn decide(&self, content: &Content, who: &str, person: &Character) -> Option<Option<Going>> {
-        if let Some(going) = self.go_and_mend(content, who, person) {
+        if let Some(going) = Self::go_and_mend(person) {
             return going.map(Some);
         }
 
@@ -252,6 +252,7 @@ impl State {
             })
             .collect();
         let furniture = self.furniture_bodies(content);
+        let solid = self.solid_bodies(content);
 
         for (index, ((who, person), aim)) in self.cast.iter_mut().zip(aims).enumerate() {
             let Some(going) = &person.going else {
@@ -291,6 +292,7 @@ impl State {
                     .filter(|(other, _)| *other != index)
                     .map(|(_, other)| *other)
                     .chain(furniture.iter().copied())
+                    .chain(solid.iter().copied())
                     .chain(circles);
                 let step = body.step(
                     aim.direction,
