@@ -20,6 +20,8 @@ pub(crate) struct Change {
     /// What else has to be true by then. Until it is, nothing happens.
     pub(crate) when: Vec<Condition>,
     pub(crate) becomes: String,
+    /// Who does it, if it is somebody and not the tide. They walk there first.
+    pub(crate) by: Option<String>,
     /// Where it has got to, if it moves.
     pub(crate) at: Option<Vec3>,
     /// What else changes.
@@ -39,20 +41,30 @@ impl State {
                 continue;
             }
 
-            self.become_like(content, &change.on, &change.becomes, change.at, events);
-
-            for beat in &change.then {
-                self.do_beat(content, beat, events);
+            // A person has to go there first.
+            match &change.by {
+                Some(who) => self.send_to_mend(content, who, change),
+                None => self.do_change(content, change, events),
             }
         }
     }
 
-    fn is_due(&self, content: &Content, change: &Change) -> bool {
+    /// It happens now.
+    pub(crate) fn do_change(&mut self, content: &Content, change: &Change, events: &mut Vec<Event>) {
+        self.become_like(content, &change.on, &change.becomes, change.at, change.by.as_deref(), events);
+
+        for beat in &change.then {
+            self.do_beat(content, beat, events);
+        }
+    }
+
+    pub(crate) fn is_due(&self, content: &Content, change: &Change) -> bool {
         self.things.get(&change.on).is_some_and(|thing| {
             thing.is.as_ref().is_some_and(|is| change.from.contains(is))
                 && thing.held_by.as_deref() != Some(HERO)
                 && self.tick.saturating_sub(thing.since) >= u64::from(change.ticks)
         }) && change.when.iter().all(|condition| condition.holds(self, content))
+            && self.has_room_to_be(content, &change.on, Some(&change.becomes))
     }
 
     /// Something is different now, and nobody has just done it with their hands.
@@ -62,16 +74,25 @@ impl State {
         on: &str,
         is: &str,
         moves_to: Option<Vec3>,
+        by: Option<&str>,
         events: &mut Vec<Event>,
     ) {
+        self.push_along(content, on, is, events);
         self.change(on, Some(is.to_owned()));
 
-        if moves_to.is_some() {
-            self.things.entry(on.to_owned()).or_default().at = moves_to;
+        if let Some(at) = moves_to {
+            let from = self.locate(content, on).unwrap_or(at);
+            self.put_back(content, on, at, by.is_some());
+
+            // Whoever draws it has to know whose hands are on it.
+            if let (Some(by), Some(at)) = (by, self.locate(content, on)) {
+                events.push(Event::Slid { thing: on.to_owned(), from, at, by: Some(by.to_owned()) });
+            }
         }
 
         let at = self.locate(content, on).unwrap_or_default();
 
         events.push(Event::Became { on: on.to_owned(), is: is.to_owned(), at });
+        self.lie_as_it_says(content, on, (by, None), events);
     }
 }

@@ -8,13 +8,15 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use super::{Detail, Model, Obstacle, Patch, Place, Problem, Report, Spot, Step, Thing};
+use crate::approach::Stances;
 use crate::change::Change;
 use crate::condition::Condition;
 use crate::copy::Copied;
+use crate::furniture::Furniture;
 use crate::geometry::Shape;
 use crate::scene::{Beat, Choice, Hold, Line, Nudge, Pick, Wait};
 use crate::verb::{REACH, Verb};
-use crate::{Order, Pace, Pose, Ripple, TimeOfDay, Vec3, ticks};
+use crate::{Make, Order, Pace, Pose, Ripple, TimeOfDay, Vec3, ticks};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -33,6 +35,8 @@ pub(super) struct PlaceFile {
     spots: Vec<Spot>,
     #[serde(default, rename = "path")]
     paths: Vec<PathEntry>,
+    #[serde(default, rename = "make")]
+    makes: Vec<Make>,
     #[serde(default, rename = "thing")]
     things: Vec<Thing>,
     #[serde(default, rename = "patch")]
@@ -94,12 +98,19 @@ pub(super) struct VerbEntry {
     reach: f64,
     #[serde(default)]
     hold: f64,
+    /// From the middle of the thing: how far along, and how far to the left.
+    #[serde(default)]
+    stands: Vec<[f64; 2]>,
+    #[serde(default)]
+    braces: f64,
     meanwhile: Option<String>,
     becomes: Option<String>,
     #[serde(default)]
     even_held: bool,
     #[serde(default)]
     sends: f64,
+    #[serde(default)]
+    pushes: f64,
     #[serde(default)]
     then: Vec<BeatEntry>,
     copied: Option<CopiedEntry>,
@@ -128,6 +139,7 @@ pub(super) struct ChangeEntry {
     #[serde(default)]
     when: Vec<String>,
     becomes: String,
+    by: Option<String>,
     #[serde(default, deserialize_with = "read_some_point")]
     at: Option<Vec3>,
     #[serde(default)]
@@ -150,6 +162,9 @@ struct ObstacleEntry {
     water: bool,
     #[serde(default)]
     seats: Vec<String>,
+    /// It only stops things.
+    #[serde(default)]
+    lets_people_by: bool,
 }
 
 #[derive(Deserialize)]
@@ -351,6 +366,7 @@ pub(super) fn read_place(entry: PlaceFile, report: &mut Report<'_>) -> (Place, V
     let mut things = BTreeMap::new();
     let mut patches = BTreeMap::new();
     let mut obstacles = Vec::new();
+    let mut barriers = Vec::new();
 
     // A map keeps the last of two entries with one id, so a repeat has to be
     // caught here, before it disappears.
@@ -359,6 +375,8 @@ pub(super) fn read_place(entry: PlaceFile, report: &mut Report<'_>) -> (Place, V
             report.add(&lost.id, "two places have this id");
         }
     }
+
+    let furniture = read_furniture(entry.makes, &entry.things, report);
 
     for thing in entry.things {
         if let Some(lost) = things.insert(thing.id.clone(), thing) {
@@ -394,6 +412,15 @@ pub(super) fn read_place(entry: PlaceFile, report: &mut Report<'_>) -> (Place, V
             }
         };
 
+        if obstacle.lets_people_by {
+            if obstacle.water || !obstacle.seats.is_empty() {
+                report.add(&obstacle.name, "what lets people by is no `water`, and has no `seats`");
+            }
+
+            barriers.push(shape);
+            continue;
+        }
+
         obstacles.push(Obstacle { name: obstacle.name, shape, water: obstacle.water, seats: obstacle.seats });
     }
 
@@ -410,9 +437,42 @@ pub(super) fn read_place(entry: PlaceFile, report: &mut Report<'_>) -> (Place, V
         things,
         patches,
         obstacles,
+        barriers,
+        furniture,
+        // Once the quests have been read.
+        kept_clear: Vec::new(),
     };
 
     (place, entry.verbs, entry.changes)
+}
+
+/// Every thing with a make, and that make.
+fn read_furniture(makes: Vec<Make>, things: &[Thing], report: &mut Report<'_>) -> Vec<Furniture> {
+    let mut known = BTreeMap::new();
+
+    for make in makes {
+        report.check(&make.id, make.check());
+
+        if let Some(lost) = known.insert(make.id.clone(), make) {
+            report.add(&lost.id, "two makes have this id");
+        }
+    }
+
+    let mut furniture = Vec::new();
+
+    for (thing, id) in things.iter().filter_map(|thing| Some((thing, thing.make.as_ref()?))) {
+        match known.get(id) {
+            Some(make) => furniture.push(Furniture {
+                id: thing.id.clone(),
+                make: make.clone(),
+                at: thing.at,
+                over: thing.over.clone(),
+            }),
+            None => report.add(&thing.id, format!("there is no [[make]] called \"{id}\"")),
+        }
+    }
+
+    furniture
 }
 
 pub(super) fn read_verbs(entries: Vec<VerbEntry>, report: &mut Report<'_>) -> Vec<Verb> {
@@ -431,13 +491,30 @@ pub(super) fn read_verbs(entries: Vec<VerbEntry>, report: &mut Report<'_>) -> Ve
             report.add(&entry.id, "`verb` is one word");
         }
 
-        if [entry.hold, entry.reach, entry.sends].iter().any(|number| !(0.0..=600.0).contains(number)) {
-            report.add(&entry.id, "`hold`, `reach` and `sends` must be between 0 and 600");
+        if [entry.hold, entry.reach, entry.sends, entry.pushes].iter().any(|number| !(0.0..=600.0).contains(number)) {
+            report.add(&entry.id, "`hold`, `reach`, `sends` and `pushes` must be between 0 and 600");
         }
 
         if entry.meanwhile.is_some() && entry.hold == 0.0 {
             report.add(&entry.id, "`meanwhile` is for a verb with a `hold`");
         }
+
+        let is_a_step_off = |[far, aside]: &[f64; 2]| (0.2..=entry.reach).contains(&(far * far + aside * aside).sqrt());
+
+        if !entry.stands.iter().all(is_a_step_off) {
+            report.add(&entry.id, "`stands` is in metres from the middle of it, 0.2 or more and within his `reach`");
+        }
+
+        if entry.stands.is_empty() != (entry.braces == 0.0) || !(0.0..=5.0).contains(&entry.braces) {
+            report.add(&entry.id, "`stands` and `braces` go together, and `braces` is no more than 5 seconds");
+        }
+
+        if !entry.stands.is_empty() && entry.hold > 0.0 {
+            report.add(&entry.id, "`stands` is for a tap. This one has a `hold`");
+        }
+
+        let stances =
+            (!entry.stands.is_empty()).then(|| Stances { places: entry.stands.clone(), brace: ticks(entry.braces) });
 
         // One for each thing it can be done to, so that nothing else has to know
         // that they were written as one.
@@ -455,10 +532,12 @@ pub(super) fn read_verbs(entries: Vec<VerbEntry>, report: &mut Report<'_>) -> Ve
                 hands: entry.hands.clone(),
                 reach: entry.reach,
                 ticks: ticks(entry.hold),
+                stances: stances.clone(),
                 meanwhile: entry.meanwhile.clone(),
                 becomes: entry.becomes.clone(),
                 even_held: entry.even_held,
                 sends: entry.sends,
+                pushes: entry.pushes,
             });
         }
     }
@@ -504,6 +583,7 @@ pub(super) fn read_changes(entries: Vec<ChangeEntry>, report: &mut Report<'_>) -
                 then: about(&on, &then),
                 on,
                 becomes: entry.becomes.clone(),
+                by: entry.by.clone(),
                 at: entry.at,
             });
         }

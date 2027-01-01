@@ -295,7 +295,7 @@ fn a_broken_scenario_is_refused() {
             r#""item": "bold_leaf""#,
             r#"x.json: hero: nothing in items.toml is called "bold_leaf""#,
         ),
-        (r#""version": 2"#, r#""version": 3"#, "x.json: this file is version 3, and this build reads version 1 to 2"),
+        (r#""version": 2"#, r#""version": 4"#, "x.json: this file is version 4, and this build reads version 1 to 3"),
         (r#""at": "spring_edge""#, r#""at": [100, 124, 0]"#, "x.json: hero: is standing inside the Meeting Shed"),
         (r#""hero": {"#, r#""efiong_too": {"#, r#"x.json: cast: there is no "hero""#),
         (r#""time_of_day": "afternoon""#, r#""time_of_day": "teatime""#, "x.json: unknown variant `teatime`"),

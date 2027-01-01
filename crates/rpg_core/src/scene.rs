@@ -497,7 +497,7 @@ impl State {
             }
             Beat::Take { what, to } => self.take_away(what, to.as_deref(), events),
             Beat::Order { who, enters, order } => self.give_order(content, who, enters.as_deref(), order, events),
-            Beat::Becomes { on, is, at } => self.become_like(content, on, is, *at, events),
+            Beat::Becomes { on, is, at } => self.become_like(content, on, is, *at, None, events),
             Beat::Startle(plant) => self.startle(plant, events),
             Beat::Hear { from, sound } => events.push(Event::Heard { from: from.clone(), sound: sound.clone() }),
             Beat::See { at, sight } => events.push(Event::Seen { at: at.clone(), sight: sight.clone() }),
@@ -539,6 +539,7 @@ impl State {
         person.going = None;
         person.order = Some(order);
         person.look_when_there();
+        self.hear_while_mending(content, who);
     }
 }
 

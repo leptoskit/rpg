@@ -5,6 +5,7 @@
 #             from docs/animals.md, so that her hooves stay where she puts them.
 # body        from the middle to the edge of the circle they take up, in metres. Nobody walks through anybody.
 #             It can be up to 0.4
+# weight      kilograms. It is what they put into whatever they walk into
 # habit       what they are doing when nobody has asked them for anything
 # wants       why. The words come from docs/story/cast.md
 # glyph       the letter that stands for them on `rpg map`
@@ -17,6 +18,7 @@ glyph = "@"
 walk = 1.4
 run = 3.0
 body = 0.18
+weight = 26
 habit = "looking for something to do"
 wants = "To see what is behind things."
 
@@ -26,6 +28,7 @@ glyph = "E"
 walk = 0.9
 run = 1.8
 body = 0.25
+weight = 58
 habit = "losing at the board game"
 wants = "To beat Mma Nkoyo at the board, once, before he dies."
 
@@ -35,6 +38,7 @@ glyph = "N"
 walk = 1.1
 run = 2.2
 body = 0.25
+weight = 60
 habit = "winning at the board game"
 wants = "An opponent worth beating, and someone to teach."
 
@@ -44,6 +48,7 @@ glyph = "F"
 walk = 1.5
 run = 4.5
 body = 0.25
+weight = 68
 habit = "folding nets, and singing"
 wants = "To be done owing."
 
@@ -53,6 +58,7 @@ glyph = "M"
 walk = 1.3
 run = 3.0
 body = 0.25
+weight = 60
 habit = "mixing paint for the west wall"
 wants = "To finish one wall, exactly as she sees it, before the rains take it."
 
@@ -62,6 +68,7 @@ glyph = "D"
 walk = 1.2
 run = 2.6
 body = 0.25
+weight = 72
 habit = "carving something he will not talk about"
 wants = "To give his son a spear and a boat, and never see him need either."
 
@@ -71,6 +78,7 @@ glyph = "U"
 walk = 1.1
 run = 2.6
 body = 0.18
+weight = 15
 habit = "sitting against the wall with a painted nose"
 wants = "To go where he goes."
 when_seen = "hiding behind her hands"
@@ -82,6 +90,7 @@ walk = 0.542
 trot = 1.142
 run = 2.04
 body = 0.2
+weight = 22
 grazes = true
 habit = "chewing something it shouldn't"
 wants = "It is a goat."

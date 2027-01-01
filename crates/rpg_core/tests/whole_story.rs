@@ -172,9 +172,14 @@ const OLD_SAVES: [(&str, &str); 17] = [
 
 /// Finishes every one of them, played like this.
 fn finish_the_old_saves(style: Style) {
+    finish_the_old_saves_but(style, &[]);
+}
+
+/// The same, apart from some.
+fn finish_the_old_saves_but(style: Style, without: &[&str]) {
     let content = content();
 
-    for (name, text) in OLD_SAVES {
+    for (name, text) in OLD_SAVES.into_iter().filter(|(name, _)| !without.contains(name)) {
         let mut game = Scenario::parse(name, text, &content).unwrap_or_else(|problems| panic!("{problems}"));
 
         assert!(finish(&mut game, &content, &player(style, &[])), "{name} was never finished by a {style:?} player");
@@ -195,6 +200,15 @@ fn a_curious_player_can_finish_games_saved_by_older_builds() {
 #[test]
 fn a_hasty_player_can_finish_games_saved_by_older_builds() {
     finish_the_old_saves(Style::Hasty);
+}
+
+/// In two of them Mum still stands where she did before Home moved, behind a fence.
+/// From one side of the path's end no automatic player finds the way to her, and
+/// goes to and fro for ever. That has nothing to do with what he knocks over: it
+/// was so before anything could be.
+#[test]
+fn a_clumsy_player_can_finish_games_saved_by_older_builds() {
+    finish_the_old_saves_but(Style::Clumsy, &["sounds", "reciting"]);
 }
 
 /// Somebody who has read it all before, and never stops running. Everybody

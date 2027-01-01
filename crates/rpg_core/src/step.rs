@@ -10,7 +10,7 @@ use crate::{
 };
 
 /// How close to stop beside a person, a thing or a leaf, in metres.
-const BESIDE: f64 = 0.9;
+pub(crate) const BESIDE: f64 = 0.9;
 
 /// How far inside the edge of a spot to stop, in metres. On the edge itself,
 /// rounding could say that somebody who has arrived is not there.
@@ -46,11 +46,16 @@ impl State {
             }
         }
 
+        self.go_up_to_it(content, &mut events);
         self.follow_orders(content);
+        self.walk_into_things(content, &mut events);
         self.move_everyone(content, &mut events);
+        self.make_way(content, &mut events);
+        self.mend(content, &mut events);
         self.turn_heads(content);
         self.keep_pressing(content, &mut events);
         self.copy_him(content, &mut events);
+        self.land(content, &mut events);
         self.pass_time(content, &mut events);
         self.feel_footsteps(content, &mut events);
         self.play_scenes(content, &mut events);
@@ -86,6 +91,10 @@ impl State {
                     return Err("he cannot walk straight up".to_owned());
                 }
 
+                if self.is_approaching() {
+                    self.let_go(content, events);
+                }
+
                 self.get_off(events);
                 let hero = self.hero_mut();
                 hero.going = Some(going.clone());
@@ -98,10 +107,12 @@ impl State {
             }
             Action::Use(verb) => self.press(content, verb.as_deref(), false, events)?,
             Action::Hold(verb) => self.press(content, verb.as_deref(), true, events)?,
+            // It was a tap, and the button is up in any case.
+            Action::Release if self.is_approaching() => {}
             Action::Release => self.let_go(content, events),
             Action::Put => self.put_down(content, events)?,
             Action::Choose(highlight) => self.light_up(content, *highlight)?,
-            Action::Rest { thing, at } => self.come_to_rest(content, thing, *at, events)?,
+            Action::Rest { thing, at, over } => self.come_to_rest(content, thing, *at, *over, events)?,
             Action::Next => self.hurry(content)?,
         }
 
@@ -168,6 +179,10 @@ impl State {
     /// Where somebody goes from now on, if they change their mind. `Some(None)`
     /// is to stop.
     fn decide(&self, content: &Content, who: &str, person: &Character) -> Option<Option<Going>> {
+        if let Some(going) = Self::go_and_mend(person) {
+            return going.map(Some);
+        }
+
         match (&person.order, &person.going) {
             (Some(Order { follow: Some(whom), route, .. }), _) if route.is_empty() => {
                 if self.is_copying(who) {
@@ -243,10 +258,13 @@ impl State {
                 is_going: person.going.is_some(),
             })
             .collect();
+        let furniture = self.furniture_bodies(content);
+        let solid = self.solid_bodies(content);
 
         for (index, ((who, person), aim)) in self.cast.iter_mut().zip(aims).enumerate() {
             let Some(going) = &person.going else {
                 person.still_ticks = person.still_ticks.saturating_add(1);
+                person.blocked_ticks = 0;
                 continue;
             };
 
@@ -280,6 +298,8 @@ impl State {
                     .enumerate()
                     .filter(|(other, _)| *other != index)
                     .map(|(_, other)| *other)
+                    .chain(furniture.iter().copied())
+                    .chain(solid.iter().copied())
                     .chain(circles);
                 let step = body.step(
                     aim.direction,
@@ -289,6 +309,20 @@ impl State {
                     |to| settle(to, shapes.clone(), place.size),
                     |at| settle(at, flank_shapes.clone(), place.size) == at,
                 );
+
+                // Somebody on their way round gets on, most of the time. Somebody who
+                // goes to and fro in front of it does not. Steered by hand, he pushes.
+                let is_beside_it = aim.left.is_some() && !is_up && furniture.iter().any(|it| body.is_beside(*it));
+                let went = match step {
+                    Step::Taken(to) | Step::Round(to) => Vec3::new(to.x - body.at.x, to.y - body.at.y, 0.0),
+                    Step::Waits | Step::Arrives => Vec3::default(),
+                };
+
+                if !is_beside_it || step == Step::Arrives {
+                    person.blocked_ticks = 0;
+                } else if went.agrees(aim.direction) < reach / 2.0 {
+                    person.blocked_ticks = person.blocked_ticks.saturating_add(1);
+                }
 
                 if let Step::Taken(to) | Step::Round(to) = step {
                     person.at = Vec3 { z: to.z + rise, ..to };
@@ -365,7 +399,8 @@ impl State {
         Some(Aim { direction: from.direction_to(to)?, left: Some(left), rise, goal })
     }
 
-    /// Points people at whatever they are looking at on purpose.
+    /// Points people at whatever they are looking at on purpose. Where he stands to do
+    /// something, he faces that.
     pub(crate) fn turn_heads(&mut self, content: &Content) {
         let turns: Vec<Option<Vec3>> = self
             .cast
@@ -379,6 +414,12 @@ impl State {
 
         for (person, turn) in self.cast.values_mut().zip(turns) {
             person.facing = turn.unwrap_or(person.facing);
+        }
+
+        let approach = self.pressing.as_ref().and_then(|pressing| pressing.approach.as_ref());
+
+        if let Some(way) = approach.filter(|approach| approach.route.is_empty()).map(|approach| approach.way) {
+            self.hero_mut().facing = way;
         }
     }
 

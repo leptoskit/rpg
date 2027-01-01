@@ -23,6 +23,11 @@ const STEP: &str = "shed_step";
 /// How far out of his way something is worth going to, in metres.
 const DETOUR: f64 = 5.0;
 
+/// How close he has to pass something to run into it again, in metres, and how
+/// long after the last time, in seconds.
+const IN_PASSING: f64 = 1.5;
+const AGAIN: f64 = 10.0;
+
 /// How far from a wall a straight line has to stay, in metres. A little less
 /// than half a body, which slides past the rest.
 const ELBOW_ROOM: f64 = 0.25;
@@ -38,11 +43,19 @@ pub enum Style {
     /// Runs at the leaves twice, runs all the way home, lets go of the button
     /// too soon, and notices nothing.
     Hasty,
+    /// Runs everywhere, and into everything that gives. Shoves and kicks whatever
+    /// he can reach. He notices nothing either, but he does hold on to the button.
+    Clumsy,
 }
 
 impl Style {
     /// Each of them.
-    pub const ALL: [Self; 3] = [Self::Careful, Self::Curious, Self::Hasty];
+    pub const ALL: [Self; 4] = [Self::Careful, Self::Curious, Self::Hasty, Self::Clumsy];
+
+    /// Whether he runs, and looks at nothing.
+    const fn is_in_a_hurry(self) -> bool {
+        matches!(self, Self::Hasty | Self::Clumsy)
+    }
 }
 
 /// Plays the whole story.
@@ -85,12 +98,21 @@ impl Player {
     /// What to do this tick. `None` is to carry on as before.
     #[must_use]
     pub fn decide(&self, state: &State, content: &Content) -> Option<Action> {
+        self.get_on(state, content).or_else(|| step_aside(state, content))
+    }
+
+    /// What he would do if nobody had to get past him.
+    fn get_on(&self, state: &State, content: &Content) -> Option<Action> {
         if let Some(choice) = state.choice(content) {
             return self.pick(state, content, choice);
         }
 
         let beat = state.now_playing(content).map(|(scene, at)| &scene.beats[at]);
         let (nudges, patience) = state.scene.as_ref().map_or((0, None), |playing| (playing.nudges, playing.patience));
+
+        if state.is_approaching() {
+            return None;
+        }
 
         if let Some(pressing) = &state.pressing {
             // He lets go while they are still telling him to hold it, and again
@@ -116,8 +138,28 @@ impl Player {
                 return stand_still(state);
             }
 
-            if let Some(verb) = toy(state, content) {
-                return self.use_verb(state, content, verb);
+            if let Some(verb) = toy(state, content, |_| true) {
+                return self.play_with(state, content, verb);
+            }
+        }
+
+        if self.style == Style::Clumsy && !state.is_held(content) {
+            if let Some(verb) = toy(state, content, |verb| verb.pushes > 0.0 || verb.sends > 0.0) {
+                return self.play_with(state, content, verb);
+            }
+
+            let now = match &state.hero().going {
+                Some(Going { heading: Heading::Direction(way), .. }) => Some(*way),
+                _ => None,
+            };
+
+            match (way_into_something(state, content), now) {
+                // A degree or two is no reason to turn.
+                (Some(way), Some(now)) if now.agrees(way) > 0.999 => return None,
+                (Some(way), _) => return set_off(state, Going { heading: Heading::Direction(way), pace: Pace::Run }),
+                // Nobody runs on for ever because there was a stool.
+                (None, Some(_)) => return Some(Action::Stop),
+                (None, None) => {}
             }
         }
 
@@ -132,7 +174,7 @@ impl Player {
             return unmet.and_then(|condition| self.work_on(state, content, condition));
         }
 
-        if self.style != Style::Hasty
+        if !self.style.is_in_a_hurry()
             && let Some(look) = self.look_about(state, content)
         {
             return Some(look);
@@ -165,7 +207,7 @@ impl Player {
         // One of them looks at what he means, or steps through the list. The
         // other goes straight there.
         match (self.style, choice.options[option].looks.first()) {
-            (Style::Hasty, _) => Some(Action::Choose(Highlight::Number(option + 1))),
+            (Style::Hasty | Style::Clumsy, _) => Some(Action::Choose(Highlight::Number(option + 1))),
             (_, Some(mark)) => look(state, mark),
             (_, None) => Some(Action::Choose(Highlight::Down)),
         }
@@ -176,7 +218,7 @@ impl Player {
         let frights = state.plants.get(LEAVES)?.startled.get(HERO).copied().unwrap_or(0);
         let is_open = state.plants.get(LEAVES)?.any_open();
         let distance = state.distance(content, HERO, LEAVES)?;
-        let is_clumsy = self.style == Style::Hasty && frights < 2;
+        let is_clumsy = self.style.is_in_a_hurry() && frights < 2;
 
         if !is_clumsy && state.prompts(content).iter().any(|prompt| prompt.target == LEAVES) {
             return Some(Action::Use(Some("take".to_owned())));
@@ -202,7 +244,7 @@ impl Player {
         let is_home = state.distance(content, HERO, STEP)? <= 2.0;
 
         match self.style {
-            Style::Hasty if !is_home => follow(state, content, PATH, true, Pace::Run),
+            Style::Hasty | Style::Clumsy if !is_home => follow(state, content, PATH, true, Pace::Run),
             Style::Careful | Style::Curious if is_open => follow(state, content, PATH, true, Pace::Walk),
             _ => stand_still(state),
         }
@@ -295,6 +337,31 @@ impl Player {
         }
     }
 
+    /// Goes round whatever is in between, to where there is room to stand for it, and
+    /// then does it.
+    fn play_with(&self, state: &State, content: &Content, verb: &Verb) -> Option<Action> {
+        let is_far = state.distance(content, HERO, &verb.on)? > verb.reach;
+
+        if (is_far || (verb.stances.is_some() && state.approach_to(content, verb).is_none()))
+            && let Some(way) = state.way_to_do(content, verb, 2.0 * DETOUR)
+            && (verb.stances.is_some() || way.len() > 1)
+            && let Some(next) = way.first()
+        {
+            let pace = if self.style.is_in_a_hurry() { Pace::Run } else { Pace::Walk };
+            let is_on_his_way = matches!(&state.hero().going, Some(Going { heading: Heading::Point(_), .. }));
+
+            // Two ways can be as long as each other. He keeps to the corner he has picked,
+            // unless he gets no further.
+            if is_on_his_way && state.hero().still_ticks < ticks(0.5) {
+                return None;
+            }
+
+            return set_off(state, Going { heading: Heading::Point(*next), pace });
+        }
+
+        self.use_verb(state, content, verb)
+    }
+
     /// Walks up to something, looks at it, and presses the button.
     fn use_verb(&self, state: &State, content: &Content, verb: &Verb) -> Option<Action> {
         if state.prompts(content).iter().any(|prompt| prompt.id == verb.id) {
@@ -316,7 +383,7 @@ impl Player {
     /// standing there could send him to and fro for ever.
     fn travel(&self, state: &State, content: &Content, to: &str) -> Option<Action> {
         let place = content.place(state);
-        let pace = if self.style == Style::Hasty { Pace::Run } else { Pace::Walk };
+        let pace = if self.style.is_in_a_hurry() { Pace::Run } else { Pace::Walk };
         let (here, there) = (state.hero().at, state.locate(content, to)?);
 
         let is_straight = is_clear(content, state, here, there);
@@ -359,9 +426,33 @@ impl Player {
     }
 }
 
-/// The nearest thing that he hasn't played with yet, and that nobody is waiting
-/// for him to touch.
-fn toy<'a>(state: &State, content: &'a Content) -> Option<&'a Verb> {
+/// Steps out of the way of somebody who has to get past. He waits for half a minute
+/// first, and most of them have found a way round him by then.
+fn step_aside(state: &State, content: &Content) -> Option<Action> {
+    /// How close to him they are then, and how far he goes, in metres.
+    const IN_THE_WAY: f64 = 0.6;
+    const ASIDE: f64 = 1.0;
+
+    let him = state.hero();
+
+    let is_busy = him.going.is_some() || state.pressing.is_some() || state.is_held(content);
+
+    if is_busy || him.still_ticks < ticks(30.0) {
+        return None;
+    }
+
+    let is_held_up = |(who, person): &(&String, &Character)| {
+        who.as_str() != HERO && person.going.is_some() && person.at.distance(him.at) < IN_THE_WAY
+    };
+    let (_, person) = state.cast.iter().find(is_held_up)?;
+    let aside = him.at.along(person.at.direction_to(him.at)?, ASIDE);
+
+    Some(Action::Go(Going { heading: Heading::Point(aside), pace: Pace::Walk }))
+}
+
+/// The nearest thing of a kind that he hasn't played with yet, and that nobody is
+/// waiting for him to touch.
+fn toy<'a>(state: &State, content: &'a Content, is_of_the_kind: impl Fn(&Verb) -> bool) -> Option<&'a Verb> {
     let here = state.hero().at;
     let is_held = state.is_held(content);
     let further = if is_held { 0.0 } else { DETOUR };
@@ -370,6 +461,7 @@ fn toy<'a>(state: &State, content: &'a Content) -> Option<&'a Verb> {
     let is_one_more = |verb: &Verb| verb.verb == "carry" && state.in_hand(HERO).is_some();
     // Lifting a leaf takes more care than this.
     let is_a_job = |verb: &Verb| verb.verb == "take" || verb.then.iter().any(|beat| matches!(beat, Beat::Quest { .. }));
+    let is_going_round = matches!(&state.hero().going, Some(Going { heading: Heading::Point(_), .. }));
     // They would stop talking and wait for him.
     let is_too_far = |at: Vec3, reach: f64| match state.hold(content) {
         Hold::Near { who, metres } => {
@@ -381,18 +473,55 @@ fn toy<'a>(state: &State, content: &'a Content) -> Option<&'a Verb> {
     content
         .verbs
         .iter()
+        .filter(|verb| is_of_the_kind(verb))
         .filter(|verb| distance(verb) <= verb.reach + further && (verb.even_held || !is_held))
         .filter(|verb| {
             !is_a_job(verb) && !is_one_more(verb) && is_new(state, content, verb) && state.is_wanted(content, verb)
         })
         .filter(|verb| {
-            let at = state.locate(content, &verb.on);
+            state.locate(content, &verb.on).is_some_and(|at| {
+                let is_by_it = here.distance(at) <= verb.reach;
 
-            at.is_some_and(|at| {
-                !is_too_far(at, verb.reach) && (here.distance(at) <= verb.reach || is_clear(content, state, here, at))
+                // Somewhere there has to be room to stand for it. The way there gets shorter
+                // with every step, so he doesn't change his mind about it.
+                !is_too_far(at, verb.reach)
+                    && if verb.stances.is_some() || (is_going_round && !is_by_it) {
+                        state.way_to_do(content, verb, 2.0 * DETOUR).is_some()
+                    } else {
+                        is_by_it || is_clear(content, state, here, at)
+                    }
             })
         })
         .min_by(|one, other| distance(one).total_cmp(&distance(other)))
+}
+
+/// Which way to run to have the nearest thing over that gives. He goes out of his
+/// way for one that nobody has touched. Into the others he only runs on his way past.
+fn way_into_something(state: &State, content: &Content) -> Option<Vec3> {
+    let here = state.hero().at;
+    let is_going = state.hero().going.is_some();
+    // What is stuck against a wall never gives. After a while he thinks of something
+    // else, and a while later of this again.
+    let is_in_the_mood = (state.tick / u64::from(ticks(AGAIN))).is_multiple_of(2);
+    let is_inviting = |id: &str, far: f64| {
+        let touched = state.things.get(id).map_or(0, |thing| thing.since.max(thing.slid.unwrap_or(0)));
+        let is_forgotten = state.tick >= touched + u64::from(ticks(AGAIN));
+
+        (far <= DETOUR && touched == 0) || (far <= IN_PASSING && is_going && is_forgotten)
+    };
+    let is_too_far = |at: Vec3| match state.hold(content) {
+        Hold::Near { who, metres } => state.locate(content, who).is_none_or(|who| who.distance(at) > *metres),
+        Hold::Free | Hold::Still => false,
+    };
+    let places = content.place(state).furniture.iter().filter_map(|furniture| {
+        let at = Vec3 { z: here.z, ..state.locate(content, &furniture.id)? };
+        let is_inviting = is_in_the_mood && is_inviting(&furniture.id, here.distance(at)) && !is_too_far(at);
+
+        (is_inviting && is_clear(content, state, here, at)).then_some(at)
+    });
+    let nearest = places.min_by(|one, other| here.distance(*one).total_cmp(&here.distance(*other)))?;
+
+    here.direction_to(nearest)
 }
 
 /// Whether he has never done it, or not to this one.

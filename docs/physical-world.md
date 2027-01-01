@@ -2,7 +2,7 @@
 
 How a chair goes over when somebody walks into it, what a stick does that a spear doesn't, how a wall shows that it was hit, and who puts it all right again.
 
-This is a plan, and **none of it is built**. The owner asked for it on 1 January 2027: the environment should feel as real as possible, so chairs can be toppled, furniture can be destroyed with the right weapon, and buildings can be damaged. All of it can be repaired, by the player and by others.
+This is a plan. **The rules of [slice 1](#slice-1-it-goes-over) are built, and nothing draws them yet.** The owner asked for it on 1 January 2027: the environment should feel as real as possible, so chairs can be toppled, furniture can be destroyed with the right weapon, and buildings can be damaged. All of it can be repaired, by the player and by others.
 
 Read on the same day: this repository at `ff8f7aa`, and LeptosKit at `a7c67b981` on `feat/rpg-engine`. The engine's physics is the same there as in the commit this game uses, `23dc7e915`. A claim marked **run** was tried, **read** was seen in the code, and **computed** is arithmetic. A *starting value* is ours, and is there to be changed by looking.
 
@@ -51,7 +51,7 @@ A new entry, `[[make]]`, which things that are built alike share. A thing with n
 [[make]]
 id = "three_legged_stool"
 mass = 4.4                                            # kilograms
-stands = { edge = 0.10, middle = 0.24, high = 0.34 }  # metres: see section 3
+stands = { edge = 0.10, middle = 0.24, high = 0.34, wide = 0.34 }  # metres: see section 3
 pieces = [
   { id = "seat", of = "hardwood" },
   { id = "leg_a", of = "hardwood", on = "seat", bears = true },
@@ -412,6 +412,24 @@ Rules for all: read `CLAUDE.md` first. Branch from `origin/main`. Run `cargo` th
   7. The rules take no more than 2 µs a tick longer, before and after on the same machine.
 - **Prove it with:** `mbx test --workspace && target/release/rpg check && target/release/rpg autoplay --all && target/release/rpg bench`, then a film of six falls from beside him, labelled `engine_`.
 - **Return:** that output, the film, and what looks wrong in it beside a film of a real stool.
+
+> **There now:** the rules, in `crates/rpg_core/src/make.rs` and `furniture.rs`, the words, `clumsy`, and the makes. Criteria 1 to 4 and 6 have tests, in `going_over.rs` and `crates/rpg_wasm`. Criterion 5 waits for the drawing.
+>
+> What turned out differently:
+>
+> - **A make also needs how `wide` it is.** The turning weight, the circle it fills and the strip it falls along all come from that.
+> - **A push lands just under the rim,** nine tenths of the way up, so 31 cm for the stool.
+> - **The basket by the shelter never goes over.** It is too wide for how high it is, so it slides.
+> - **Only steering walks into things.** Whoever is on their way to a place looks where they are going, the boy too.
+> - **A `rest` that is too far off isn't refused.** The rules' own answer stands, and the event says where that is. If it were refused, the recording wouldn't play again.
+> - **One push moves nothing further than a metre.**
+> - **Whoever moves a thing out of their way puts it an arm's length off.** Going by straight lines alone, Dad stayed between the crab basket, a post and the net rack for ever.
+> - **Nothing stops in any gap that people go through,** not only in a door. Dad's way home is between two posts of his own shelter.
+> - **Dad walks over to do it,** in `mend.rs`. He goes when he has nothing else to do, acts when he can reach it, and goes back. The basket comes home a pull at a time. He looks for a way before he sets off, in `way.rs`, because what is in between closes the straight one. Where there is no way, he stays at work.
+> - **Dad's short log is solid too,** and doesn't give. Its footprint was measured on the model, and goes where the model goes when he rolls it. The stool stands 23 cm into that place, so the log pushes it along. It doesn't roll when somebody stands in front of it, or when what it would push has nowhere to go.
+> - **Nothing comes to rest in what never gives, or goes through it to get there:** the stump, the basket under the shelter, the net on its rack, the log, the posts and the walls. **What it strikes stops it on the line of the push, half a centimetre short, and it never skates along what it struck.** With the log right behind it, the stool comes down where it stood and its feet slip back. When there is no room to go over at all, it stays on its feet. The footprints of those were measured on the models too. People still squeeze past the stump and hide in the net.
+> - **Dad drags a basket round what is in between,** not through it.
+> - **The boy goes up to a thing before his hands are on it,** in `approach.rs`. One tap is enough. He walks to where he can do it, up to two metres, stands there for as long as the animation reaches, and then it goes, the way he meant to push it when he tapped. He is still there afterwards. Steer him away before that and nothing has happened. Where he stands comes from the content, so the picture has no place of its own for him. Running into things is as it was.
 
 ### Slice 2: things in pieces
 

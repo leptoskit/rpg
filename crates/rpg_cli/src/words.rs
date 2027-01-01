@@ -55,6 +55,19 @@ fn event(content: &Content, event: &Event) -> Option<String> {
         Event::Became { on, is, .. } => format!("{} is now {is}.", name(on)),
         Event::JumpedDown { from, .. } => format!("He jumps down from {}.", content.name(from)),
         Event::CameToRest { thing, at } => format!("{} comes to rest at {:.1}, {:.1}.", name(thing), at.x, at.y),
+        Event::Slid { thing, at, by, .. } => {
+            format!("{} scrapes along to {:.1}, {:.1}{}.", name(thing), at.x, at.y, because_of(content, by))
+        }
+        Event::WentOver { thing, at, way, seconds, by, .. } => format!(
+            "{} goes over to the {}{}. It lands at {:.1}, {:.1} after {seconds:.2} s.",
+            name(thing),
+            bearing(*way),
+            because_of(content, by),
+            at.x,
+            at.y
+        ),
+        Event::StoodUp { thing, by: Some(by), .. } => format!("{} sets {} up again.", name(by), content.name(thing)),
+        Event::StoodUp { thing, by: None, .. } => format!("{} stands again.", name(thing)),
         Event::Heard { from, sound } => format!("SOUND: {sound}. Look to {}.", content.name(from)),
         Event::LightChanged { to } => format!("The light turns to {}.", light(*to)),
         Event::Ordered { who, doing, why } => format!("{} is {doing}. {why}", name(who)),
@@ -67,6 +80,22 @@ fn event(content: &Content, event: &Event) -> Option<String> {
             return None;
         }
     })
+}
+
+/// Who or what pushed it.
+fn because_of(content: &Content, by: &Option<String>) -> String {
+    by.as_ref().map(|by| format!(", because of {}", content.name(by))).unwrap_or_default()
+}
+
+/// The closest of the eight directions.
+fn bearing(way: Vec3) -> String {
+    let part = |metres: f64, one, other| match metres {
+        ..-0.38 => other,
+        0.38.. => one,
+        _ => "",
+    };
+
+    format!("{}{}", part(way.y, "north", "south"), part(way.x, "east", "west"))
 }
 
 /// Options in words get the number that `choose` takes. The rest are to look at.
@@ -121,7 +150,8 @@ pub(crate) fn moment(content: &Content, state: &State) -> String {
 
     for thing in view.things.iter().filter(|thing| is_near(thing.at)) {
         let is = thing.is.as_ref().map(|is| format!(" is {is}")).unwrap_or_default();
-        lines.push(format!("{}{is}, at {:.1}, {:.1}", name(content, &thing.id), thing.at.x, thing.at.y));
+        let lies = thing.over.map(|way| format!(", with its top to the {}", bearing(way))).unwrap_or_default();
+        lines.push(format!("{}{is}, at {:.1}, {:.1}{lies}", name(content, &thing.id), thing.at.x, thing.at.y));
     }
 
     for quest in &view.quests {

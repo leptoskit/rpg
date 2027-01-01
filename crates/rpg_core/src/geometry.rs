@@ -193,6 +193,28 @@ impl Shape {
         }
     }
 
+    /// Whether it overlaps a shape with corners by more than `slack` metres. Less than 0
+    /// asks for that much room between them. Two shapes with corners have no slack.
+    pub(crate) fn overlaps(&self, other: &Self, slack: f64) -> bool {
+        let corners = match self {
+            Self::Circle { centre: [x, y], radius } => {
+                let middle = Vec3::new(*x, *y, 0.0);
+
+                return *radius > slack && other.is_between(middle, middle, *radius - slack);
+            }
+            Self::Box { min, max } => vec![*min, [min[0], max[1]], *max, [max[0], min[1]]],
+            Self::Outline { corners, .. } => corners.clone(),
+        };
+        let is_within = match other {
+            Self::Outline { corners, .. } => {
+                corners.first().is_some_and(|[x, y]| self.contains(Vec3::new(*x, *y, 0.0)))
+            }
+            _ => false,
+        };
+
+        is_within || sides(&corners).any(|(one, other_end)| other.is_between(one, other_end, (-slack).max(0.0)))
+    }
+
     /// Points this far off its corners, straight out from its middle. A circle
     /// has none.
     pub(crate) fn off_its_corners(&self, room: f64) -> Vec<Vec3> {
@@ -210,27 +232,39 @@ impl Shape {
             .collect()
     }
 
-    /// Moves a body to the nearest place where it no longer overlaps. Because
-    /// it only ever moves straight out, a body pushed into a wall slides along it.
-    fn push_out(&self, at: Vec3) -> Vec3 {
+    /// The point on its outline that is closest to somewhere outside it.
+    pub(crate) fn nearest_to(&self, at: Vec3) -> Vec3 {
+        match *self {
+            Self::Box { min, max } => Vec3::new(at.x.clamp(min[0], max[0]), at.y.clamp(min[1], max[1]), at.z),
+            Self::Circle { centre, radius } => {
+                let middle = Vec3::new(centre[0], centre[1], at.z);
+
+                middle.direction_to(at).map_or(middle, |out| middle.along(out, radius))
+            }
+            Self::Outline { ref corners, .. } => nearest_on_sides(corners, at).unwrap_or(at),
+        }
+    }
+
+    /// Moves a body that reaches this far from its middle to the nearest place
+    /// where it no longer overlaps. Because it only ever moves straight out, a
+    /// body pushed into a wall slides along it.
+    fn push_out(&self, at: Vec3, room: f64) -> Vec3 {
         let (nearest, gap) = match *self {
-            Self::Outline { min, max, .. } if !is_in_box(at, min, max, BODY_RADIUS) => return at,
+            Self::Outline { min, max, .. } if !is_in_box(at, min, max, room) => return at,
             Self::Outline { ref corners, .. } => {
                 let Some(shore) = nearest_on_sides(corners, at) else {
                     return at;
                 };
 
                 if self.contains(at) {
-                    return at.direction_to(shore).map_or(at, |out| shore.along(out, BODY_RADIUS));
+                    return at.direction_to(shore).map_or(at, |out| shore.along(out, room));
                 }
 
-                (shore, BODY_RADIUS)
+                (shore, room)
             }
-            Self::Box { min, max } if self.contains(at) => return leave_box(at, min, max),
-            Self::Box { min, max } => {
-                (Vec3::new(at.x.clamp(min[0], max[0]), at.y.clamp(min[1], max[1]), at.z), BODY_RADIUS)
-            }
-            Self::Circle { centre, radius } => (Vec3::new(centre[0], centre[1], at.z), radius + BODY_RADIUS),
+            Self::Box { min, max } if self.contains(at) => return leave_box(at, min, max, room),
+            Self::Box { min, max } => (Vec3::new(at.x.clamp(min[0], max[0]), at.y.clamp(min[1], max[1]), at.z), room),
+            Self::Circle { centre, radius } => (Vec3::new(centre[0], centre[1], at.z), radius + room),
         };
 
         if nearest.distance(at) >= gap {
@@ -291,11 +325,11 @@ fn gap(from: Vec3, to: Vec3, one: Vec3, other: Vec3) -> f64 {
 }
 
 /// Takes a body whose middle is inside a box out through the closest side.
-fn leave_box(at: Vec3, min: [f64; 2], max: [f64; 2]) -> Vec3 {
-    let west = Vec3::new(min[0] - BODY_RADIUS, at.y, at.z);
-    let east = Vec3::new(max[0] + BODY_RADIUS, at.y, at.z);
-    let south = Vec3::new(at.x, min[1] - BODY_RADIUS, at.z);
-    let north = Vec3::new(at.x, max[1] + BODY_RADIUS, at.z);
+fn leave_box(at: Vec3, min: [f64; 2], max: [f64; 2], room: f64) -> Vec3 {
+    let west = Vec3::new(min[0] - room, at.y, at.z);
+    let east = Vec3::new(max[0] + room, at.y, at.z);
+    let south = Vec3::new(at.x, min[1] - room, at.z);
+    let north = Vec3::new(at.x, max[1] + room, at.z);
 
     [east, south, north]
         .into_iter()
@@ -305,7 +339,17 @@ fn leave_box(at: Vec3, min: [f64; 2], max: [f64; 2]) -> Vec3 {
 /// Where a body ends up when it tries to stand at `at`: outside every shape,
 /// and inside the map.
 pub(crate) fn settle<'a>(at: Vec3, shapes: impl Iterator<Item = &'a Shape> + Clone, size: [f64; 2]) -> Vec3 {
-    let push_out = |from: Vec3| shapes.clone().fold(from, |at, shape| shape.push_out(at));
+    settle_with(at, BODY_RADIUS, shapes, size)
+}
+
+/// The same, for something that reaches this far from its middle.
+pub(crate) fn settle_with<'a>(
+    at: Vec3,
+    room: f64,
+    shapes: impl Iterator<Item = &'a Shape> + Clone,
+    size: [f64; 2],
+) -> Vec3 {
+    let push_out = |from: Vec3| shapes.clone().fold(from, |at, shape| shape.push_out(at, room));
     let mut settled = push_out(at);
 
     // Again, because leaving one wall of a corner can push into the other. If

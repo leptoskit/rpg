@@ -67,10 +67,11 @@ pub(crate) fn run(command: Command, folder: Option<PathBuf>) -> Result<Answer, S
         Command::Autoplay { scenario, all: true, mark, .. } => {
             autoplay_all(&library, &library.read(&scenario)?, mark.then_some(&scenario))
         }
-        Command::Autoplay { scenario, pick, hasty, curious, out, mark, .. } => {
-            let style = match (hasty, curious) {
-                (true, _) => Style::Hasty,
-                (_, true) => Style::Curious,
+        Command::Autoplay { scenario, pick, hasty, curious, clumsy, out, mark, .. } => {
+            let style = match (hasty, curious, clumsy) {
+                (true, ..) => Style::Hasty,
+                (_, true, _) => Style::Curious,
+                (.., true) => Style::Clumsy,
                 _ => Style::Careful,
             };
             let player = Player { picks: pick.into_iter().collect(), style };
@@ -331,6 +332,7 @@ fn mark_stuck(
         Style::Careful => {}
         Style::Curious => command.push_str(" --curious"),
         Style::Hasty => command.push_str(" --hasty"),
+        Style::Clumsy => command.push_str(" --clumsy"),
     }
 
     let said = words::events(&library.content, &stuck.history.events);

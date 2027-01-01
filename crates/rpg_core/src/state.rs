@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Changed, Copying, Going, HERO, Heading, Pace, Pressing, Vec3};
+use crate::{Changed, Copying, Going, HERO, Heading, Mending, Pace, Pressing, Vec3};
 
 /// The whole world at one tick.
 ///
@@ -83,6 +83,10 @@ pub struct Character {
     /// How many ticks they have stood still.
     #[serde(default)]
     pub still_ticks: u32,
+    /// How many ticks something that could be moved has kept them from where they
+    /// are going.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub blocked_ticks: u32,
     /// What is in their hands.
     #[serde(default)]
     pub carrying: Vec<Carried>,
@@ -92,6 +96,9 @@ pub struct Character {
     /// The spot an animal wanders around when it has no order.
     #[serde(default)]
     pub grazes_at: Option<String>,
+    /// What they have left their place to put right.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mending: Option<Mending>,
     /// What they are sitting or standing on, until they next set off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sits_on: Option<String>,
@@ -244,9 +251,11 @@ impl Character {
             look: None,
             going: None,
             still_ticks: 0,
+            blocked_ticks: 0,
             carrying: Vec::new(),
             order: None,
             grazes_at: None,
+            mending: None,
             sits_on: None,
             did: BTreeMap::new(),
         }

@@ -54,7 +54,7 @@ rpg act  out/palm.json hold --until 'is wall_clay two_prints'
 | `rpg hash <file>` | Prints the hash of the state |
 | `rpg record <file>` | Prints everything the player did |
 | `rpg replay <scenario> <recording>` | Does it all again |
-| `rpg autoplay [scenario]` | Finishes the story so far by itself. `--pick <option>`, `--hasty`, `--curious`, or `--all` for every option in every style, with how long he had to stand still and how long he had nothing in reach. `--mark` leaves a mark where he can't go on |
+| `rpg autoplay [scenario]` | Finishes the story so far by itself. `--pick <option>`, `--hasty`, `--curious`, `--clumsy`, or `--all` for every option in every style, with how long he had to stand still and how long he had nothing in reach. `--mark` leaves a mark where he can't go on |
 | `rpg mark` | What somebody marked, from the folder it waits in to the proof that it is mended. [Below](#marks) |
 | `rpg verbs` | Lists everything that can be done, what the hands do, what it does to the water, and what Uyai makes of it, for animators |
 | `rpg bench` | Measures how fast the simulation runs |
@@ -65,11 +65,11 @@ rpg act  out/palm.json hold --until 'is wall_clay two_prints'
 
 ## Actions
 
-`walk <where>` · `run <where>` · `stop` · `look <where>` · `use [verb]` · `hold [verb]` · `release` · `put down` · `choose up|down|<number>` · `next` · `rest <thing> <x,y>`
+`walk <where>` · `run <where>` · `stop` · `look <where>` · `use [verb]` · `hold [verb]` · `release` · `put down` · `choose up|down|<number>` · `next` · `rest <thing> <x,y> [over <x,y>]`
 
 `<where>` is a compass word (`north`, `southwest`), a direction (`dir:0.6,0.8`), a point in metres (`152,158`), or the id of a place, person or thing. `to`, `toward` and `at` can be added and are ignored.
 
-- `use` taps the button for the prompt on the screen, and `hold` keeps it down until `release`. Name the verb when a thing has several: `use sit`. When several have the same word, use the one's id: `use give_dad_a_mango`.
+- `use` taps the button for the prompt on the screen, and `hold` keeps it down until `release`. Some things he goes up to first, so give `use` an `--until` or a `--seconds` for those. Name the verb when a thing has several: `use sit`. When several have the same word, use the one's id: `use give_dad_a_mango`.
 - `put down` leaves what he picked up at his feet. Anything that needs both hands does it for him.
 - `choose` moves along a list, and `use` picks the line that is lit.
 - `next` hurries past the line being spoken. While somebody is talking to him the time still passes for everybody else, only faster.

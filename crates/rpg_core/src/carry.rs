@@ -2,8 +2,8 @@
 //!
 //! The core always says where a thing ends up, so that the game is the same
 //! with no graphics at all. The engine draws how it gets there. When its
-//! physics stops a thing somewhere else, it says so with
-//! [`crate::Action::Rest`], and the core takes its word for it.
+//! physics stops a thing a little further on, it says so with
+//! [`crate::Action::Rest`]: see `furniture.rs`.
 
 use crate::geometry::settle;
 use crate::{Content, Event, HERO, State, Vec3};
@@ -49,9 +49,9 @@ impl State {
         let holder = self.things.get(id).and_then(|thing| thing.held_by.clone());
         let at = holder.as_ref().and_then(|who| self.cast.get(who)).map(|person| person.at);
 
-        if let (Some(at), Some(thing)) = (at, self.things.get_mut(id)) {
-            thing.held_by = to.map(str::to_owned);
-            thing.at = Some(Vec3::new(at.x, at.y, 0.0));
+        if let Some(at) = at {
+            self.place_at(id, Vec3::new(at.x, at.y, 0.0));
+            self.things.entry(id.to_owned()).or_default().held_by = to.map(str::to_owned);
         }
 
         if holder.is_none_or(|who| who == HERO) {
@@ -73,10 +73,8 @@ impl State {
     }
 
     fn leave_at(&mut self, id: &str, at: Vec3, events: &mut Vec<Event>) {
-        let thing = self.things.entry(id.to_owned()).or_default();
-
-        thing.held_by = None;
-        thing.at = Some(at);
+        self.place_at(id, at);
+        self.things.entry(id.to_owned()).or_default().held_by = None;
         events.push(Event::Lost { item: id.to_owned() });
         events.push(Event::CameToRest { thing: id.to_owned(), at });
     }
@@ -100,37 +98,7 @@ impl State {
             left -= ROLL;
         }
 
-        self.things.entry(id.to_owned()).or_default().at = Some(at);
+        self.place_at(id, at);
         events.push(Event::CameToRest { thing: id.to_owned(), at });
-    }
-
-    /// The engine says where something stopped. What happened on the way is its
-    /// business. Where it is now is ours, or a replay would differ.
-    pub(crate) fn come_to_rest(
-        &mut self,
-        content: &Content,
-        id: &str,
-        at: Vec3,
-        events: &mut Vec<Event>,
-    ) -> Result<(), String> {
-        let place = content.place(self);
-        let thing = place.things.get(id).ok_or_else(|| format!("there is no thing called \"{id}\" here"))?;
-
-        if !thing.loose {
-            return Err(format!("{} is not `loose`, so it cannot have moved", thing.name));
-        }
-
-        if self.things.get(id).is_some_and(|thing| thing.held_by.is_some()) {
-            return Err(format!("{} is in somebody's hands", thing.name));
-        }
-
-        if at.x < 0.0 || at.y < 0.0 || at.x > place.size[0] || at.y > place.size[1] {
-            return Err("that is off the map".to_owned());
-        }
-
-        self.things.entry(id.to_owned()).or_default().at = Some(at);
-        events.push(Event::CameToRest { thing: id.to_owned(), at });
-
-        Ok(())
     }
 }

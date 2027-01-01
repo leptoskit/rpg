@@ -93,7 +93,7 @@ pub struct MakeRequest {
     pub picks: Vec<String>,
     /// Optional scenario name to start from (auto-selected when `None`).
     pub scenario: Option<String>,
-    /// Optional autoplay style; tries `Careful`, `Curious`, `Hasty` when `None`.
+    /// Optional autoplay style; tries `Careful`, `Curious`, `Hasty`, `Clumsy` when `None`.
     pub style: Option<Style>,
     /// Optional camera pose in map metres.
     pub camera: Option<CameraPose>,
@@ -625,7 +625,7 @@ where
         return Err(last_error.unwrap_or_else(|| "no starting scenario could be loaded".to_owned()));
     }
 
-    // Try primary styles (Careful / Curious / Hasty) across all candidate scenarios first so a line
+    // Try primary styles (Careful / Curious / Hasty / Clumsy) across all candidate scenarios first so a line
     // reachable only from `quest1-start` is found immediately instead of exhausting all permutations
     // on `quest2-wall`.
     let primary = players.len().min(Style::ALL.len());

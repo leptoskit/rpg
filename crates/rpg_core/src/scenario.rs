@@ -13,8 +13,9 @@ use crate::{Action, Content, Event, HERO, Happened, Heading, Plants, State, Vec3
 /// file would be misread, and teach [`Scenario::parse`] to bring old ones up.
 ///
 /// In version 1 the Landing was laid out for an older model, with its shore, its
-/// log and its canoes in other places.
-pub const VERSION: u32 = 2;
+/// log and its canoes in other places. In version 2 nothing could lie on its side,
+/// and what was tipped out only said so.
+pub const VERSION: u32 = 3;
 
 /// What is in a scenario file.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -94,8 +95,9 @@ impl Scenario {
 
         if version == Some(1) {
             scenario.state.move_to_the_new_landing(content);
-            scenario.version = VERSION;
         }
+
+        scenario.version = VERSION;
 
         let problems: Vec<Problem> =
             scenario.state.check(content).into_iter().map(|(at, text)| problem(Some(&at), text)).collect();
@@ -241,6 +243,18 @@ impl State {
             playing.ticks_left = whole;
         }
 
+        // What is said to be over lies on its side, away from him.
+        for furniture in &content.place(self).furniture {
+            let at = self.things.get(&furniture.id).and_then(|thing| thing.at).unwrap_or(furniture.at);
+            let way = self.away_from(HERO, at);
+
+            if let Some(thing) = self.things.get_mut(&furniture.id)
+                && thing.is.as_ref() == Some(&furniture.over)
+            {
+                thing.over = thing.over.or(Some(way));
+            }
+        }
+
         // So that they are already looking where the file says, before the first
         // tick. In a saved game they are, and this changes nothing.
         self.turn_heads(content);
@@ -280,6 +294,8 @@ impl State {
             check(who, person.order.as_ref().map_or(Ok(()), |order| content.check_order(order)));
             check(who, person.sits_on.as_ref().map_or(Ok(()), |seat| content.check_findable(seat)));
 
+            check(who, person.mending.as_ref().map_or(Ok(()), |mending| content.check_findable(&mending.on)));
+
             let route = person.order.iter().flat_map(|order| &order.route);
 
             for spot in route.chain(&person.grazes_at) {
@@ -308,6 +324,12 @@ impl State {
             check(id, content.check_findable(id));
             check(id, thing.is.as_ref().map_or(Ok(()), |how| content.check_how(id, how)));
             check(id, thing.held_by.as_ref().map_or(Ok(()), |who| content.check_person(who)));
+
+            let is_over = place.furniture(id).is_some_and(|furniture| thing.is.as_ref() == Some(&furniture.over));
+
+            if (thing.over.is_some() || thing.falling.is_some()) && !is_over {
+                check(id, Err("lies on its side, and isn't in the state that says so".to_owned()));
+            }
         }
 
         for (quest, step) in &self.quests {
@@ -315,7 +337,10 @@ impl State {
         }
 
         if let Some(pressing) = &self.pressing {
+            let verb = content.verb(&pressing.verb, pressing.on.as_deref());
+
             check("pressing", content.check_verb_id(&pressing.verb));
+            check("pressing", pressing.approach.as_ref().map_or(Ok(()), |approach| approach.check(verb)));
         }
 
         if let Some(copying) = &self.copying {

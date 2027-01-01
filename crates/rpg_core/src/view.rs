@@ -101,8 +101,10 @@ pub struct ThingView {
     pub id: String,
     /// How it is.
     pub is: Option<String>,
-    /// Where it is.
+    /// Where it is. The middle of it, if it lies on its side.
     pub at: Vec3,
+    /// The way it lies, if it lies on its side: from its feet to its top.
+    pub over: Option<Vec3>,
     /// The node that shows it, if it has one.
     pub node: Option<String>,
     /// What to do to that node, and to the ground there.
@@ -243,7 +245,7 @@ impl State {
             free: !self.is_held(content),
             away: self.is_away(),
             prompts: self.prompts(content),
-            held_seconds: self.pressing.as_ref().and_then(|pressing| {
+            held_seconds: self.pressing.as_ref().filter(|pressing| pressing.approach.is_none()).and_then(|pressing| {
                 Some([seconds(pressing.ticks), seconds(content.verb(&pressing.verb, pressing.on.as_deref())?.ticks)])
             }),
             scene: self.view_scene(content),
@@ -303,6 +305,7 @@ impl State {
                     id: id.clone(),
                     is: is.map(str::to_owned),
                     at: self.locate(content, id)?,
+                    over: self.things.get(id).and_then(|thing| thing.over),
                     node: thing.and_then(|thing| thing.node.clone()),
                     shows: thing.map_or(&[][..], |thing| thing.shown(is)).to_vec(),
                 })
@@ -316,6 +319,11 @@ impl State {
         let person = self.cast.get(who)?;
         let entry = content.cast.get(who)?;
         let (doing, why) = match &person.order {
+            _ if self.is_off_to(who).is_some() => {
+                let on = self.is_off_to(who).unwrap_or_default();
+
+                (format!("going over to put {} right", content.name(on)), "Nobody else has.".to_owned())
+            }
             Some(order) => match self.copied(content, who) {
                 Some((_, copied)) => (copied.hands.clone(), "He did it first.".to_owned()),
                 None if self.is_hiding(content, who) => (entry.when_seen.clone()?, order.why.clone()),

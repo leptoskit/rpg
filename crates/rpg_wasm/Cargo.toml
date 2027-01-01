@@ -1,0 +1,37 @@
+[package]
+name = "rpg_wasm"
+description = "The simulation as WebAssembly, so that a test can run it there and compare"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+# The first is what runs as WebAssembly, and the second is for the test beside it.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+rpg_core.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+# An interpreter, and so the smallest there is: no compiler, and nothing to install.
+wasmi = { version = "2.0.6", default-features = false, features = ["std", "validate", "auto-dispatch"] }
+
+# As in the workspace, but for one word. To be called from outside, a function has
+# to keep its name, and Rust counts that as unsafe. `forbid` has no exceptions.
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+unreachable_pub = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+cast_possible_truncation = "warn"
+cast_sign_loss = "warn"
+dbg_macro = "warn"
+semicolon_if_nothing_returned = "warn"
+todo = "warn"
+unwrap_used = "warn"
