@@ -32,6 +32,8 @@ pub(crate) struct Walks {
     model: &'static str,
     /// Standing height in metres as measured by the engine on this rig.
     height: f32,
+    /// Metres from the Landing's wide camera at which L1, L2 and L3 take over.
+    distances: [f32; 3],
     /// The file with their clips (relative to `art`, e.g. `../motion/ready/...`).
     clips: &'static str,
     /// Optional expected SHA-256 fallback when the clips live outside a sealed manifest folder.
@@ -96,6 +98,7 @@ pub(crate) const WALKERS: [Walks; 4] = [
         who: HERO,
         model: "people-skin/boy/boy",
         height: 1.270,
+        distances: [4.0, 6.0, 20.0],
         clips: CHILD,
         clips_sha256: Some(CHILD_SHA256),
         extra_clips: Some(FLINCH),
@@ -132,6 +135,8 @@ pub(crate) const WALKERS: [Walks; 4] = [
         who: DAD,
         model: "people-skin/dad/dad",
         height: 1.756,
+        // Return Dad's second switch to 6 m once the L2 hem and belt are fixed.
+        distances: [4.5, 8.5, 20.0],
         clips: ADULT,
         clips_sha256: Some(ADULT_SHA256),
         extra_clips: Some(ADULT_CARVE),
@@ -158,6 +163,7 @@ pub(crate) const WALKERS: [Walks; 4] = [
         who: MUM,
         model: "people-skin/mum/mum",
         height: 1.633,
+        distances: [4.5, 7.5, 20.0],
         clips: MUM_CLIPS,
         clips_sha256: Some(MUM_SHA256),
         extra_clips: None,
@@ -179,6 +185,7 @@ pub(crate) const WALKERS: [Walks; 4] = [
         who: UYAI,
         model: "uyai-real/sunny03/final/scatter/uyai",
         height: 1.008,
+        distances: [3.5, 6.0, 20.0],
         clips: "uyai-real/sunny03/final/scatter/uyai_clips.glb",
         clips_sha256: None,
         extra_clips: Some(PINCH),
@@ -547,11 +554,9 @@ pub(crate) type Read = (Arc<Asset>, Arc<Body>, Arc<Motions>);
 
 impl Walks {
     /// Shares of the frame height at the three distances on the Landing's wide lens.
-    /// The engine brings a finer model back at 110% of its share. Leave room for
-    /// that on the boy so even a returning shoulder camera (about 2.8 m) sees L0.
+    /// The engine brings a finer model back at 110% of its share.
     fn level_shares(&self) -> [f32; 3] {
-        let near = if self.who == HERO { 3.2 } else { 2.0 };
-        [near, 6.0, 20.0].map(|distance| self.height / (2.0 * crate::camera::LENS * distance))
+        self.distances.map(|distance| self.height / (2.0 * crate::camera::LENS * distance))
     }
 
     pub(crate) fn read(&self, art: &Path) -> Result<Read, String> {
@@ -724,9 +729,11 @@ mod tests {
 
     #[test]
     fn each_person_crosses_three_borders_and_has_room_to_sway() {
-        for walks in &WALKERS {
-            let near = if walks.who == HERO { 3.2 } else { 2.0 };
-            for (distance, threshold) in [near, 6.0, 20.0].into_iter().zip(walks.level_shares()) {
+        for (who, distances) in
+            [(HERO, [4.0, 6.0, 20.0]), (DAD, [4.5, 8.5, 20.0]), (MUM, [4.5, 7.5, 20.0]), (UYAI, [3.5, 6.0, 20.0])]
+        {
+            let walks = WALKERS.iter().find(|walks| walks.who == who).expect("a family member");
+            for (distance, threshold) in distances.into_iter().zip(walks.level_shares()) {
                 assert!(share(walks, distance * 1.01) < threshold);
                 // Just inside, keep whichever mesh was already showing.
                 let inside = share(walks, distance * 0.99);
@@ -739,8 +746,9 @@ mod tests {
     #[test]
     fn even_coming_back_to_his_shoulder_the_boy_has_full_detail() {
         let boy = WALKERS.iter().find(|walks| walks.who == HERO).expect("the player");
-        assert!(share(boy, 2.8) > boy.level_shares()[0] * 1.1);
-        assert!(share(boy, 3.3) < boy.level_shares()[0]);
+        // Even the longer sprint view is inside the return threshold.
+        assert!(share(boy, 3.6) > boy.level_shares()[0] * 1.1);
+        assert!(share(boy, 4.1) < boy.level_shares()[0]);
     }
 
     /// The engine turns a clip to the way the model faces. If it got that wrong, he would go sideways.
