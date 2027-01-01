@@ -730,7 +730,8 @@ pub(crate) fn app_checked(
     drawn_check: Option<&rpg_core::State>,
 ) -> Result<GameApp, String> {
     let map = Map::new(rules.content.place(&rules.scenario.state), MODEL)?;
-    let mut ground = Ground::new(place.model(), place.materials(), place.nodes())?;
+    let bank = crate::place::bank(place, &map)?;
+    let mut ground = Ground::with_bank(place.model(), place.materials(), place.nodes(), Some(&bank))?;
     let mut app = GameApp::new();
     app.add_plugin(CharacterPlugin);
     let scenery = place.fill(app.world_mut())?;
@@ -762,8 +763,7 @@ pub(crate) fn app_checked(
     let people = People::new(&mut app, art, place, (&rules, &things), &map, &ground)?;
     let detail = village.detail.clone();
     let landing_pinned = Things::pinned_nodes(&rules.content, &rules.scenario.state);
-    let mut lods = Vec::new();
-    if let Some(set) = crate::lod::LevelSet::new(
+    let landing_levels = crate::lod::LevelSet::new(
         app.world_mut(),
         scenery,
         place.model(),
@@ -771,10 +771,9 @@ pub(crate) fn app_checked(
         Transform3d::IDENTITY,
         &detail,
         &landing_pinned,
-    )? {
-        lods.push(set.with_backdrop(home.place(), crate::place::DISTANT_TREES));
-    }
-    lods.extend(home.levels(app.world_mut(), &detail)?);
+    )?;
+    let home_levels = home.levels(app.world_mut(), &detail)?;
+    let home_frame = home.place();
     let (_, lens) = place.camera(LENS)?;
     let mut game = Game::new(&mut app, rules, (map, ground), (people, things), lens);
     if game.rules.scenario.state.cast.contains_key(GOAT) {
@@ -782,13 +781,20 @@ pub(crate) fn app_checked(
     }
     game.hens = Some(crate::hens::Hens::new(app.world_mut(), art, home.place(), home.roof_edge_local())?);
     game.home = Some(home);
-    game.lods = lods;
     game.quest = Some(crate::quest::Objects::new(app.world_mut(), art, &game.map, &mut game.ground, water_level)?);
     game.shore = Some(crate::shore::Shore::new(app.world_mut(), art, &game.rules, &game.map, &game.ground)?);
     game.crabs = Some(crate::crabs::Crabs::new(app.world_mut(), art, &game.rules, &game.ground, water_level)?);
     // Keep existing entity and draw order stable in the western village.
     game.ground.lay(app.world_mut());
-    game.lods.extend(square.spawn(app.world_mut(), &detail)?);
+    let square_levels = square.spawn(app.world_mut(), &detail)?;
+    if let Some(levels) = landing_levels {
+        let mut mesh = leptoskit_game::Mesh3d::new(std::sync::Arc::new(bank));
+        mesh.visible = false;
+        let bank = app.world_mut().spawn((Transform3d::IDENTITY, mesh));
+        game.lods.push(levels.with_backdrop(home_frame, crate::place::BACKDROP, Some(bank)));
+    }
+    game.lods.extend(home_levels);
+    game.lods.extend(square_levels);
     game.update_lods(app.world_mut());
     game.has_panel = has_panel;
     game.not_drawn = place.not_drawn();

@@ -105,14 +105,28 @@ const SIDE: f32 = 0.25;
 impl Ground {
     /// Classifies each mesh piece using the pack's `look.json` `nodes` and `materials` maps (falling back to the
     /// built-in tables when a pack omits them). Unknown materials safely default to `HARD`.
+    #[cfg(test)]
     pub(crate) fn new(
         model: &Asset,
         materials: &BTreeMap<String, MaterialKind>,
         nodes: &BTreeMap<String, MaterialKind>,
     ) -> Result<Self, String> {
+        Self::with_bank(model, materials, nodes, None)
+    }
+
+    pub(crate) fn with_bank(
+        model: &Asset,
+        materials: &BTreeMap<String, MaterialKind>,
+        nodes: &BTreeMap<String, MaterialKind>,
+        bank: Option<&Asset>,
+    ) -> Result<Self, String> {
         let solid = |is_in: &dyn Fn(&Piece<'_>) -> bool| {
             TriangleMesh::new(
-                model.pieces().filter(|piece| !crate::home::PREVIEW.contains(&piece.node()) && is_in(piece)),
+                model
+                    .pieces()
+                    .filter(|p| bank.is_none() || !crate::seam::BANK.contains(&p.node()))
+                    .chain(bank.into_iter().flat_map(Asset::pieces))
+                    .filter(|piece| !crate::home::PREVIEW.contains(&piece.node()) && is_in(piece)),
             )
             .map_err(|error| error.to_string())
         };

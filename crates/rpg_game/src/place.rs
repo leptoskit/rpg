@@ -3,9 +3,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use leptoskit_game::glam::{Vec2, Vec3};
+use leptoskit_game::glam::{Quat, Vec2, Vec3};
 use leptoskit_game::leptoskit_3d::{Asset, ProceduralMaterial};
-use leptoskit_game::{Entity, Mesh3d, MeshCollider, Part3d, Parts3d, Transform3d, TriangleMesh, World};
+use leptoskit_game::{Entity, Mesh3d, MeshCollider, Parts3d, Transform3d, TriangleMesh, World};
 use rpg_core::{Detail, Place};
 use rpg_look::MaterialKind;
 use serde::Deserialize;
@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use crate::ground::Ground;
 use crate::lod::{self, LevelSet};
 use crate::map::Map;
+use crate::seam::{self, APRON, Fit};
 
 pub(crate) struct PlaceModel {
     path: PathBuf,
@@ -34,6 +35,7 @@ impl PlaceModel {
         path: PathBuf,
         place: Transform3d,
         movable: &BTreeSet<String>,
+        fit: Option<Fit<'_>>,
         prepare: impl FnOnce(&mut Value) -> Result<T, String>,
     ) -> Result<(Self, T), String> {
         let failed = |e| format!("{}: {e}", path.display());
@@ -54,7 +56,11 @@ impl PlaceModel {
                 node.as_object_mut().expect("named node").remove("mesh");
             }
         }
-        let bin = &bytes[start..end];
+        let mut bin = std::borrow::Cow::Borrowed(&bytes[start..end]);
+        if let Some(fit) = fit {
+            seam::fit(&mut doc, bin.to_mut(), fit).map_err(failed)?;
+        }
+        let bin = bin.as_ref();
         let asset = Arc::new(lod::load_model(&mut doc, bin, folder).map_err(failed)?);
         let mut loose = BTreeMap::new();
         if !movable.is_empty() {
@@ -105,16 +111,32 @@ impl PlaceModel {
     }
 }
 
-// Viewed from the Square, these distant tree cards stand in front of the Shed.
-pub(crate) const DISTANT_TREES: &[&str] =
-    &["forest behind the path", "forest trunks", "crowns on the bend.002", "crowns on the bend.003"];
+// Viewed from the Square, the original bank and tree cards stand in front of the Shed.
+pub(crate) const BACKDROP: &[&str] = &[
+    "forest behind the path",
+    "forest trunks",
+    "crowns on the bend.002",
+    "crowns on the bend.003",
+    "turning bank.002",
+    "turning bank.003",
+    seam::BANK[0],
+    seam::BANK[1],
+];
 
-const APRON: &str = "outer yard";
+pub(crate) fn bank(landing: &rpg_look::Place, map: &Map) -> Result<Asset, String> {
+    let path = landing.model_path();
+    let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let (mut doc, start, end) = lod::parse_glb(&bytes)?;
+    let mut bin = bytes[start..end].to_vec();
+    seam::fit(&mut doc, &mut bin, Fit::Bank(map))?;
+    let keep = seam::BANK.map(str::to_owned).into();
+    lod::load_pruned(&bin, &mut doc, 0, bin.len(), &keep, path.parent().ok_or("no bank folder")?)
+}
+
 const SQUARE: &str = "square-real/clay-root/shared/square_lod0.glb";
 
 pub(crate) struct Square {
     model: PlaceModel,
-    join: Asset,
 }
 
 impl Square {
@@ -130,10 +152,13 @@ impl Square {
         let manifest: Look =
             serde_json::from_slice(&std::fs::read(&look).map_err(|e| format!("{}: {e}", look.display()))?)
                 .map_err(|e| format!("{}: {e}", look.display()))?;
-        let (model, ()) = PlaceModel::load(path, place, &manifest.movable_nodes, |_| Ok(()))?;
-        for item in model.loose.values() {
-            ground.add_loose(item.at, item.shape.clone());
-        }
+        let lip = |z| {
+            let p = place.translation + place.rotation * Vec3::new(-16.01, 0., z);
+            ground.height(p).map(|y| y - place.translation.y).ok_or("missing Home verge")
+        };
+        let rim = [lip(-5.99)?, lip(19.99)?];
+        let (mut model, ()) =
+            PlaceModel::load(path, place, &manifest.movable_nodes, Some(Fit::Square(rim)), |_| Ok(()))?;
         let nodes = BTreeMap::from([
             (APRON.into(), MaterialKind::Debris),
             ("woodland".into(), MaterialKind::Debris),
@@ -147,52 +172,66 @@ impl Square {
         ground.add_place(&model.asset, place, &BTreeMap::new(), &nodes, |piece| {
             piece.node().starts_with("square_ground") || piece.node() == "clay_hall"
         })?;
-        let join = clay_edges(ground, &model)?;
-        Ok(Self { model, join })
+        clay_edges(ground, &model)?;
+        for (name, item) in &mut model.loose {
+            if name == "hanging_gourd" {
+                item.shape.layer = 0;
+                continue;
+            }
+            if name == "broom" {
+                // Rest the abandoned broom on the swept clay, with its fan flat.
+                // Turn the 67.35° pack camera's right vector onto X before tipping the ribs.
+                item.at.rotation =
+                    place.rotation * Quat::from_rotation_x(1.67) * Quat::from_rotation_y(22.65_f32.to_radians());
+                let low = item
+                    .asset
+                    .pieces()
+                    .flat_map(|p| p.triangles())
+                    .flatten()
+                    .map(|v| {
+                        let p = item.at.to_matrix().transform_point3(v);
+                        ground.height(p).map(|y| p.y - y)
+                    })
+                    .try_fold(f32::INFINITY, |low, gap| gap.map(|gap| low.min(gap)))
+                    .ok_or("broom lies beyond the clay")?;
+                item.at.translation.y -= low;
+            }
+            ground.add_loose(item.at, item.shape.clone());
+        }
+        Ok(Self { model })
     }
 
     pub(crate) fn spawn(self, world: &mut World, detail: &Detail) -> Result<Option<LevelSet>, String> {
-        let entity = self.model.spawn(world, Parts3d::default().with(APRON, Part3d::HIDDEN));
-        let join = world.spawn((Transform3d::IDENTITY, Mesh3d::new(Arc::new(self.join))));
-        let mut extras = vec![join];
+        let entity = self.model.spawn(world, Parts3d::default());
+        let mut extras = Vec::new();
         for (name, item) in &self.model.loose {
-            extras.push(world.spawn((name.clone(), item.at, Mesh3d::new(Arc::clone(&item.asset)), item.shape.clone())));
+            let mut mesh = Mesh3d::new(Arc::clone(&item.asset));
+            mesh.visible = name != "hanging_gourd";
+            let visible = mesh.visible;
+            let id = world.spawn((name.clone(), item.at, mesh, item.shape.clone()));
+            if visible {
+                extras.push(id);
+            }
         }
         let place = self.model.place;
         // The pack includes a distant tree line for this view. Keep it out of the creek and Home views.
         let centre = place.translation + place.rotation * Vec3::Z * 12.;
         Ok(self
             .model
-            .levels(world, entity, detail, &BTreeSet::from([APRON.to_owned()]))?
+            .levels(world, entity, detail, &seam::TREES.into_iter().chain([APRON]).map(str::to_owned).collect())?
             .map(|levels| levels.within(centre, 32., extras)))
     }
 }
 
-/// The two sets overlap, but the bank can be lower than the exposed lip of the
-/// swept clay. Join its west edge to Home's east verge with plain walkable clay.
-fn clay_edges(ground: &mut Ground, model: &PlaceModel) -> Result<Asset, String> {
+/// Only the inner apron is walkable. The rest closes the horizon beyond the village.
+fn clay_edges(ground: &mut Ground, model: &PlaceModel) -> Result<(), String> {
     let place = model.place;
     let mut points = Vec::new();
     let mut uvs = Vec::new();
     let mut indices = Vec::new();
-    for row in 0..=104_u16 {
-        let z = f32::from(row) * 0.25 - 6.;
-        for x in [-16., -11.99] {
-            let p = place.translation + place.rotation * Vec3::new(x, 0., z);
-            let y = ground.height(p).ok_or_else(|| format!("no ground at the Square join ({x}, {z})"))?;
-            points.push(p.with_y(y - 0.002));
-            uvs.push(Vec2::new(x, z));
-        }
-        if row > 0 {
-            let i = u32::from(row - 1) * 2;
-            indices.extend([i, i + 2, i + 1, i + 1, i + 2, i + 3]);
-        }
-    }
-    // The original apron runs 132 m into Home and across the creek. Keep its
-    // contours under the distant houses, stopping at the west seam and before the spring.
     let apron = model.asset.pieces().find(|piece| piece.node() == APRON).ok_or("missing outer yard")?;
     for triangle in apron.triangles() {
-        if triangle.iter().all(|p| (-12.0..=36.).contains(&p.x) && (-52.0..=40.).contains(&p.z)) {
+        if triangle.iter().all(|p| (-16.0..=36.).contains(&p.x) && (-52.0..=40.).contains(&p.z)) {
             for p in triangle {
                 indices.push(u32::try_from(points.len()).map_err(|_| "too many yard vertices")?);
                 points.push(place.translation + place.rotation * p);
@@ -200,11 +239,11 @@ fn clay_edges(ground: &mut Ground, model: &PlaceModel) -> Result<Asset, String> 
             }
         }
     }
-    let clay = ProceduralMaterial::new().base_color([0.27, 0.096, 0.041, 1.]).roughness(0.88);
+    let clay = ProceduralMaterial::new();
     let mesh = Asset::from_mesh_data("clay edges", &points, &vec![Vec3::Y; points.len()], &uvs, &indices, clay);
     let empty = BTreeMap::new();
     ground.add_place(&mesh, Transform3d::IDENTITY, &empty, &empty, |_| true)?;
-    Ok(mesh)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -218,7 +257,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("rpg-short-{}.glb", std::process::id()));
         let header = b"glTF\x02\0\0\0\x24\0\0\0\x04\0\0\0JSON{}  \x04\0\0\0BIN\0";
         std::fs::write(&path, header).expect("short pack");
-        let result = PlaceModel::load(path.clone(), Transform3d::IDENTITY, &BTreeSet::new(), |_| Ok(()));
+        let result = PlaceModel::load(path.clone(), Transform3d::IDENTITY, &BTreeSet::new(), None, |_| Ok(()));
         std::fs::remove_file(&path).expect("remove short pack");
         assert_eq!(result.err(), Some(format!("{}: short BIN chunk", path.display())));
     }
@@ -260,7 +299,9 @@ mod tests {
         let village = lib.content.place(&scenario.state);
         let map = Map::new(village, "landing").expect("map");
         let landing = rpg_look::Place::read(crate::LANDING, Some(&art)).expect("Landing");
-        let mut ground = Ground::new(landing.model(), landing.materials(), landing.nodes()).expect("ground");
+        let bank = bank(&landing, &map).expect("bank");
+        let mut ground =
+            Ground::with_bank(landing.model(), landing.materials(), landing.nodes(), Some(&bank)).expect("ground");
         let mut world = World::new();
         let _home = Home::new(&mut world, &art, &map, &mut ground).expect("Home");
         let at = |id: &str| map.point(village.spots[id].at);
@@ -270,6 +311,21 @@ mod tests {
         let loose = &square.model.loose;
         assert_eq!(loose.len(), 86);
         assert!(square.model.asset.pieces().all(|piece| !loose.contains_key(piece.node())));
+        assert_eq!(loose["hanging_gourd"].shape.layer, 0);
+        let broom = &loose["broom"];
+        let mut low = f32::INFINITY;
+        let mut high = f32::NEG_INFINITY;
+        for v in broom.asset.pieces().flat_map(|p| p.triangles()).flatten() {
+            let p = broom.at.to_matrix().transform_point3(v);
+            let gap = p.y - ground.height(p).expect("clay below broom");
+            low = low.min(gap);
+            high = high.max(gap);
+        }
+        println!("broom clearance {low}..{high}");
+        assert!(low.abs() < 0.001 && high < 0.36);
+        for piece in square.model.asset.pieces().filter(|piece| seam::TREES.contains(&piece.node())) {
+            assert!(piece.triangles().flatten().all(|p| p.x >= -12.), "tree over Home: {}", piece.node());
+        }
         let board = loose["seed_board"].at.translation;
         assert!(board.distance(map.point(rpg_core::Vec3::new(94.75, 123.22, 3.436))) < 0.001);
         assert!(loose["seed_01"].at.translation.distance(board) < 0.35);
@@ -297,7 +353,7 @@ mod tests {
         levels.update(&mut world, at("home_west") + Vec3::Y * 3., fov);
         world.for_each_read::<(&String, &Mesh3d)>(|(_, mesh)| assert!(!mesh.visible));
         levels.update(&mut world, start + Vec3::Y * 4., fov);
-        world.for_each_read::<(&String, &Mesh3d)>(|(_, mesh)| assert!(mesh.visible));
+        world.for_each_read::<(&String, &Mesh3d)>(|(name, mesh)| assert_eq!(mesh.visible, name != "hanging_gourd"));
         for spot in ["shed", "square", "by_the_board"] {
             assert!(ground.floor(at(spot)).is_some(), "missing ground at {spot}");
         }

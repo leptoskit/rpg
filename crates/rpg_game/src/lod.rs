@@ -87,6 +87,7 @@ struct Backdrop {
     frame: Transform3d,
     names: &'static [&'static str],
     visible: bool,
+    replacement: Option<Entity>,
 }
 
 impl LevelSet {
@@ -202,9 +203,14 @@ impl LevelSet {
         self
     }
 
-    /// Replace the eastern tree line as the camera crosses into the next place.
-    pub(crate) fn with_backdrop(mut self, place: Transform3d, names: &'static [&'static str]) -> Self {
-        self.backdrop = Some(Backdrop { frame: place, names, visible: true });
+    /// Switch the western backdrop and its optional replacement together on the path east.
+    pub(crate) fn with_backdrop(
+        mut self,
+        place: Transform3d,
+        names: &'static [&'static str],
+        replacement: Option<Entity>,
+    ) -> Self {
+        self.backdrop = Some(Backdrop { frame: place, names, visible: true, replacement });
         self
     }
 
@@ -238,6 +244,11 @@ impl LevelSet {
                     {
                         parts.part(name).visible = show;
                     }
+                }
+                if let Some(id) = backdrop.replacement
+                    && let Some(mesh) = world.get_component_mut::<Mesh3d>(id)
+                {
+                    mesh.visible = !show;
                 }
                 backdrop.visible = show;
             }
@@ -457,7 +468,7 @@ fn glb_triangle_counts(doc: &Value) -> BTreeMap<String, usize> {
 }
 
 /// Prunes unkept nodes and unreferenced meshes from a static GLB document before loading it.
-fn load_pruned(
+pub(crate) fn load_pruned(
     bytes: &[u8],
     doc: &mut Value,
     bin_start: usize,

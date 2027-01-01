@@ -25,6 +25,7 @@ mod play;
 mod probes;
 mod quest;
 mod rules;
+mod seam;
 mod shore;
 mod things;
 mod time;

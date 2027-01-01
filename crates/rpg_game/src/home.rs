@@ -73,7 +73,7 @@ impl Home {
             placement.height_above_landing_m,
         );
         let (model, walls) =
-            PlaceModel::load(folder.join("home_lod0.glb"), place, &std::collections::BTreeSet::new(), |doc| {
+            PlaceModel::load(folder.join("home_lod0.glb"), place, &std::collections::BTreeSet::new(), None, |doc| {
                 wall_variants(doc, &placement.wall_materials)
             })?;
         let bowl = placement.thing_nodes.get(BOWL).ok_or("no paint bowl in placement.json")?.clone();
@@ -113,7 +113,10 @@ impl Home {
         pinned.insert(self.bowl.clone());
         pinned.insert("brush".to_owned());
         const BACKDROP: &[&str] = &["forest", "shade_tree", "canopy", "palm_0_fruit", "palm_1_fruit", "palm_2_fruit"];
-        Ok(self.model.levels(world, self.entity, detail, &pinned)?.map(|set| set.with_backdrop(self.place(), BACKDROP)))
+        Ok(self
+            .model
+            .levels(world, self.entity, detail, &pinned)?
+            .map(|set| set.with_backdrop(self.place(), BACKDROP, None)))
     }
 
     pub(crate) fn shift(&self, world: &mut World, rules: &Rules, people: &People) {
