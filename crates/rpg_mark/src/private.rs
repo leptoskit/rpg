@@ -19,7 +19,7 @@ const PUBLIC: [&str; 9] =
     ["content/", "crates/", "docs/", "assets/", "art/", "quests/", "places/", "scenarios/", "feedback/"];
 
 /// Names that say nothing about anybody.
-const ANYBODY: [&str; 14] = [
+const ANYBODY: [&str; 46] = [
     "root",
     "user",
     "users",
@@ -34,7 +34,46 @@ const ANYBODY: [&str; 14] = [
     "nixos",
     "macbook",
     "desktop",
+    // What e-mail addresses and computers' names are made of, as well as
+    // somebody's own part.
+    "com",
+    "org",
+    "net",
+    "edu",
+    "gov",
+    "info",
+    "app",
+    "dev",
+    "www",
+    "web",
+    "mail",
+    "email",
+    "noreply",
+    "github",
+    "gitlab",
+    "gmail",
+    "googlemail",
+    "google",
+    "icloud",
+    "outlook",
+    "hotmail",
+    "live",
+    "yahoo",
+    "proton",
+    "protonmail",
+    "fastmail",
+    "local",
+    "localdomain",
+    "lan",
+    "internal",
+    // Whose repository it is, which everybody can see.
+    "leptoskit",
+    "rpg",
 ];
+
+/// What the name of a secret has in it.
+const SECRET: &str =
+    r"(?:password|passwd|passphrase|secret|token|credential|bearer|(?:api|access|private|auth)[_-]?key)";
 
 /// What each kind of thing looks like, and what to call it. The part that is
 /// shown is the first group.
@@ -46,13 +85,22 @@ static PATTERNS: LazyLock<Vec<(&str, Regex)>> = LazyLock::new(|| {
         ("a file's place on a computer", r"(~[\w-]*/\S*|\.\.[/\\]\S*|\$\{?HOME\b\S*|%[A-Za-z]+%\S*)"),
         ("a file's place on a computer", r"(\b[A-Za-z]:[\\/]\S*|\\\\+[\w.-]+\\\S*)"),
         ("a file's place on a computer", r"(?:^|[^\w./-])([\w.-]+/(?:[\w. -]+/)*[\w-]+\.[A-Za-z][A-Za-z0-9]{1,5}\b)"),
+        // Right after an option, as in `-I/home`.
+        ("a file's place on a computer", r"(?:^|[^\w-])-{1,2}[A-Za-z][\w-]*?(/[\w.@~+-]+/\S*)"),
+        // Where people's folders are, without the slash in front.
+        ("a file's place on a computer", r"(?i)(?:^|[^\w./-])((?:[\w.-]+[/\\])*(?:users|home)[/\\][\w.@~+-]+[/\\]\S*)"),
         ("an address on a network", r"(\b\d{1,3}(?:\.\d{1,3}){3}\b|\b[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}\b|\blocalhost\b)"),
         ("the name of a computer", r"(\b[\w-]+(?:\.[\w-]+)*\.(?:local|lan|internal|ts\.net)\b)"),
         (
             "a key",
-            r"(\bgh[a-z]_\w{16,}|\bgithub_pat_\w+|\bsk[-_][\w-]{16,}|\bxox[a-z]-[\w-]+|\bAKIA[0-9A-Z]{12,}|\bAIza[\w-]{20,}|\bops_\w{16,}|\beyJ[\w-]{8,}\.[\w-]+|-----BEGIN [A-Z ]+)",
+            r"((?:\b|_)(?:gh[a-z]_\w{16,}|github_pat_\w+|gl[a-z]{2,6}-[\w-]{8,}|[sr]k[-_][\w-]{16,}|xox[a-z]-[\w-]+|A[KS]IA[0-9A-Z]{12,}|AIza[\w-]{20,}|ya29\.[\w-]+|ops_\w{16,}|hf_\w{8,}|npm_\w{16,}|whsec_[\w+/=-]{8,}|eyJ[\w-]{8,}\.[\w-]+)|-----BEGIN [A-Z ]+|AGE-SECRET-KEY-\w+)",
         ),
-        ("a key", r"(?i)(\b(?:password|passwd|secret|token|api[_-]?key|bearer)\b\s*[:=]\s*\S*\d\S*)"),
+        ("a key", r"(?i)(\bbearer\s+[\w.~+/=-]{16,})"),
+        // `token: 3f9c`, and `DB_PASSWORD=...` whatever it is. An underscore is
+        // a part of a word, so the name can go on at both ends.
+        ("a key", &format!(r#"(?i)([\w-]*{SECRET}[\w-]*["']?\s*[:=]\s*\S*\d\S*)"#)),
+        ("a key", &format!(r#"(?i)([\w-]*{SECRET}[\w-]*["']?\s*=\s*[^\s=]\S*)"#)),
+        ("a key", &format!(r#"(?i)((?:\w+[_-]{SECRET}|{SECRET}[_-]\w+)["']?\s*:\s*\S+)"#)),
     ]
     .into_iter()
     .map(|(what, pattern)| (what, Regex::new(pattern).expect("a pattern that is tested")))
@@ -62,6 +110,11 @@ static PATTERNS: LazyLock<Vec<(&str, Regex)>> = LazyLock::new(|| {
 /// Long runs of letters and digits. Whether one is a key is for
 /// [`is_random`] to say.
 static RUN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[A-Za-z0-9+]{24,}").expect("a pattern that is tested"));
+
+/// Longer ones, with slashes in them. So have folders, so [`is_mixed`] is
+/// harder on these.
+static RUN_WITH_SLASHES: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[A-Za-z0-9+/]{40,}").expect("a pattern that is tested"));
 
 /// What must not be public, on this computer.
 #[derive(Clone, Debug)]
@@ -121,16 +174,24 @@ impl Private {
     #[must_use]
     pub fn find(&self, text: &str) -> Option<String> {
         for (what, pattern) in PATTERNS.iter() {
-            for found in pattern.captures_iter(text) {
-                let found = &found[1];
+            let mut from = 0;
 
-                if !found.starts_with(OURS) && !PUBLIC.iter().any(|folder| found.starts_with(folder)) {
-                    return Some(format!("{what}: {found}"));
+            while let Some(found) = pattern.captures_at(text, from).and_then(|found| found.get(1)) {
+                let words = found.as_str();
+
+                if !words.starts_with(OURS) && !PUBLIC.iter().any(|folder| words.starts_with(folder)) {
+                    return Some(format!("{what}: {words}"));
                 }
+
+                // The name of a folder can have spaces in it, so this could be
+                // two places. Only the first is known to be public.
+                from = found.start() + words.find(char::is_whitespace).unwrap_or(words.len());
             }
         }
 
-        if let Some(key) = RUN.find_iter(text).find(|run| is_random(run.as_str())) {
+        let key = RUN.find_iter(text).find(|run| is_random(run.as_str()));
+
+        if let Some(key) = key.or_else(|| RUN_WITH_SLASHES.find_iter(text).find(|run| is_mixed(run.as_str()))) {
             return Some(format!("what could be a key: {}", key.as_str()));
         }
 
@@ -150,6 +211,13 @@ impl Private {
 /// Words don't mix letters and digits for this long, and keys do.
 fn is_random(run: &str) -> bool {
     run.contains(|letter: char| letter.is_ascii_digit()) && run.contains(|letter: char| letter.is_ascii_alphabetic())
+}
+
+/// Folders are hardly ever named with all three.
+fn is_mixed(run: &str) -> bool {
+    is_random(run)
+        && run.contains(|letter: char| letter.is_ascii_uppercase())
+        && run.contains(|letter: char| letter.is_ascii_lowercase())
 }
 
 fn words(text: &str) -> impl Iterator<Item = String> {
@@ -186,6 +254,13 @@ mod tests {
             "out/evening with ada/play.json",
             "rpg autoplay saves/one.json",
             "file:///etc/passwd",
+            "-I/home/bob/include",
+            "cc --sysroot/opt/thing/x",
+            "Users/bob/code/rpg",
+            "it is home/bob/rpg/x",
+            r"Users\bob\code",
+            "content/a.toml and saves/bob/play.json",
+            "content/a.toml content/b.toml out of saves/bob/play.json",
             "http://127.0.0.1:4100/0123/",
             "https://example.com/?token=1",
             "ada@example.com",
@@ -199,6 +274,19 @@ mod tests {
             "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIx",
             "-----BEGIN OPENSSH PRIVATE KEY-----",
             "password: hunter2222",
+            "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+            "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+            "DB_PASSWORD=hunter2222",
+            "DB_PASSWORD=letmein",
+            "db-password: letmein",
+            "GITHUB_TOKEN: abc12345",
+            "{\"client_secret\": \"letmein\"}",
+            "Authorization: Bearer abcdefghijklmnopqrst",
+            "glpat-abcdefgh12345678",
+            "ASIAIOSFODNN7EXAMPLE",
+            "hf_abcdefghijklmnop",
+            "whsec_abcdefghijklmnop",
+            "MY_ghp_abcdefghijklmnopqrstuvwxyz",
             "0123456789abcdef0123456789abcdef",
             "Somebody99 said so",
             "on THEIR-MACHINE",
@@ -228,8 +316,25 @@ mod tests {
             "[64.103941, 113.91234567890123, 1.35]",
             "wait... what",
             "secret passage, token gesture",
+            "the secret: he took it himself",
+            "content/a.toml and content/places/village.toml",
+            "docs/home/story/prologue.md",
+            "a well-known/so-called/half-done thing",
         ] {
             assert_eq!(private.find(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn only_their_own_part_of_an_address_is_a_name() {
+        let private = Private::with(["ada.person@gmail.com", "1234+somebody99@users.noreply.github.com", "box.local"]);
+
+        for text in ["https://github.com/leptoskit/rpg/pull/12", "it was in the mail", "on the local web"] {
+            assert_eq!(private.find(text), None, "{text}");
+        }
+
+        for text in ["ask Ada", "a person", "somebody99", "the box", "https://github.com/somebody99/rpg"] {
+            assert!(private.find(text).is_some(), "{text}");
         }
     }
 

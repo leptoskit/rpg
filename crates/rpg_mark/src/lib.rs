@@ -19,8 +19,8 @@ mod private;
 mod send;
 mod tray;
 
-pub use forge::{Comment, Forge, Gh, Issue, LABEL, REPOSITORY};
+pub use forge::{Comment, Forge, Gh, Issue, LABEL, Label, REPOSITORY};
 pub use post::{Draft, Post, read_marks};
 pub use private::Private;
-pub use send::{Parcel, Plan, Refused, Sent, To, plan, send};
+pub use send::{Parcel, Plan, Refused, Sent, To, Unread, plan, send};
 pub use tray::{Tray, Waiting};

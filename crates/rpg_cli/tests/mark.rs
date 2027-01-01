@@ -1,11 +1,50 @@
-//! `rpg mark`, as somebody types it, with a `gh` that isn't GitHub's.
+//! `rpg mark`, as somebody types it, with a `gh` that isn't GitHub's: this same
+//! program, when that is what it is called.
+
+mod fake_gh;
 
 use std::ffi::OsString;
-use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, ExitCode, Output};
+use std::{env, fs};
 
+use libtest_mimic::{Arguments, Trial};
 use serde_json::{Value, json};
+
+/// The tests, by their names.
+macro_rules! tests {
+    ($($test:ident),* $(,)?) => {
+        vec![$(Trial::test(stringify!($test), || {
+            $test();
+            Ok(())
+        })),*]
+    };
+}
+
+fn main() -> ExitCode {
+    let name = env::args_os().next().map(PathBuf::from).unwrap_or_default();
+
+    if name.file_stem().is_some_and(|name| name == "gh") {
+        return fake_gh::main();
+    }
+
+    let tests = tests![
+        a_dry_run_prints_all_that_would_be_public_and_nothing_private,
+        nothing_is_sent_unless_somebody_says_so_and_nothing_private_ever,
+        a_secret_by_its_name_is_never_sent,
+        what_it_was_seen_on_stays_here,
+        ten_marks_on_a_line_are_one_issue_that_opens_at_the_same_moment_elsewhere,
+        sending_twice_makes_one_issue_while_the_search_is_behind,
+        a_mark_far_down_an_issue_is_found,
+        what_is_public_is_named_when_the_rest_fails,
+        a_mark_that_cannot_be_read_is_reported_and_stops_the_sending,
+        the_next_one_comes_with_what_helps_to_mend_it,
+        a_fix_is_shown_as_far_as_it_can_be_without_a_gpu,
+        a_player_who_is_stuck_leaves_a_mark,
+    ];
+
+    libtest_mimic::run(&Arguments::from_args(), tests).exit_code()
+}
 
 /// A copy of the repository's content, with a list of issues of its own.
 struct Desk {
@@ -25,8 +64,10 @@ impl Desk {
         copy(&from.join("content"), &root.join("content"));
         copy(&from.join("docs/story"), &root.join("docs/story"));
         fs::create_dir_all(root.join("bin")).expect("a new folder");
-        let name = format!("bin/gh{}", std::env::consts::EXE_SUFFIX);
-        fs::copy(env!("CARGO_BIN_EXE_fake-gh"), root.join(name)).expect("a gh of ours");
+        let gh = root.join(format!("bin/gh{}", env::consts::EXE_SUFFIX));
+        let here = env::current_exe().expect("this program");
+        // A copy can't be run while another test is starting something.
+        fs::hard_link(&here, &gh).or_else(|_| fs::copy(&here, &gh).map(drop)).expect("a gh of ours");
 
         Self { issues: root.join("issues.json"), root }
     }
@@ -45,6 +86,7 @@ impl Desk {
             .current_dir(&self.root)
             .env("PATH", path)
             .env("FAKE_GH", &self.issues)
+            .env("GH_HOST", "elsewhere.example")
             .env("USER", "somebody99")
             .args(arguments)
             .output()
@@ -73,16 +115,42 @@ impl Desk {
         mark["id"].as_str().expect("an id").to_owned()
     }
 
-    fn issues(&self) -> Vec<Value> {
-        let all: Value = serde_json::from_str(&fs::read_to_string(&self.issues).expect("issues")).expect("JSON");
+    fn all(&self) -> Value {
+        serde_json::from_str(&fs::read_to_string(&self.issues).expect("issues")).expect("JSON")
+    }
 
-        all["issues"].as_array().expect("a list").clone()
+    fn issues(&self) -> Vec<Value> {
+        self.all()["issues"].as_array().expect("a list").clone()
+    }
+
+    /// Something happens on GitHub.
+    fn change(&self, change: impl FnOnce(&mut Value)) {
+        let mut all = self.all();
+        change(&mut all);
+        fs::write(&self.issues, all.to_string()).expect("a file");
+    }
+
+    /// Puts the marks back that were sent, as if nobody had heard that they got
+    /// there.
+    fn forget(&self, issue: u64) {
+        copy(&self.root.join(format!("out/marks/sent/{issue}")), &self.root.join("out/marks"));
+    }
+
+    /// What it says when it fails.
+    fn no(&self, arguments: &[&str]) -> String {
+        let output = self.run(arguments);
+        assert!(!output.status.success(), "{arguments:?}");
+
+        format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr))
     }
 
     fn asked(&self) -> Vec<String> {
-        let all: Value = serde_json::from_str(&fs::read_to_string(&self.issues).expect("issues")).expect("JSON");
-
-        all["asked"].as_array().expect("a list").iter().map(|asked| asked.as_str().expect("text").to_owned()).collect()
+        self.all()["asked"]
+            .as_array()
+            .expect("a list")
+            .iter()
+            .map(|asked| asked.as_str().expect("text").to_owned())
+            .collect()
     }
 }
 
@@ -101,7 +169,6 @@ fn copy(from: &Path, to: &Path) {
     }
 }
 
-#[test]
 fn a_dry_run_prints_all_that_would_be_public_and_nothing_private() {
     let desk = Desk::new("dry");
     desk.add("Q2-310", "text", "too clever for a boy of eight");
@@ -160,7 +227,6 @@ fn a_dry_run_prints_all_that_would_be_public_and_nothing_private() {
     }
 }
 
-#[test]
 fn nothing_is_sent_unless_somebody_says_so_and_nothing_private_ever() {
     let desk = Desk::new("refuse");
     let id = desk.add("Q2-310", "text", "it is in /home/ada/notes");
@@ -183,7 +249,6 @@ fn nothing_is_sent_unless_somebody_says_so_and_nothing_private_ever() {
     assert_eq!(desk.issues().len(), 1);
 }
 
-#[test]
 fn ten_marks_on_a_line_are_one_issue_that_opens_at_the_same_moment_elsewhere() {
     let desk = Desk::new("ten");
     // A moment with a game in it, and one that only names a line.
@@ -202,7 +267,7 @@ fn ten_marks_on_a_line_are_one_issue_that_opens_at_the_same_moment_elsewhere() {
     assert_eq!(desk.yes(&["mark", "send", "--public"])["sent"], json!([]));
 
     // As if we hadn't heard that it got there.
-    copy(&desk.root.join("out/marks/sent/1"), &desk.root.join("out/marks"));
+    desk.forget(1);
     let sent = desk.yes(&["mark", "send", "--public"]);
     assert_eq!((&sent["sent"], &sent["there"]), (&json!([]), &json!(10)));
     assert_eq!(desk.issues().len(), 1);
@@ -224,7 +289,6 @@ fn ten_marks_on_a_line_are_one_issue_that_opens_at_the_same_moment_elsewhere() {
     assert_eq!(other.run(&["mark", "open", "2"]).status.code(), Some(2));
 }
 
-#[test]
 fn the_next_one_comes_with_what_helps_to_mend_it() {
     let desk = Desk::new("next");
     desk.add("Q2-340", "text", "old");
@@ -236,17 +300,158 @@ fn the_next_one_comes_with_what_helps_to_mend_it() {
     assert_eq!((&next["issue"], &next["open"]), (&json!(2), &json!("rpg mark open 2")), "a bug comes first");
 
     // Somebody takes it.
-    let mut all: Value = serde_json::from_str(&fs::read_to_string(&desk.issues).expect("issues")).expect("JSON");
-    all["issues"][1]["assignees"] = json!([{ "login": "a-friend" }]);
-    fs::write(&desk.issues, all.to_string()).expect("a file");
+    desk.change(|all| all["issues"][1]["assignees"] = json!([{ "login": "a-friend" }]));
     let next = desk.yes(&["mark", "next"]);
     assert_eq!(next["issue"], json!(1));
     assert_eq!(next["line"]["around"].as_array().map(Vec::len), Some(11));
     assert!(next["line"]["cast"].as_str().is_some_and(|cast| cast.starts_with("## His mother")));
-    assert_eq!(desk.yes(&["mark", "list", "--issues"])[0]["assignees"], json!(["a-friend"]));
+    assert_eq!(desk.yes(&["mark", "list", "--issues"])["issues"][0]["assignees"], json!(["a-friend"]));
 }
 
-#[test]
+fn a_secret_by_its_name_is_never_sent() {
+    let desk = Desk::new("secret");
+    let secret = "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY";
+    desk.add("Q2-310", "text", secret);
+    desk.add("Q2-340", "text", "there is nothing wrong with this one");
+
+    for how in ["--dry-run", "--public"] {
+        let (yes, answer) = desk.ask(&["mark", "send", how]);
+        assert!(!yes && answer.to_string().contains(&format!("a key: {secret}")), "{answer}");
+    }
+
+    assert_eq!(desk.issues(), Vec::<Value>::new(), "not the other one either");
+}
+
+fn what_it_was_seen_on_stays_here() {
+    let desk = Desk::new("machine");
+    let id = desk.add("Q2-310", "picture", "it floats");
+    let file = desk.root.join(format!("out/marks/{id}.json"));
+    let mut mark: Value = serde_json::from_str(&fs::read_to_string(&file).expect("a mark")).expect("JSON");
+    mark["on"] = json!({ "surface": "desktop", "system": "plan9", "gpu": "Voodoo 2", "size": [1111, 777] });
+    fs::write(&file, mark.to_string()).expect("a mark");
+
+    let dry = String::from_utf8(desk.run(&["mark", "send", "--dry-run"]).stdout).expect("text");
+    assert!(dry.contains("it floats"), "{dry}");
+    desk.yes(&["mark", "send", "--public"]);
+    let sent = desk.issues()[0].to_string();
+
+    for text in ["plan9", "Voodoo", "1111", "777", "surface"] {
+        assert!(!dry.contains(text) && !sent.contains(text), "{text} is in it:\n{dry}");
+    }
+
+    let here = fs::read_to_string(desk.root.join(format!("out/marks/sent/1/{id}.json"))).expect("it is put away");
+    assert!(here.contains("Voodoo 2"), "{here}");
+}
+
+fn sending_twice_makes_one_issue_while_the_search_is_behind() {
+    let desk = Desk::new("behind");
+    desk.add("Q2-310", "text", "shorter");
+    desk.yes(&["mark", "send", "--public"]);
+    desk.forget(1);
+    assert_eq!(desk.yes(&["mark", "send", "--public"])["there"], json!(1));
+    assert_eq!(desk.issues().len(), 1);
+
+    // One like it goes under it. What is printed has no title, for a comment has
+    // none.
+    desk.add("Q2-310", "lips", "late");
+    let dry = desk.yes(&["mark", "send", "--dry-run"]);
+    assert_eq!((&dry["would_send"][0]["issue"], &dry["would_send"][0]["title"]), (&json!(1), &Value::Null));
+    let said = String::from_utf8(desk.run(&["mark", "send", "--dry-run"]).stdout).expect("text");
+    assert!(said.contains("A comment on leptoskit/rpg#1") && !said.contains("Title:"), "{said}");
+    desk.yes(&["mark", "send", "--public"]);
+    let issue = desk.issues()[0].clone();
+    assert_eq!(issue["labels"], json!([{ "name": "mark" }, { "name": "text" }, { "name": "lips" }]));
+
+    // Anybody can make an issue, and only some people can give it a label.
+    desk.change(|all| {
+        let mut theirs = issue.clone();
+        theirs["number"] = json!(2);
+        theirs["labels"] = json!([]);
+        all["issues"].as_array_mut().expect("a list").push(theirs);
+    });
+    assert_eq!(desk.yes(&["mark", "list", "--issues"])["issues"].as_array().map(Vec::len), Some(1));
+}
+
+fn a_mark_far_down_an_issue_is_found() {
+    let desk = Desk::new("far");
+    desk.add("Q2-310", "text", "shorter");
+    desk.yes(&["mark", "send", "--public"]);
+    let id = desk.add("Q2-310", "lips", "late");
+    desk.yes(&["mark", "send", "--public"]);
+    desk.change(|all| {
+        let comments = all["issues"][0]["comments"].as_array_mut().expect("a list");
+        let chat = json!({ "body": "I see it too", "authorAssociation": "NONE" });
+        comments.splice(0..0, std::iter::repeat_n(chat, 120));
+    });
+
+    desk.forget(1);
+    let sent = desk.yes(&["mark", "send", "--public"]);
+    assert_eq!((&sent["sent"], &sent["there"]), (&json!([]), &json!(2)), "{id} is the 121st comment");
+    assert_eq!(desk.issues()[0]["comments"].as_array().map(Vec::len), Some(121));
+}
+
+fn what_is_public_is_named_when_the_rest_fails() {
+    let desk = Desk::new("fails");
+
+    for line in ["Q2-310", "Q2-340", "Q2-360"] {
+        desk.add(line, "text", "shorter");
+    }
+
+    desk.run(&["mark", "send", "--dry-run"]);
+    desk.change(|all| all["fails"] = json!({ "label list": 1 }));
+    let said = desk.no(&["mark", "send", "--public"]);
+    assert!(said.contains("nothing was sent: `gh label list` failed"), "{said}");
+
+    desk.change(|all| all["fails"] = json!({ "issue create": 2 }));
+    let said = desk.no(&["mark", "send", "--public"]);
+    assert!(said.contains("the network has gone") && said.contains("this was made public: #1."), "{said}");
+    assert!(!said.contains("nothing"), "{said}");
+    assert_eq!(desk.issues().len(), 1);
+
+    desk.change(|all| all["fails"] = json!({}));
+    assert_eq!(desk.yes(&["mark", "send", "--public"])["sent"].as_array().map(Vec::len), Some(2));
+    assert_eq!(desk.issues().len(), 3);
+
+    // The labels come first, so the comment isn't there without them.
+    desk.add("Q2-310", "lips", "late");
+    desk.change(|all| all["fails"] = json!({ "issue edit": 1 }));
+    let said = desk.no(&["mark", "send", "--public"]);
+    assert!(said.contains("this was made public: nothing."), "{said}");
+    assert!(desk.issues().iter().all(|issue| issue["comments"] == json!([])), "and that is so");
+}
+
+fn a_mark_that_cannot_be_read_is_reported_and_stops_the_sending() {
+    let desk = Desk::new("newer");
+    desk.add("Q2-310", "text", "shorter");
+    desk.yes(&["mark", "send", "--public"]);
+    desk.change(|all| {
+        let body = all["issues"][0]["body"].as_str().expect("text");
+        let newer = body.replace("{\"version\":1,\"id\"", "{\"version\":2,\"mood\":\"cross\",\"id\"");
+        assert_ne!(newer, body);
+        all["issues"][0]["body"] = json!(newer);
+    });
+    let why = "#1 has a mark that can't be read: the mark is version 2, and this build reads version 1";
+
+    for ask in [&["mark", "list", "--issues"][..], &["mark", "next"]] {
+        let said = desk.no(ask);
+        assert!(said.contains(why), "{said}");
+    }
+
+    desk.forget(1);
+
+    for how in ["--dry-run", "--public"] {
+        let said = desk.no(&["mark", "send", how]);
+        assert!(said.contains(why), "{said}");
+    }
+
+    assert_eq!(desk.issues().len(), 1, "there is no second one");
+
+    // When it is closed nothing can go under it, and it is only named.
+    desk.change(|all| all["issues"][0]["state"] = json!("CLOSED"));
+    let sent = desk.yes(&["mark", "send", "--public"]);
+    assert_eq!((&sent["unread"][0]["issue"], &sent["sent"][0]["issue"]), (&json!(1), &json!(2)));
+}
+
 fn a_fix_is_shown_as_far_as_it_can_be_without_a_gpu() {
     let (new, old) = (Desk::new("after"), Desk::new("before"));
     let text = new.add("Q2-310", "text", "shorter");
@@ -266,7 +471,6 @@ fn a_fix_is_shown_as_far_as_it_can_be_without_a_gpu() {
     assert!(said.contains("there is no game in") && said.contains("Build it there first"), "{said}");
 }
 
-#[test]
 fn a_player_who_is_stuck_leaves_a_mark() {
     let desk = Desk::new("stuck");
     let alone = json!({

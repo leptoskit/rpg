@@ -12,6 +12,17 @@ use crate::read_marks;
 /// Where the issues are.
 pub const REPOSITORY: &str = "leptoskit/rpg";
 
+/// The same place for `gh`. Without the host in it, `GH_HOST` could send it to
+/// another one.
+const PLACE: &str = "github.com/leptoskit/rpg";
+
+/// More issues than there will ever be. A list that is cut short would look as
+/// if a mark weren't there.
+const MOST: usize = 10_000;
+
+/// How many comments `gh issue list` gives of each issue, at most.
+const FIRST_COMMENTS: usize = 100;
+
 /// The label of every issue that has marks in it.
 pub const LABEL: &str = "mark";
 
@@ -49,7 +60,8 @@ pub trait Forge {
     /// It can't be reached, or it says no.
     fn create(&self, title: &str, labels: &[String], text: &str) -> Result<u64, String>;
 
-    /// Adds to an issue.
+    /// Adds to an issue. The comment comes last, so a problem means that nobody
+    /// can read it.
     ///
     /// # Errors
     ///
@@ -72,9 +84,19 @@ pub struct Issue {
     /// Who is on it.
     #[serde(default)]
     pub assignees: Vec<Account>,
+    /// What it is filed under.
+    #[serde(default)]
+    pub labels: Vec<Label>,
     /// What was written after that.
     #[serde(default)]
     pub comments: Vec<Comment>,
+}
+
+/// A label.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct Label {
+    /// What it says.
+    pub name: String,
 }
 
 /// Somebody on GitHub.
@@ -140,7 +162,7 @@ impl Gh {
         };
         let mut gh = Command::new("gh")
             .args(arguments)
-            .args(["--repo", REPOSITORY])
+            .args(["--repo", PLACE])
             // It would stop and ask otherwise.
             .env("GH_PROMPT_DISABLED", "1")
             .stdin(Stdio::piped())
@@ -173,17 +195,34 @@ impl Gh {
 
 impl Forge for Gh {
     fn issues(&self) -> Result<Vec<Issue>, String> {
-        let fields = "number,title,state,body,assignees,comments";
+        #[derive(Deserialize)]
+        struct Comments {
+            comments: Vec<Comment>,
+        }
 
-        Self::read(&["issue", "list", "--label", LABEL, "--state", "all", "--limit", "1000", "--json", fields])
+        // With `--label`, `gh` asks GitHub's search, which can be minutes
+        // behind. An issue that was just made wouldn't be there, and would be
+        // made again.
+        let fields = "number,title,state,body,assignees,labels,comments";
+        let most = MOST.to_string();
+        let mut issues: Vec<Issue> =
+            Self::read(&["issue", "list", "--state", "all", "--limit", &most, "--json", fields])?;
+
+        if issues.len() >= MOST {
+            return Err(format!("{REPOSITORY} has more than {MOST} issues, and only so many are read"));
+        }
+
+        issues.retain(|issue| issue.labels.iter().any(|label| label.name == LABEL));
+
+        for issue in issues.iter_mut().filter(|issue| issue.comments.len() >= FIRST_COMMENTS) {
+            let all: Comments = Self::read(&["issue", "view", &issue.number.to_string(), "--json", "comments"])?;
+            issue.comments = all.comments;
+        }
+
+        Ok(issues)
     }
 
     fn prepare(&self) -> Result<(), String> {
-        #[derive(Deserialize)]
-        struct Label {
-            name: String,
-        }
-
         let there: Vec<Label> = Self::read(&["label", "list", "--limit", "1000", "--json", "name"])?;
 
         for (name, colour, about) in LABELS {
@@ -198,15 +237,17 @@ impl Forge for Gh {
     fn create(&self, title: &str, labels: &[String], text: &str) -> Result<u64, String> {
         let labels = labels.join(",");
         let said = Self::run(&["issue", "create", "--title", title, "--label", &labels, "--body-file", "-"], text)?;
-        let number = said.trim().rsplit('/').next().and_then(|number| number.parse().ok());
+        let number = said.trim().strip_prefix(&format!("https://{PLACE}/issues/"));
 
-        number.ok_or_else(|| format!("`gh issue create` didn't say which issue it made: {}", said.trim()))
+        number
+            .and_then(|number| number.parse().ok())
+            .ok_or_else(|| format!("`gh issue create` made an issue, and didn't say which: {}", said.trim()))
     }
 
     fn comment(&self, issue: u64, labels: &[String], text: &str) -> Result<(), String> {
         let issue = issue.to_string();
-        Self::run(&["issue", "comment", &issue, "--body-file", "-"], text)?;
         Self::run(&["issue", "edit", &issue, "--add-label", &labels.join(",")], "")?;
+        Self::run(&["issue", "comment", &issue, "--body-file", "-"], text)?;
 
         Ok(())
     }

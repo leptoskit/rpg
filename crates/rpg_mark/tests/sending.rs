@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use rpg_core::Content;
-use rpg_mark::{Comment, Forge, Issue, Plan, Private, To, Tray, plan, read_marks, send};
+use rpg_mark::{Comment, Draft, Forge, Issue, Plan, Private, To, Tray, plan, read_marks, send};
 use rpg_moment::mark::{Check, Kind, Machine, Mark, Source, Surface, at_line};
 
 /// A list of issues in memory. It can break after a while.
@@ -206,7 +206,8 @@ fn what_was_cut_short_goes_on_where_it_stopped() {
     assert_eq!(desk.plan(&forge).parcels[0].draft.posts.len(), 3);
 
     *forge.left.borrow_mut() = Some(2);
-    assert!(desk.send(&forge).expect_err("it breaks").contains("the network has gone"));
+    let why = desk.send(&forge).expect_err("it breaks");
+    assert!(why.contains("the network has gone") && why.contains("this was made public: #1."), "{why}");
     assert_eq!(desk.sizes(), [1]);
 
     // It got there, and we never heard.
@@ -225,18 +226,11 @@ fn nothing_private_is_ever_sent() {
     let forge = Paper::default();
     let mut good = desk.mark("Q2-340", Kind::Text, 1);
     good.note = "fine".to_owned();
-    let on = |gpu: &str| {
-        Some(Machine { surface: Surface::Desktop, system: "linux".to_owned(), gpu: gpu.to_owned(), size: [1920, 1080] })
-    };
 
-    let spoil: [(&str, Spoil<'_>); 8] = [
+    let spoil: [(&str, Spoil<'_>); 7] = [
         ("a path in a note", &|mark| mark.note = "it is in\n/home/ada/rpg".to_owned()),
         ("a name in a note", &|mark| mark.note = "ask Somebody99 about it".to_owned()),
         ("a key in a note", &|mark| mark.note = "ghp_0123456789abcdefghijklmnopqrstuvwxyz".to_owned()),
-        ("the computer's name", &|mark| {
-            mark.kind = Kind::Picture;
-            mark.on = on("a card in their-machine");
-        }),
         ("an e-mail address in what it is on", &|mark| mark.moment.subject = Some("ada@example.com".to_owned())),
         ("a path in a check", &|mark| {
             mark.from = Source::Check;
@@ -262,6 +256,16 @@ fn nothing_private_is_ever_sent() {
     }
 
     assert_eq!(desk.send(&forge), Ok(1), "without them there is nothing wrong");
+
+    // What it was seen on is for here. So it stops nothing, and nobody reads it.
+    let mut mark = desk.mark("Q2-310", Kind::Picture, 20);
+    let (system, gpu) = ("plan9".to_owned(), "a card in their-machine".to_owned());
+    mark.on = Some(Machine { surface: Surface::Web, system, gpu, size: [1111, 777] });
+    desk.add(std::slice::from_ref(&mark));
+    let Draft { title, posts, .. } = desk.plan(&forge).parcels[0].draft.clone();
+    let all = posts.into_iter().fold(title, |all, post| all + &post.text);
+    assert!(["plan9", "a card", "1111", "browser", "\"on\""].iter().all(|text| !all.contains(text)), "{all}");
+    assert_eq!(desk.tray.mark(&mark.id).expect("it waits").on, mark.on);
 }
 
 #[test]
@@ -284,6 +288,35 @@ fn a_note_is_only_ever_a_note() {
     assert_eq!(issue.marks().0.len(), 1);
     issue.comments.push(Comment { body: forged, author_association: "MEMBER".to_owned() });
     assert_eq!(issue.marks().0.len(), 2);
+}
+
+#[test]
+fn a_moment_from_somebody_else_is_only_ever_a_name() {
+    let (desk, forge) = (Desk::new("names"), Paper::default());
+    let out = "x`\n\n@someone <b>\n\n`";
+
+    for (nth, spoil) in [
+        &(|mark: &mut Mark| mark.moment.at.quest = out.to_owned()) as Spoil<'_>,
+        &|mark| mark.moment.at.scene = Some(out.to_owned()),
+        &|mark| mark.moment.at.line = Some(out.to_owned()),
+        &|mark| mark.moment.subject = Some(out.to_owned()),
+        &|mark| mark.moment.pack = out.to_owned(),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut mark = desk.mark("Q2-310", Kind::Picture, nth as u64);
+        spoil(&mut mark);
+        desk.add(std::slice::from_ref(&mark));
+        let text = desk.plan(&forge).parcels[0].draft.posts[0].text.clone();
+        desk.tray.throw(&mark.id).expect("it is thrown away");
+        assert_eq!(read_marks(&text), (vec![mark.public()], Vec::new()));
+
+        for line in text.lines().filter(|line| line.contains("@someone") && !line.starts_with('{')) {
+            let inside = line.split('`').skip(1).step_by(2).filter(|code| code.contains("@someone")).count();
+            assert_eq!(inside, line.matches("@someone").count(), "{line}");
+        }
+    }
 }
 
 #[test]

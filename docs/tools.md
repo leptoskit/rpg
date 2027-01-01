@@ -293,7 +293,7 @@ What is needed is smaller than the name: **one record, one list, and one way to 
 | `kind` | `audio`, `lips`, `picture`, `text`, `bug` or `idea`. In the game, the number keys 1 to 6 |
 | `note` | Their words. Left out when there are none |
 | `moment` | Section 2. The rectangle, the camera and what it is on are in there |
-| `on` | `surface` (`desktop` or `web`), `system` (such as `linux`), `gpu` and `size`, in pixels. For `picture` and `bug` only, and it may be left out |
+| `on` | `surface` (`desktop` or `web`), `system` (such as `linux`), `gpu` and `size`, in pixels. For `picture` and `bug` only, and it may be left out. It is never made public: nothing about anybody's computer is |
 | `check` | `command` and `said`: what failed, and its last lines. There when `from` is `check`, and only then |
 | `made` | When, in seconds since 1970. It puts them in order. It may be left out, and it is never made public |
 
@@ -320,7 +320,7 @@ Three places were possible.
 
 **So: issues are the truth, and monochange feeds them.** monochange already writes an accepted report up as an issue (`app/crates/monochange_app_feedback/src/handoff.rs`). The owner's marks and the failed checks go straight there. With no network, marks wait in `out/marks/`.
 
-The issue has the note, the short form of the moment, and the full record in a fenced block that `rpg mark open <issue>` can read.
+The issue has the note, the short form of the moment, and the record in a fenced block that `rpg mark open <issue>` can read. Only `on` and `made` are left out of it, and the hashes of pictures that nobody else has.
 
 **This repository is public, so the list is too.** That suits the owner's marks. It is why a player's words are shown to the owner before anything is written there.
 
@@ -587,6 +587,9 @@ Rules for all nine: read `CLAUDE.md` first. Branch from `origin/main`. Run `carg
 >
 > - **`send` has to be told `--public`,** and the studio has to be started with it. Neither has a default. Only a person decides that.
 > - **Anything private stops the sending.** It isn't crossed out, because what is left could still say too much. It looks for places of files, e-mail addresses, keys, links to anywhere but our own repositories, network addresses, and the names that this computer, its user and Git have. It looks at all of the text, and at every field of the record. It can't know the name of a friend, so `--dry-run` and the studio show everything first.
+> - **What a fault was seen on isn't sent.** `on` stays in the record here, and is in neither the issue nor what `--dry-run` prints. The owner's rule is that nothing about a computer leaves it.
+> - **A mark in an open issue that can't be read stops the sending,** because it could be the one that is waiting. `rpg mark list --issues`, `next` and `send` say which it is, and a newer one says its version.
+> - **The list of issues is read whole,** and looked through here. With `--label`, `gh` asks GitHub's search, which can be behind, and then sending twice makes two.
 > - **A mark on something that has an open issue goes under it,** as a comment. When that issue is closed, it makes a new one: the fault has come back.
 > - **Only the comments of people who can change the repository are read as marks.** Anybody can write under a public issue.
 > - **`prove` shows words for a `text` mark,** which needs no GPU, and refuses an `audio` one until slice 4. It never posts anything.

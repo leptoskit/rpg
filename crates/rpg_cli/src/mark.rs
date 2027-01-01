@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use clap::{Args, Subcommand, ValueEnum};
 use rpg_core::Scenario;
-use rpg_mark::{Draft, Forge, Gh, Issue, Parcel, Plan, Private, REPOSITORY, To, Tray};
+use rpg_mark::{Draft, Forge, Gh, Issue, Parcel, Plan, Private, REPOSITORY, To, Tray, Unread};
 use rpg_moment::mark::{Group, Kind, Mark, MarkId, Source, at_line};
 use rpg_moment::{LEAD_IN_TICKS, ResolveOptions, resolve};
 use rpg_script::{Library, Line, Lines, Script, earlier, read_text};
@@ -247,12 +247,14 @@ fn note(mark: &Mark) -> String {
     }
 }
 
-/// The open issues with marks in them, the most pressing first.
-fn issues() -> Result<Vec<(Issue, Group)>, String> {
-    let mut issues: Vec<(Issue, Group)> = Gh
-        .issues()?
+/// The open issues with marks in them, the most pressing first, and the marks in
+/// them that can't be read.
+fn issues() -> Result<(Vec<(Issue, Group)>, Vec<Unread>), String> {
+    let mut all = Gh.issues()?;
+    all.retain(Issue::is_open);
+    let unread = Unread::all(&all);
+    let mut issues: Vec<(Issue, Group)> = all
         .into_iter()
-        .filter(Issue::is_open)
         .filter_map(|issue| {
             let marks = issue.marks().0;
 
@@ -263,11 +265,11 @@ fn issues() -> Result<Vec<(Issue, Group)>, String> {
     // When a mark was made isn't public. A higher number is newer.
     issues.sort_by_key(|(issue, group)| (group.urgency(), std::cmp::Reverse(issue.number)));
 
-    Ok(issues)
+    Ok((issues, unread))
 }
 
 fn list_issues(library: &Library) -> Result<Answer, String> {
-    let issues = issues()?;
+    let (issues, unread) = issues()?;
     let mut text = Vec::new();
     let mut json = Vec::new();
 
@@ -283,11 +285,22 @@ fn list_issues(library: &Library) -> Result<Answer, String> {
         }));
     }
 
-    if issues.is_empty() {
+    if issues.is_empty() && unread.is_empty() {
         text.push("No open issue has a mark in it.".to_owned());
     }
 
-    Ok(Answer { yes: true, json: json!(json), text: text.join("\n") })
+    text.extend(unread.iter().map(Unread::to_string));
+
+    Ok(Answer {
+        yes: unread.is_empty(),
+        json: json!({ "issues": json, "unread": tell(&unread) }),
+        text: text.join("\n"),
+    })
+}
+
+/// The marks that can't be read, for a machine.
+fn tell(unread: &[Unread]) -> Vec<Value> {
+    unread.iter().map(|unread| json!({ "issue": unread.issue, "why": unread.why })).collect()
 }
 
 /// The marks that somebody means: one that waits, or all of an issue's.
@@ -322,14 +335,21 @@ fn choose<'a>(group: &'a Group, which: &Which) -> Result<&'a Mark, String> {
 }
 
 fn next(library: &Library) -> Result<Answer, String> {
-    match issues()?.into_iter().find(|(issue, _)| issue.assignees.is_empty()) {
-        Some((issue, group)) => show(library, Some(&issue), &group),
-        None => Ok(Answer {
+    let (issues, unread) = issues()?;
+    let mut answer = match issues.into_iter().find(|(issue, _)| issue.assignees.is_empty()) {
+        Some((issue, group)) => show(library, Some(&issue), &group)?,
+        None => Answer {
             yes: false,
             json: json!({ "issue": null }),
-            text: "Every open issue with a mark has somebody on it.".to_owned(),
-        }),
-    }
+            text: "Every open issue with a mark that can be read has somebody on it.".to_owned(),
+        },
+    };
+
+    // One of them could be more pressing.
+    answer.json["unread"] = json!(tell(&unread));
+    unread.iter().for_each(|unread| answer.text.push_str(&format!("\n\n{unread}")));
+
+    Ok(answer)
 }
 
 /// Everything that helps to mend it.
@@ -347,6 +367,9 @@ fn show(library: &Library, issue: Option<&Issue>, group: &Group) -> Result<Answe
         text.push(format!("{:>3}. {}, from {}: {}", nth + 1, mark.kind.name(), mark.from.name(), note(mark)));
     }
 
+    let unread = issue.map(|issue| Unread::all(std::slice::from_ref(issue))).unwrap_or_default();
+    text.extend(unread.iter().map(Unread::to_string));
+
     text.push(format!("\nTo go there:    rpg mark open {name} --play"));
     text.push(format!("To show a fix:  rpg mark prove {name} --before <an older checkout>"));
 
@@ -362,6 +385,7 @@ fn show(library: &Library, issue: Option<&Issue>, group: &Group) -> Result<Answe
             "issue": issue.map(|issue| issue.number),
             "title": issue.map(|issue| &issue.title),
             "marks": group.marks,
+            "unread": tell(&unread),
             "open": format!("rpg mark open {name}"),
             "line": line.map(|(json, _)| json),
         }),
@@ -524,13 +548,19 @@ fn send(library: &Library, tray: &Tray, only: &[MarkId], public: bool) -> Result
         text.push(format!("{} marks were in an issue already, and are put away.", plan.there.len()));
     }
 
+    text.extend(plan.unread.iter().map(Unread::to_string));
+
     if text.is_empty() {
         text.push("There was nothing to send.".to_owned());
     }
 
     let json: Vec<Value> = sent.iter().map(|sent| json!({ "issue": sent.issue, "marks": sent.marks })).collect();
 
-    Ok(Answer { yes: true, json: json!({ "sent": json, "there": plan.there.len() }), text: text.join("\n") })
+    Ok(Answer {
+        yes: true,
+        json: json!({ "sent": json, "there": plan.there.len(), "unread": tell(&plan.unread) }),
+        text: text.join("\n"),
+    })
 }
 
 /// All that would be public, word for word.
@@ -540,11 +570,16 @@ fn preview(plan: &Plan, unknown: Option<&str>) -> Answer {
 
     for Parcel { group, to, draft } in &plan.parcels {
         let Draft { title, labels, posts } = draft;
-        let place = match to {
-            To::New => format!("A new issue in {REPOSITORY}, which anybody can read"),
-            To::Issue(number) => format!("A comment on {REPOSITORY}#{number}, which anybody can read"),
-        };
-        text.push(format!("===== {place} =====\nTitle:  {title}\nLabels: {}", labels.join(", ")));
+        let named = labels.join(", ");
+        // A comment has no title, and the issue keeps its own.
+        text.push(match to {
+            To::New => format!(
+                "===== A new issue in {REPOSITORY}, which anybody can read =====\nTitle:  {title}\nLabels: {named}"
+            ),
+            To::Issue(number) => {
+                format!("===== A comment on {REPOSITORY}#{number}, which anybody can read =====\nLabels: {named}")
+            }
+        });
 
         for (nth, post) in posts.iter().enumerate() {
             let what = if nth == 0 { String::new() } else { format!("----- and comment {nth} -----\n") };
@@ -554,7 +589,7 @@ fn preview(plan: &Plan, unknown: Option<&str>) -> Answer {
         json.push(json!({
             "group": group,
             "issue": match to { To::New => None, To::Issue(number) => Some(number) },
-            "title": title,
+            "title": match to { To::New => Some(title), To::Issue(_) => None },
             "labels": labels,
             "posts": posts.iter().map(|post| &post.text).collect::<Vec<_>>(),
         }));
@@ -564,6 +599,13 @@ fn preview(plan: &Plan, unknown: Option<&str>) -> Answer {
 
     if !plan.there.is_empty() {
         text.push(format!("{} marks are in an issue already.", plan.there.len()));
+    }
+
+    let is_stopped = !plan.parcels.is_empty() && plan.unread.iter().any(|unread| unread.is_open);
+    text.extend(plan.unread.iter().map(Unread::to_string));
+
+    if is_stopped {
+        text.push("CAN'T BE SENT: one of these could be in an open issue already, where it can't be read.".to_owned());
     }
 
     if let Some(problem) = unknown {
@@ -576,8 +618,14 @@ fn preview(plan: &Plan, unknown: Option<&str>) -> Answer {
         plan.refused.iter().map(|refused| json!({ "group": refused.group, "why": refused.why })).collect();
 
     Answer {
-        yes: plan.refused.is_empty(),
-        json: json!({ "would_send": json, "refused": refused, "there": plan.there.len(), "not_asked": unknown }),
+        yes: plan.refused.is_empty() && !is_stopped,
+        json: json!({
+            "would_send": json,
+            "refused": refused,
+            "there": plan.there.len(),
+            "unread": tell(&plan.unread),
+            "not_asked": unknown,
+        }),
         text: text.join("\n"),
     }
 }

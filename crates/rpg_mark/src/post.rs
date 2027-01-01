@@ -1,7 +1,7 @@
 //! A group of marks as an issue: what anybody can read, word for word.
 
 use rpg_core::Content;
-use rpg_moment::mark::{Group, Machine, Mark, MarkId, Surface};
+use rpg_moment::mark::{Group, Mark, MarkId};
 use serde_json::Value;
 
 use crate::{LABEL, Private};
@@ -57,7 +57,7 @@ impl Draft {
             allow(&in_mark("what it says"), &text)?;
             check_record(&mark, private).map_err(|found| in_mark(&found))?;
 
-            let text = format!("{text}\n`{}`\n\n{}", mark.moment.to_short(), record(&mark)?);
+            let text = format!("{text}\n{}\n\n{}", code(&mark.moment.to_short()), record(&mark)?);
 
             if text.len() > FULL {
                 return Err(in_mark(&format!("it is {} characters, and an issue holds {FULL}", text.len())));
@@ -121,7 +121,7 @@ fn title(group: &Group, content: &Content) -> String {
     let first = &group.marks[0];
     let kinds: Vec<&str> = group.kinds().into_iter().map(rpg_moment::mark::Kind::name).collect();
     let about = if let Some(check) = &first.check {
-        format!("`{}` fails", check.command)
+        format!("{} fails", code(&check.command))
     } else if let Some(id) = first.line() {
         match content.line(id) {
             Some(line) => format!("{id}, {}: {}", content.name(&line.who), line.says),
@@ -141,10 +141,10 @@ fn about(group: &Group, content: &Content) -> String {
     let first = &group.marks[0];
     let at = &first.moment.at;
     let place = match (&at.scene, &at.line) {
-        (Some(scene), Some(line)) => format!("`{scene}`, at `{line}`"),
-        (Some(scene), None) => format!("`{scene}`"),
-        (None, Some(line)) => format!("`{}`, after `{line}`", at.quest),
-        (None, None) => format!("`{}`", at.quest),
+        (Some(scene), Some(line)) => format!("{}, at {}", code(scene), code(line)),
+        (Some(scene), None) => code(scene),
+        (None, Some(line)) => format!("{}, after {}", code(&at.quest), code(line)),
+        (None, None) => code(&at.quest),
     };
     let words = first.line().and_then(|id| content.line(id)).map(|line| {
         let how = line.how.as_ref().map(|how| format!(" *({how})*")).unwrap_or_default();
@@ -168,20 +168,11 @@ fn show(nth: usize, mark: &Mark) -> String {
     let mut text = format!("### {nth}. {}, from {}\n", mark.kind.name(), from(mark));
 
     if let Some(subject) = &mark.moment.subject {
-        text.push_str(&format!("\nOn `{}`.\n", one_line(subject).replace('`', "'")));
+        text.push_str(&format!("\nOn {}.\n", code(subject)));
     }
 
     if !mark.note.is_empty() {
         text.push_str(&fenced(&mark.note));
-    }
-
-    if let Some(Machine { surface, system, gpu, size: [width, height] }) = &mark.on {
-        let surface = match surface {
-            Surface::Desktop => "In a window",
-            Surface::Web => "In a browser",
-        };
-        let seen = one_line(&format!("{system}, {gpu}")).replace('`', "'");
-        text.push_str(&format!("\n{surface}, {width} × {height}, on `{seen}`.\n"));
     }
 
     if let Some(check) = &mark.check {
@@ -248,6 +239,12 @@ fn look(place: &str, value: &Value, private: &Private) -> Result<(), String> {
         }),
         Value::Null | Value::Bool(_) | Value::Number(_) => Ok(()),
     }
+}
+
+/// A name from a record, as it is. Somebody else could have written the record,
+/// and nothing in this is a link, a picture or the name of an account.
+fn code(name: &str) -> String {
+    format!("`{}`", one_line(name).replace('`', "'"))
 }
 
 fn one_line(text: &str) -> String {

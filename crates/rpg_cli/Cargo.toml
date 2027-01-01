@@ -12,13 +12,11 @@ publish.workspace = true
 name = "rpg"
 path = "src/main.rs"
 
-# What the tests put in the place of `gh`. Only as a program of its own does Cargo
-# say where it is.
-[[bin]]
-name = "fake-gh"
-path = "tests/fake_gh/gh.rs"
-test = false
-doc = false
+# It has a `main` of its own: called `gh`, the same program is the `gh` of the
+# tests. So that is never built with the game's.
+[[test]]
+name = "mark"
+harness = false
 
 [dependencies]
 clap.workspace = true
@@ -28,6 +26,9 @@ rpg_mark.workspace = true
 rpg_moment.workspace = true
 rpg_script.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+libtest-mimic = "0.8.2"
 
 [lints]
 workspace = true

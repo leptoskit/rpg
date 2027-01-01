@@ -42,7 +42,8 @@ pub struct Mark {
     pub note: String,
     /// Where it is.
     pub moment: Moment,
-    /// What it was seen on. Only for a [`Kind::Picture`] or a [`Kind::Bug`].
+    /// What it was seen on. Only for a [`Kind::Picture`] or a [`Kind::Bug`],
+    /// and never made public.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on: Option<Machine>,
     /// What failed, when nobody saw it but a check did.
@@ -247,6 +248,17 @@ impl Mark {
     ///
     /// It isn't a mark, or it is one of another version.
     pub fn from_json(text: &str) -> Result<Self, String> {
+        #[derive(Deserialize)]
+        struct Version {
+            version: u32,
+        }
+
+        // A newer one can have fields that nobody here has heard of, so what it
+        // is comes before what is in it.
+        if let Ok(Version { version }) = serde_json::from_str(text) {
+            check_version(version)?;
+        }
+
         let mark: Self = serde_json::from_str(text).map_err(|error| error.to_string())?;
         mark.validate()?;
 
@@ -269,9 +281,7 @@ impl Mark {
     ///
     /// It doesn't, and this is why.
     pub fn validate(&self) -> Result<(), String> {
-        if self.version != MARK_VERSION {
-            return Err(format!("the mark is version {}, and this build reads version {MARK_VERSION}", self.version));
-        }
+        check_version(self.version)?;
 
         if self.on.is_some() && !matches!(self.kind, Kind::Picture | Kind::Bug) {
             return Err(format!("`on` is for a picture or a bug, and this is {}", self.kind.name()));
@@ -284,13 +294,14 @@ impl Mark {
         self.moment.validate()
     }
 
-    /// What anybody may read of it: all but when it was made, and the hashes of
-    /// pictures that nobody else has. How the game went from the very start is
+    /// What anybody may read of it: all but when it was made, what it was seen
+    /// on, and the hashes of pictures that nobody else has. How the game went from the very start is
     /// only there for a bug, or when nothing else leads to the moment.
     #[must_use]
     pub fn public(&self) -> Self {
         let mut mark = self.clone();
         mark.made = None;
+        mark.on = None;
         mark.moment.picture = None;
         mark.moment.clip = None;
 
@@ -442,6 +453,14 @@ pub fn at_line(line: &str, files: &BTreeMap<String, String>, content: &Content, 
     })
 }
 
+fn check_version(version: u32) -> Result<(), String> {
+    if version == MARK_VERSION {
+        Ok(())
+    } else {
+        Err(format!("the mark is version {version}, and this build reads version {MARK_VERSION}"))
+    }
+}
+
 fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
     a.iter().zip(b).map(|(a, b)| (a - b).powi(2)).sum::<f64>().sqrt()
 }
@@ -503,6 +522,10 @@ mod tests {
             assert!(Mark::from_json(&good.replacen(right, wrong, 1)).is_err(), "{wrong}");
         }
 
+        let newer = good.replacen("\"version\": 1", "\"version\": 2, \"mood\": \"cross\"", 1);
+        let why = Mark::from_json(&newer).expect_err("it is newer");
+        assert_eq!(why, "the mark is version 2, and this build reads version 1");
+
         for id in ["", "../../secret", "0011223344556677889", "00112233445566FF", "0011223344556/ff"] {
             assert!(MarkId::try_from(id.to_owned()).is_err(), "{id}");
         }
@@ -532,9 +555,15 @@ mod tests {
         let mut mark = on_line("Q2-310", Kind::Picture, 1);
         let recording = rpg_core::Recording { until_tick: 9, actions: Vec::new() };
         mark.moment.picture = Some("a hash".to_owned());
+        mark.on = Some(Machine {
+            surface: Surface::Desktop,
+            system: "linux".to_owned(),
+            gpu: "a card".to_owned(),
+            size: [1920, 1080],
+        });
         mark.moment.from_start = Some(FromStart { scenario: "quest2-wall".to_owned(), recording });
         let public = mark.public();
-        assert_eq!((public.made, &public.moment.picture), (None, &None));
+        assert_eq!((public.made, &public.moment.picture, &public.on), (None, &None, &None));
         assert!(public.moment.from_start.is_some(), "nothing else leads there");
 
         mark.moment.before = Some(serde_json::json!({}));
