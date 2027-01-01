@@ -1383,7 +1383,47 @@ def relaid(line, grow):
     return out
 
 
-def seated_roll(delta, position, uv):
+def far_lap():
+    """Keep three close warps on each hip where the lap turns down the thigh."""
+    width, height = wrap.CUTS[0]
+    half = np.array([0, 6, 11, 16, 19, 25, 28, 32, 37]) / width
+    # Keep the lines either side of the seat and the bend at the knee.
+    down = np.array([0, 7, 13, 19, 26, 31, 36, 43]) / height
+    return np.r_[half, 1 - half[-2::-1]], down
+
+
+def shape_far_lap(seat):
+    """Set the far cut's folds before restoring thread lengths, in metres."""
+    # Ease each hip over the stool. Keep the two vertices around the
+    # crest apart so the side does not come to a single point.
+    seat[1, [6, 10], 0] += [0.020, -0.020]
+    seat[2, [5, 11], 0] += [-0.015, 0.015]
+    seat[2, [5, 11], 2] += 0.025
+    # Turn the overlap down over the right knee. Its corner otherwise
+    # projects above the waist from behind. Let the hem fall behind the calf.
+    # Give the overlap room above the knee through the sit-down.
+    seat[4, 13:16, 2] += 0.040
+    seat[5, 12:14, 0] += 0.040
+    seat[5, 12, 2] -= 0.040
+    seat[7, 5, 1] += 0.030
+
+
+def far_normals(points, joint):
+    """Use the seated yarn directions, before undoing the bend at each thigh."""
+    import cloth_normals
+
+    linear = joint[:, :, :3]
+    seated = np.einsum("ijk,ik->ij", linear, points.reshape(-1, 3)) + joint[:, :, 3]
+    grid = seated.reshape(points.shape)
+    warp, weft = np.gradient(grid, axis=(0, 1))
+    # The first row below the roll turns under the seat. Weight the falling
+    # segment twice as much as the underside at that crease.
+    warp[1] = (grid[2] - grid[0] + grid[1] - grid[0]) / 3
+    normal = np.cross(warp, weft).reshape(-1, 3)
+    return cloth_normals.unskin_normals(linear, normal)
+
+
+def seated_roll(delta, position, uv, *, far=False):
     """Tuck the inner lip into the seated lap at the back, in glTF axes."""
     # Only the first of the roll's 2.17 turns holds the lap. Keep the
     # outer turn's section and weave intact, including the crease.
@@ -1393,6 +1433,10 @@ def seated_roll(delta, position, uv):
     edge = smooth(0.694, 0.669, height[inner]) * smooth(0, 0.06, -position[inner, 2])
     delta[inner, 1] = -0.011 * edge
     delta[inner, 2] = 0.005 * edge
+    if far:
+        # The outer turn bridges the inner turn's crest on his left.
+        x = position[inner, 0]
+        delta[inner, 0] = -0.085 * x * smooth(0.10, 0.15, x)
 
 
 def hung(lower, level):
@@ -1441,7 +1485,7 @@ def hung(lower, level):
     move = np.zeros_like(grid)
     move[:, :, 2] = height - grid[:, :, 2]
     if level in (1, 2):
-        # The furthest level hangs in Dad's open shape, which is full. Nothing
+        # The furthest level already follows the near cut. Nothing
         # moves under the roll, where the gathers are.
         below = smooth(0.06, 0.20, grid[0, :, 2].mean() - grid[:, :, 2].mean(1))
         for line, share, out in zip(grid[:, :, :2], below, move[:, :, :2], strict=True):
@@ -2170,7 +2214,15 @@ def outfit(sc, arm, o, out, level, skin):
         faded_far(under, indigo, level)
     else:
         faded_maps(under)
-    lower, binding = wrap.game_cut(lower, pattern, False, level, out, wearer="efiong")
+    lower, binding = wrap.game_cut(
+        lower,
+        pattern,
+        False,
+        level,
+        out,
+        wearer="efiong",
+        stations=far_lap() if level == 3 else None,
+    )
     hung(lower, level)
     hanging = cape(arm, whole, over, indigo, level, seat)
     if not level:
