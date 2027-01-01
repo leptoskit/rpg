@@ -245,7 +245,7 @@ impl State {
             free: !self.is_held(content),
             away: self.is_away(),
             prompts: self.prompts(content),
-            held_seconds: self.pressing.as_ref().and_then(|pressing| {
+            held_seconds: self.pressing.as_ref().filter(|pressing| pressing.approach.is_none()).and_then(|pressing| {
                 Some([seconds(pressing.ticks), seconds(content.verb(&pressing.verb, pressing.on.as_deref())?.ticks)])
             }),
             scene: self.view_scene(content),

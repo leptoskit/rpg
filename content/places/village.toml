@@ -1967,6 +1967,8 @@ verb = "tip"
 prompt = "Tip it out."
 hands = "One finger hooked over the rim, a quick tug, and a much longer step back. A dozen small crabs come out sideways and go down to the water. The last of them stops, and shows him both claws."
 when = ["not is it tipped", "not has hero shy_leaf"]
+stands = [[-0.53, 0.22]]
+braces = 0.534
 becomes = "tipped"
 [verb.copied]
 hands = "She picks up the last one by the wrong end, and doesn't let go of it. Neither does the crab."
@@ -1978,6 +1980,8 @@ verb = "set_up"
 prompt = "Set it up."
 hands = "By the rim, with two fingers of each hand and his face turned away. He looks inside before he lets go of it. Nobody is at home."
 when = ["is it tipped", "not has hero shy_leaf", "not has hero paint_bowl"]
+stands = [[0.40, 0.57], [-0.12, -0.57]]
+braces = 0.617
 becomes = "standing_again"
 [verb.copied]
 hands = "She puts her whole head in it, and says something to whoever is left."
@@ -2013,6 +2017,11 @@ when = ["not is it over"]
 [verb.copied]
 hands = "She sits down on the ground beside it, puts her hands on her knees, and sighs."
 
+# The numbers in `braces` are measured on the animation: how long he stands there before his hands
+# are on it. So is where he stands to set the stool up. To push something he stands where the drawing
+# puts him, behind it, with his right hand on the rim. For the crab basket on its side they are the
+# stool's, further out by how much wider it is, and nobody has measured those yet.
+
 [[verb]]
 id = "shove_the_stool"
 on = "stool"
@@ -2020,6 +2029,8 @@ verb = "shove"
 prompt = "Shove it."
 hands = "The flat of one hand under the edge of the seat, and his shoulder behind it. He has let go before it is on the ground."
 when = ["is it standing", "not has hero shy_leaf", "not has hero paint_bowl"]
+stands = [[-0.52, 0.22]]
+braces = 0.6
 pushes = 5
 [verb.copied]
 hands = "She gives the clay beside it a shove, and falls over in place of it."
@@ -2031,6 +2042,8 @@ verb = "shove"
 prompt = "Shove it."
 hands = "Both hands low on the side of it, arms straight, and two small steps. It scrapes, and stops when he does."
 when = ["is it standing", "not has hero shy_leaf", "not has hero paint_bowl"]
+stands = [[-0.57, 0.22]]
+braces = 0.534
 pushes = 5
 becomes = "askew"
 [verb.copied]
@@ -2043,6 +2056,8 @@ verb = "set_up"
 prompt = "Set it up."
 hands = "One hand under the seat and one round a leg, and it comes up against his knees. He puts it down, and rocks it once to see whether all three feet are on the ground."
 when = ["is it over", "not has hero shy_leaf", "not has hero paint_bowl"]
+stands = [[0.34, 0.55], [-0.16, -0.56]]
+braces = 0.617
 becomes = "standing"
 [verb.copied]
 hands = "She pats the seat of it twice, where it must hurt."

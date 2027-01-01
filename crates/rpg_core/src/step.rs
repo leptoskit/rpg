@@ -46,6 +46,7 @@ impl State {
             }
         }
 
+        self.go_up_to_it(content, &mut events);
         self.follow_orders(content);
         self.walk_into_things(content, &mut events);
         self.move_everyone(content, &mut events);
@@ -90,6 +91,10 @@ impl State {
                     return Err("he cannot walk straight up".to_owned());
                 }
 
+                if self.is_approaching() {
+                    self.let_go(content, events);
+                }
+
                 self.get_off(events);
                 let hero = self.hero_mut();
                 hero.going = Some(going.clone());
@@ -102,6 +107,8 @@ impl State {
             }
             Action::Use(verb) => self.press(content, verb.as_deref(), false, events)?,
             Action::Hold(verb) => self.press(content, verb.as_deref(), true, events)?,
+            // It was a tap, and the button is up in any case.
+            Action::Release if self.is_approaching() => {}
             Action::Release => self.let_go(content, events),
             Action::Put => self.put_down(content, events)?,
             Action::Choose(highlight) => self.light_up(content, *highlight)?,
@@ -392,7 +399,8 @@ impl State {
         Some(Aim { direction: from.direction_to(to)?, left: Some(left), rise, goal })
     }
 
-    /// Points people at whatever they are looking at on purpose.
+    /// Points people at whatever they are looking at on purpose. Where he stands to do
+    /// something, he faces that.
     pub(crate) fn turn_heads(&mut self, content: &Content) {
         let turns: Vec<Option<Vec3>> = self
             .cast
@@ -406,6 +414,12 @@ impl State {
 
         for (person, turn) in self.cast.values_mut().zip(turns) {
             person.facing = turn.unwrap_or(person.facing);
+        }
+
+        let approach = self.pressing.as_ref().and_then(|pressing| pressing.approach.as_ref());
+
+        if let Some(way) = approach.filter(|approach| approach.route.is_empty()).map(|approach| approach.way) {
+            self.hero_mut().facing = way;
         }
     }
 

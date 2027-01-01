@@ -22,6 +22,7 @@
 //! `clippy.toml` refuses them, along with maps that have no order.
 
 mod action;
+mod approach;
 pub mod autoplay;
 mod bodies;
 mod carry;
@@ -48,6 +49,7 @@ mod view;
 mod way;
 
 pub use action::{Action, Going, Heading, Highlight, Pace};
+pub use approach::Approach;
 pub use condition::Condition;
 pub use content::{
     Content, Detail, DetailException, Doing, Model, Obstacle, Patch, Person, Place, Problem, Problems, Prop, Solid,

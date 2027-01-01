@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{act, content, files, finish, folder, is, put, reload, scenario, touch, wait, wait_until};
+use common::{act, content, files, finish, folder, is, put, reload, scenario, tap, touch, wait, wait_until};
 use rpg_core::autoplay::{Player, Style};
 use rpg_core::{Content, Event, HERO, Scenario, Vec3, ticks};
 
@@ -203,7 +203,7 @@ fn it_takes_what_it_falls_on_with_it_three_deep() {
     let mut game = in_the_open(&content);
     put(&mut game, HERO, OPEN.x - 0.6, OPEN.y);
     act(&mut game, &content, "look at stool");
-    act(&mut game, &content, "use shove");
+    tap(&mut game, &content, "use shove");
     wait(&mut game, &content, 5.0);
 
     let fell: Vec<(String, Option<String>)> = happened(&game)
@@ -348,7 +348,7 @@ fn nothing_comes_to_rest_in_a_door() {
         place(&mut game, "stool", Vec3::new(start, 112.49, 0.0));
         put(&mut game, HERO, start + 0.6, 112.49);
         act(&mut game, &content, "look at stool");
-        act(&mut game, &content, "use shove");
+        tap(&mut game, &content, "use shove");
         act(&mut game, &content, "rest stool 67.07,112.49 over -1,0");
 
         let at = game.state.locate(&content, "stool").expect("it is there");
@@ -399,7 +399,7 @@ fn a_game_saved_on_any_tick_of_a_fall_ends_the_same() {
     place(&mut game, "crab_basket", Vec3::new(OPEN.x + 0.5, OPEN.y + 0.12, 0.0));
     put(&mut game, HERO, OPEN.x - 0.6, OPEN.y);
     act(&mut game, &content, "look at stool");
-    act(&mut game, &content, "use shove");
+    tap(&mut game, &content, "use shove");
     assert!(game.state.things["stool"].falling.is_some(), "{:?}", game.history.events);
 
     let mut saved = Vec::new();
@@ -427,7 +427,7 @@ fn lying(content: &Content) -> Scenario {
     let mut game = in_the_open(content);
     put(&mut game, HERO, OPEN.x - 0.6, OPEN.y);
     act(&mut game, content, "look at stool");
-    act(&mut game, content, "use shove");
+    tap(&mut game, content, "use shove");
     wait(&mut game, content, 2.0);
 
     game
@@ -536,7 +536,7 @@ fn dad_sets_it_up_if_he_does_not() {
     game.state.cast.get_mut("dad").expect("dad").order = None;
     put(&mut game, HERO, stool.x + 0.6, stool.y);
     act(&mut game, &content, "look at stool");
-    act(&mut game, &content, "use shove");
+    tap(&mut game, &content, "use shove");
     assert!(is(&game, &content, "is stool over"));
     put(&mut game, HERO, 65.0, 110.0);
     wait(&mut game, &content, 44.0);

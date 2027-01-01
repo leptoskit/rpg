@@ -429,6 +429,7 @@ Rules for all: read `CLAUDE.md` first. Branch from `origin/main`. Run `cargo` th
 > - **Dad's short log is solid too,** and doesn't give. Its footprint was measured on the model, and goes where the model goes when he rolls it. The stool stands 23 cm into that place, so the log pushes it along. It doesn't roll when somebody stands in front of it, or when what it would push has nowhere to go.
 > - **Nothing comes to rest in what never gives, or goes through it to get there:** the stump, the basket under the shelter, the net on its rack, the log, the posts and the walls. **What it strikes stops it on the line of the push, half a centimetre short, and it never skates along what it struck.** With the log right behind it, the stool comes down where it stood and its feet slip back. When there is no room to go over at all, it stays on its feet. The footprints of those were measured on the models too. People still squeeze past the stump and hide in the net.
 > - **Dad drags a basket round what is in between,** not through it.
+> - **The boy goes up to a thing before his hands are on it,** in `approach.rs`. One tap is enough. He walks to where he can do it, up to two metres, stands there for as long as the animation reaches, and then it goes, the way he meant to push it when he tapped. He is still there afterwards. Steer him away before that and nothing has happened. Where he stands comes from the content, so the picture has no place of its own for him. Running into things is as it was.
 
 ### Slice 2: things in pieces
 

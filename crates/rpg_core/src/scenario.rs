@@ -337,7 +337,10 @@ impl State {
         }
 
         if let Some(pressing) = &self.pressing {
+            let verb = content.verb(&pressing.verb, pressing.on.as_deref());
+
             check("pressing", content.check_verb_id(&pressing.verb));
+            check("pressing", pressing.approach.as_ref().map_or(Ok(()), |approach| approach.check(verb)));
         }
 
         if let Some(copying) = &self.copying {

@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{act, content, files, is, put, reload, scenario, touch, wait, wait_until};
+use common::{act, content, files, is, put, reload, scenario, tap, touch, wait, wait_until};
 use rpg_core::{Content, Event, HERO, Scenario, Vec3, ticks};
 
 /// From one end to the other of its middle, and how far it reaches from there. These
@@ -255,7 +255,7 @@ fn a_shove_toward_the_log_puts_it_over() {
     let content = content();
     let stool = content.places["village"].things["stool"].at;
     let mut game = on_film(&content, on(stool, at(-0.6, -0.8), -0.5), "stool");
-    act(&mut game, &content, "use shove");
+    tap(&mut game, &content, "use shove");
     wait(&mut game, &content, 1.0);
     all_is_clear("a shove", &game);
     assert!(is(&game, &content, "is stool over"), "{:?}", game.history.events);
@@ -267,7 +267,7 @@ fn the_basket_slides_as_far_as_the_net() {
     let basket = content.places["village"].things["basket_path"].at;
     let mut game = on_film(&content, on(basket, at(1.0, 0.0), -0.6), "basket_path");
     wait(&mut game, &content, 20.0 / 60.0);
-    act(&mut game, &content, "use shove");
+    tap(&mut game, &content, "use shove");
     wait(&mut game, &content, 1.0);
     all_is_clear("a shove", &game);
 
@@ -279,7 +279,7 @@ fn the_basket_slides_as_far_as_the_net() {
         let mut game = on_film(&content, on(basket, at(side.0, side.1), -0.6), "basket_path");
 
         for _ in 0..6 {
-            act(&mut game, &content, "use shove");
+            tap(&mut game, &content, "use shove");
             wait(&mut game, &content, 0.6);
             act(&mut game, &content, &format!("run dir:{},{}", side.0, side.1));
             wait(&mut game, &content, 0.6);

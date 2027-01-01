@@ -445,7 +445,7 @@ impl State {
         let is_good = |at: Vec3| self.is_good_place(content, furniture, (at, over), &to_stay);
         // From there the last pull gets it home.
         let will_do = |at: Vec3| at.distance(to) <= A_PULL && !to_pass.is_walled(make, at, to) && is_good(at);
-        let way = if is_open(from, to) { Some(vec![to]) } else { search(from, to, will_do, is_open) };
+        let way = if is_open(from, to) { Some(vec![to]) } else { search(from, (to, f64::INFINITY), will_do, is_open) };
 
         // Between two walls it is in the way, but only until the next pull.
         let is_free = |at: Vec3| self.is_free(content, make, (at, over), &to_stay);
@@ -562,7 +562,14 @@ impl State {
 
     /// The word for how it is has changed. If that is the word for lying on its
     /// side, it does, and if it isn't any longer, somebody has set it up.
-    pub(crate) fn lie_as_it_says(&mut self, content: &Content, id: &str, by: Option<&str>, events: &mut Vec<Event>) {
+    /// It goes over the way that somebody pushed it, or away from them.
+    pub(crate) fn lie_as_it_says(
+        &mut self,
+        content: &Content,
+        id: &str,
+        (by, way): (Option<&str>, Option<Vec3>),
+        events: &mut Vec<Event>,
+    ) {
         let Some(furniture) = content.place(self).furniture(id) else {
             return;
         };
@@ -574,7 +581,8 @@ impl State {
                 return;
             };
             let enough = furniture.make.goes_over_at().unwrap_or(0.0);
-            let push = Push { way: self.away_from(by.unwrap_or(HERO), from), hard: enough, by, after: 0 };
+            let way = way.unwrap_or_else(|| self.away_from(by.unwrap_or(HERO), from));
+            let push = Push { way, hard: enough, by, after: 0 };
 
             if !self.go_over(content, furniture, push, enough, events) {
                 let room = self.room_for(content, id, None, true);
@@ -601,12 +609,20 @@ impl State {
         person.and_then(|person| person.at.direction_to(at)).unwrap_or(Vec3::new(0.0, 1.0, 0.0))
     }
 
-    /// Somebody pushes it with their hands, this hard.
-    pub(crate) fn shove(&mut self, content: &Content, id: &str, by: &str, hard: f64, events: &mut Vec<Event>) {
+    /// Somebody pushes it with their hands, this hard, and this way or away from them.
+    pub(crate) fn shove(
+        &mut self,
+        content: &Content,
+        id: &str,
+        (by, way): (&str, Option<Vec3>),
+        hard: f64,
+        events: &mut Vec<Event>,
+    ) {
         if let Some(furniture) = content.place(self).furniture(id)
             && let Some((at, _)) = self.stands(furniture)
         {
-            let push = Push { way: self.away_from(by, at), hard, by: Some(by), after: 0 };
+            let way = way.unwrap_or_else(|| self.away_from(by, at));
+            let push = Push { way, hard, by: Some(by), after: 0 };
 
             self.push(content, furniture, push, events);
         }
