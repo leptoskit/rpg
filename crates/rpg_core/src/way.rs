@@ -40,7 +40,7 @@ const SPARE: f64 = 0.02;
 const LOOKS: f64 = 0.1;
 
 /// Less than this is rounding, in metres.
-const A_HAIR: f64 = 1e-6;
+pub(crate) const A_HAIR: f64 = 1e-6;
 
 /// What is in the way of somebody.
 struct Ground<'a> {

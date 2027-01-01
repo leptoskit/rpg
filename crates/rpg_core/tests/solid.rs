@@ -155,7 +155,9 @@ fn whoever_it_rolls_onto_can_walk_out() {
                     game.step(&content, None);
                     let now = boy(&game);
                     let (before, after) = (from_the_log(was, is_rolled), from_the_log(now, is_rolled));
-                    assert!(now.distance(was) <= stride, "{start:?} {side}: thrown out");
+                    // Further off, other things are in his way.
+                    let is_by_it = before <= RADIUS + body + stride;
+                    assert!(!is_by_it || now.distance(was) <= stride, "{start:?} {side}: thrown out");
                     assert!(after >= before.min(RADIUS + body - 0.015) - 1e-9, "{start:?} {side}: {before} to {after}");
                     was = now;
                 }

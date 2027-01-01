@@ -207,17 +207,46 @@ fn the_stool_goes_over_from_every_side_and_lies_in_nothing() {
         assert!(over.x * side.0 + over.y * side.1 > 0.9, "{said}: it went {over:?}");
         // As far as a fall and the slide after it go, and as far as the rules look for room.
         assert!(now.distance(stool) < 1.3, "{said}: {} m", now.distance(stool));
+        it_came_down_on_its_line(&said, &game);
         lies.push(now);
     }
 
-    // West is where the stump is, southwest the log and the basket, and south the net.
-    assert!(is_close(lies[2], 41.821, 93.892), "west: {:?}", lies[2]);
-    assert!(is_close(lies[3], 42.620, 93.795), "southwest: {:?}", lies[3]);
-    assert!(is_close(lies[4], 43.640, 93.154), "south: {:?}", lies[4]);
-    // And on these it only has to clear the end of the log.
+    // The log and the net are right behind it on these, so it comes down short of them.
+    assert!(is_close(lies[2], 42.960, 93.640), "west: {:?}", lies[2]);
+    assert!(is_close(lies[3], 42.979, 93.638), "southwest: {:?}", lies[3]);
+    assert!(is_close(lies[4], 43.050, 93.620), "south: {:?}", lies[4]);
+    assert!(is_close(lies[5], 43.050, 93.640), "southeast: {:?}", lies[5]);
+    // And on these there is nothing in its way.
     assert!(is_close(lies[0], 44.246, 93.212), "east: {:?}", lies[0]);
     assert!(is_close(lies[1], 42.288, 94.656), "northwest: {:?}", lies[1]);
-    assert!(is_close(lies[5], 43.987, 92.812), "southeast: {:?}", lies[5]);
+}
+
+/// What stops it on its way down stops it there, with room to spare. It never skates to
+/// the side along the face of the log. Once it lies there he may run on into it, and
+/// that is a push of its own.
+fn it_came_down_on_its_line(said: &str, game: &Scenario) {
+    let mut fell = None;
+
+    for happened in &game.history.events {
+        match &happened.event {
+            Event::WentOver { thing, from, at, way, .. } if thing == "stool" => {
+                let (x, y) = (at.x - from.x, at.y - from.y);
+                let (along, aside) = (x * way.x + y * way.y, y * way.x - x * way.y);
+                assert!(aside.abs() < 0.001, "{said}: it went {aside} m to the side");
+                assert!(along >= 0.0, "{said}: it went {along} m toward him");
+                let left = room(&log(false), *at, Some(*way), STOOL);
+                assert!(left > 0.004, "{said}: it is {left} m from the log");
+                fell = Some(*at);
+            }
+            Event::CameToRest { thing, at } if thing == "stool" => {
+                assert_eq!(Some(*at), fell, "{said}: it moved as it fell");
+            }
+            _ => {}
+        }
+    }
+
+    let (fell, now) = (fell.expect("it went over"), game.state.things["stool"].at.expect("it lies there"));
+    assert!(now.distance(fell) < 0.08, "{said}: he pushed it {} m after that", now.distance(fell));
 }
 
 /// The log is right behind it. It still goes over, and lies up against the log.
@@ -243,7 +272,7 @@ fn the_basket_slides_as_far_as_the_net() {
     all_is_clear("a shove", &game);
 
     let now = game.state.things["basket_path"].at.expect("it slid");
-    assert!(is_close(now, 42.870, 92.558), "{now:?}");
+    assert!(is_close(now, 42.697, 92.820), "{now:?}");
 
     // However often he does it, and from wherever he stands.
     for side in SIDES {

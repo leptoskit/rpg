@@ -193,7 +193,8 @@ impl Shape {
         }
     }
 
-    /// Whether it overlaps a shape with corners by more than `slack` metres.
+    /// Whether it overlaps a shape with corners by more than `slack` metres. Less than 0
+    /// asks for that much room between them. Two shapes with corners have no slack.
     pub(crate) fn overlaps(&self, other: &Self, slack: f64) -> bool {
         let corners = match self {
             Self::Circle { centre: [x, y], radius } => {
@@ -211,7 +212,7 @@ impl Shape {
             _ => false,
         };
 
-        is_within || sides(&corners).any(|(one, other_end)| other.is_between(one, other_end, 0.0))
+        is_within || sides(&corners).any(|(one, other_end)| other.is_between(one, other_end, (-slack).max(0.0)))
     }
 
     /// Points this far off its corners, straight out from its middle. A circle

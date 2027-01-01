@@ -27,9 +27,15 @@ impl Apart for Body {
     }
 }
 
-impl Apart for &Shape {
+impl Apart for Shape {
     fn apart(&self, at: Vec3) -> f64 {
         if self.contains(at) { 0.0 } else { self.nearest_to(at).distance(at) }
+    }
+}
+
+impl<T: Apart> Apart for &T {
+    fn apart(&self, at: Vec3) -> f64 {
+        (*self).apart(at)
     }
 }
 
