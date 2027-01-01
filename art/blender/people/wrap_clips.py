@@ -43,7 +43,7 @@ def timeline(clip, doc, binary):
     return index, times
 
 
-def sample(sc, arm, clip, times, scale, foot_weights):
+def sample(sc, arm, clip, times, scale, foot_weights, tail):
     data = arm.animation_data
     strip = data.nla_tracks[clip["name"]].strips[0]
     data.action = strip.action
@@ -51,7 +51,10 @@ def sample(sc, arm, clip, times, scale, foot_weights):
     values = []
     for frame in times.astype(float) * sc.render.fps / sc.render.fps_base:
         sc.frame_set(int(frame), subframe=frame % 1)
-        values.append(foot_weights(*ankles(arm), scale=scale))
+        hem = foot_weights(*ankles(arm), scale=scale)
+        if sum(hem) > 1.00001:
+            raise ValueError(f"Invalid hem weights for {clip['name']}")
+        values.append([*hem, *tail(arm)] if tail else hem)
     return np.asarray(values, dtype="<f4")
 
 
@@ -104,10 +107,15 @@ def build(
     meshes = [o for o in sc.objects if o.type == "MESH"]
     wrap = next(o for o in meshes if o.data.name == mesh_name)
     names = [k.name for k in wrap.data.shape_keys.key_blocks[1:]]
-    if (
-        names == [*cloth.HEM_SHAPES, cloth.SEAT_SHAPE]
-        and foot_weights is cloth.foot_weights
-    ):
+    tail = None
+    resting = [*cloth.HEM_SHAPES, cloth.SEAT_SHAPE]
+    if borrowed_rig:
+        import efiong_wrap
+
+        if names == [*resting, *efiong_wrap.TAIL_KEYS]:
+            tail = efiong_wrap.tail_weights
+            resting.extend(efiong_wrap.TAIL_KEYS)
+    if names == resting and foot_weights is cloth.foot_weights:
         foot_weights = cloth.resting_weights
     elif names != [*cloth.HEM_SHAPES, *panels]:
         raise ValueError(f"Unexpected cloth controls {names}")
@@ -167,14 +175,13 @@ def build(
                 raise ValueError(f"Invalid panel weights for {clip['name']}")
             weights = np.pad(values, ((0, 0), (len(cloth.HEM_SHAPES), 0)))
         else:
-            values = sample(sc, arm, clip, times, scale, foot_weights)
-            if np.any(values.sum(1) > 1.00001):
-                raise ValueError(f"Invalid hem weights for {clip['name']}")
+            values = sample(sc, arm, clip, times, scale, foot_weights, tail)
             weights = np.pad(values, ((0, 0), (0, len(panels))))
         if (
             weights.shape[1] != len(names)
             or not np.isfinite(weights).all()
             or np.any(weights < 0)
+            or np.any(weights > 1.00001)
         ):
             raise ValueError(f"Invalid cloth controls for {clip['name']}")
         clip["channels"].append(

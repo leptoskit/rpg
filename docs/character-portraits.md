@@ -490,6 +490,9 @@ knot on his right shoulder. A faded length lies under them, over his left.
   read as heavy cloth. Many even pleats read as a fitted top.
 - **Rest the knot on him.** A knot that floats shows skin behind it from the
   back. Close the cloth behind the knot and let its weight sit on the shoulder.
+  Carry the loose end on the clavicle. Bake four corrections for the arm
+  swinging back, reaching forward and two depths of bending over. Rebuild
+  the dressed actors and their cloth tracks together.
 - **Roll the edge at the armhole.** A cut edge one triangle thick reads as paper.
 - **Dye by vertex colour.** One tile of plain weave repeats over the whole
   cloth. Broad, slow changes of depth in the dye hide the repeat.
@@ -646,6 +649,8 @@ level fails at the others, where each has a tenth of its crossings.
   it. `efiong_wrap.hung` levels the warps at every level. At levels 1 and 2 it
   lets the wrapper out again to the near level's width. The last row extends
   19 mm into a masked strip of yarn in the unused end of the indigo tile.
+  Cut gaps between clumps and undo the seated joint transforms on the
+  last row so that the extra length hangs straight down.
   At level three the fringe falls below two pixels at 21 m and 1080p.
 
 Run [the five proofs](../art/blender/people/efiong_proof.py) on every level.
@@ -658,7 +663,7 @@ proof() {
 }
 work=out/art/efiong-real/levels
 for level in 0 1 2 3; do
-  proof under "$work/efiong_L$level.glb" out/motion/ready/adult_4.glb
+  proof under "$work/dressed/efiong_L$level.glb" "$work/efiong_clips.glb"
 done
 for level in 1 2 3; do
   proof through "$work/dressed/efiong_L$level.glb" "$work/efiong_clips.glb"
@@ -678,14 +683,21 @@ inside of his skin has got past his cloth.
 `shown` checks each level on its own, including level zero. From behind,
 it counts trunk or leg skin visible in the middle 24 cm of the wrapper
 from the roll to the highest point of the hem. A gap at the waist can
-show the inside of a knee. The rays are 1 mm apart. It checks every frame
+show the inside of a knee. A second view follows the right clavicle and
+counts both skin and daylight across the back of the deltoid. Stop those
+rays at the shoulder centre so the front panel cannot hide a gap.
+The rays are 1 mm apart. It checks every frame
 of sitting down and getting up, and every sixth frame of the other clips
 in the file, including the first and last. Use `--step 1` for every frame.
 
 `tail` checks the loose end of the shoulder knot against the right arm at
 every frame. Triangle crossings fail even when no vertex pierces the arm.
 It reports the deepest sampled penetration and widest gap per clip, sampling
-the vertices and a lattice at 8 mm pitch. A gap over 30 mm fails the check.
+the vertices and a lattice at 8 mm pitch. A reach opens space between the
+elbow and the free end. The nearest part must stay within 30 mm of the
+arm. Measure the angle from vertical between the centres of the gathered
+edge and the free edge. Fail above 20° in the held and reaching seated
+poses, or 60° in the other motions, which include bending to the ground.
 
 ## Short coils in the game
 

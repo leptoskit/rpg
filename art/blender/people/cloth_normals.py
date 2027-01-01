@@ -42,7 +42,7 @@ def field(doc, data, index):
     return result
 
 
-def add_cloth_normals(doc, data, *, lap=None):
+def add_cloth_normals(doc, data, *, lap=None, lap_blend=1.0):
     """Append NORMAL to each exported cloth target. data is the mutable BIN body.
 
     The seated lap may supply bind-space normals on its grid. Keep the
@@ -70,7 +70,7 @@ def add_cloth_normals(doc, data, *, lap=None):
                     surface.vertices.foreach_get("normal", posed.ravel())
                     if lap is not None and mesh["name"] == "Lap wrap":
                         ids, normals = lap
-                        posed[ids] = normals
+                        posed[ids] = (1 - lap_blend) * posed[ids] + lap_blend * normals
                     delta = posed - normal
                     # The shoulder wrap and tie may share this draw.
                     # Preserve their authored split normals exactly.

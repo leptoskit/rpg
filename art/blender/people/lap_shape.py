@@ -63,7 +63,9 @@ def panel(doc, data, primitive, bones):
     return pos[grid], weights, ids, roots
 
 
-def shape(rest, weights, posed, matrices, length=None, *, stations=None):
+def shape(
+    rest, weights, posed, matrices, length=None, *, stations=None, ease_thigh=False
+):
     """Invert the actual four-way skinning map at every warp and weft crossing.
 
     The lap is settled at Dad's length. A shorter cut is the top of it and ends
@@ -83,6 +85,9 @@ def shape(rest, weights, posed, matrices, length=None, *, stations=None):
     from thread_length import constrain, strain
 
     flat = np.stack((u * WIDTH, v * length), 2)
+    if ease_thigh:
+        # Open the fold under the right forearm before restoring the yarn pitch.
+        goal[4, 18:22, 2] += 0.026
     if goal.shape != posed.shape or length < LENGTH:
         constrain(goal, flat)
     if stations is not None:
@@ -155,22 +160,36 @@ def bake(actor, pose, output, coverage=None, profile="dad", length=None):
         rest, wt, ids, roots = panel(doc, data, p, sim["bones"])
         stations = None
         thigh_normals = False
+        ease_thigh = False
+        blend = 1.0
         if profile == "efiong":
             import efiong_wrap
             import wrap
 
             cut = (rest.shape[1] - 1, rest.shape[0] - 1)
-            thigh_normals = cut == wrap.CUTS[2]
+            thigh_normals = cut in wrap.CUTS[1:3]
+            ease_thigh = cut == wrap.CUTS[2]
+            # Blend from the near cut's gathered mesh to fully posed normals.
+            if cut == wrap.CUTS[1]:
+                blend = 0.5
             u, v = efiong_wrap.far_lap()
             if rest.shape[:2] == (len(v), len(u)):
                 stations = u, v
         matrices = sim["matrices"][0]
         delta = shape(
-            rest, wt, sim["positions"][0], matrices, length, stations=stations
+            rest,
+            wt,
+            sim["positions"][0],
+            matrices,
+            length,
+            stations=stations,
+            ease_thigh=ease_thigh,
         )
-    if profile == "efiong" and cut in wrap.CUTS[1:3]:
+    if thigh_normals:
         # Carry the extra yarn past the seated hem as well as the standing one.
-        delta[-rest.shape[1] :, 2] -= efiong_wrap.FRINGE
+        hem = slice(-rest.shape[1], None)
+        joints = (wt[hem] @ matrices.reshape(-1, 12)).reshape(-1, 3, 4)
+        delta[hem] -= np.linalg.solve(joints[:, :, :3], [0, 0, efiong_wrap.FRINGE])
     if not np.isfinite(delta).all():
         raise ValueError("Non-finite seated cut")
     binary = bytearray(data)
@@ -208,13 +227,23 @@ def bake(actor, pose, output, coverage=None, profile="dad", length=None):
             accessor(doc, data, attrs["POSITION"]),
             accessor(doc, data, attrs["TEXCOORD_1"]),
             far=stations is not None,
+            tuck=0.013 if ease_thigh else 0.011,
         )
     p["targets"].append({"POSITION": store(xyz, "VEC3")})
     # The two travelling takes are for the study. Game playback comes
-    # exclusively from the separate library with all five controls.
+    # exclusively from the separate library with the full set of controls.
     del doc["animations"]
     names.append(cloth.SEAT_SHAPE)
     mesh["weights"].append(0.0)
+    if profile == "efiong":
+        uv = accessor(doc, data, attrs["TEXCOORD_0"])
+        drape = accessor(doc, data, attrs["TEXCOORD_1"])
+        for name, move in zip(
+            efiong_wrap.TAIL_KEYS, efiong_wrap.tail_shapes(uv, drape), strict=True
+        ):
+            p["targets"].append({"POSITION": store(move, "VEC3")})
+            names.append(name)
+            mesh["weights"].append(0.0)
     lap = None
     if stations is not None or thigh_normals:
         joint = (wt @ matrices.reshape(-1, 12)).reshape(-1, 3, 4)
@@ -226,7 +255,7 @@ def bake(actor, pose, output, coverage=None, profile="dad", length=None):
             keep = (seated[roots, 1] < -0.06) & (seated[roots, 2] > 0.40)
             ids, roots = ids[keep], roots[keep]
         lap = ids, normals[roots][:, [0, 2, 1]] * [1, 1, -1]
-    cloth_normals.add_cloth_normals(doc, binary, lap=lap)
+    cloth_normals.add_cloth_normals(doc, binary, lap=lap, lap_blend=blend)
     clip_proof.write(output, doc, binary)
     import importlib
 
