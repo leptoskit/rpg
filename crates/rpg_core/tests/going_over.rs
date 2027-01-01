@@ -619,6 +619,7 @@ fn a_mistake_in_a_make_is_caught_when_it_loads() {
             "\"paddle\" has to have a `make`",
         ),
         ("by = \"dad\"\nat", "by = \"dab\"\nat", "basket_path: "),
+        ("by = \"dad\"\nat", "by = \"hero\"\nat", "basket_path: `by` is for the others"),
     ] {
         let mut files = files();
         let text = files.get_mut("places/village.toml").expect("the village");

@@ -937,6 +937,8 @@ name = "a short log, by Dad's stump"
 at = [42.65, 93.32, 0.17]
 node = "loose_log"
 state = "settled"
+# Measured on the model. Rolling it turns it about its own length, so it only lies further on.
+solid = { ends = [[43.063, 93.193], [42.228, 93.452]], radius = 0.178, moved.rolled = [0.16, 0.51] }
 shows.rolled = [
   { moved = [0.16, 0.51, 0], turned = [-172, 53, 0] },
   { mark = { what = "damp_hollow", size = 0.85, from = [0, 0, -0.17] } },
@@ -1286,6 +1288,16 @@ name = "Dad's stump"
 circle = [41.63, 93.34, 0.22]
 
 [[obstacle]]
+# People squeeze between it and a post. What falls against it stops at its bark.
+name = "Dad's stump, as wide as it is"
+circle = [41.642, 93.34, 0.26]
+lets_people_by = true
+
+[[obstacle]]
+name = "the basket under the shelter"
+circle = [41.265, 91.407, 0.287]
+
+[[obstacle]]
 name = "the log"
 outline = [[34.72, 83.93], [32.96, 86], [32.62, 85.71], [34.39, 83.64]]
 seats = ["dad_seat", "log"]
@@ -1294,6 +1306,12 @@ seats = ["dad_seat", "log"]
 # Only its two poles. He can hide in the net between them.
 name = "the net rack by the path"
 circle = [43.75, 91.88, 0.05]
+
+[[obstacle]]
+# A basket that slides stops at it.
+name = "the net on the rack by the path"
+outline = [[43.69, 92.003], [42.98, 93.162], [42.822, 93.066], [43.533, 91.907]]
+lets_people_by = true
 
 [[obstacle]]
 name = "the net rack by the path"

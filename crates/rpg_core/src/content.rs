@@ -167,6 +167,9 @@ pub struct Place {
     pub patches: BTreeMap<String, Patch>,
     /// What a body cannot walk through.
     pub obstacles: Vec<Obstacle>,
+    /// What stops things that slide or fall, but not people: cloth, and the last few
+    /// centimetres of what people squeeze past.
+    pub(crate) barriers: Vec<Shape>,
     /// The things that have a make.
     pub(crate) furniture: Vec<Furniture>,
     /// The small spots that a quest needs. Nothing that is pushed stops on one.
@@ -284,6 +287,9 @@ pub struct Thing {
     /// in the way and can't be pushed.
     #[serde(default)]
     make: Option<String>,
+    /// The room it takes up, if it is solid and nobody can push it out of the way.
+    #[serde(default)]
+    pub solid: Option<Solid>,
     /// The word for how it is once it lies on its side, if it has a make.
     #[serde(default = "over")]
     over: String,
@@ -296,6 +302,22 @@ pub struct Thing {
     /// How it looks in each state. See [`Thing::shown`].
     #[serde(default)]
     pub shows: BTreeMap<String, Vec<Shown>>,
+}
+
+/// The room that something long takes up on the ground as it lies there, such as a
+/// log. Nothing slides through it, and nobody walks through it. Unlike an [`Obstacle`], it can be somewhere else
+/// once it is in another state.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Solid {
+    /// The middles of its two ends, in metres east and north.
+    pub ends: [[f64; 2]; 2],
+    /// From the line between them to its side, in metres.
+    pub radius: f64,
+    /// How far it has moved in each state, in metres east and north. It is the same
+    /// as what `shows` does to the model, and the loader holds them to each other.
+    #[serde(default)]
+    pub moved: BTreeMap<String, [f64; 2]>,
 }
 
 /// A model of one small thing, for whoever draws the game. The simulation never
@@ -317,6 +339,38 @@ pub struct Prop {
     /// fingers alone would bring it.
     #[serde(default)]
     pub above: f64,
+}
+
+impl Solid {
+    /// Whether the numbers could be a log, and it is where it is drawn.
+    fn check(&self, thing: &Thing) -> Result<(), String> {
+        let [[x, y], [to_x, to_y]] = self.ends;
+        let long = Vec3::new(x, y, 0.0).distance(Vec3::new(to_x, to_y, 0.0));
+
+        if !(self.radius > 0.05 && long > 2.0 * self.radius && long <= 5.0) {
+            return Err("`solid` is for something long. Its `radius` is more than 5 cm, and its `ends` are further \
+                        apart than it is thick, and no more than 5 m"
+                .to_owned());
+        }
+
+        if thing.loose || thing.make.is_some() {
+            return Err("a thing that is `loose` or has a `make` can't be `solid` too".to_owned());
+        }
+
+        for state in thing.shows.keys().chain(self.moved.keys()) {
+            let own = thing.shown(Some(state)).iter().filter(|shown| shown.node.is_none());
+            let drawn = own.filter_map(|shown| shown.moved).fold([0.0, 0.0], |[x, y], by| [x + by.x, y + by.y]);
+
+            if self.moved.get(state).copied().unwrap_or_default() != drawn {
+                return Err(format!(
+                    "`solid.moved` and `shows` have to move it by as much when it is \"{state}\", or somebody walks \
+                     into nothing"
+                ));
+            }
+        }
+
+        Ok(())
+    }
 }
 
 impl Thing {
@@ -656,6 +710,10 @@ impl Content {
                 report.check(id, self.check_how(id, how));
             }
 
+            if let Some(solid) = &thing.solid {
+                report.check(id, solid.check(thing));
+            }
+
             // Without a word for how it stands, nothing could ever set it up.
             if thing.make.is_some() && thing.state.as_ref().is_none_or(|state| *state == thing.over) {
                 report.add(
@@ -703,6 +761,10 @@ impl Content {
         }
 
         report.check(&change.on, change.by.as_ref().map_or(Ok(()), |who| self.check_person(who)));
+
+        if change.by.as_deref() == Some(HERO) {
+            report.add(&change.on, "`by` is for the others. What he does is a verb");
+        }
 
         for condition in &change.when {
             report.check(&change.on, condition.check(self));

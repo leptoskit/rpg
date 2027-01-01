@@ -156,6 +156,9 @@ struct ObstacleEntry {
     water: bool,
     #[serde(default)]
     seats: Vec<String>,
+    /// It only stops things.
+    #[serde(default)]
+    lets_people_by: bool,
 }
 
 #[derive(Deserialize)]
@@ -357,6 +360,7 @@ pub(super) fn read_place(entry: PlaceFile, report: &mut Report<'_>) -> (Place, V
     let mut things = BTreeMap::new();
     let mut patches = BTreeMap::new();
     let mut obstacles = Vec::new();
+    let mut barriers = Vec::new();
 
     // A map keeps the last of two entries with one id, so a repeat has to be
     // caught here, before it disappears.
@@ -402,6 +406,15 @@ pub(super) fn read_place(entry: PlaceFile, report: &mut Report<'_>) -> (Place, V
             }
         };
 
+        if obstacle.lets_people_by {
+            if obstacle.water || !obstacle.seats.is_empty() {
+                report.add(&obstacle.name, "what lets people by is no `water`, and has no `seats`");
+            }
+
+            barriers.push(shape);
+            continue;
+        }
+
         obstacles.push(Obstacle { name: obstacle.name, shape, water: obstacle.water, seats: obstacle.seats });
     }
 
@@ -418,6 +431,7 @@ pub(super) fn read_place(entry: PlaceFile, report: &mut Report<'_>) -> (Place, V
         things,
         patches,
         obstacles,
+        barriers,
         furniture,
         // Once the quests have been read.
         kept_clear: Vec::new(),

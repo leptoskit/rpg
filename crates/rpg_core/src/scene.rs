@@ -539,6 +539,7 @@ impl State {
         person.going = None;
         person.order = Some(order);
         person.look_when_there();
+        self.hear_while_mending(content, who);
     }
 }
 

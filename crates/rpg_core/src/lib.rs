@@ -33,27 +33,32 @@ mod event;
 mod furniture;
 mod geometry;
 mod make;
+mod mend;
+mod near;
 mod ripple;
 mod scenario;
 mod scene;
 mod show;
 mod shy;
+mod solid;
 mod state;
 mod step;
 mod verb;
 mod view;
+mod way;
 
 pub use action::{Action, Going, Heading, Highlight, Pace};
 pub use condition::Condition;
 pub use content::{
-    Content, Detail, DetailException, Doing, Model, Obstacle, Patch, Person, Place, Problem, Problems, Prop, Spot,
-    Thing,
+    Content, Detail, DetailException, Doing, Model, Obstacle, Patch, Person, Place, Problem, Problems, Prop, Solid,
+    Spot, Thing,
 };
 pub use copy::Copying;
 pub use event::{Event, Happened};
 pub use furniture::Falling;
 pub use geometry::{Shape, Vec3};
 pub use make::{Make, Stands};
+pub use mend::{Leg, Mending};
 pub use ripple::Ripple;
 pub use scenario::{History, Recorded, Recording, Scenario, VERSION};
 pub use scene::Line;
