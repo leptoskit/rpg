@@ -17,7 +17,7 @@ use crate::rules::Rules;
 
 pub(crate) const IDS: [&str; 3] = ["stool", "basket_path", "crab_basket"];
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Pose {
     // The rules give the horizontal centre, including when lying down.
     centre: Vec3,
@@ -41,20 +41,41 @@ enum Action {
     Settle,
 }
 
+#[derive(Clone, Copy)]
+struct Grip {
+    local: Vec3,
+    start: Vec3,
+    // The moving hand faces the near side of the rim during a lift.
+    outward: Option<Vec3>,
+}
+
+impl Grip {
+    fn touch(self, point: Vec3) -> Touch {
+        let touch = Touch::at(point).over(0.22);
+        match self.outward {
+            Some(out) => touch.grip(0.016).facing(out),
+            None => touch.flat(),
+        }
+    }
+}
+
 struct Move {
     action: Action,
     from: Pose,
     elapsed: f32,
     duration: f32,
-    // A point on the mesh, relative to its origin. Follow it as it turns.
-    grip: Option<Vec3>,
+    grip: Option<Grip>,
 }
 
 impl Move {
     fn pose(&self, to: Pose, edge: f32, half: f32) -> Pose {
-        let t = (self.elapsed / self.duration).clamp(0., 1.);
+        let mut t = (self.elapsed / self.duration).clamp(0., 1.);
         if t >= 1. {
             return to;
+        }
+        if self.grip.is_some() && self.action != Action::Lift {
+            // He builds up speed against the rim before the free skid.
+            t = t.powi(3);
         }
         let eased = t * t * (3. - 2. * t);
         let from = self.from;
@@ -65,6 +86,13 @@ impl Move {
         };
         let turn = from.turn.slerp(to.turn, part);
         let mut centre = from.centre.lerp(to.centre, part);
+        if self.action == Action::Lift {
+            // Roll up about the grounded edge, drawing the base back
+            // across the clay to its ruled position as the seat rises.
+            let pivot = (from.turn * Vec3::Y) * edge - Vec3::Y * half;
+            let base = (from.turn * pivot).lerp(to.turn * pivot, part);
+            centre += (base - turn * pivot).with_y(0.);
+        }
         if self.action == Action::Fall {
             let way = to.turn * Vec3::Y;
             let pivot = way * edge - Vec3::Y * half;
@@ -173,20 +201,32 @@ impl Furniture {
         self.origin + self.part.translation + self.part.rotation * local
     }
 
-    pub(crate) fn touch(&self) -> Option<Touch> {
-        let motion = self.movement.as_ref()?;
-        let touch = Touch::at(self.point(motion.grip?));
-        Some(if motion.action == Action::Lift { touch.grip(0.018) } else { touch.flat() })
-    }
-
-    fn grip(&self, boy: &Boy) -> Vec3 {
-        let toward = (boy.at - self.pose.centre).with_y(0.).normalize_or_zero();
-        let near = self.top() + toward * self.edge;
-        self.vertices
+    fn approach(&self, boy: &mut Boy, ground: &Ground, lifting: bool) -> Grip {
+        let way = self.pose.turn * Vec3::Y;
+        // Lift from beside the arc. Reaching across the feet from the
+        // bottom end would put his face in the path of the seat.
+        let facing = if lifting {
+            Vec3::Y.cross(way)
+        } else {
+            (self.pose.centre - boy.at).with_y(0.).normalize_or(crate::boy::ahead(boy.yaw))
+        };
+        let side = facing.cross(Vec3::Y);
+        // Aim outside the top ring, slightly uphill on a fallen rim.
+        // The nearest actual vertex supplies the contact point.
+        let rim = self.middle + Vec3::Y * self.half - (facing + side * if lifting { 0.45 } else { 0. }) * 0.30;
+        let grip = self
+            .vertices
             .iter()
             .copied()
-            .min_by(|a, b| self.point(*a).distance_squared(near).total_cmp(&self.point(*b).distance_squared(near)))
-            .unwrap_or_default()
+            .filter(|p| p.y >= self.middle.y + self.half * 0.8)
+            .min_by(|a, b| a.distance_squared(rim).total_cmp(&b.distance_squared(rim)))
+            .expect("top vertex");
+        let at = self.point(grip);
+        // Centre the sweep over his right hand, 22 cm off his midline.
+        let travel = if lifting { ((self.pose.turn * (grip - self.middle)) - grip).dot(side) * 0.5 } else { 0. };
+        let to = at - facing * if lifting { 0.40 } else { 0.35 } - side * (0.22 + travel);
+        boy.brace(self.id, to, facing, at.y - ground.floor(to).unwrap_or(boy.at.y));
+        Grip { local: grip, start: at, outward: lifting.then(|| (-facing + Vec3::Y * 0.25).normalize()) }
     }
 
     fn draw(&mut self, world: &mut World, ground: &Ground, pose: Pose, bounce: f32) {
@@ -250,18 +290,17 @@ impl Furniture {
             return;
         }
         if let Some(action) = action {
+            let grip =
+                boy.as_deref_mut().filter(|_| by_hand).map(|boy| self.approach(boy, ground, action == Action::Lift));
             let duration = match action {
+                Action::Lift => 0.72,
+                _ if grip.is_some() => 0.42,
                 Action::Fall => {
                     changed.falling.map_or(TICK, |f| f.lands.saturating_sub(changed.since).max(1) as f32 * TICK)
                 }
                 Action::Slide => 0.28,
-                Action::Lift => 0.45,
                 Action::Settle => 0.15,
             };
-            let grip = boy.as_deref_mut().filter(|_| by_hand).and_then(|boy| {
-                let grip = self.grip(boy);
-                boy.bend_to(self.id, self.point(grip), ground).then_some(grip)
-            });
             self.movement = Some(Move { action, from: self.pose, elapsed: 0., duration, grip });
         }
         let Some(motion) = &mut self.movement else {
@@ -271,16 +310,17 @@ impl Furniture {
             }
             return;
         };
-        if motion.grip.is_some() {
-            let reaching = boy.filter(|boy| boy.reaching_for(self.id));
-            if motion.elapsed == 0.
-                && let Some(boy) = reaching.as_ref()
-                && world.get_component::<Character>(boy.entity).is_some_and(|c| c.hand(Hand::Right) != Reach::There)
-            {
+        let grip = motion.grip;
+        // Leaving the stance or failing to reach never starts a push.
+        // A later event can supersede an interrupted attempt.
+        if let Some(grip) = grip
+            && motion.elapsed == 0.
+        {
+            let Some(boy) = boy.as_deref_mut().filter(|b| b.braced(self.id)) else { return };
+            let Some(actor) = world.get_component_mut::<Character>(boy.entity) else { return };
+            actor.reach_for(Hand::Right, grip.touch(grip.start));
+            if actor.hand(Hand::Right) != Reach::There {
                 return;
-            }
-            if reaching.is_none() || motion.action != Action::Lift && motion.elapsed > 0.04 {
-                motion.grip = None;
             }
         }
         let before = motion.elapsed;
@@ -291,10 +331,30 @@ impl Furniture {
         let pose = motion.pose(to, self.edge, self.half);
         let bounce = if motion.action == Action::Fall { 0.10 } else { 0. };
         let lift = 4.905 * since.max(0.) * (bounce - since).max(0.);
+        let elapsed = motion.elapsed;
         if since >= bounce {
             self.movement = None;
         }
         self.draw(world, ground, pose, lift);
+        if let Some(grip) = grip
+            && let Some(boy) = boy.filter(|b| b.braced(self.id))
+        {
+            let point = self.point(grip.local);
+            let lifting = grip.outward.is_some();
+            if lifting {
+                boy.lift_to(point.y - boy.at.y);
+            }
+            // Finish the push at arm's length. Leave the hand extended for
+            // the follow-through as the prop moves out from under it.
+            if (lifting || point.distance(grip.start) <= 0.11)
+                && let Some(actor) = world.get_component_mut::<Character>(boy.entity)
+            {
+                actor.reach_for(Hand::Right, grip.touch(point));
+            }
+            if since >= 0. || !lifting && elapsed >= 0.32 {
+                boy.release(self.id);
+            }
+        }
         if impact || scrape {
             let at = pose.centre + pose.turn * Vec3::Y * self.half * 0.75;
             self.dust.start(at.with_y(ground.floor(at).unwrap_or(self.origin.y)));
@@ -385,7 +445,7 @@ mod tests {
     }
 
     #[test]
-    fn a_scrape_keeps_the_pose_and_a_lift_keeps_the_centre() {
+    fn a_scrape_keeps_the_pose_and_a_lift_rolls_about_the_base() {
         let lying = Pose::new(Vec3::X, Some(Vec3::Z));
         let slide = Move { action: Action::Slide, from: lying, elapsed: 0.14, duration: 0.28, grip: None };
         let part = slide.pose(Pose::new(Vec3::ZERO, Some(Vec3::Z)), 0.15, 0.28);
@@ -393,7 +453,7 @@ mod tests {
         assert!(part.centre.x > 0. && part.centre.x < 0.5);
         let lift = Move { action: Action::Lift, ..slide };
         let halfway = lift.pose(Pose::new(Vec3::X, None), 0.15, 0.28);
-        assert_eq!(halfway.centre, lying.centre);
+        assert!(halfway.centre.z > 0.);
         assert!((halfway.turn * Vec3::Y).distance((Vec3::Y + Vec3::Z).normalize()) < 1e-5);
     }
 
@@ -497,33 +557,134 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires the Landing pack"]
+    fn a_missed_reach_does_not_move_the_stool() {
+        let art = rpg_look::nearest_art().expect("art");
+        let place = Place::read(crate::LANDING, Some(&art)).expect("Landing");
+        let ground = Ground::new(place.model(), place.materials(), place.nodes()).expect("ground");
+        let mut rules = start();
+        let map = Map::new(rules.content.place(&rules.scenario.state), "landing").expect("map");
+        let mut world = World::new();
+        let scenery = world.spawn((Parts3d::default(),));
+        let mut items = load(&mut world, scenery, &place, &rules, &map, &ground).expect("items");
+        let stool = &mut items[0];
+        let before = stool.part;
+        // Without a rig the boy can step into position but cannot touch it.
+        let mut boy = Boy::new(world.spawn((Transform3d::IDENTITY,)), 0.);
+        let things = crate::things::Things::default();
+        let look = "look stool".parse().expect("look");
+        let push = "use shove".parse().expect("use");
+        for tick in 0..210 {
+            let events = rules.scenario.step(&rules.content, [&look, &push].get(tick).copied());
+            boy.follow(&mut world, (&rules, &things), (&map, &ground), TICK, None);
+            stool.follow(&mut world, &rules, &events, Some(&mut boy), &map, &ground);
+            assert_eq!(stool.part, before);
+        }
+        assert!(rules.scenario.state.things["stool"].over.is_some());
+        assert!(!boy.is_busy());
+    }
+
+    #[test]
     #[ignore = "requires the game art and motion clips"]
     fn his_hand_arrives_for_the_shove_and_the_lift() {
         let art = rpg_look::nearest_art().expect("art");
         let place = Place::read(crate::LANDING, Some(&art)).expect("Landing");
-        let mut rules = start();
-        rules.who = Who::Recording(
-            serde_json::from_str(
-                r#"{"actions":[
-            {"do":"look stool","tick":0},{"do":"use shove","tick":24},{"do":"use set_up","tick":219}
-            ],"until_tick":424}"#,
-            )
-            .expect("recording"),
-        );
-        let finish = Finish { edges: AntiAliasing::OverTime, visibility: None, has_contact_shadows: true };
-        let mut app = play::app(rules, &place, &art, false, finish).expect("game");
-        let mut contacts = [0, 0];
-        for _ in 0..424 {
-            app.update(TICK);
-            let game = app.world().get::<Game>().expect("game");
-            let boy = game.people.boy.as_ref().expect("boy");
-            let actor = app.world().get_component::<Character>(boy.entity).expect("character");
-            let tick = game.rules.scenario.state.tick;
-            if boy.bends_for() == Some("stool") && actor.hand(Hand::Right) == Reach::There {
-                contacts[usize::from(tick >= 219)] += 1;
+        for id in IDS {
+            let mut rules = start();
+            let at = rules.content.place(&rules.scenario.state).things[id].at;
+            let hero = rules.scenario.state.cast.get_mut(HERO).expect("hero");
+            hero.at = rpg_core::Vec3::new(at.x - 0.6, at.y, 0.);
+            let commands: &[(u64, &str)] = match id {
+                "stool" => &[(0, "look stool"), (24, "use shove"), (219, "use set_up")],
+                "basket_path" => &[(0, "look basket_path"), (20, "use shove")],
+                _ => &[(0, "look crab_basket"), (20, "use tip"), (220, "walk crab_basket"), (275, "use set_up")],
+            };
+            let until_tick = commands.last().expect("commands").0 + 165;
+            rules.who = Who::Recording(rpg_core::Recording {
+                until_tick,
+                actions: commands
+                    .iter()
+                    .map(|&(tick, text)| rpg_core::Recorded { tick, action: text.parse().expect("action") })
+                    .collect(),
+            });
+            let finish = Finish { edges: AntiAliasing::OverTime, visibility: None, has_contact_shadows: true };
+            let mut app = play::app(rules, &place, &art, false, finish).expect("game");
+            let item = app.world().get::<Game>().expect("game").furniture(id);
+            let radius = item.vertices.iter().map(|v| v.with_y(0.).length()).fold(0.0_f32, f32::max);
+            let mut contacts = [0, 0];
+            let mut worst = [0_f32; 2];
+            let mut closest = [f32::INFINITY; 2];
+            let mut preceding = None;
+            let mut push = 0_f32;
+            for tick in 0..until_tick {
+                app.update(TICK);
+                let game = app.world().get::<Game>().expect("game");
+                let item = game.furniture(id);
+                let Some(m) = item.movement.as_ref() else { continue };
+                let Some(grip) = m.grip else { continue };
+                let boy = game.people.boy.as_ref().expect("boy");
+                let actor = app.world().get_component::<Character>(boy.entity).expect("actor");
+                let bone = |name| boy.at + crate::boy::turned(boy.yaw) * actor.bone(name).expect("bone").translation;
+                let lifting = m.action == Action::Lift;
+                let stage = usize::from(lifting);
+                // Measure the posed bones against the moving vertex. The palm
+                // pad lies below the bones between the wrist and knuckles.
+                let hand = if lifting {
+                    bone("middle_02_r").lerp(bone("thumb_02_r"), 0.5)
+                } else {
+                    bone("hand_r").lerp(bone("middle_01_r"), 0.55)
+                };
+                let point = item.point(grip.local);
+                let distance = hand.distance(point);
+                if m.elapsed == 0. {
+                    assert_eq!(item.pose, m.from);
+                    preceding = Some((distance, actor.hand(Hand::Right)));
+                    continue;
+                }
+                if m.elapsed == TICK {
+                    let (before, reach) = preceding.take().expect("wait for the hand");
+                    println!("{id} lift={lifting} tick {tick}: hand before movement {before:.5} m");
+                    assert_eq!(reach, Reach::There);
+                    assert!(before < 0.025);
+                    assert!(grip.local.y > item.middle.y);
+                }
+                if !lifting && distance < 0.025 {
+                    push = push.max(point.distance(grip.start));
+                }
+                if lifting || m.elapsed <= 0.15 {
+                    contacts[stage] += 1;
+                    worst[stage] = worst[stage].max(distance);
+                }
+                // Enclose the entire turning mesh in a cylinder. Check the
+                // head, torso, knees and arm against it in its own frame.
+                let gap = |p: Vec3| {
+                    let d = item.pose.turn.inverse() * (p - item.point(item.middle));
+                    (d.y.abs() - item.half).max(d.with_y(0.).length() - radius)
+                };
+                let head = gap(bone("Head")) - 0.14;
+                closest[0] = closest[0].min(head);
+                for (name, r) in [
+                    ("calf_r", 0.063),
+                    ("calf_l", 0.063),
+                    ("lowerarm_r", 0.04),
+                    ("hand_r", 0.017),
+                    ("hand_l", 0.035),
+                    ("pelvis", 0.11),
+                    ("spine_02", 0.105),
+                ] {
+                    let clearance = gap(bone(name)) - r;
+                    closest[1] = closest[1].min(clearance);
+                    assert!(clearance >= 0., "{id} tick {tick} {name} {clearance}");
+                }
             }
+            println!(
+                "{id} push {push:.4} m, contact ticks {contacts:?}, maximum hand distances {worst:?} m, minimum head and body clearance {closest:?} m"
+            );
+            assert!(push > 0.06, "{id} lost the rim after {push} m");
+            assert!(closest[0] > 0.);
+            assert!(contacts[0] >= 8 && (id == "basket_path" || contacts[1] >= 40));
+            assert!(worst.into_iter().all(|d| d < 0.025));
+            assert!(app.world().get::<Game>().expect("game").furniture(id).movement.is_none());
         }
-        println!("hand contact ticks {contacts:?}");
-        assert!(contacts[0] > 0 && contacts[1] >= 20);
     }
 }

@@ -684,6 +684,11 @@ impl Game {
     }
 
     #[cfg(test)]
+    pub(crate) fn furniture(&self, id: &str) -> &crate::furniture::Furniture {
+        self.things.furniture.iter().find(|item| item.id == id).expect("furniture")
+    }
+
+    #[cfg(test)]
     pub(crate) fn map_direction(&self, vector: rpg_core::Vec3) -> Vec3 {
         self.map.direction(vector)
     }

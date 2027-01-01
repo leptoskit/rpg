@@ -94,6 +94,7 @@ struct Seat {
 enum Then {
     Sits(Seat),
     PicksUp(String),
+    Brace { id: &'static str, phase: f32 },
     KneelScoop,
     Gives(Gift),
 }
@@ -108,6 +109,12 @@ enum Act {
         then: Then,
         left: f32,
     },
+    Brace {
+        id: &'static str,
+        phase: f32,
+        elapsed: f32,
+    },
+    Recover(f32),
     SitsDown(Seat),
     Sits(Seat),
     GetsUp(Seat),
@@ -214,9 +221,12 @@ impl Boy {
             Act::Free | Act::GetsUp(_) | Act::KneelsUp => None,
             Act::StepsUp { yaw, .. } => Some(ahead(yaw)),
             Act::SitsDown(seat) | Act::Sits(seat) => Some(ahead(seat.yaw)),
-            Act::PicksUp { .. } | Act::KneelsDown | Act::KneelScoops { .. } | Act::Gives { .. } => {
-                Some(ahead(self.yaw))
-            }
+            Act::Recover(_)
+            | Act::Brace { .. }
+            | Act::PicksUp { .. }
+            | Act::KneelsDown
+            | Act::KneelScoops { .. }
+            | Act::Gives { .. } => Some(ahead(self.yaw)),
         }
     }
 
@@ -308,6 +318,10 @@ impl Boy {
 
     /// Has his right hand reach for things, hold them and let go of them.
     fn grasp(&self, world: &mut World, things: &Things) {
+        // Furniture sets the moving target after both bodies have stepped.
+        if matches!(self.act, Act::Brace { .. }) {
+            return;
+        }
         let Some(character) = world.get_component_mut::<Character>(self.entity) else { return };
         let reaches_for = match &self.act {
             Act::PicksUp { what, for_seconds } if *for_seconds >= REACHES => Some(what),
@@ -319,11 +333,6 @@ impl Boy {
             if held != Some(thing) {
                 character.hold(Hand::Right, touch);
             }
-        } else if let Some(touch) = reaches_for
-            .and_then(|what| things.furniture.iter().find(|item| item.id == what))
-            .and_then(crate::furniture::Furniture::touch)
-        {
-            character.reach_for(Hand::Right, touch.over(0.16));
         } else if let Some((_, touch)) = reaches_for.and_then(|what| things.touch(what)) {
             character.reach_for(Hand::Right, touch.over(CLOSES - REACHES));
         } else if held.is_some() || character.hand(Hand::Right) != Reach::Free {
@@ -331,23 +340,40 @@ impl Boy {
         }
     }
 
-    /// Use the same step and bend as picking something up. The hand follows
-    /// the moving surface, but the object never becomes something he carries.
-    pub(crate) fn bend_to(&mut self, id: &str, at: Vec3, ground: &Ground) -> bool {
-        if !matches!(self.act, Act::Free) || self.holds.is_some() || !self.at.is_finite() {
-            return false;
-        }
-        let (to, yaw) = self.beside(at, ground);
-        if (to - self.at).with_y(0.0).length() > STEPS * STEP_UP {
-            return false;
-        }
-        self.act = Act::StepsUp { to, yaw, then: Then::PicksUp(id.to_owned()), left: STEP_UP };
-        true
+    // On the way down his shoulder falls 2.2 m per unit of clip phase.
+    // Phase 0.34 leaves a bent arm above the 32 cm seat.
+    fn bend_phase(height: f32) -> f32 {
+        (0.34 - (height - 0.32) / 2.2).clamp(0.18, 0.37)
     }
 
-    pub(crate) fn reaching_for(&self, id: &str) -> bool {
-        self.bends_for() == Some(id)
-            && !matches!(self.act, Act::PicksUp { for_seconds, .. } if for_seconds > CLOSES + 0.25)
+    /// Line his right shoulder up with the rim. Hold the bend at a height
+    /// taken from the descending part of pick_up, before the floor squat.
+    pub(crate) fn brace(&mut self, id: &'static str, to: Vec3, facing: Vec3, height: f32) {
+        if !matches!(self.act, Act::Free)
+            || self.holds.is_some()
+            || !self.at.is_finite()
+            || (to - self.at).with_y(0.).length() > STEPS * STEP_UP
+        {
+            return;
+        }
+        let phase = Self::bend_phase(height);
+        self.act = Act::StepsUp { to, yaw: yaw_of(facing), then: Then::Brace { id, phase }, left: STEP_UP };
+    }
+
+    pub(crate) fn braced(&self, item: &str) -> bool {
+        matches!(self.act, Act::Brace { id, elapsed, .. } if id == item && elapsed >= 0.26)
+    }
+
+    pub(crate) fn lift_to(&mut self, height: f32) {
+        if let Act::Brace { phase, .. } = &mut self.act {
+            *phase = Self::bend_phase(height);
+        }
+    }
+
+    pub(crate) fn release(&mut self, item: &str) {
+        if matches!(self.act, Act::Brace { id, .. } if id == item) {
+            self.act = Act::Recover(BLEND);
+        }
     }
 
     /// Notices what the rules have put in his hand, or taken out of it.
@@ -455,10 +481,17 @@ impl Boy {
                     then if !is_there && left > 0.0 => Act::StepsUp { to, yaw, then, left: left - seconds },
                     Then::Sits(seat) => Act::SitsDown(seat),
                     Then::PicksUp(what) => Act::PicksUp { what, for_seconds: 0.0 },
+                    Then::Brace { id, phase } if is_there => Act::Brace { id, phase, elapsed: 0. },
+                    Then::Brace { .. } => Act::Free,
                     Then::KneelScoop => Act::KneelsDown,
                     Then::Gives(gift) => Act::Gives { gift, for_seconds: 0.0 },
                 }
             }
+            Act::Recover(left) if !is_going && left > seconds => Act::Recover(left - seconds),
+            Act::Recover(_) => Act::Free,
+            // A missed reach frees the boy. Only contact can start the prop.
+            Act::Brace { elapsed, .. } if is_going || elapsed > 1.8 => Act::Free,
+            Act::Brace { id, phase, elapsed } => Act::Brace { id, phase, elapsed: elapsed + seconds },
             Act::SitsDown(on) | Act::Sits(on) if seat.is_none() => Act::GetsUp(on),
             Act::SitsDown(on) if is_done("sit_down") => Act::Sits(on),
             Act::GetsUp(_) if is_done("get_up") => Act::Free,
@@ -605,9 +638,13 @@ impl Boy {
             }
             Act::SitsDown(seat) | Act::GetsUp(seat) => (self.at + stride(), seat.yaw),
             Act::Sits(seat) => (seat.at, seat.yaw),
-            Act::PicksUp { .. } | Act::KneelsDown | Act::KneelScoops { .. } | Act::KneelsUp | Act::Gives { .. } => {
-                (self.at, self.yaw)
-            }
+            Act::Recover(_)
+            | Act::Brace { .. }
+            | Act::PicksUp { .. }
+            | Act::KneelsDown
+            | Act::KneelScoops { .. }
+            | Act::KneelsUp
+            | Act::Gives { .. } => (self.at, self.yaw),
         };
         self.at = at.with_y(height);
         self.yaw += turn_between(self.yaw, yaw) * (1.0 - (-TURNS * seconds).exp());
@@ -671,10 +708,20 @@ impl Boy {
                 None if stand_still => Cue::new("Stand").over(0.20),
                 None => Cue::new(self.rest.choose(character, seconds)).over(BLEND),
             },
-            Act::StepsUp { .. } => Cue::new("idle").over(BLEND),
+            Act::StepsUp { .. } | Act::Recover(_) => Cue::new("idle").over(BLEND),
             Act::SitsDown(_) => Cue::new("sit_down").over(BLEND),
             Act::Sits(_) => Cue::new("sit").over(BLEND),
             Act::GetsUp(_) => Cue::new("get_up").speed(GETS_UP.0).from(GETS_UP.1).over(0.15),
+            Act::Brace { phase, .. } => {
+                // Follow the lifting hand back up the same clip without
+                // restarting the blend on every tick.
+                let speed = if character.motion() == Some("pick_up") {
+                    ((phase - character.phase()) * 32.).clamp(-1.3, 1.3)
+                } else {
+                    0.
+                };
+                Cue::new("pick_up").from(phase).speed(speed).over(0.42)
+            }
             Act::PicksUp { .. } => Cue::new("pick_up").over(BLEND),
             Act::KneelsDown => Cue::new("kneel_down").over(BLEND),
             Act::KneelScoops { .. } => Cue::new("kneel_scoop").over(0.15),
