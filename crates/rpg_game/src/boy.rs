@@ -258,7 +258,7 @@ impl Boy {
         let before = self.at;
         let is_going = hero.going.is_some();
         let seat = hero.sits_on.as_ref().filter(|_| hero.at.z <= 0.0);
-        let seat = seat.and_then(|id| Some((id, rules.content.place(state).things.get(id)?.at)));
+        let seat = seat.and_then(|id| Some((id, state.locate(&rules.content, id)?)));
         let seat = seat.map(|(id, at)| {
             let at = map.point(at);
             let from = (before - at).with_y(0.0);
@@ -319,11 +319,35 @@ impl Boy {
             if held != Some(thing) {
                 character.hold(Hand::Right, touch);
             }
+        } else if let Some(touch) = reaches_for
+            .and_then(|what| things.furniture.iter().find(|item| item.id == what))
+            .and_then(crate::furniture::Furniture::touch)
+        {
+            character.reach_for(Hand::Right, touch.over(0.16));
         } else if let Some((_, touch)) = reaches_for.and_then(|what| things.touch(what)) {
             character.reach_for(Hand::Right, touch.over(CLOSES - REACHES));
         } else if held.is_some() || character.hand(Hand::Right) != Reach::Free {
             character.let_go(Hand::Right);
         }
+    }
+
+    /// Use the same step and bend as picking something up. The hand follows
+    /// the moving surface, but the object never becomes something he carries.
+    pub(crate) fn bend_to(&mut self, id: &str, at: Vec3, ground: &Ground) -> bool {
+        if !matches!(self.act, Act::Free) || self.holds.is_some() || !self.at.is_finite() {
+            return false;
+        }
+        let (to, yaw) = self.beside(at, ground);
+        if (to - self.at).with_y(0.0).length() > STEPS * STEP_UP {
+            return false;
+        }
+        self.act = Act::StepsUp { to, yaw, then: Then::PicksUp(id.to_owned()), left: STEP_UP };
+        true
+    }
+
+    pub(crate) fn reaching_for(&self, id: &str) -> bool {
+        self.bends_for() == Some(id)
+            && !matches!(self.act, Act::PicksUp { for_seconds, .. } if for_seconds > CLOSES + 0.25)
     }
 
     /// Notices what the rules have put in his hand, or taken out of it.

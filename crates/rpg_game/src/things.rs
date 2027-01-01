@@ -47,6 +47,7 @@ struct Loose {
 
 #[derive(Default)]
 pub(crate) struct Things {
+    pub(crate) furniture: Vec<crate::furniture::Furniture>,
     loose: Vec<Loose>,
     /// The place, and what its parts are on their way to.
     scenery: Option<Entity>,
@@ -107,7 +108,7 @@ impl Things {
             }
         }
         world.insert_component(scenery, parts);
-        Ok(Self { loose, scenery: Some(scenery), parts: BTreeMap::new() })
+        Ok(Self { loose, scenery: Some(scenery), ..Self::default() })
     }
 
     /// Nodes on the Landing that must stay on level 0 (hidden preview stand-ins and parts moved by rules).
@@ -115,7 +116,7 @@ impl Things {
         let mut pinned: std::collections::BTreeSet<String> =
             crate::home::PREVIEW.iter().map(|name| (*name).to_owned()).collect();
         let things = &content.place(state).things;
-        for id in MOVES {
+        for id in MOVES.into_iter().chain(crate::furniture::IDS) {
             let Some(thing) = things.get(id) else { continue };
             let own = || thing.node.clone();
             pinned.extend(thing.shows.values().flatten().filter_map(|shown| shown.node.clone().or_else(own)));
@@ -147,8 +148,7 @@ impl Things {
                 gone: 1.0,
                 takes: 1.0,
             }],
-            scenery: None,
-            parts: BTreeMap::new(),
+            ..Self::default()
         }
     }
 

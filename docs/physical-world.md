@@ -2,7 +2,7 @@
 
 How a chair goes over when somebody walks into it, what a stick does that a spear doesn't, how a wall shows that it was hit, and who puts it all right again.
 
-This is a plan. **The rules of [slice 1](#slice-1-it-goes-over) are built, and nothing draws them yet.** The owner asked for it on 1 January 2027: the environment should feel as real as possible, so chairs can be toppled, furniture can be destroyed with the right weapon, and buildings can be damaged. All of it can be repaired, by the player and by others.
+This is a plan. **The game draws the stool and both baskets in [slice 1](#slice-1-it-goes-over).** The owner asked for it on 1 January 2027. The environment should feel as real as possible, so chairs can be toppled, furniture can be destroyed with the right weapon, and buildings can be damaged. All of it can be repaired, by the player and by others.
 
 Read on the same day: this repository at `ff8f7aa`, and LeptosKit at `a7c67b981` on `feat/rpg-engine`. The engine's physics is the same there as in the commit this game uses, `23dc7e915`. A claim marked **run** was tried, **read** was seen in the code, and **computed** is arithmetic. A *starting value* is ours, and is there to be changed by looking.
 
@@ -413,7 +413,9 @@ Rules for all: read `CLAUDE.md` first. Branch from `origin/main`. Run `cargo` th
 - **Prove it with:** `mbx test --workspace && target/release/rpg check && target/release/rpg autoplay --all && target/release/rpg bench`, then a film of six falls from beside him, labelled `engine_`.
 - **Return:** that output, the film, and what looks wrong in it beside a film of a real stool.
 
-> **There now:** the rules, in `crates/rpg_core/src/make.rs` and `furniture.rs`, the words, `clumsy`, and the makes. Criteria 1 to 4 and 6 have tests, in `going_over.rs` and `crates/rpg_wasm`. Criterion 5 waits for the drawing.
+> **There now.** The rules live in `crates/rpg_core/src/make.rs` and `furniture.rs`. Criteria 1 to 4 and 6 have tests in `going_over.rs` and `crates/rpg_wasm`. For criterion 5, run `mbx test --release --locked furniture -- --include-ignored --nocapture --test-threads=1` in `crates/rpg_game` with the local game art. The test reads the Landing part transforms, checks every stool vertex against the ground on each tick of six runs, measures the horizontal distance to the ruled centre over the last two ticks and reloads each fall. Another test checks the boy's hand during the shove and lift.
+>
+> **Dad still needs to walk over.** The timed change can set the stool up with Dad twelve metres away when the boy is more than eight metres away. The picture applies the reset without moving Dad. To show his hand on it, the rules need to bring him within reach first.
 >
 > What turned out differently:
 >
