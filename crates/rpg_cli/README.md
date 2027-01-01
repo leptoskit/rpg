@@ -91,7 +91,7 @@ words = "77d0c1e2"  # the hash of the words this is about, and of how they are s
 ```
 
 - An edit that `rpg check` would refuse is not written, and it says why.
-- The quests are the truth, and `docs/story/prologue.md` repeats them. So `set` changes the quest file, that row and `lines.toml`, or none of them. It refuses when it can't change the row safely, and says which one it is. That is so when the direction is in the middle of the words, as in `Q2-131` and `Q2-493`, or when the row already says something else than the quest.
+- The quests are the truth, and `docs/story/prologue.md` repeats them. So `set` changes the quest file, that row and `lines.toml`, or none of them. It refuses when it can't change the row safely, and says which one it is. That is so when the row already says something else than the quest.
 - If somebody changes a locked line in the quest file, `rpg check` fails. If the line wasn't locked, it only says so.
 - That goes for how it is said as well as for the words.
 

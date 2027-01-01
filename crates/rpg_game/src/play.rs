@@ -542,11 +542,13 @@ impl Game {
 
     /// What somebody looks at, as the engine wants it.
     fn gaze(&self, who: &str) -> Option<Gaze> {
-        if who == HERO && self.people.is_uyai_pinching() {
-            if self.people.boy.as_ref().is_some_and(Boy::flinched_pinch) {
-                return self.people.head_of(UYAI).map(|head| Gaze::at(head - Vec3::Y * 0.10));
+        if who == HERO {
+            if self.people.boy.as_ref().is_some_and(Boy::looks_at_uyai) {
+                return self.people.drawn(UYAI).map(Gaze::at);
             }
-            return None;
+            if self.people.is_uyai_pinching() {
+                return None;
+            }
         }
         let is_working = self.people.is_seated;
 

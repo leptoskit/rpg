@@ -34,8 +34,28 @@ cloth controls by name. Keep the actor and library from the same build.
   her finger still and looks back at her brother.
 * For `pinch`, put her brother in `Stand` 408 mm to her right
   (−X in the actor's glTF frame). They face the same way. Turn the
-  pair about one origin. She takes the edge of his wrapper and lets
-  it go. His cloth stays at rest.
+  pair about one origin. Her fingers close at phase 0.41 and open
+  from 0.42 to 0.49 as he recoils. She keeps looking up while her
+  arm withdraws. His [flinch](motion.md) plays once at closure.
+
+The game loads only `pinch` from a separate file, keeping the fitted
+library intact. Build it from the original standing rig before the lap
+fit, with the same Python environment as the child clips. Check the
+digest against [people.rs](../crates/rpg_game/src/people.rs).
+
+```sh
+work=$(mktemp -d)
+PYTHONPATH=art/blender/people python3 - "$work/uyai_pinch_1.glb" <<'PY'
+from pathlib import Path
+import sys
+from uyai_clips import Body, gesture, glb
+
+body = Body(Path("out/art/uyai-real/sunny03/uyai_L0.glb"))
+glb.write(Path(sys.argv[1]), body, [gesture(body, "pinch")], "Uyai's pinch, authored for the game.")
+PY
+sha256sum "$work/uyai_pinch_1.glb"
+cp -n "$work/uyai_pinch_1.glb" out/motion/ready/
+```
 
 ## Build and check
 

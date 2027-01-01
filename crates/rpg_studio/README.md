@@ -23,7 +23,7 @@ A **draft** is a line that nobody has said they wrote. Saving a line makes it yo
 
 Every edit is checked before it is written, which takes a few seconds, because the story is played to see that it still works. If the file has changed since the page read it, nothing is written, and the page shows both versions.
 
-`docs/story/prologue.md` has the same lines, so saving changes that row too. The quest file, the page and `content/lines.toml` all change, or none of them does. A row that can't be changed safely stops the save, and you are told which one it is: when its direction is in the middle of the words, as in `Q2-131` and `Q2-493`, or when it already says something else than the quest.
+`docs/story/prologue.md` has the same lines, so saving changes that row too. The quest file, the page and `content/lines.toml` all change, or none of them does. A row that can't be changed safely stops the save, and you are told which one it is. That happens when it already says something else than the quest.
 
 ## Marks
 
