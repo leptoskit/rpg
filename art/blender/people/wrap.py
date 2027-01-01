@@ -369,7 +369,7 @@ def fold_map(skirt):
     return image
 
 
-def cloth_maps(lower, sash, roll, level):
+def cloth_maps(lower, sash, roll, level, *, folds=fold_map):
     """Reserve separate UV1 rectangles for the wrapper, roll and shoulder."""
     import occlusion
 
@@ -422,7 +422,7 @@ def cloth_maps(lower, sash, roll, level):
     visibility.pack()
     occlusion.attach(tree, visibility, "Drape")
     if level:
-        rgb = fold_map(lower)
+        rgb = folds(lower)
     else:
         import weave
 

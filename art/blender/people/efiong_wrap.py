@@ -1726,6 +1726,22 @@ def faded_maps(under):
     tree.links.new(bump.outputs[0], shader.inputs["Normal"])
 
 
+def lap_folds(lower):
+    """Keep the standing gathers off the broad folds he sits on."""
+    from strands import norm
+
+    # The same normal map dresses both poses. Across the seat and hips
+    # the standing creases turn into dark streaks as the lap opens.
+    # Fade back to full relief at the front overlap and below the knees.
+    normal = 2 * wrap.fold_map(lower) - 1
+    h, w = normal.shape[:2]
+    across = abs((np.arange(w) + 0.5) / w - 0.5) * wrap.WIDTH / 0.98
+    down = ((np.arange(h) + 0.5) / h - 0.01) * LENGTH / 0.64
+    seat = smooth(0.42, 0.22, across) * smooth(0.60, 0.40, down)[:, None]
+    normal[:, :, :2] *= (1 - 0.92 * seat)[:, :, None]
+    return 0.5 + 0.5 * norm(normal)
+
+
 def relief(material):
     """Dad's weave, counted again for a strip more than four times as broad."""
     import weave
@@ -2149,7 +2165,7 @@ def outfit(sc, arm, o, out, level, skin):
         raised(under, skin, whole, ROOM * level)
         raised(over, skin, whole, ROOM * level, under)
     let_out(roll, over, level)
-    wrap.cloth_maps(lower, over, roll, level)
+    wrap.cloth_maps(lower, over, roll, level, folds=lap_folds)
     if level:
         faded_far(under, indigo, level)
     else:
