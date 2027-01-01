@@ -66,7 +66,7 @@ const NET: &str = "_net";
 
 /// The layers that each kind of thing is on.
 pub(crate) const FEET: u32 = 1;
-const HARD: u32 = 2;
+pub(crate) const HARD: u32 = 2;
 const NETS: u32 = 4;
 const BRUSH: u32 = 8;
 /// Non-walkable `ground` surfaces (banks beyond the modelled clay): the camera stays above them, feet do not walk them.
@@ -156,23 +156,21 @@ impl Ground {
     }
 
     /// Both ray casts and the engine's foot solver need the same translated and rotated tiles.
-    pub(crate) fn add_home(
+    pub(crate) fn add_place(
         &mut self,
         model: &Asset,
         place: Transform3d,
         materials: &BTreeMap<String, MaterialKind>,
         nodes: &BTreeMap<String, MaterialKind>,
+        is_floor: fn(&Piece<'_>) -> bool,
     ) -> Result<(), String> {
-        let is_floor = |piece: &Piece<'_>| {
-            let name = piece.node();
-            name.starts_with("home_ground_") || matches!(name, "verge" | "step")
-        };
         let hard = |piece: &Piece<'_>| piece_layer(piece, materials, nodes, is_floor(piece)) == HARD;
         let brush = |piece: &Piece<'_>| piece_layer(piece, materials, nodes, is_floor(piece)) == BRUSH;
         let terrain = |piece: &Piece<'_>| piece_layer(piece, materials, nodes, is_floor(piece)) == TERRAIN;
 
         let floor_mesh =
-            Arc::new(TriangleMesh::new(model.pieces().filter(is_floor)).map_err(|e| format!("Home floor: {e}"))?);
+            Arc::new(TriangleMesh::new(model.pieces().filter(is_floor)).map_err(|e| format!("place floor: {e}"))?);
+        self.corners.get_mut().clear();
         self.floors.push((place, Arc::clone(&floor_mesh)));
         let _ = self.world.spawn((place, MeshCollider::new(floor_mesh).on_layers(FEET)));
 
@@ -184,6 +182,11 @@ impl Ground {
         Ok(())
     }
 
+    /// Keep each loose collider independent in the camera's query world too.
+    pub(crate) fn add_loose(&mut self, at: Transform3d, shape: MeshCollider) {
+        let _ = self.world.spawn((at, shape));
+    }
+
     /// Adds a standalone solid mesh (such as the hollow silk-cotton root and its trunk) to `HARD`.
     pub(crate) fn add_solid(&mut self, model: &Asset, place: Transform3d) -> Result<(), String> {
         let mesh = TriangleMesh::new(model.pieces()).map_err(|e| format!("solid collider: {e}"))?;
@@ -192,9 +195,9 @@ impl Ground {
     }
 
     /// Puts the ground in the game's world, for the feet of whoever is in it.
-    pub(crate) fn lay(&self, world: &mut World) {
-        for (place, floor) in &self.floors {
-            let _ = world.spawn((*place, MeshCollider::new(Arc::clone(floor)).on_layers(FEET)));
+    pub(crate) fn lay(&mut self, world: &mut World) {
+        for (place, floor) in self.floors.drain(..) {
+            let _ = world.spawn((place, MeshCollider::new(floor).on_layers(FEET)));
         }
     }
 

@@ -720,7 +720,7 @@ pub(crate) fn app(
 }
 
 /// Like [`app`], optionally checking that `drawn_check` stands on drawn ground
-/// (Landing or Home) right after loading ground geometry and before spawning people or opening a window.
+/// (Landing, Home or the Square) right after loading ground geometry and before spawning people or opening a window.
 pub(crate) fn app_checked(
     rules: Rules,
     place: &Place,
@@ -735,9 +735,6 @@ pub(crate) fn app_checked(
     app.add_plugin(CharacterPlugin);
     let scenery = place.fill(app.world_mut())?;
     let home = crate::home::Home::new(app.world_mut(), art, &map, &mut ground)?;
-    if let Some(target_state) = drawn_check {
-        crate::moment::check_drawn(target_state, &rules.content, &map, &ground)?;
-    }
     ground.lay(app.world_mut());
 
     let water_level = place.water_level();
@@ -756,9 +753,14 @@ pub(crate) fn app_checked(
         }
     }
 
+    let village = rules.content.place(&rules.scenario.state);
+    let square = crate::place::Square::load(art, village, &map, &mut ground)?;
+    if let Some(target_state) = drawn_check {
+        crate::moment::check_drawn(target_state, &rules.content, &map, &ground)?;
+    }
     let things = Things::new(app.world_mut(), art, (&rules.content, &rules.scenario.state), scenery)?;
     let people = People::new(&mut app, art, place, (&rules, &things), &map, &ground)?;
-    let detail = rules.content.place(&rules.scenario.state).detail.clone();
+    let detail = village.detail.clone();
     let landing_pinned = Things::pinned_nodes(&rules.content, &rules.scenario.state);
     let mut lods = Vec::new();
     if let Some(set) = crate::lod::LevelSet::new(
@@ -770,21 +772,9 @@ pub(crate) fn app_checked(
         &detail,
         &landing_pinned,
     )? {
-        lods.push(set);
+        lods.push(set.with_backdrop(home.place(), crate::place::DISTANT_TREES));
     }
-    if let Some(home_asset) = home.asset(app.world())
-        && let Some(set) = crate::lod::LevelSet::new(
-            app.world_mut(),
-            home.entity(),
-            &home_asset,
-            &crate::home::Home::model_path(art),
-            home.place(),
-            &detail,
-            &home.pinned(),
-        )?
-    {
-        lods.push(set);
-    }
+    lods.extend(home.levels(app.world_mut(), &detail)?);
     let (_, lens) = place.camera(LENS)?;
     let mut game = Game::new(&mut app, rules, (map, ground), (people, things), lens);
     if game.rules.scenario.state.cast.contains_key(GOAT) {
@@ -793,14 +783,18 @@ pub(crate) fn app_checked(
     game.hens = Some(crate::hens::Hens::new(app.world_mut(), art, home.place(), home.roof_edge_local())?);
     game.home = Some(home);
     game.lods = lods;
-    game.update_lods(app.world_mut());
     game.quest = Some(crate::quest::Objects::new(app.world_mut(), art, &game.map, &mut game.ground, water_level)?);
     game.shore = Some(crate::shore::Shore::new(app.world_mut(), art, &game.rules, &game.map, &game.ground)?);
     game.crabs = Some(crate::crabs::Crabs::new(app.world_mut(), art, &game.rules, &game.ground, water_level)?);
+    // Keep existing entity and draw order stable in the western village.
+    game.ground.lay(app.world_mut());
+    game.lods.extend(square.spawn(app.world_mut(), &detail)?);
+    game.update_lods(app.world_mut());
     game.has_panel = has_panel;
     game.not_drawn = place.not_drawn();
-    game.not_drawn
-        .push("The spring is not built yet; outside the Landing and Home the ground ends in open sea.".to_owned());
+    game.not_drawn.push(
+        "The Landing, Home and the Square with its Meeting Shed are drawn. The spring is still missing.".to_owned(),
+    );
     game.not_drawn.push(format!(
         "He can move stones, mangoes, the paint bowl and parts of {}. Only the slip beside Mum keeps prints.",
         MOVES.join(", ")

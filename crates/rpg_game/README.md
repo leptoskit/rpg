@@ -1,6 +1,6 @@
 # `rpg-game`
 
-Walk with the boy from the Landing to Home at golden hour.
+Walk with the boy to Home from the Landing or the Meeting Shed.
 
 ```sh
 cd crates/rpg_game
@@ -8,6 +8,7 @@ mbx build --release
 alias rpg-game="$PWD/../rpg_look/target/release/rpg-game"
 
 rpg-game play                                  # quest2-parcel: the boy is beside Dad, and free to go
+rpg-game play --scenario quest1-start          # at the board in the Meeting Shed
 rpg-game play --scenario quest2-listen         # any scenario, or a saved game
 rpg-game play --player curious --seconds 40    # watch the automatic player, and time the frames
 rpg-game play --replay out/walk.json           # what `rpg record` or somebody else did, once more
@@ -27,6 +28,7 @@ Supply the following folders under `out/art`, or use `--art` to point to another
 | Mum | `people-skin/mum` |
 | Uyai | `uyai-real/sunny03/final/scatter` |
 | Home | `home-real/home-03/shared` |
+| Square and Meeting Shed | `square-real/clay-root/shared` |
 | Goat | `goat-real/shipping-3` |
 | Hens | `hens-real/hens-01` |
 | Ghost crabs | `crab/crab-01` |
@@ -65,8 +67,9 @@ All of it is one table in `src/hands.rs`. Another way to play is more rows there
 ## How it is put together
 
 - **`rpg_core` is the truth.** It ticks sixty times a second, in the engine's fixed steps, and the engine draws everyone between the last two ticks. The camera and the models read the state and never write to it. A test plays a whole scenario through the game, at a frame rate that is not the rules', and wants the same hash as without a picture. `film` checks the same after every film.
-- **The place comes from `rpg_look`**, which is the one reader of `look.json`. So the light, the sky and the exposure are the bench's.
-- **Only the height of the ground comes from the model.** Where the model ends, he goes on at the height he had. `[model.landing]` in `content/places/village.toml` says how the map and the model line up.
+- **The village uses the Landing's light, sky and exposure** from `rpg_look`. Home and the Square share the pack loader in `src/place.rs`.
+- **The Square's loose objects** come from `movable_nodes` in its `look.json`. Each has a named entity, a transform and a mesh collider. Repeated shapes share their model. The loader follows the board and pit transforms to place each seed. Loose objects stay at level zero and leave the picture with the Square. The built-in clay bench is part of `clay_hall`.
+- **Only the height of the ground comes from the model.** Where the model ends, he goes on at the height he had. `[model.landing]` and `[model.square]` in `content/places/village.toml` set the origins and bearings. Home uses its pack's `placement.json`. A strip of clay joins the west edge of the Square to the bank at Home.
 - **The camera** is over his right shoulder, at the height of his ear. It comes a little behind him as he sets off, and goes back round behind him as he walks. Solid colliders come from each pack's `look.json` `"materials"` and `"nodes"` maps (using the five classes `ground`, `solid`, `brush`, `net`, `debris`; falling back to built-in rules for older packs such as `terms-13` that omit `nodes`, with a test failing on any unclassified material), covering trunks, posts, walls, fences, `basket_net` and the hollow silk-cotton root with swept-sphere checks so rails and buttresses cannot clip the lens. Fence rails, rack bars and dense lower-third grass are kept clear of the lens and the boy's forehead by lifting or steering the camera rather than dithering in the shader. Thin shelter posts within 1 m and hung nets within 1.5 m that cover more than a fifth of the frame slide the camera sideways or pull it in so cords and posts never block the view. Real camera cuts (preset jumps, free-camera toggle, film seek, and large teleports) insert `CameraCut` so temporal AA and adaptation reset cleanly. When a conversation or handover begins within talking distance, `choose_exchange` picks one shoulder, angle and distance that keeps both faces and the hands clear of posts, scores against large foreground posts near the edges of the frame, prefers at least a three-quarter view of the boy, and holds steady without drifting; while walking toward a speaking parent up to 11 m away, `way_round` steers posts clear of their face. When he bends for something it looks down, and goes round to where that can be seen.
 - **People look at things, and the rules say at what.** `src/gaze.rs` reads it from the view, so a recording looks the same way again. Whoever talks and whoever is talked to look at each other. Explicit `pose` and `carries` fields on orders (checked by `rpg check`) drive character actions and held props instead of searching English prose. Dad sits down on the log and carves on the same rig he walks with. When the boy comes within three metres Dad waits for the knife to pause, then looks up and smiles once that visit. The hands keep their keyed motion. Mum walks with `walk_wrapped`. When her order puts her at the wall she steps within reach and follows the brush with her hand and eyes. There is no painting clip or order to sit. Uyai (`src/uyai.rs`) sits back against Mum's wall facing away from it, leans, holds up her hand, points (lowering her arm after ~3 s to listen and look at whoever is speaking, and raising it again when she next speaks), takes and eats fruit, walks at 1.1 m/s and runs at 2.6 m/s (entering `run` at `walk`'s cycle boundary with her pelvis grounded), and pinches the edge of her brother's wrapper while he holds `Stand` 408 mm to her right and looks down at her with a blink. The boy looks at what he can reach, and otherwise at somebody's work close by.
 - **The words by a thing keep to it.** The mark is on the thing or there is none: when it is behind him or out of the picture, the words are at his side.
@@ -92,4 +95,4 @@ The doe follows village orders on the ground and on the ridge. The roof uses the
 
 At engine revision `23dc7e9` the engine supports probe-lit haze and `Body::with_level` for skinned character LODs, while the game still keeps people at L0 until the follow-up LOD pass binds the L1–L3 meshes at 2, 6 and 20 m.
 
-The spring is not built yet (outside the Landing and Home the map is open water, listed in `not_drawn`). The doe’s climb behind Home is a stand-in. Her clip covers a 30 cm ledge and the route rises 5.8 m. She waits on the ground until both ends of the move are outside the same edge of the picture. The bleat has no audio here. Ground marks and wetness outside the patch on the wall and the stepping stones are missing. The boy can go through some of the bushes. Backlit hair can sparkle. The window uses a single text size. The film has the intended sizes.
+The spring is still missing. The doe’s climb behind Home is a stand-in. Her clip covers a 30 cm ledge and the route rises 5.8 m. She waits on the ground until both ends of the move are outside the same edge of the picture. The bleat has no audio here. Ground marks and wetness outside the patch on the wall and the stepping stones are missing. The boy can go through some of the bushes. Backlit hair can sparkle. The window uses a single text size. The film has the intended sizes.

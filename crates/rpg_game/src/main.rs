@@ -20,6 +20,7 @@ mod lod;
 mod map;
 mod moment;
 mod people;
+mod place;
 mod play;
 mod probes;
 mod quest;

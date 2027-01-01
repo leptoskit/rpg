@@ -21,6 +21,11 @@ night = "rising"
 origin = "path_home"
 bearing = 238.5
 
+# The Square's model is centred on the Meeting Shed. Local -Z points north.
+[model.square]
+origin = "shed"
+bearing = 0
+
 # When static place nodes switch to simpler levels of detail (levels 1, 2 and 3).
 # One rule by share of the picture's height (`size / (2 * distance * tan(fov / 2))`),
 # with exceptions only for shelter thatch, wide tree crowns and merged batches.
@@ -99,6 +104,14 @@ size = 1.2
 [[detail.exception]]
 nodes = "home_ground*"
 size = 1.2
+
+[[detail.exception]]
+nodes = "square_ground*"
+size = 1.2
+
+[[detail.exception]]
+nodes = "palm_course*"
+size = 1.4
 
 [[detail.exception]]
 nodes = "clay beyond*"

@@ -142,7 +142,7 @@ pub(crate) fn prepare(
     }
 }
 
-/// Verifies that the hero stands on drawn ground (Landing or Home) before
+/// Verifies that the hero stands on drawn ground (Landing, Home or the Square) before
 /// opening a window or writing a PNG.
 pub(crate) fn check_drawn(state: &State, content: &Content, map: &Map, ground: &Ground) -> Result<(), String> {
     let Some(hero) = state.cast.get(HERO) else {
@@ -162,7 +162,7 @@ pub(crate) fn check_drawn(state: &State, content: &Content, map: &Map, ground: &
         .unwrap_or_else(|| format!("in \"{}\"", state.place));
 
     Err(format!(
-        "this moment is in an undrawn place: the boy is at ({:.1}, {:.1}), {nearest}. Only the Landing and Home are drawn",
+        "this moment is in an undrawn place: the boy is at ({:.1}, {:.1}), {nearest}. Only the Landing, Home and the Square with its Meeting Shed are drawn",
         hero.at.x, hero.at.y
     ))
 }
