@@ -247,9 +247,15 @@ fn note(mark: &Mark) -> String {
     }
 }
 
-/// The open issues with marks in them, the most pressing first, and the marks in
-/// them that can't be read.
-fn issues() -> Result<(Vec<(Issue, Group)>, Vec<Unread>), String> {
+/// The open issues.
+struct Open {
+    /// Those with marks in them, the most pressing first.
+    issues: Vec<(Issue, Group)>,
+    /// The marks in them that can't be read.
+    unread: Vec<Unread>,
+}
+
+fn open_issues() -> Result<Open, String> {
     let mut all = Gh.issues()?;
     all.retain(Issue::is_open);
     let unread = Unread::all(&all);
@@ -265,11 +271,11 @@ fn issues() -> Result<(Vec<(Issue, Group)>, Vec<Unread>), String> {
     // When a mark was made isn't public. A higher number is newer.
     issues.sort_by_key(|(issue, group)| (group.urgency(), std::cmp::Reverse(issue.number)));
 
-    Ok((issues, unread))
+    Ok(Open { issues, unread })
 }
 
 fn list_issues(library: &Library) -> Result<Answer, String> {
-    let (issues, unread) = issues()?;
+    let Open { issues, unread } = open_issues()?;
     let mut text = Vec::new();
     let mut json = Vec::new();
 
@@ -335,7 +341,7 @@ fn choose<'a>(group: &'a Group, which: &Which) -> Result<&'a Mark, String> {
 }
 
 fn next(library: &Library) -> Result<Answer, String> {
-    let (issues, unread) = issues()?;
+    let Open { issues, unread } = open_issues()?;
     let mut answer = match issues.into_iter().find(|(issue, _)| issue.assignees.is_empty()) {
         Some((issue, group)) => show(library, Some(&issue), &group)?,
         None => Answer {
