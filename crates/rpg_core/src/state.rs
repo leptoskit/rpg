@@ -83,6 +83,10 @@ pub struct Character {
     /// How many ticks they have stood still.
     #[serde(default)]
     pub still_ticks: u32,
+    /// How many ticks something that could be moved has kept them from where they
+    /// are going.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub blocked_ticks: u32,
     /// What is in their hands.
     #[serde(default)]
     pub carrying: Vec<Carried>,
@@ -244,6 +248,7 @@ impl Character {
             look: None,
             going: None,
             still_ticks: 0,
+            blocked_ticks: 0,
             carrying: Vec::new(),
             order: None,
             grazes_at: None,

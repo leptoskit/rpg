@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::condition::Condition;
 use crate::copy::Copied;
 use crate::scene::Beat;
-use crate::{Carried, Content, Event, HERO, Leaf, Plants, Prompt, State, Vec3};
+use crate::{Carried, Content, Event, Falling, HERO, Leaf, Plants, Prompt, State, Vec3};
 
 /// How close the hands have to be, in metres, unless the verb says otherwise.
 pub(crate) const REACH: f64 = 1.2;
@@ -53,6 +53,8 @@ pub(crate) struct Verb {
     pub(crate) even_held: bool,
     /// How far it sends a loose thing, in metres.
     pub(crate) sends: f64,
+    /// How hard it pushes something with a make, in newton seconds.
+    pub(crate) pushes: f64,
     /// What else changes.
     pub(crate) then: Vec<Beat>,
     /// How it goes when somebody who follows him does it after him.
@@ -69,9 +71,23 @@ pub struct Changed {
     /// The tick it became so. Time works on things from there.
     #[serde(default, skip_serializing_if = "is_the_start")]
     pub since: u64,
-    /// Where it came to rest.
+    /// Where it came to rest. The middle of it, if it lies on its side.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<Vec3>,
+    /// The way it lies, if it lies on its side: from its feet to its top, one metre
+    /// long. Left out, it stands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub over: Option<Vec3>,
+    /// It is still on its way down.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub falling: Option<Falling>,
+    /// The last tick that somebody pushed it along.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slid: Option<u64>,
+    /// Where the rules had it, if the engine has said since that it stopped
+    /// somewhere else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ours: Option<Vec3>,
     /// Who has it in their hands.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held_by: Option<String>,
@@ -158,6 +174,8 @@ impl State {
             "carry" => self.things.get(&verb.on).is_none_or(|thing| thing.held_by.is_none()),
             _ => true,
         };
+        // Nobody can push what somebody sits on.
+        let has_what_it_takes = has_what_it_takes && (verb.pushes <= 0.0 || !self.is_sat_on(&verb.on));
 
         has_what_it_takes && verb.when.iter().all(|condition| condition.holds(self, content))
     }
@@ -237,6 +255,7 @@ impl State {
 
         if verb.meanwhile.is_some() {
             self.change(&verb.on, verb.meanwhile.clone());
+            self.lie_as_it_says(content, &verb.on, Some(HERO), events);
         }
 
         Ok(())
@@ -252,11 +271,12 @@ impl State {
             return;
         };
 
+        events.push(Event::LetGo { verb: verb.verb.clone(), on: verb.on.clone() });
+
         if verb.meanwhile.is_some() {
             self.change(&verb.on, pressing.was);
+            self.lie_as_it_says(content, &verb.on, Some(HERO), events);
         }
-
-        events.push(Event::LetGo { verb: verb.verb.clone(), on: verb.on.clone() });
     }
 
     /// Another tick with the button down. He may look about, but not walk off.
@@ -298,6 +318,10 @@ impl State {
             self.send(content, &verb.on, HERO, verb.sends, events);
         }
 
+        if verb.pushes > 0.0 {
+            self.shove(content, &verb.on, HERO, verb.pushes, events);
+        }
+
         for beat in &verb.then {
             self.do_beat(content, beat, events);
         }
@@ -330,6 +354,10 @@ impl State {
             is: becomes.cloned(),
             at: self.locate(content, &verb.on).unwrap_or_default(),
         });
+
+        if becomes.is_some() {
+            self.lie_as_it_says(content, &verb.on, Some(who), events);
+        }
     }
 
     /// Takes the nearest open leaf out of a patch. Other things are not leaves.

@@ -56,3 +56,10 @@ opt-level = 1
 opt-level = 1
 [profile.dev.package.winnow]
 opt-level = 1
+# It plays a whole game as WebAssembly, in `rpg_wasm`.
+[profile.dev.package.wasmi]
+opt-level = 3
+[profile.dev.package.wasmi_core]
+opt-level = 3
+[profile.dev.package.wasmi_ir]
+opt-level = 3

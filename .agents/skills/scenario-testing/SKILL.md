@@ -76,36 +76,37 @@ id = "stool"
 name = "Mum's stool"
 at = [58.8, 124.6, 0.3]
 state = "upright"             # one word, if that can change
-loose = true                  # if it can be moved
+loose = true                  # if a hand can pick it up
 # node = "stool"              # which part of its place's model it is, if it has one
-# shows.tipping = [{ turned = [0, 20, 0] }]
-shows."on its side" = [{ turned = [0, 90, 0] }]
+shows.wobbly = [{ turned = [0, 20, 0] }]
 
 [[verb]]
-id = "tip_the_stool"
+id = "rock_the_stool"
 on = "stool"                  # a thing, an animal, a person or a patch of leaves
-verb = "tip"                  # one word: animation, sound and physics go by it
-prompt = "Tip it over."
-hands = "One foot, slowly, while he looks the other way. It goes over with a clack."
+verb = "rock"                 # one word: animation, sound and physics go by it
+prompt = "Rock it."
+hands = "One foot, slowly, while he looks the other way. It goes to and fro with a clack."
 when = ["is stool upright"]
-becomes = "on its side"
+becomes = "wobbly"
 # reach = 1.2                 # metres
 # hold = 2                    # seconds with the button down. Letting go puts it back
-# meanwhile = "tipping"       # how it is while the button is down
+# meanwhile = "leaning"       # how it is while the button is down
 # even_held = true            # also while a scene keeps him where he is
 # sends = 5                   # how far a loose thing rolls away from him
+# pushes = 5                  # how hard it pushes a thing with a `make`, in newton seconds
 # then = [{ give = "seed" }]  # any beat that happens at once
 
 [verb.copied]                 # how it goes when Uyai does it after him
 hands = "She pushes it with both arms. It doesn't move. She sits on it instead."
-# becomes, sends and then work here too
+# becomes, sends and then work here too. Only he pushes
 
 [[change]]                    # what time does to it
 on = "stool"
-from = "on its side"          # or a list
+from = "wobbly"               # or a list
 after = 30                    # seconds
 when = ["not near hero it 8"] # and not before this is true
 becomes = "upright"
+# by = "dad"                 # who does it, if it is somebody
 # at = [57, 122]              # where it is by then
 # then = [{ see = "stool", sight = "somebody has put it back" }]
 ```
@@ -118,8 +119,32 @@ becomes = "upright"
 - **None of it may stop the story.** Give a scene that answers him no `holds`, and let nothing in a quest wait for it.
 - **Its state is saved**, and anything can ask about it: `is stool upright`, in a scene, a verb, `--until` or `assert`.
 - **Doing it sends one event**, `did`, with the verb, the thing and how it is now. A held one also sends `began`, and `let_go` if he stops too soon.
-- **The core says where a thing ends up**: kicked, thrown, put down or carried off by the tide. `came_to_rest` and `became` say where that is, and the engine draws the way there. If its physics stops the thing somewhere else, it says so with the action `rest stool 56.2,130.5`. That is in the recording, so a replay is exact, and in the save.
+- **The core says where a thing ends up**: kicked, thrown, put down or carried off by the tide. `came_to_rest` and `became` say where that is, and the engine draws the way there. If its physics stops the thing somewhere else, it says so with the action `rest stool 58.9,124.2`, or `rest stool 58.9,124.2 over 0.6,0.8` for one that lies on its side with its top to the north-east. That counts if it is on the map, within a metre of the core's own answer, clear of walls and doorways, and off any small spot that a quest needs. Otherwise the core's answer stands, and `came_to_rest` says where that is. It is in the recording, so a replay is exact, and in the save.
 - **A verb that does something no beat can do** is one small function called from `finish` in `crates/rpg_core/src/verb.rs`. There are five: `take`, for a shy leaf, `sit`, `climb`, which leaves him standing at the thing's own height, `carry`, for a `loose` thing, and `throw`, which throws what he carries at whatever the verb is on. `put down` is an action, and works anywhere.
+
+### Furniture that gives
+
+**A thing with a `make` is solid.** Everybody goes round it, and the boy pushes it when he is steered into it. It slides, or it goes over and lies there, and pushes what it falls on. How hard he walks into it comes from his `weight` and speed in `cast.toml`.
+
+```toml
+[[make]]
+id = "three_legged_stool"
+mass = 4.4                    # kilograms
+# Metres. From its middle to the nearest line between two feet, how high its weight is, how high it
+# is, and how wide. Something wide and low never goes over. It slides.
+stands = { edge = 0.10, middle = 0.24, high = 0.34, wide = 0.34 }
+
+[[thing]]
+id = "stool"
+make = "three_legged_stool"
+state = "standing"            # it needs a word for how it stands
+# over = "tipped"             # and the word for when it lies on its side. Left out, it is "over"
+```
+
+- **Its state and how it lies go together.** Pushed over, it is `over`. A verb or a `[[change]]` that makes it `over` lays it down, away from whoever did it. Anything else that it becomes stands it up again. So *set up* is a verb with `when = ["is stool over"]` and `becomes = "standing"`.
+- **It needs no `shows` for lying down.** Whoever draws it has the way it lies.
+- **The events** are `slid`, `went_over`, `came_to_rest` when it lands, and `stood_up`.
+- **Nobody is shut in.** Whoever can't get past for two seconds moves it out of their way. Nothing that is pushed stops in a gap that people go through, or on a spot of half a metre or less that a quest sends somebody to.
 
 Put verbs that are always there in the map's file, and verbs that belong to a quest in the quest's.
 
@@ -152,12 +177,12 @@ then = [
 
 ```sh
 rpg check            # every line, place, person, model and scenario makes sense, and he is never bored
-rpg autoplay --all   # every option is picked, in three styles, and every line is said by somebody
+rpg autoplay --all   # every option is picked, in four styles, and every line is said by somebody
 ```
 
 `rpg check` also plays both quests and fails if there are more than 15 seconds with nothing in reach. In reach means something to pick, or something to touch within two metres of his hands' reach. While he is held, it has to be within reach already. One of the players has touched everything on the way once, so a thing that can only be used once doesn't count twice.
 
-The automatic player comes in three styles: careful, hasty, and curious, who touches everything once. It does whatever the next scene or verb is waiting for, so most new quests need no new code in it.
+The automatic player comes in four styles: careful, hasty, curious, who touches everything once, and clumsy, who runs into everything that gives. It does whatever the next scene or verb is waiting for, so most new quests need no new code in it.
 
 Do both after any change to `content/`. If the automatic player gets stuck, `rpg autoplay --out out/stuck.json` keeps the game where it stopped, ready for step 5 above.
 

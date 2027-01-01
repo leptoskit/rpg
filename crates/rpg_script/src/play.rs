@@ -113,6 +113,7 @@ pub fn style(player: &Player) -> &'static str {
         Style::Careful => "careful",
         Style::Curious => "curious",
         Style::Hasty => "hasty",
+        Style::Clumsy => "clumsy",
     }
 }
 

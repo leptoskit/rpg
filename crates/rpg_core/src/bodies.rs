@@ -1,4 +1,5 @@
-//! How people go round one another, so that nobody walks through anybody.
+//! How people go round one another and what stands in their way, so that nobody
+//! walks through anybody or anything.
 //!
 //! Each body is a circle on the ground. A step that would end closer to
 //! somebody than both bodies allow goes round them instead, on the side they
@@ -12,6 +13,11 @@ const TALL: f64 = 1.0;
 
 /// How much room to leave when looking for a way past, in metres.
 const SPARE: f64 = 0.01;
+
+/// Between two bodies that are beside each other there is less than this, in
+/// metres: an arm's length. It is more than anybody is wide, so what closes a gap
+/// that they are in front of is beside them too.
+const AT_HAND: f64 = 0.6;
 
 /// Somebody's body, where they stand.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -50,8 +56,13 @@ impl Body {
         (at.z - other.at.z).abs() < TALL && apart < self.gap(other) && apart < self.at.distance(other.at)
     }
 
+    /// Whether it could touch another by reaching out.
+    pub(crate) fn is_beside(self, other: Self) -> bool {
+        self.at.distance(other.at) < self.gap(other) + AT_HAND
+    }
+
     /// Whoever it would run into there. The closest, if there are more.
-    fn blocker(self, at: Vec3, others: impl Iterator<Item = Self>) -> Option<Self> {
+    pub(crate) fn blocker(self, at: Vec3, others: impl Iterator<Item = Self>) -> Option<Self> {
         others
             .filter(|other| self.runs_into(at, *other))
             .min_by(|one, other| self.at.distance(one.at).total_cmp(&self.at.distance(other.at)))

@@ -215,7 +215,7 @@ fn a_pod_kicked_at_a_wall_or_a_pool_stops_there() {
 
     // The first is kicked east at the Shed, and the second north-east at the pool.
     for (pod, at, from) in [("shed_pod", (93.0, 124.8), (92.4, 124.8)), ("bend_pod", (149.0, 155.0), (148.6, 154.6))] {
-        act(&mut game, &content, &format!("rest {pod} {},{}", at.0, at.1));
+        game.state.things.entry(pod.to_owned()).or_default().at = Some(Vec3::new(at.0, at.1, 0.0));
         let distance = game.state.locate(&content, pod).expect(pod);
         assert_eq!((distance.x, distance.y), at);
 

@@ -101,8 +101,10 @@ pub struct ThingView {
     pub id: String,
     /// How it is.
     pub is: Option<String>,
-    /// Where it is.
+    /// Where it is. The middle of it, if it lies on its side.
     pub at: Vec3,
+    /// The way it lies, if it lies on its side: from its feet to its top.
+    pub over: Option<Vec3>,
     /// The node that shows it, if it has one.
     pub node: Option<String>,
     /// What to do to that node, and to the ground there.
@@ -303,6 +305,7 @@ impl State {
                     id: id.clone(),
                     is: is.map(str::to_owned),
                     at: self.locate(content, id)?,
+                    over: self.things.get(id).and_then(|thing| thing.over),
                     node: thing.and_then(|thing| thing.node.clone()),
                     shows: thing.map_or(&[][..], |thing| thing.shown(is)).to_vec(),
                 })

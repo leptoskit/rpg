@@ -62,8 +62,19 @@ pub enum Event {
     },
     /// He was up on something, and has jumped off it.
     JumpedDown { who: String, from: String },
-    /// Something that was carried, thrown, kicked or rolling has stopped here.
+    /// Something that was carried, thrown, kicked, rolling or falling has stopped here.
     CameToRest { thing: String, at: Vec3 },
+    /// Somebody pushes it, or something fell on it, and it scrapes along the
+    /// ground. Only the start of it is an event: the thing is where the state says
+    /// for as long as it is pushed. Somebody who moves it out of their way says
+    /// this too. `by` is a person or a thing.
+    Slid { thing: String, from: Vec3, at: Vec3, by: Option<String> },
+    /// It is on its way over, and lands after this many `seconds`. It stood at
+    /// `from`, and the middle of it will lie at `at`, `way` from its feet to its
+    /// top. What happens when it lands comes then, as another event.
+    WentOver { thing: String, from: Vec3, at: Vec3, way: Vec3, seconds: f64, by: Option<String> },
+    /// Somebody has set it up again, where it lay.
+    StoodUp { thing: String, at: Vec3, by: Option<String> },
     /// There is a sound, and the words for those who cannot hear it. It comes
     /// from there.
     Heard { from: String, sound: String },

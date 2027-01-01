@@ -15,11 +15,12 @@ use self::reading::{QuestFile, read, read_beats, read_changes, read_conditions, 
 use crate::action::COMPASS;
 use crate::bodies::Body;
 use crate::change::Change;
-use crate::condition::Test;
+use crate::condition::{Condition, Test};
+use crate::furniture::{A_PLACE_TO_STAND, Furniture};
 use crate::geometry::{BODY_RADIUS, Shape};
 use crate::scene::{Beat, Hold, Line, Scene};
 use crate::verb::Verb;
-use crate::{Character, Going, Heading};
+use crate::{Character, Going, Heading, Make};
 use crate::{HERO, Pace, Ripple, Shown, State, TICKS_PER_SECOND, TimeOfDay, Vec3};
 
 /// Something wrong with a content or scenario file.
@@ -117,6 +118,8 @@ pub struct Person {
     pub run: f64,
     /// From the middle of their body to its edge, in metres. Nobody walks through anybody.
     pub body: f64,
+    /// Kilograms. It is what they put into whatever they walk into.
+    pub weight: f64,
     /// What they do when they have no orders.
     pub habit: String,
     /// Why.
@@ -164,6 +167,23 @@ pub struct Place {
     pub patches: BTreeMap<String, Patch>,
     /// What a body cannot walk through.
     pub obstacles: Vec<Obstacle>,
+    /// The things that have a make.
+    pub(crate) furniture: Vec<Furniture>,
+    /// The small spots that a quest needs. Nothing that is pushed stops on one.
+    pub(crate) kept_clear: Vec<Vec3>,
+}
+
+impl Place {
+    /// What something is built like, if it has a make. Then it is in the way, and
+    /// can be pushed.
+    #[must_use]
+    pub fn make(&self, id: &str) -> Option<&Make> {
+        self.furniture(id).map(|furniture| &furniture.make)
+    }
+
+    pub(crate) fn furniture(&self, id: &str) -> Option<&Furniture> {
+        self.furniture.iter().find(|furniture| furniture.id == id)
+    }
 }
 
 /// Where the model of a whole place stands on the map.
@@ -260,6 +280,13 @@ pub struct Thing {
     /// Whether it can be moved.
     #[serde(default)]
     pub loose: bool,
+    /// What it is built like, by the id of its `[[make]]`. Without one, it isn't
+    /// in the way and can't be pushed.
+    #[serde(default)]
+    make: Option<String>,
+    /// The word for how it is once it lies on its side, if it has a make.
+    #[serde(default = "over")]
+    over: String,
     /// The node that shows it in the model of its place, if it has one yet.
     #[serde(default)]
     pub node: Option<String>,
@@ -299,6 +326,10 @@ impl Thing {
     pub fn shown(&self, is: Option<&str>) -> &[Shown] {
         is.and_then(|is| self.shows.get(is)).map_or(&[], Vec::as_slice)
     }
+}
+
+fn over() -> String {
+    "over".to_owned()
 }
 
 fn across_the_yard() -> f64 {
@@ -444,7 +475,13 @@ impl Content {
             content.check_all(&mut problems);
         }
 
-        if problems.is_empty() { Ok(content) } else { Err(Problems(problems)) }
+        if problems.is_empty() {
+            content.keep_spots_clear();
+
+            Ok(content)
+        } else {
+            Err(Problems(problems))
+        }
     }
 
     fn add_quest(&mut self, entry: QuestFile, report: &mut Report<'_>) {
@@ -474,6 +511,39 @@ impl Content {
         self.flags.extend(flags);
     }
 
+    /// Finds the small spots that somebody is sent to, or that something waits for
+    /// somebody to get to.
+    fn keep_spots_clear(&mut self) {
+        let whens = (self.scenes.iter().map(|scene| &scene.when))
+            .chain(self.verbs.iter().map(|verb| &verb.when))
+            .chain(self.changes.iter().map(|change| &change.when));
+        let near = whens.flatten().chain(self.waits()).filter_map(|condition| match condition.question().0 {
+            Test::Near { what, .. } => Some(what),
+            _ => None,
+        });
+        let sent = self.scenes.iter().flat_map(|scene| &scene.beats).flat_map(|beat| match beat {
+            Beat::Order { enters, order, .. } => order.route.iter().chain(enters).collect(),
+            _ => Vec::new(),
+        });
+        let needed: BTreeSet<String> = near.chain(sent).cloned().collect();
+
+        for place in self.places.values_mut() {
+            let small = place.spots.iter().filter(|(id, spot)| needed.contains(*id) && spot.radius <= A_PLACE_TO_STAND);
+
+            place.kept_clear = small.map(|(_, spot)| spot.at).filter(|at| at.z <= 0.0).collect();
+        }
+    }
+
+    /// Everything that a scene stops to wait for, or that hurries it up.
+    fn waits(&self) -> impl Iterator<Item = &Condition> {
+        let waits = self.scenes.iter().flat_map(|scene| &scene.beats).filter_map(|beat| match beat {
+            Beat::Wait(wait) => Some(wait.until.iter().chain(wait.nudge.iter().flat_map(|nudge| &nudge.when))),
+            _ => None,
+        });
+
+        waits.flatten()
+    }
+
     /// Checks every id, and everything that mentions one.
     fn check_all(&self, problems: &mut Vec<Problem>) {
         let mut seen = BTreeSet::new();
@@ -497,6 +567,11 @@ impl Content {
             if !(person.walk > 0.0 && trot >= person.walk && person.run >= trot) {
                 let problem =
                     "walk must be more than 0, and trot and run must each be no slower than the last".to_owned();
+                problems.push(Problem { file: "cast.toml".to_owned(), at: Some(id.clone()), problem });
+            }
+
+            if !(person.weight > 0.0 && person.weight <= 300.0) {
+                let problem = "weight must be more than 0, and no more than 300 kg".to_owned();
                 problems.push(Problem { file: "cast.toml".to_owned(), at: Some(id.clone()), problem });
             }
 
@@ -580,6 +655,14 @@ impl Content {
             for how in thing.shows.keys() {
                 report.check(id, self.check_how(id, how));
             }
+
+            // Without a word for how it stands, nothing could ever set it up.
+            if thing.make.is_some() && thing.state.as_ref().is_none_or(|state| *state == thing.over) {
+                report.add(
+                    id,
+                    format!("a thing with a `make` needs a `state` for how it stands, and not \"{}\"", thing.over),
+                );
+            }
         }
     }
 
@@ -601,6 +684,10 @@ impl Content {
             report.add(&verb.id, format!("\"{}\" has to be `loose` before it can be moved", verb.on));
         }
 
+        if verb.pushes > 0.0 && !self.places.values().any(|place| place.furniture(&verb.on).is_some()) {
+            report.add(&verb.id, format!("\"{}\" has to have a `make` before it can be pushed", verb.on));
+        }
+
         // She is four. Nothing she does can move the story on.
         if copied.is_some_and(|copied| copied.then.iter().any(|beat| matches!(beat, Beat::Quest { .. }))) {
             report.add(&verb.id, "only the boy can move a quest on, so it can't be under `copied`");
@@ -614,6 +701,8 @@ impl Content {
         for how in &change.from {
             report.check(&change.on, self.check_how(&change.on, how));
         }
+
+        report.check(&change.on, change.by.as_ref().map_or(Ok(()), |who| self.check_person(who)));
 
         for condition in &change.when {
             report.check(&change.on, condition.check(self));
@@ -647,7 +736,8 @@ impl Content {
     /// it.
     fn is_noticed(&self, verb: &Verb) -> bool {
         let copied = verb.copied.as_ref().and_then(|copied| copied.becomes.as_ref());
-        let states = [verb.becomes.as_ref(), verb.meanwhile.as_ref(), copied].into_iter().flatten();
+        let pushed = self.over(&verb.on).filter(|_| verb.pushes > 0.0);
+        let states = [verb.becomes.as_ref(), verb.meanwhile.as_ref(), copied, pushed].into_iter().flatten();
         // It may be something else that is different: a rope is let go, and it is
         // the canoe that anybody misses.
         let others = verb.then.iter().filter_map(|beat| match beat {
@@ -658,15 +748,11 @@ impl Content {
         let matters =
             |beat: &Beat| matches!(beat, Beat::Quest { .. } | Beat::Give(_) | Beat::Take { .. } | Beat::Startle(_));
 
-        let waits = self.scenes.iter().flat_map(|scene| &scene.beats).filter_map(|beat| match beat {
-            Beat::Wait(wait) => Some(wait.until.iter().chain(wait.nudge.iter().flat_map(|nudge| &nudge.when))),
-            _ => None,
-        });
         let mut asked = (self.scenes.iter().map(|scene| &scene.when))
             .chain(self.verbs.iter().filter(|other| other.id != verb.id).map(|verb| &verb.when))
             .chain(self.changes.iter().map(|change| &change.when))
             .flatten()
-            .chain(waits.flatten());
+            .chain(self.waits());
 
         verb.then.iter().any(matters)
             || ["take", "carry"].contains(&verb.verb.as_str())
@@ -758,6 +844,11 @@ impl Content {
         exists(self.states(id).any(|known| known == how), || format!("\"{id}\" is never \"{how}\""))
     }
 
+    /// The word for something that lies on its side, if it can.
+    fn over(&self, id: &str) -> Option<&String> {
+        self.places.values().find_map(|place| Some(&place.furniture(id)?.over))
+    }
+
     /// Every way something can be, starting with how it is at first. Some come up
     /// more than once.
     fn states<'a>(&'a self, id: &'a str) -> impl Iterator<Item = &'a str> {
@@ -777,11 +868,16 @@ impl Content {
         });
         let by_time = self.changes.iter().filter(move |change| change.on == id).map(|change| change.becomes.as_str());
 
-        at_first.chain(by_a_beat).chain(by_a_verb.filter_map(Option::as_deref)).chain(by_time)
+        at_first
+            .chain(self.over(id).map(String::as_str))
+            .chain(by_a_beat)
+            .chain(by_a_verb.filter_map(Option::as_deref))
+            .chain(by_time)
     }
 
     /// Every state that nobody has said the look of, with the thing it is about.
-    /// How a thing is at first is how its model rests, unless it says otherwise.
+    /// How a thing is at first is how its model rests, unless it says otherwise. A
+    /// thing that lies on its side is its model on its side, and that isn't a look.
     #[must_use]
     pub fn unshown(&self) -> BTreeSet<(&str, &str)> {
         let things = self.places.values().flat_map(|place| &place.things);
@@ -789,7 +885,9 @@ impl Content {
         things
             .flat_map(|(id, thing)| {
                 let is_at_first = |how: &str| thing.state.as_deref() == Some(how);
-                let states = self.states(id).filter(move |how| !is_at_first(how) && !thing.shows.contains_key(*how));
+                let states = self.states(id).filter(move |how| {
+                    !is_at_first(how) && self.over(id).is_none_or(|over| over != how) && !thing.shows.contains_key(*how)
+                });
 
                 states.map(move |how| (id.as_str(), how))
             })

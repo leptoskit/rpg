@@ -921,7 +921,9 @@ id = "crab_basket"
 name = "a basket that is scratching"
 at = [37.74, 91.97, -0.25]
 node = "basket_creek"
+make = "deep_basket"
 state = "full"
+over = "tipped"
 shows.tipped = [
   { turned = [-77, -47, 0] },
   { mark = { what = "crab_tracks", size = 1.2, from = [-0.47, 0.77, -0.2] } },
@@ -1057,6 +1059,40 @@ id = "stool"
 name = "the stool by Dad's shelter"
 at = [43.05, 93.64, 0.32]
 node = "stool"
+make = "three_legged_stool"
+state = "standing"
+
+[[thing]]
+# Empty, this early in the day. It is wide for how high it is, so it only ever slides.
+id = "basket_path"
+name = "the basket by Dad's shelter"
+at = [42.66, 92.82, 0.32]
+node = "basket_path"
+make = "wide_basket"
+state = "standing"
+range = 3
+shows.askew = []
+
+# What a thing is built like. With a make, it is in everybody's way, and it gives: it slides, or it
+# goes over. `edge` is from its middle to the nearest line between two of its feet, and `middle` is how
+# high its weight is. The sizes are those of the models, in docs/places.md, and the kilograms are ours.
+# Once it lies on its side, it is in the state that its thing calls `over`.
+
+[[make]]
+id = "three_legged_stool"
+mass = 4.4
+stands = { edge = 0.10, middle = 0.24, high = 0.34, wide = 0.34 }
+
+[[make]]
+id = "wide_basket"
+mass = 2
+stands = { edge = 0.19, middle = 0.16, high = 0.36, wide = 0.45 }
+
+[[make]]
+# With a dozen crabs in the bottom of it.
+id = "deep_basket"
+mass = 3
+stands = { edge = 0.15, middle = 0.2, high = 0.56, wide = 0.37 }
 
 # --- Shy leaves. The rules for how they fold are in crates/rpg_core/src/shy.rs. ---
 
@@ -1917,6 +1953,17 @@ becomes = "tipped"
 [verb.copied]
 hands = "She picks up the last one by the wrong end, and doesn't let go of it. Neither does the crab."
 
+[[verb]]
+id = "set_up_the_basket"
+on = "crab_basket"
+verb = "set_up"
+prompt = "Set it up."
+hands = "By the rim, with two fingers of each hand and his face turned away. He looks inside before he lets go of it. Nobody is at home."
+when = ["is it tipped", "not has hero shy_leaf", "not has hero paint_bowl"]
+becomes = "standing_again"
+[verb.copied]
+hands = "She puts her whole head in it, and says something to whoever is left."
+
 [[change]]
 on = "crab_basket"
 from = "tipped"
@@ -1944,8 +1991,61 @@ on = "stool"
 verb = "sit"
 prompt = "Sit down."
 hands = "He turns his back on it, looks over his shoulder to see that it is still there, and lets himself down with his hands on his knees, the way the old men do."
+when = ["not is it over"]
 [verb.copied]
 hands = "She sits down on the ground beside it, puts her hands on her knees, and sighs."
+
+[[verb]]
+id = "shove_the_stool"
+on = "stool"
+verb = "shove"
+prompt = "Shove it."
+hands = "The flat of one hand under the edge of the seat, and his shoulder behind it. He has let go before it is on the ground."
+when = ["is it standing", "not has hero shy_leaf", "not has hero paint_bowl"]
+pushes = 5
+[verb.copied]
+hands = "She gives the clay beside it a shove, and falls over in place of it."
+
+[[verb]]
+id = "shove_the_basket"
+on = "basket_path"
+verb = "shove"
+prompt = "Shove it."
+hands = "Both hands low on the side of it, arms straight, and two small steps. It scrapes, and stops when he does."
+when = ["is it standing", "not has hero shy_leaf", "not has hero paint_bowl"]
+pushes = 5
+becomes = "askew"
+[verb.copied]
+hands = "She leans on it with her back and both heels in the clay. It stays where it is."
+
+[[verb]]
+id = "set_up_the_stool"
+on = "stool"
+verb = "set_up"
+prompt = "Set it up."
+hands = "One hand under the seat and one round a leg, and it comes up against his knees. He puts it down, and rocks it once to see whether all three feet are on the ground."
+when = ["is it over", "not has hero shy_leaf", "not has hero paint_bowl"]
+becomes = "standing"
+[verb.copied]
+hands = "She pats the seat of it twice, where it must hurt."
+
+# If he doesn't do it, Dad does.
+[[change]]
+on = "stool"
+from = "over"
+after = 45
+when = ["near dad it 12", "not near hero it 8"]
+becomes = "standing"
+by = "dad"
+
+[[change]]
+on = "basket_path"
+from = "askew"
+after = 45
+when = ["near dad it 12", "not near hero it 8"]
+becomes = "standing"
+by = "dad"
+at = [42.66, 92.82, 0.32]
 
 [[verb]]
 id = "roll_the_log_back"

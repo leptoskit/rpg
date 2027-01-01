@@ -82,6 +82,7 @@ pub(crate) enum PlayStyle {
     Careful,
     Curious,
     Hasty,
+    Clumsy,
 }
 
 impl From<PlayStyle> for Style {
@@ -90,6 +91,7 @@ impl From<PlayStyle> for Style {
             PlayStyle::Careful => Self::Careful,
             PlayStyle::Curious => Self::Curious,
             PlayStyle::Hasty => Self::Hasty,
+            PlayStyle::Clumsy => Self::Clumsy,
         }
     }
 }

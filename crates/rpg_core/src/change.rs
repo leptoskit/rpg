@@ -20,6 +20,8 @@ pub(crate) struct Change {
     /// What else has to be true by then. Until it is, nothing happens.
     pub(crate) when: Vec<Condition>,
     pub(crate) becomes: String,
+    /// Who does it, if it is somebody and not the tide.
+    pub(crate) by: Option<String>,
     /// Where it has got to, if it moves.
     pub(crate) at: Option<Vec3>,
     /// What else changes.
@@ -39,7 +41,7 @@ impl State {
                 continue;
             }
 
-            self.become_like(content, &change.on, &change.becomes, change.at, events);
+            self.become_like(content, &change.on, &change.becomes, change.at, change.by.as_deref(), events);
 
             for beat in &change.then {
                 self.do_beat(content, beat, events);
@@ -62,16 +64,18 @@ impl State {
         on: &str,
         is: &str,
         moves_to: Option<Vec3>,
+        by: Option<&str>,
         events: &mut Vec<Event>,
     ) {
         self.change(on, Some(is.to_owned()));
 
-        if moves_to.is_some() {
-            self.things.entry(on.to_owned()).or_default().at = moves_to;
+        if let Some(at) = moves_to {
+            self.put_back(content, on, at);
         }
 
         let at = self.locate(content, on).unwrap_or_default();
 
         events.push(Event::Became { on: on.to_owned(), is: is.to_owned(), at });
+        self.lie_as_it_says(content, on, by, events);
     }
 }

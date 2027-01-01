@@ -164,9 +164,12 @@ enum Command {
         /// Touch everything on the way, once.
         #[arg(long, conflicts_with = "hasty")]
         curious: bool,
+        /// Run everywhere, and into everything that gives.
+        #[arg(long, conflicts_with_all = ["hasty", "curious"])]
+        clumsy: bool,
         /// Pick every option there is, in every style. Name any line that nobody
         /// ever says, and anything that nobody ever does.
-        #[arg(long, conflicts_with_all = ["pick", "hasty", "curious", "out"])]
+        #[arg(long, conflicts_with_all = ["pick", "hasty", "curious", "clumsy", "out"])]
         all: bool,
         /// Keep the result as a saved game.
         #[arg(long, value_name = "FILE")]

@@ -47,10 +47,13 @@ impl State {
         }
 
         self.follow_orders(content);
+        self.walk_into_things(content, &mut events);
         self.move_everyone(content, &mut events);
+        self.make_way(content, &mut events);
         self.turn_heads(content);
         self.keep_pressing(content, &mut events);
         self.copy_him(content, &mut events);
+        self.land(content, &mut events);
         self.pass_time(content, &mut events);
         self.feel_footsteps(content, &mut events);
         self.play_scenes(content, &mut events);
@@ -101,7 +104,7 @@ impl State {
             Action::Release => self.let_go(content, events),
             Action::Put => self.put_down(content, events)?,
             Action::Choose(highlight) => self.light_up(content, *highlight)?,
-            Action::Rest { thing, at } => self.come_to_rest(content, thing, *at, events)?,
+            Action::Rest { thing, at, over } => self.come_to_rest(content, thing, *at, *over, events)?,
             Action::Next => self.hurry(content)?,
         }
 
@@ -243,10 +246,12 @@ impl State {
                 is_going: person.going.is_some(),
             })
             .collect();
+        let furniture = self.furniture_bodies(content);
 
         for (index, ((who, person), aim)) in self.cast.iter_mut().zip(aims).enumerate() {
             let Some(going) = &person.going else {
                 person.still_ticks = person.still_ticks.saturating_add(1);
+                person.blocked_ticks = 0;
                 continue;
             };
 
@@ -280,6 +285,7 @@ impl State {
                     .enumerate()
                     .filter(|(other, _)| *other != index)
                     .map(|(_, other)| *other)
+                    .chain(furniture.iter().copied())
                     .chain(circles);
                 let step = body.step(
                     aim.direction,
@@ -289,6 +295,20 @@ impl State {
                     |to| settle(to, shapes.clone(), place.size),
                     |at| settle(at, flank_shapes.clone(), place.size) == at,
                 );
+
+                // Somebody on their way round gets on, most of the time. Somebody who
+                // goes to and fro in front of it does not. Steered by hand, he pushes.
+                let is_beside_it = aim.left.is_some() && !is_up && furniture.iter().any(|it| body.is_beside(*it));
+                let went = match step {
+                    Step::Taken(to) | Step::Round(to) => Vec3::new(to.x - body.at.x, to.y - body.at.y, 0.0),
+                    Step::Waits | Step::Arrives => Vec3::default(),
+                };
+
+                if !is_beside_it || step == Step::Arrives {
+                    person.blocked_ticks = 0;
+                } else if went.agrees(aim.direction) < reach / 2.0 {
+                    person.blocked_ticks = person.blocked_ticks.saturating_add(1);
+                }
 
                 if let Step::Taken(to) | Step::Round(to) = step {
                     person.at = Vec3 { z: to.z + rise, ..to };

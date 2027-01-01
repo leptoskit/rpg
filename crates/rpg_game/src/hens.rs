@@ -723,7 +723,7 @@ mod tests {
             for id in ["brown_hen", "grey_hen"] {
                 scenario.state.things.insert(
                     id.to_owned(),
-                    rpg_core::Changed { is: Some("on_the_roof".into()), at: None, held_by: None, since: 0 },
+                    rpg_core::Changed { is: Some("on_the_roof".into()), ..rpg_core::Changed::default() },
                 );
             }
             scenario.state.flags.insert("hen_on_the_roof".into());

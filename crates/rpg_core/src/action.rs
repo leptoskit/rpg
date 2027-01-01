@@ -85,6 +85,12 @@ impl FromStr for Heading {
                 return Err(format!("\"{text}\" does not point anywhere"));
             }
 
+            // One metre is left as it is, so that what was written down is read back
+            // to the last bit.
+            if (length - 1.0).abs() < 1e-9 {
+                return Ok(Self::Direction(to));
+            }
+
             return Ok(Self::Direction(Vec3::new(to.x / length, to.y / length, to.z / length)));
         }
 
@@ -176,6 +182,8 @@ pub enum Action {
         thing: String,
         /// Where it is now.
         at: Vec3,
+        /// Which way it lies, from its feet to its top, if it lies on its side.
+        over: Option<Vec3>,
     },
     /// Hurry past the line being spoken. While somebody is talking to him, time
     /// still passes for everybody: see [`crate::State::is_hurrying`].
@@ -197,7 +205,7 @@ pub enum Highlight {
 impl Action {
     /// What can be typed, for help and for error messages.
     pub const HELP: &str = "walk <where> | run <where> | stop | look <where> | use [verb] | hold [verb] | release | put down | \
-        choose up|down|<number> | next | rest <thing> <x,y>";
+        choose up|down|<number> | next | rest <thing> <x,y> [over <x,y>]";
 }
 
 impl FromStr for Action {
@@ -228,7 +236,16 @@ impl FromStr for Action {
                 number.parse().map(|number| Self::Choose(Highlight::Number(number))).map_err(wrong)
             }
             ("next", []) => Ok(Self::Next),
-            ("rest", [thing, at]) => Ok(Self::Rest { thing: (*thing).to_owned(), at: point(at)? }),
+            ("rest", [thing, at]) => Ok(Self::Rest { thing: (*thing).to_owned(), at: point(at)?, over: None }),
+            ("rest", [thing, at, "over", way]) => {
+                let over = point(way)?;
+
+                if Vec3::default().direction_to(over).is_none() {
+                    return Err(format!("\"{way}\" does not point anywhere"));
+                }
+
+                Ok(Self::Rest { thing: (*thing).to_owned(), at: point(at)?, over: Some(over) })
+            }
             _ => Err(format!("\"{text}\" is not an action. Try: {}", Self::HELP)),
         }
     }
@@ -249,9 +266,14 @@ impl fmt::Display for Action {
             Self::Choose(Highlight::Up) => f.write_str("choose up"),
             Self::Choose(Highlight::Down) => f.write_str("choose down"),
             Self::Choose(Highlight::Number(number)) => write!(f, "choose {number}"),
-            Self::Rest { thing, at } => {
+            Self::Rest { thing, at, over } => {
                 write!(f, "rest {thing} ")?;
-                write_point(f, *at)
+                write_point(f, *at)?;
+
+                over.map_or(Ok(()), |way| {
+                    f.write_str(" over ")?;
+                    write_point(f, way)
+                })
             }
             Self::Next => f.write_str("next"),
         }

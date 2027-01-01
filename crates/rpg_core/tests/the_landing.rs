@@ -434,7 +434,7 @@ fn a_game_from_the_old_landing_moves_to_the_new_one() {
     // Where Dad's net was, there is a creek now. He is beside it, and not in it.
     let mut game = scenario("quest2-parcel", &content);
     put(&mut game, HERO, 32.0, 94.0);
-    let text = game.to_json().replacen("\"version\": 2", "\"version\": 1", 1);
+    let text = game.to_json().replacen("\"version\": 3", "\"version\": 1", 1);
     assert!(Scenario::parse("wet.json", &game.to_json(), &content).is_err(), "nobody stands in the creek");
     let moved = Scenario::parse("old.json", &text, &content).unwrap_or_else(|problems| panic!("{problems}"));
     assert!(moved.state.hero().at.distance(Vec3::new(32.0, 94.0, 0.0)) < 4.0);

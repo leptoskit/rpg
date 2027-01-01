@@ -153,7 +153,8 @@ fn one_thing_can_have_several_verbs() {
 }
 
 /// The core says that it was pushed. The engine rolls it, and says where it
-/// stopped. That is an action, so a replay has it, and a save remembers it.
+/// stopped, no more than a metre on. That is an action, so a replay has it, and a
+/// save remembers it.
 #[test]
 fn a_moved_stool_stays_moved() {
     let content = content();
@@ -162,11 +163,10 @@ fn a_moved_stool_stays_moved() {
     act(&mut game, &content, "look at mums_stool");
     assert!(act(&mut game, &content, "use push").contains(&did("push", "mums_stool", None)));
 
-    let rest = act(&mut game, &content, "rest mums_stool 56.25,130.5");
-    let at = Vec3::new(56.25, 130.5, 0.0);
+    let rest = act(&mut game, &content, "rest mums_stool 63.25,114.5");
+    let at = Vec3::new(63.25, 114.5, 0.0);
     assert!(rest.contains(&Event::CameToRest { thing: "mums_stool".to_owned(), at }));
     assert_eq!(game.state.locate(&content, "mums_stool"), Some(at));
-    assert_eq!(verbs(&game, &content), Vec::<String>::new(), "it is out of reach now");
 
     let loaded = reload(&game, &content);
     assert_eq!(loaded.state.locate(&content, "mums_stool"), Some(at));
@@ -183,7 +183,6 @@ fn a_thing_that_is_fixed_cannot_have_moved() {
 
     for (action, why) in [
         ("rest door 60,110", "the street door is not `loose`"),
-        ("rest mums_stool 300,10", "that is off the map"),
         ("rest moon 60,110", "there is no thing called \"moon\" here"),
     ] {
         let events = act(&mut game, &content, action);

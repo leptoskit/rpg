@@ -1,0 +1,586 @@
+//! Things that stand in the way, and give.
+//!
+//! Anything with a `make` is solid. Everybody walks round it, as they walk round
+//! each other, and only the boy can be steered straight into it. That is a push
+//! like any other: it slides, or it goes over and lies there, and falls on
+//! whatever stood next to it.
+//!
+//! The rules settle all of that on the tick of the push. The fall itself is for
+//! whoever draws it, and only the tick it lands on is kept, because what it comes
+//! down on is pushed then. So a game can be saved in the middle of a fall.
+
+use serde::{Deserialize, Serialize};
+
+use crate::action::COMPASS;
+use crate::bodies::Body;
+use crate::geometry::{BODY_RADIUS, Shape, settle_with};
+use crate::make::Make;
+use crate::{Content, Event, Going, HERO, Heading, Pace, State, TICKS_PER_SECOND, Vec3, ticks};
+
+/// How much of somebody's weight and speed goes into what they walk into, when
+/// they feel it and check their step, and when they run.
+const PUTS_IN: [f64; 2] = [0.1, 0.25];
+
+/// The most that fall one on top of the other from one push.
+const DEEPEST: u8 = 3;
+
+/// How far something goes before it feels for a wall again, in metres. It is less
+/// than any of them is wide, so that nothing gets through one.
+const FEELS: f64 = 0.1;
+
+/// Less than this is not a move, in metres.
+const STIRS: f64 = 0.001;
+
+/// For how long it has to have been still before it is a new scrape, in seconds.
+const ONE_SCRAPE: f64 = 0.5;
+
+/// How long somebody stands in front of a thing before they move it, in seconds.
+const PATIENCE: f64 = 2.0;
+
+/// How far off somebody moves a thing, or the rules look for a better place for
+/// one, in metres, and in how many steps.
+const ASIDE: f64 = 2.0;
+const STEPS: u8 = 20;
+
+/// How far from the rules' own answer the engine may say that something stopped,
+/// in metres.
+const NEAR_ENOUGH: f64 = 1.0;
+
+/// How far into a wall the engine can have put it, in metres. Its legs are not a
+/// circle.
+const ROUGHLY: f64 = 0.01;
+
+/// How much room people need to get past, in metres.
+const TO_PASS: f64 = 2.0 * BODY_RADIUS;
+
+/// A spot of this radius is a place to stand, in metres. In a wider one there is
+/// room beside anything.
+pub(crate) const A_PLACE_TO_STAND: f64 = 0.5;
+
+/// One thing on the map that has a make.
+#[derive(Clone, Debug)]
+pub(crate) struct Furniture {
+    pub(crate) id: String,
+    pub(crate) make: Make,
+    /// Where it is at first.
+    pub(crate) at: Vec3,
+    /// The word for it when it lies on its side.
+    pub(crate) over: String,
+}
+
+/// Something is on its way down, or along the ground.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Falling {
+    /// Where it stood.
+    pub from: Vec3,
+    /// The tick it lands on. Whatever it comes down on is pushed then.
+    pub lands: u64,
+    /// How many have fallen before it, one on top of the other.
+    #[serde(default, skip_serializing_if = "is_the_first")]
+    pub after: u8,
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde asks for a reference")]
+fn is_the_first(after: &u8) -> bool {
+    *after == 0
+}
+
+/// A push, just under the rim.
+#[derive(Clone, Copy)]
+struct Push<'a> {
+    /// The way it goes, one metre long.
+    way: Vec3,
+    /// Newton seconds.
+    hard: f64,
+    /// Who or what gave it.
+    by: Option<&'a str>,
+    /// How many have fallen before it.
+    after: u8,
+}
+
+/// What one thing could come up against.
+struct Room<'a> {
+    walls: Vec<&'a Shape>,
+    /// People, and everything else that is solid and can move.
+    others: Vec<Shape>,
+    size: [f64; 2],
+}
+
+impl Room<'_> {
+    /// Where it ends up when it tries to be there.
+    fn settle(&self, make: &Make, at: Vec3, over: Option<Vec3>) -> Vec3 {
+        let shapes = || self.walls.iter().copied().chain(&self.others);
+        let mut settled = at;
+
+        for nth in 0..make.circles(at, over).count() {
+            let Some(middle) = make.circles(settled, over).nth(nth) else { continue };
+            let to = settle_with(middle, make.radius(), shapes(), self.size);
+
+            settled = Vec3::new(settled.x + (to.x - middle.x), settled.y + (to.y - middle.y), settled.z);
+        }
+
+        settled
+    }
+
+    /// Whether it closes a way through: there are two walls that people can get
+    /// between, and not enough room is left at either.
+    fn is_narrow(&self, make: &Make, at: Vec3, over: Option<Vec3>) -> bool {
+        make.circles(at, over).any(|middle| {
+            let is_close = |wall: &&&Shape| middle.distance(wall.nearest_to(middle)) - make.radius() < TO_PASS;
+            let close: Vec<&&Shape> = self.walls.iter().filter(is_close).collect();
+            // From one to the other and back finds where they are closest. In a corner
+            // they meet, and nobody was going through there.
+            let is_a_way = |one: &Shape, other: &Shape| {
+                let here = one.nearest_to(other.nearest_to(one.nearest_to(middle)));
+
+                here.distance(other.nearest_to(here)) >= TO_PASS
+            };
+
+            close.iter().enumerate().any(|(index, one)| close[index + 1..].iter().any(|other| is_a_way(one, other)))
+        })
+    }
+}
+
+/// Points further and further off, in eight directions.
+fn around(at: Vec3) -> impl Iterator<Item = Vec3> {
+    (1..=STEPS).flat_map(move |step| {
+        let far = ASIDE * f64::from(step) / f64::from(STEPS);
+
+        COMPASS.iter().map(move |(_, x, y)| at.along(Vec3::new(*x, *y, 0.0), far))
+    })
+}
+
+impl State {
+    /// Where something with a make is, if nobody is holding it, and which way it
+    /// lies if it is over.
+    fn stands(&self, furniture: &Furniture) -> Option<(Vec3, Option<Vec3>)> {
+        match self.things.get(&furniture.id) {
+            Some(thing) if thing.held_by.is_some() => None,
+            Some(thing) => Some((thing.at.unwrap_or(furniture.at), thing.over)),
+            None => Some((furniture.at, None)),
+        }
+    }
+
+    /// The circles that one of them fills, as bodies that stand still.
+    fn bodies_of(&self, furniture: &Furniture) -> impl Iterator<Item = Body> + use<> {
+        let radius = furniture.make.radius();
+        let circles = self.stands(furniture).map(|(at, over)| furniture.make.circles(at, over));
+
+        circles.into_iter().flatten().map(move |at| Body { at: Vec3 { z: 0.0, ..at }, radius, is_going: false })
+    }
+
+    /// Everything with a make that is in somebody's way.
+    pub(crate) fn furniture_bodies(&self, content: &Content) -> Vec<Body> {
+        content.place(self).furniture.iter().flat_map(|furniture| self.bodies_of(furniture)).collect()
+    }
+
+    pub(crate) fn is_sat_on(&self, id: &str) -> bool {
+        self.cast.values().any(|person| person.sits_on.as_deref() == Some(id))
+    }
+
+    /// Everything that could stop one of them, apart from whoever pushes it.
+    fn room_for<'a>(&self, content: &'a Content, id: &str, by: Option<&str>, with_things: bool) -> Room<'a> {
+        let place = content.place(self);
+        let people = self.cast.iter().filter(|(who, person)| Some(who.as_str()) != by && person.at.z <= 0.0);
+        let people = people.map(|(who, person)| (person.at, content.cast.get(who).map_or(0.0, |entry| entry.body)));
+        let things = place.furniture.iter().filter(|other| with_things && other.id != id);
+        let things = things.flat_map(|other| self.bodies_of(other)).map(|body| (body.at, body.radius));
+        let others = people.chain(things).map(|(at, radius)| Shape::Circle { centre: [at.x, at.y], radius });
+
+        Room {
+            walls: place.obstacles.iter().map(|obstacle| &obstacle.shape).collect(),
+            others: others.collect(),
+            size: place.size,
+        }
+    }
+
+    /// Whether it is on a spot that a quest needs.
+    fn is_on_a_spot(&self, content: &Content, make: &Make, at: Vec3, over: Option<Vec3>) -> bool {
+        let spots = &content.place(self).kept_clear;
+        let room = make.radius() + BODY_RADIUS;
+
+        make.circles(at, over).any(|middle| spots.iter().any(|spot| spot.distance(middle) < room))
+    }
+
+    /// The closest it can be to there without being in anybody's way: clear of
+    /// walls, of people, of the spots that a quest needs, and of doorways. If that
+    /// is nowhere near, it is as close as walls and people let it.
+    fn rest_near(
+        &self,
+        content: &Content,
+        furniture: &Furniture,
+        (at, over): (Vec3, Option<Vec3>),
+        room: &Room<'_>,
+        is_wanted: impl Fn(Vec3) -> bool,
+    ) -> Option<Vec3> {
+        let make = &furniture.make;
+        let is_good = |to: Vec3| {
+            to.distance(room.settle(make, to, over)) < STIRS
+                && !self.is_on_a_spot(content, make, to, over)
+                && !room.is_narrow(make, to, over)
+                && is_wanted(to)
+        };
+        let first = room.settle(make, at, over);
+
+        if is_good(first) {
+            return Some(first);
+        }
+
+        around(at).find(|to| is_good(*to))
+    }
+
+    /// Goes along the ground until something stops it.
+    fn skid(
+        &self,
+        content: &Content,
+        furniture: &Furniture,
+        (from, over): (Vec3, Option<Vec3>),
+        (push, far): (Push<'_>, f64),
+        with_things: bool,
+    ) -> Vec3 {
+        let room = self.room_for(content, &furniture.id, push.by, with_things);
+        let (mut at, mut left) = (from, far);
+
+        while left > 0.0 {
+            at = room.settle(&furniture.make, at.along(push.way, left.min(FEELS)), over);
+            left -= FEELS;
+        }
+
+        let room = self.room_for(content, &furniture.id, None, with_things);
+
+        self.rest_near(content, furniture, (at, over), &room, |_| true).unwrap_or(at)
+    }
+
+    /// The rules have moved something. What the engine said before is over.
+    pub(crate) fn place_at(&mut self, id: &str, at: Vec3) {
+        let thing = self.things.entry(id.to_owned()).or_default();
+
+        thing.at = Some(at);
+        thing.ours = None;
+    }
+
+    /// It is somewhere else now, or as close to there as people and walls leave room.
+    pub(crate) fn put_back(&mut self, content: &Content, id: &str, at: Vec3) {
+        let furniture = content.place(self).furniture(id);
+        let at = furniture.map_or(at, |furniture| {
+            let over = self.things.get(id).and_then(|thing| thing.over);
+            let room = self.room_for(content, id, None, true);
+
+            self.rest_near(content, furniture, (at, over), &room, |_| true).unwrap_or(at)
+        });
+
+        self.place_at(id, at);
+    }
+
+    /// Somebody, or something that fell, pushes it. It slides, goes over, or stays.
+    fn push(&mut self, content: &Content, furniture: &Furniture, push: Push<'_>, events: &mut Vec<Event>) {
+        let Some((from, over)) = self.stands(furniture).filter(|_| !self.is_sat_on(&furniture.id)) else {
+            return;
+        };
+
+        let enough = furniture.make.goes_over_at().filter(|enough| over.is_none() && push.hard >= *enough);
+
+        if enough.is_some_and(|enough| self.go_over(content, furniture, push, enough, events)) {
+            return;
+        }
+
+        let far = furniture.make.slides(push.hard);
+
+        if far < STIRS {
+            return;
+        }
+
+        let at = self.skid(content, furniture, (from, over), (push, far), true);
+
+        if at.distance(from) >= STIRS {
+            self.slide_to(&furniture.id, (from, at), push.by, events);
+        }
+    }
+
+    /// It is further along now. While it is pushed along, only the start is an event.
+    fn slide_to(&mut self, id: &str, (from, at): (Vec3, Vec3), by: Option<&str>, events: &mut Vec<Event>) {
+        self.place_at(id, at);
+
+        let tick = self.tick;
+        let thing = self.things.entry(id.to_owned()).or_default();
+        let is_new = thing.slid.is_none_or(|slid| tick.saturating_sub(slid) >= u64::from(ticks(ONE_SCRAPE)));
+        thing.slid = Some(tick);
+
+        if is_new {
+            events.push(Event::Slid { thing: id.to_owned(), from, at, by: by.map(str::to_owned) });
+        }
+    }
+
+    /// It goes over its edge and lies there. Returns whether there was room to.
+    fn go_over(
+        &mut self,
+        content: &Content,
+        furniture: &Furniture,
+        push: Push<'_>,
+        enough: f64,
+        events: &mut Vec<Event>,
+    ) -> bool {
+        let Some((from, _)) = self.stands(furniture) else {
+            return false;
+        };
+        let make = &furniture.make;
+        let far = make.reaches() + make.slides(push.hard - enough);
+        // Other things are no reason to stop. It comes down on them.
+        let at = self.skid(content, furniture, (from, Some(push.way)), (push, far), false);
+        let went = Vec3::new(at.x - from.x, at.y - from.y, 0.0);
+
+        // Against a wall it only leans, and comes back.
+        if went.agrees(push.way) <= make.stands.edge {
+            return false;
+        }
+
+        self.lie_down(furniture, (from, at), push, events);
+
+        true
+    }
+
+    fn lie_down(&mut self, furniture: &Furniture, (from, at): (Vec3, Vec3), push: Push<'_>, events: &mut Vec<Event>) {
+        let id = &furniture.id;
+        let seconds = furniture.make.falls_for(push.hard.max(furniture.make.goes_over_at().unwrap_or(0.0)));
+        let lands = self.tick + u64::from(ticks(seconds));
+
+        self.change(id, Some(furniture.over.clone()));
+        self.place_at(id, at);
+        let thing = self.things.entry(id.clone()).or_default();
+        thing.over = Some(push.way);
+        thing.slid = None;
+        thing.falling = Some(Falling { from, lands, after: push.after });
+        events.push(Event::WentOver {
+            thing: id.clone(),
+            from,
+            at,
+            way: push.way,
+            seconds,
+            by: push.by.map(str::to_owned),
+        });
+    }
+
+    /// The word for how it is has changed. If that is the word for lying on its
+    /// side, it does, and if it isn't any longer, somebody has set it up.
+    pub(crate) fn lie_as_it_says(&mut self, content: &Content, id: &str, by: Option<&str>, events: &mut Vec<Event>) {
+        let Some(furniture) = content.place(self).furniture(id) else {
+            return;
+        };
+        let lies = self.things.get(id).is_some_and(|thing| thing.over.is_some());
+        let should = self.how_is(content, id) == Some(furniture.over.as_str());
+
+        if should && !lies {
+            let Some((from, _)) = self.stands(furniture) else {
+                return;
+            };
+            let enough = furniture.make.goes_over_at().unwrap_or(0.0);
+            let push = Push { way: self.away_from(by.unwrap_or(HERO), from), hard: enough, by, after: 0 };
+
+            if !self.go_over(content, furniture, push, enough, events) {
+                self.lie_down(furniture, (from, from), push, events);
+            }
+        } else if lies && !should {
+            let thing = self.things.entry(id.to_owned()).or_default();
+            thing.over = None;
+            thing.falling = None;
+            thing.slid = None;
+            let at = self.locate(content, id).unwrap_or_default();
+
+            events.push(Event::StoodUp { thing: id.to_owned(), at, by: by.map(str::to_owned) });
+        }
+    }
+
+    /// Away from somebody, or north if they are right on top of it or not here.
+    pub(crate) fn away_from(&self, who: &str, at: Vec3) -> Vec3 {
+        let person = self.cast.get(who);
+
+        person.and_then(|person| person.at.direction_to(at)).unwrap_or(Vec3::new(0.0, 1.0, 0.0))
+    }
+
+    /// Somebody pushes it with their hands, this hard.
+    pub(crate) fn shove(&mut self, content: &Content, id: &str, by: &str, hard: f64, events: &mut Vec<Event>) {
+        if let Some(furniture) = content.place(self).furniture(id)
+            && let Some((at, _)) = self.stands(furniture)
+        {
+            let push = Push { way: self.away_from(by, at), hard, by: Some(by), after: 0 };
+
+            self.push(content, furniture, push, events);
+        }
+    }
+
+    /// He is about to walk into something, if he is steered that way. Somebody on
+    /// their way to a place looks where they are going, and walks round.
+    pub(crate) fn walk_into_things(&mut self, content: &Content, events: &mut Vec<Event>) {
+        let place = content.place(self);
+        let Some(Going { heading: Heading::Direction(to), pace }) = &self.hero().going else {
+            return;
+        };
+        let (Some(way), Some(entry)) = (Vec3::default().direction_to(*to), content.cast.get(HERO)) else {
+            return;
+        };
+
+        let speed = entry.speed(*pace);
+        let [walking, running] = PUTS_IN;
+        let share = if *pace == Pace::Run { running } else { walking };
+        let him = Body { at: self.hero().at, radius: entry.body, is_going: true };
+        let ahead = him.at.along(way, speed / f64::from(TICKS_PER_SECOND));
+
+        for furniture in &place.furniture {
+            let hit = him.blocker(ahead, self.bodies_of(furniture));
+
+            // Only what goes straight into it counts.
+            if let Some(straight) = hit.and_then(|hit| him.at.direction_to(hit.at)) {
+                let hard = entry.weight * speed * share * way.agrees(straight);
+
+                self.push(content, furniture, Push { way: straight, hard, by: Some(HERO), after: 0 }, events);
+            }
+        }
+    }
+
+    /// Whoever has stood in front of something for too long bends down and moves it
+    /// out of their way.
+    pub(crate) fn make_way(&mut self, content: &Content, events: &mut Vec<Event>) {
+        let has_had_enough = |(_, person): &(&String, &crate::Character)| person.blocked_ticks >= ticks(PATIENCE);
+        let Some(who) = self.cast.iter().find(has_had_enough).map(|(who, _)| who.clone()) else {
+            return;
+        };
+        let (Some(person), Some(entry)) = (self.cast.get_mut(&who), content.cast.get(&who)) else {
+            return;
+        };
+
+        person.blocked_ticks = 0;
+        let (from, ahead) = (person.at, person.facing);
+        let way = Vec3::default().direction_to(ahead).unwrap_or_default();
+        let him = Body { at: from, radius: entry.body, is_going: true };
+        let to_it = |furniture: &&Furniture| {
+            let near = self.bodies_of(furniture).filter(|body| him.is_beside(*body));
+
+            near.map(|body| from.distance(body.at) - body.radius).min_by(f64::total_cmp)
+        };
+        let near = content.place(self).furniture.iter().filter(|furniture| !self.is_sat_on(&furniture.id));
+        let nearest = near.filter_map(|furniture| Some((to_it(&furniture)?, furniture)));
+        let Some((_, furniture)) = nearest.min_by(|(one, _), (other, _)| one.total_cmp(other)) else {
+            return;
+        };
+        let Some((at, over)) = self.stands(furniture) else {
+            return;
+        };
+
+        // Nothing of it can be left on the line he means to take, or so close to him
+        // that he is still up against it.
+        let on_his_way = from.along(way, 2.0 * ASIDE);
+        let room = self.room_for(content, &furniture.id, None, true);
+        let reach = entry.body.max(BODY_RADIUS) + furniture.make.radius();
+        let is_aside = |to: Vec3| {
+            furniture.make.circles(to, over).all(|middle| {
+                let it = Shape::Circle { centre: [middle.x, middle.y], radius: reach };
+
+                let body = Body { at: middle, radius: furniture.make.radius(), is_going: false };
+
+                !it.is_between(from, on_his_way, 0.0) && !him.is_beside(body)
+            })
+        };
+        // In a corridor there may be no good place. Behind him is better than here.
+        let anywhere =
+            || around(at).find(|to| to.distance(room.settle(&furniture.make, *to, over)) < STIRS && is_aside(*to));
+
+        if let Some(to) = self.rest_near(content, furniture, (at, over), &room, is_aside).or_else(anywhere) {
+            self.slide_to(&furniture.id, (at, to), Some(&who), events);
+        }
+    }
+
+    /// Whatever has come down by now pushes what it came down on, the nearest first.
+    pub(crate) fn land(&mut self, content: &Content, events: &mut Vec<Event>) {
+        for furniture in &content.place(self).furniture {
+            let Some(thing) = self.things.get_mut(&furniture.id) else { continue };
+            let Some(Falling { from, after, .. }) = thing.falling.filter(|falling| falling.lands <= self.tick) else {
+                continue;
+            };
+            let (at, over) = (thing.at.unwrap_or(furniture.at), thing.over);
+
+            thing.falling = None;
+            events.push(Event::CameToRest { thing: furniture.id.clone(), at });
+
+            let Some(way) = over.filter(|_| after + 1 < DEEPEST) else { continue };
+            let far = at.along(way, furniture.make.stands.high / 2.0);
+            let is_under = |body: Body| {
+                let it = Shape::Circle { centre: [body.at.x, body.at.y], radius: body.radius };
+
+                it.is_between(from, far, furniture.make.radius()).then(|| from.distance(body.at))
+            };
+            let others = content.place(self).furniture.iter().filter(|other| other.id != furniture.id);
+            let mut under: Vec<(f64, &Furniture)> = others
+                .filter_map(|other| Some((self.bodies_of(other).filter_map(is_under).min_by(f64::total_cmp)?, other)))
+                .collect();
+            under.sort_by(|(one, _), (other, _)| one.total_cmp(other));
+
+            for (_, other) in under {
+                let push = Push { way, hard: furniture.make.lands_with(), by: Some(&furniture.id), after: after + 1 };
+
+                self.push(content, other, push, events);
+            }
+        }
+    }
+
+    /// The engine says where something stopped. What happened on the way is its
+    /// business. Where it is now is ours, or a replay would differ. So its word
+    /// counts as long as it is close to our own answer, and in nobody's way.
+    /// Otherwise ours stands, and the picture has to go there.
+    pub(crate) fn come_to_rest(
+        &mut self,
+        content: &Content,
+        id: &str,
+        at: Vec3,
+        over: Option<Vec3>,
+        events: &mut Vec<Event>,
+    ) -> Result<(), String> {
+        let place = content.place(self);
+        let thing = place.things.get(id).ok_or_else(|| format!("there is no thing called \"{id}\" here"))?;
+        let furniture = place.furniture(id);
+
+        if !thing.loose && furniture.is_none() {
+            return Err(format!("{} is not `loose`, so it cannot have moved", thing.name));
+        }
+
+        let changed = self.things.get(id);
+
+        if changed.is_some_and(|thing| thing.held_by.is_some()) {
+            return Err(format!("{} is in somebody's hands", thing.name));
+        }
+
+        let now = self.now_at(id, thing);
+        let ours = changed.and_then(|thing| thing.ours).unwrap_or(now);
+        // Whether it lies down is for the rules to say. Which way is for the engine.
+        let lies = changed.and_then(|thing| thing.over);
+        let over = lies.and_then(|lies| Vec3::default().direction_to(over?).or(Some(lies))).or(lies);
+        let is_on_the_map = at.x >= 0.0 && at.y >= 0.0 && at.x <= place.size[0] && at.y <= place.size[1];
+        // A stone in the creek can lie anywhere in the creek.
+        let is_in_something = |wall: &crate::Obstacle| wall.shape.contains(at) && !wall.shape.contains(ours);
+        let is_in_the_way = match furniture {
+            Some(Furniture { make, .. }) => {
+                let room = Room { others: Vec::new(), ..self.room_for(content, id, None, false) };
+
+                room.settle(make, at, over).distance(at) > ROUGHLY
+                    || self.is_on_a_spot(content, make, at, over)
+                    || room.is_narrow(make, at, over)
+            }
+            None => place.obstacles.iter().any(is_in_something),
+        };
+
+        let at = if is_on_the_map && at.distance(ours) <= NEAR_ENOUGH && !is_in_the_way {
+            let thing = self.things.entry(id.to_owned()).or_default();
+            thing.at = Some(at);
+            thing.over = over;
+            thing.ours = Some(ours);
+
+            at
+        } else {
+            now
+        };
+
+        events.push(Event::CameToRest { thing: id.to_owned(), at });
+
+        Ok(())
+    }
+}

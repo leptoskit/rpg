@@ -670,7 +670,7 @@ mod tests {
             let game = game_app.world_mut().get_mut::<Game>().expect("g");
             game.rules.scenario.state.things.insert(
                 "low_wall".into(),
-                rpg_core::Changed { is: Some("marked".into()), at: None, held_by: None, since: 0 },
+                rpg_core::Changed { is: Some("marked".into()), ..rpg_core::Changed::default() },
             );
         }
         game_app.step_fixed();
@@ -681,7 +681,7 @@ mod tests {
             let game = game_app.world_mut().get_mut::<Game>().expect("g");
             game.rules.scenario.state.things.insert(
                 "tide_twig".into(),
-                rpg_core::Changed { is: Some("standing".into()), at: None, held_by: None, since: 0 },
+                rpg_core::Changed { is: Some("standing".into()), ..rpg_core::Changed::default() },
             );
             game.rules
                 .scenario
@@ -705,7 +705,7 @@ mod tests {
             let game = game_app.world_mut().get_mut::<Game>().expect("g");
             game.rules.scenario.state.things.insert(
                 "stepping_stones".into(),
-                rpg_core::Changed { is: Some("soaked".into()), at: None, held_by: None, since: 0 },
+                rpg_core::Changed { is: Some("soaked".into()), ..rpg_core::Changed::default() },
             );
         }
         game_app.step_fixed();
@@ -754,15 +754,15 @@ mod tests {
         scenario
             .state
             .things
-            .insert("home_pod".into(), rpg_core::Changed { is: Some("split".into()), at: None, held_by: None, since: 0 });
+            .insert("home_pod".into(), rpg_core::Changed { is: Some("split".into()), ..rpg_core::Changed::default() });
         scenario
             .state
             .things
-            .insert("low_wall".into(), rpg_core::Changed { is: Some("marked".into()), at: None, held_by: None, since: 0 });
+            .insert("low_wall".into(), rpg_core::Changed { is: Some("marked".into()), ..rpg_core::Changed::default() });
         scenario
             .state
             .things
-            .insert("tide_twig".into(), rpg_core::Changed { is: Some("standing".into()), at: None, held_by: None, since: 0 });
+            .insert("tide_twig".into(), rpg_core::Changed { is: Some("standing".into()), ..rpg_core::Changed::default() });
         scenario.state.cast.get_mut(UYAI).expect("uyai").did.insert("stand_a_twig_up".into(), 1);
 
         let rules = Rules::new(lib.content, scenario, Who::Hands);
