@@ -415,6 +415,10 @@ Rules for all: read `CLAUDE.md` first. Branch from `origin/main`. Run `cargo` th
 
 > **There now.** The rules live in `crates/rpg_core/src/make.rs` and `furniture.rs`. Criteria 1 to 4 and 6 have tests in `going_over.rs` and `crates/rpg_wasm`. For criterion 5, run `mbx test --release --locked furniture -- --include-ignored --nocapture --test-threads=1` in `crates/rpg_game` with the local game art. The test reads the Landing part transforms, checks every stool vertex against the ground on each tick of six runs, measures the horizontal distance to the ruled centre over the last two ticks and reloads each fall. Another test checks the boy's hand during the shove and lift.
 >
+> **The boy takes the side the rules chose.** He follows the route, then bends in place while the brace counts down. Loading during the brace leaves him only the remaining ticks to reach. A fresh movement cancels the reach and leaves the thing alone. On `Did` the picture follows the shove or lift once, even if his hand missed. His feet stay at the chosen spot when he lets go.
+>
+> To repeat the south lift, start a metre north of the stool, run south on tick 0 and stop on tick 29. Look at the stool on tick 65 and use `set_up` on tick 77. Save on tick 100, with 25 ticks of the brace left. The release test checks the hand before the stool turns and compares the end with uninterrupted play.
+>
 > **Dad walks over to the stool.** The rules send him within reach and give him a moment before he walks back. He stops, bends and takes hold of the seat before it rolls upright. If he leaves or misses his grip, the picture releases his hand and finishes the roll. A save made during the lift already records the stool standing, so loading it shows the stool upright.
 >
 > What turned out differently:

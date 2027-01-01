@@ -94,7 +94,6 @@ struct Seat {
 enum Then {
     Sits(Seat),
     PicksUp(String),
-    Brace { id: &'static str, phase: f32 },
     KneelScoop,
     Gives(Gift),
 }
@@ -112,7 +111,8 @@ enum Act {
     Brace {
         id: &'static str,
         phase: f32,
-        elapsed: f32,
+        yaw: f32,
+        blend: f32,
     },
     Recover(f32),
     SitsDown(Seat),
@@ -303,7 +303,9 @@ impl Boy {
             .map(|leaf| map.point(leaf));
         self.take_hold(held, given, things, ground, is_going, patch_at);
         self.change(world, seat, is_going, seconds);
-        self.go((world, ground), ruled, ruled_step, facing, is_going, stand_still, seconds);
+        // The final step of a planned approach has already cleared Going.
+        let approaching = state.pressing.as_ref().is_some_and(|p| p.approach.is_some());
+        self.go((world, ground), ruled, ruled_step, facing, is_going || approaching, stand_still, seconds);
         let interrupted = is_going || ruled_step > 0.0 || !self.free_for_pinch(rules) || !state.cast.contains_key(UYAI);
         self.step_flinch(world, interrupted, pinch_phase, seconds);
         self.rise(world, ground, ruled, seconds);
@@ -346,22 +348,15 @@ impl Boy {
         (0.34 - (height - 0.32) / 2.2).clamp(0.18, 0.37)
     }
 
-    /// Line his right shoulder up with the rim. Hold the bend at a height
-    /// taken from the descending part of pick_up, before the floor squat.
-    pub(crate) fn brace(&mut self, id: &'static str, to: Vec3, facing: Vec3, height: f32) {
-        if !matches!(self.act, Act::Free)
-            || self.holds.is_some()
-            || !self.at.is_finite()
-            || (to - self.at).with_y(0.).length() > STEPS * STEP_UP
-        {
-            return;
+    /// The rules walked him here. Bend in place and turn to the chosen side.
+    pub(crate) fn brace(&mut self, id: &'static str, facing: Vec3, height: f32, blend: f32) {
+        if matches!(self.act, Act::Free | Act::Recover(_)) && self.holds.is_none() {
+            self.act = Act::Brace { id, phase: Self::bend_phase(height), yaw: yaw_of(facing), blend };
         }
-        let phase = Self::bend_phase(height);
-        self.act = Act::StepsUp { to, yaw: yaw_of(facing), then: Then::Brace { id, phase }, left: STEP_UP };
     }
 
     pub(crate) fn braced(&self, item: &str) -> bool {
-        matches!(self.act, Act::Brace { id, elapsed, .. } if id == item && elapsed >= 0.26)
+        matches!(self.act, Act::Brace { id, .. } if id == item)
     }
 
     pub(crate) fn lift_to(&mut self, height: f32) {
@@ -481,17 +476,14 @@ impl Boy {
                     then if !is_there && left > 0.0 => Act::StepsUp { to, yaw, then, left: left - seconds },
                     Then::Sits(seat) => Act::SitsDown(seat),
                     Then::PicksUp(what) => Act::PicksUp { what, for_seconds: 0.0 },
-                    Then::Brace { id, phase } if is_there => Act::Brace { id, phase, elapsed: 0. },
-                    Then::Brace { .. } => Act::Free,
                     Then::KneelScoop => Act::KneelsDown,
                     Then::Gives(gift) => Act::Gives { gift, for_seconds: 0.0 },
                 }
             }
             Act::Recover(left) if !is_going && left > seconds => Act::Recover(left - seconds),
             Act::Recover(_) => Act::Free,
-            // A missed reach frees the boy. Only contact can start the prop.
-            Act::Brace { elapsed, .. } if is_going || elapsed > 1.8 => Act::Free,
-            Act::Brace { id, phase, elapsed } => Act::Brace { id, phase, elapsed: elapsed + seconds },
+            Act::Brace { .. } if is_going => Act::Free,
+            brace @ Act::Brace { .. } => brace,
             Act::SitsDown(on) | Act::Sits(on) if seat.is_none() => Act::GetsUp(on),
             Act::SitsDown(on) if is_done("sit_down") => Act::Sits(on),
             Act::GetsUp(_) if is_done("get_up") => Act::Free,
@@ -638,8 +630,8 @@ impl Boy {
             }
             Act::SitsDown(seat) | Act::GetsUp(seat) => (self.at + stride(), seat.yaw),
             Act::Sits(seat) => (seat.at, seat.yaw),
+            Act::Brace { yaw, .. } => (self.at, *yaw),
             Act::Recover(_)
-            | Act::Brace { .. }
             | Act::PicksUp { .. }
             | Act::KneelsDown
             | Act::KneelScoops { .. }
@@ -712,7 +704,7 @@ impl Boy {
             Act::SitsDown(_) => Cue::new("sit_down").over(BLEND),
             Act::Sits(_) => Cue::new("sit").over(BLEND),
             Act::GetsUp(_) => Cue::new("get_up").speed(GETS_UP.0).from(GETS_UP.1).over(0.15),
-            Act::Brace { phase, .. } => {
+            Act::Brace { phase, blend, .. } => {
                 // Follow the lifting hand back up the same clip without
                 // restarting the blend on every tick.
                 let speed = if character.motion() == Some("pick_up") {
@@ -720,7 +712,7 @@ impl Boy {
                 } else {
                     0.
                 };
-                Cue::new("pick_up").from(phase).speed(speed).over(0.42)
+                Cue::new("pick_up").from(phase).speed(speed).over(blend)
             }
             Act::PicksUp { .. } => Cue::new("pick_up").over(BLEND),
             Act::KneelsDown => Cue::new("kneel_down").over(BLEND),
