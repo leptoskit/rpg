@@ -132,5 +132,5 @@ impl Place {
 ///
 /// It is not there, or it is not a model.
 pub fn read_model(path: &Path) -> Result<Arc<Asset>, String> {
-    Files::default().model(path).map(|(_, asset)| Arc::new(asset))
+    Files::default().model(path).map(Arc::new)
 }

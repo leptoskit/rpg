@@ -100,17 +100,17 @@ pub(crate) fn load(look: &Look) -> Result<(Vec<Placed>, Files), String> {
 pub(crate) type Loaded = (Vec<Placed>, Files, Result<nodes::NodeIndex, String>);
 
 /// Reads the scene's model, its figures, the files beside them, and a pre-parsed
-/// index of the scene model's named nodes (dropping the raw `.glb` bytes immediately).
+/// index of the scene model's named nodes without retaining raw `.glb` bytes.
 pub(crate) fn load_with_nodes(look: &Look) -> Result<Loaded, String> {
     let mut files = Files::default();
-    let (scene, asset) = files.model(&look.model())?;
-    let node_index = nodes::NodeIndex::from_glb(&scene);
-    drop(scene);
+    let model_path = look.model();
+    let asset = files.model(&model_path)?;
+    let node_index = nodes::NodeIndex::from_file(&model_path);
     let mut models = vec![Placed { asset: Arc::new(asset), place: Transform3d::IDENTITY, pose: None }];
 
     for figure in &look.file.figures {
         let path = look.folder.join(&figure.model);
-        let (_, asset) = files.model(&path)?;
+        let asset = files.model(&path)?;
         let pose = figure.hold.as_ref().map(|hold| pose(&asset, hold)).transpose();
         let pose = pose.map_err(|error| format!("{}: {error}", path.display()))?;
         let node = node_index.as_ref().map_err(Clone::clone)?.get(&figure.at)?;
@@ -173,7 +173,7 @@ pub(crate) fn renderer(gpu: &Gpu, look: &Look, models: &[Placed], camera: &Camer
         world.apply(model.pose.clone().map(|play| Op::Play { node, play }));
     }
 
-    let (sun, (place, lens)) = (sun(look), eye(camera));
+    let sun = sun(look);
     let light = Light {
         direction: sun.direction,
         color: sun.color,
@@ -182,17 +182,21 @@ pub(crate) fn renderer(gpu: &Gpu, look: &Look, models: &[Placed], camera: &Camer
         shadow: 0.0,
         ..Light::default()
     };
-    world.apply([
-        Op::SetCamera {
-            transform: GlobalTransform(place.to_matrix()).to_3d_transform(),
-            fov_y: lens.fov_y,
-            near: lens.near,
-            far: lens.far,
-        },
-        Op::SetLight(light),
-    ]);
+    world.apply([Op::SetLight(light)]);
+    set_camera(&mut renderer, camera);
     switch(&mut renderer, look, Switches::ALL)?;
     Ok(renderer)
+}
+
+/// Moves the renderer's camera to `camera`.
+pub(crate) fn set_camera(renderer: &mut Renderer, camera: &Camera) {
+    let (place, lens) = eye(camera);
+    renderer.world_mut().apply([Op::SetCamera {
+        transform: GlobalTransform(place.to_matrix()).to_3d_transform(),
+        fov_y: lens.fov_y,
+        near: lens.near,
+        far: lens.far,
+    }]);
 }
 
 pub(crate) fn switch(renderer: &mut Renderer, look: &Look, switches: Switches) -> Result<(), String> {

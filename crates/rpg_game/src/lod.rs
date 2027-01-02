@@ -6,18 +6,48 @@
 //! content-addressed image cache, and only nodes that actually simplify are loaded into
 //! the coarser assets.
 
-use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::{self, File};
 use std::io::{Read as _, Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use leptoskit_game::glam::{Mat4, Vec3};
 use leptoskit_game::leptoskit_3d::Asset;
+use leptoskit_game::leptoskit_3d::gltf::LoadError;
 use leptoskit_game::{Entity, Mesh3d, Part3d, Parts3d, Transform3d, World};
 use rpg_core::{Detail, DetailException};
 use serde_json::{Value, json};
+
+/// Short-lived raw texture cache used while loading a batch of LODs or variants.
+/// Reload closures hold only a [`Weak`] reference so every cached byte is freed
+/// as soon as the batch finishes loading.
+#[derive(Default)]
+pub(crate) struct TexCache(Arc<Mutex<HashMap<String, Vec<u8>>>>);
+
+impl TexCache {
+    pub(crate) fn weak(&self) -> Weak<Mutex<HashMap<String, Vec<u8>>>> {
+        Arc::downgrade(&self.0)
+    }
+}
+
+pub(crate) fn read_cached_texture(
+    folder: &Path,
+    name: &str,
+    cache: &Weak<Mutex<HashMap<String, Vec<u8>>>>,
+) -> Result<Vec<u8>, String> {
+    if let Some(cache) = cache.upgrade() {
+        if let Some(bytes) = cache.lock().unwrap_or_else(PoisonError::into_inner).get(name) {
+            return Ok(bytes.clone());
+        }
+        let path = folder.join(name);
+        let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        cache.lock().unwrap_or_else(PoisonError::into_inner).insert(name.to_owned(), bytes.clone());
+        return Ok(bytes);
+    }
+    let path = folder.join(name);
+    fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
+}
 
 /// How many levels of detail a place model may carry (`lod0` .. `lod3`).
 const LEVELS: usize = 4;
@@ -180,18 +210,32 @@ impl LevelSet {
 
         let folder = lod0_path.parent().unwrap_or_else(|| Path::new("."));
         let mut entities = [Some(lod0_entity), None, None, None];
-        let mut tex_cache: HashMap<String, Vec<u8>> = HashMap::new();
+        let tex_cache = TexCache::default();
 
         for (idx, raw) in raw_lods.into_iter().enumerate() {
             let keep = &keep_per_level[idx];
             if keep.is_empty() {
                 continue;
             }
-            let Some(RawLod { path, mut doc, bin_start, bin_end, .. }) = raw else {
+            let Some(RawLod { path, doc, bin_start, bin_end, .. }) = raw else {
                 continue;
             };
-            let bin = read_glb_bin(&path, bin_start, bin_end).map_err(|e| format!("{}: {e}", path.display()))?;
-            let asset = load_pruned_owned(bin, &mut doc, keep, folder, &mut tex_cache)?;
+            let reload_path = path.clone();
+            let reload_keep = keep.clone();
+            let reload_folder = folder.to_path_buf();
+            let cache_weak = tex_cache.weak();
+            let initial = Mutex::new(Some((doc, bin_start, bin_end)));
+            let asset = Asset::reloadable(move || {
+                let (mut doc, bin_start, bin_end) = match initial.lock().unwrap_or_else(PoisonError::into_inner).take()
+                {
+                    Some(first) => first,
+                    None => read_glb_json(&reload_path).map_err(LoadError::Resource)?,
+                };
+                let bin = read_glb_bin(&reload_path, bin_start, bin_end).map_err(LoadError::Resource)?;
+                load_pruned_owned_weak(bin, &mut doc, &reload_keep, &reload_folder, cache_weak.clone())
+                    .map_err(LoadError::Resource)
+            })
+            .map_err(|e| format!("{}: {e}", path.display()))?;
             let parts = asset.node_names().fold(Parts3d::default(), |parts, name| parts.with(name, Part3d::HIDDEN));
             let entity = world.spawn((place, Mesh3d::new(Arc::new(asset)), parts));
             entities[idx + 1] = Some(entity);
@@ -417,7 +461,7 @@ fn asset_triangle_counts(asset: &Asset) -> BTreeMap<String, usize> {
 }
 
 /// Reads only the GLB JSON chunk and BIN slice offsets from disk without loading geometry bytes.
-fn read_glb_json(path: &Path) -> Result<(Value, usize, usize), String> {
+pub(crate) fn read_glb_json(path: &Path) -> Result<(Value, usize, usize), String> {
     let mut file = File::open(path).map_err(|e| e.to_string())?;
     let total_len = usize::try_from(file.metadata().map_err(|e| e.to_string())?.len()).map_err(|_| "file too large")?;
     let mut header = [0_u8; 20];
@@ -456,36 +500,12 @@ fn read_glb_json(path: &Path) -> Result<(Value, usize, usize), String> {
     Ok((doc, bin_start, bin_end))
 }
 
-fn read_glb_bin(path: &Path, bin_start: usize, bin_end: usize) -> Result<Vec<u8>, String> {
+pub(crate) fn read_glb_bin(path: &Path, bin_start: usize, bin_end: usize) -> Result<Vec<u8>, String> {
     let mut file = File::open(path).map_err(|e| e.to_string())?;
     file.seek(SeekFrom::Start(u64::try_from(bin_start).map_err(|_| "offset too large")?)).map_err(|e| e.to_string())?;
     let mut bin = vec![0_u8; bin_end - bin_start];
     file.read_exact(&mut bin).map_err(|e| e.to_string())?;
     Ok(bin)
-}
-
-/// Splits a GLB into its JSON document and BIN chunk byte slice range.
-pub(crate) fn parse_glb(bytes: &[u8]) -> Result<(Value, usize, usize), String> {
-    let json_len = match bytes.get(..20) {
-        Some([b'g', b'l', b'T', b'F', _, _, _, _, _, _, _, _, a, b, c, d, b'J', b'S', b'O', b'N']) => {
-            u32::from_le_bytes([*a, *b, *c, *d]) as usize
-        }
-        _ => return Err("needs a binary glTF".into()),
-    };
-    let json_end = 20 + json_len;
-    let doc: Value =
-        serde_json::from_slice(bytes.get(20..json_end).ok_or("short JSON chunk")?).map_err(|e| e.to_string())?;
-    let bin_header = json_end.next_multiple_of(4);
-    let bin_len = match bytes.get(bin_header..bin_header + 8) {
-        Some([a, b, c, d, b'B', b'I', b'N', 0]) => u32::from_le_bytes([*a, *b, *c, *d]) as usize,
-        _ => return Err("missing BIN chunk".into()),
-    };
-    let bin_start = bin_header + 8;
-    let bin_end = bin_start + bin_len;
-    if bin_end > bytes.len() {
-        return Err("short BIN chunk".into());
-    }
-    Ok((doc, bin_start, bin_end))
 }
 
 fn glb_triangle_counts(doc: &Value) -> BTreeMap<String, usize> {
@@ -724,32 +744,59 @@ pub(crate) fn load_pruned_owned(
     doc: &mut Value,
     keep: &BTreeSet<String>,
     folder: &Path,
-    tex_cache: &mut HashMap<String, Vec<u8>>,
+    tex_cache: &TexCache,
+) -> Result<Asset, String> {
+    load_pruned_owned_weak(bin, doc, keep, folder, tex_cache.weak())
+}
+
+fn load_pruned_owned_weak(
+    bin: Vec<u8>,
+    doc: &mut Value,
+    keep: &BTreeSet<String>,
+    folder: &Path,
+    tex_cache: Weak<Mutex<HashMap<String, Vec<u8>>>>,
 ) -> Result<Asset, String> {
     prune_flat_nodes(doc, keep);
-    load_model_owned(doc, bin, folder, tex_cache)
+    load_model_owned_weak(doc, bin, folder, tex_cache)
 }
 
 pub(crate) fn load_model_owned(
     doc: &mut Value,
     bin: Vec<u8>,
     folder: &Path,
-    tex_cache: &mut HashMap<String, Vec<u8>>,
+    tex_cache: &TexCache,
+) -> Result<Asset, String> {
+    load_model_owned_weak(doc, bin, folder, tex_cache.weak())
+}
+
+pub(crate) fn load_model_owned_weak(
+    doc: &mut Value,
+    bin: Vec<u8>,
+    folder: &Path,
+    tex_cache: Weak<Mutex<HashMap<String, Vec<u8>>>>,
 ) -> Result<Asset, String> {
     doc["buffers"][0]["uri"] = json!("lod.bin");
     let json_bytes = serde_json::to_vec(doc).map_err(|e| e.to_string())?;
-    let owned_bin = RefCell::new(Some(bin));
-    Asset::from_slice_with(&json_bytes, |name| {
+    load_json_bytes_owned(&json_bytes, bin, folder, tex_cache)
+}
+
+pub(crate) fn load_json_bytes_owned(
+    json_bytes: &[u8],
+    bin: Vec<u8>,
+    folder: &Path,
+    tex_cache: Weak<Mutex<HashMap<String, Vec<u8>>>>,
+) -> Result<Asset, String> {
+    let owned_bin = Mutex::new(Some(bin));
+    let folder = folder.to_path_buf();
+    Asset::from_slice_with_reloadable_images(json_bytes, move |name| {
         if name == "lod.bin" {
-            return owned_bin.borrow_mut().take().ok_or_else(|| "lod.bin requested twice".to_owned());
+            return owned_bin
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take()
+                .ok_or_else(|| "lod.bin requested twice".to_owned());
         }
-        if let Some(cached) = tex_cache.get(name) {
-            return Ok(cached.clone());
-        }
-        let path = folder.join(name);
-        let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        tex_cache.insert(name.to_owned(), bytes.clone());
-        Ok(bytes)
+        read_cached_texture(&folder, name, &tex_cache)
     })
     .map_err(|e| format!("LOD: {e}"))
 }
@@ -758,23 +805,9 @@ pub(crate) fn load_model_cached(
     doc: &mut Value,
     bin: &[u8],
     folder: &Path,
-    tex_cache: &mut HashMap<String, Vec<u8>>,
+    tex_cache: &TexCache,
 ) -> Result<Asset, String> {
-    doc["buffers"][0]["uri"] = json!("lod.bin");
-    let json_bytes = serde_json::to_vec(doc).map_err(|e| e.to_string())?;
-    Asset::from_slice_with(&json_bytes, |name| {
-        if name == "lod.bin" {
-            return Ok(bin.to_vec());
-        }
-        if let Some(cached) = tex_cache.get(name) {
-            return Ok(cached.clone());
-        }
-        let path = folder.join(name);
-        let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        tex_cache.insert(name.to_owned(), bytes.clone());
-        Ok(bytes)
-    })
-    .map_err(|e| format!("LOD: {e}"))
+    load_model_owned(doc, bin.to_vec(), folder, tex_cache)
 }
 
 #[expect(clippy::cast_possible_truncation, reason = "screen fractions and metres fit cleanly in f32")]

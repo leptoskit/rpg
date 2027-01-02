@@ -366,8 +366,10 @@ impl Crabs {
         let load_glb = |key: &str| -> Result<Arc<Asset>, String> {
             let file = pack.files.get(key).ok_or_else(|| format!("crab.json missing file `{key}`"))?;
             let path = folder.join(&file.game);
-            let bytes = files::read_verified(&path, None)?;
-            let asset = Asset::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+            files::verify(&path, None)?;
+            let reload_path = path.clone();
+            let asset = Asset::reloadable(move || Asset::from_file_with_reloadable_images(&reload_path))
+                .map_err(|e| format!("{}: {e}", path.display()))?;
             Ok(Arc::new(asset))
         };
 

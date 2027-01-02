@@ -15,16 +15,16 @@ publish = false
 resolver = "3"
 members = ["../rpg_game", "../rpg_studio"]
 
-# The engine: `feat/rpg-engine`, at one commit. Move all of its `rev`s together.
+# The engine: `main`, at one commit. Move all of its `rev`s together.
 # The README says how to use a checkout of your own instead.
 [workspace.dependencies]
-leptoskit_game = { git = "https://github.com/leptoskit/leptoskit", rev = "23dc7e915830f2b472a733d8929578d57e39e7ce", features = ["window"] }
-leptoskit = { git = "https://github.com/leptoskit/leptoskit", rev = "23dc7e915830f2b472a733d8929578d57e39e7ce" }
-leptoskit_axum = { git = "https://github.com/leptoskit/leptoskit", rev = "23dc7e915830f2b472a733d8929578d57e39e7ce" }
-leptoskit_canvist = { git = "https://github.com/leptoskit/leptoskit", rev = "23dc7e915830f2b472a733d8929578d57e39e7ce" }
-leptoskit_web = { git = "https://github.com/leptoskit/leptoskit", rev = "23dc7e915830f2b472a733d8929578d57e39e7ce" }
-leptoskit_testing = { git = "https://github.com/leptoskit/leptoskit", rev = "23dc7e915830f2b472a733d8929578d57e39e7ce" }
-leptoskit_native = { git = "https://github.com/leptoskit/leptoskit", rev = "23dc7e915830f2b472a733d8929578d57e39e7ce" }
+leptoskit_game = { git = "https://github.com/leptoskit/leptoskit", rev = "bbb107d4e19f2c84174e5b2a5efc7e1e539b2fd1", features = ["window"] }
+leptoskit = { git = "https://github.com/leptoskit/leptoskit", rev = "bbb107d4e19f2c84174e5b2a5efc7e1e539b2fd1" }
+leptoskit_axum = { git = "https://github.com/leptoskit/leptoskit", rev = "bbb107d4e19f2c84174e5b2a5efc7e1e539b2fd1" }
+leptoskit_canvist = { git = "https://github.com/leptoskit/leptoskit", rev = "bbb107d4e19f2c84174e5b2a5efc7e1e539b2fd1" }
+leptoskit_web = { git = "https://github.com/leptoskit/leptoskit", rev = "bbb107d4e19f2c84174e5b2a5efc7e1e539b2fd1" }
+leptoskit_testing = { git = "https://github.com/leptoskit/leptoskit", rev = "bbb107d4e19f2c84174e5b2a5efc7e1e539b2fd1" }
+leptoskit_native = { git = "https://github.com/leptoskit/leptoskit", rev = "bbb107d4e19f2c84174e5b2a5efc7e1e539b2fd1" }
 
 # Only the studio's page is built for a browser. `leptoskit` 0.5.2 can't join a
 # newer one to its JavaScript.
