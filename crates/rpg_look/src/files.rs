@@ -2,9 +2,13 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use leptoskit_game::leptoskit_3d::Asset;
+use leptoskit_game::leptoskit_3d::gltf::LoadError;
+use serde::Deserialize;
 
 /// Every file read, and its size in bytes. One that two models share is counted
 /// once, as it would be downloaded.
@@ -12,28 +16,44 @@ use leptoskit_game::leptoskit_3d::Asset;
 pub(crate) struct Files(BTreeMap<PathBuf, usize>);
 
 impl Files {
-    /// The model at `path`, and its bytes.
-    pub(crate) fn model(&mut self, path: &Path) -> Result<(Vec<u8>, Asset), String> {
+    /// The model at `path`, loaded with reloadable meshes and images so CPU
+    /// copies leave memory once uploaded to the GPU.
+    pub(crate) fn model(&mut self, path: &Path) -> Result<Asset, String> {
         let failed = |error: &dyn fmt::Display| format!("{}: {error}", path.display());
-        let bytes = self.read(path).map_err(|error| failed(&error))?;
-        let folder = path.parent().unwrap_or(Path::new("."));
-        let asset = Asset::from_slice_with(&bytes, |name| {
-            self.beside(folder, name).map_err(|error| format!("{name}: {error}"))
-        });
-        Ok((bytes, asset.map_err(|error| failed(&error))?))
-    }
+        let meta = std::fs::metadata(path).map_err(|error| failed(&error))?;
+        let canon = path.canonicalize().map_err(|error| failed(&error))?;
+        let file_len = usize::try_from(meta.len()).map_err(|_| failed(&"file is too large"))?;
 
-    /// A file that a model in `folder` names. The engine refuses absolute paths,
-    /// `..` and URLs before it asks. A link could still lead outside.
-    fn beside(&mut self, folder: &Path, name: &str) -> Result<Vec<u8>, String> {
-        let folder = folder.canonicalize().map_err(|error| error.to_string())?;
-        let path = folder.join(name).canonicalize().map_err(|error| error.to_string())?;
-
-        if path.starts_with(&folder) {
-            self.read(&path).map_err(|error| error.to_string())
-        } else {
-            Err("a link that leads outside the model's folder".to_owned())
+        if glb_is_self_contained(path) {
+            let reload_path = path.to_path_buf();
+            let asset = Asset::reloadable(move || Asset::from_file_with_reloadable_images(&reload_path))
+                .map_err(|error| failed(&error))?;
+            self.0.insert(canon, file_len);
+            return Ok(asset);
         }
+
+        let folder = path.parent().unwrap_or(Path::new(".")).to_path_buf();
+        let reload_path = path.to_path_buf();
+        let recorded: Arc<Mutex<Option<BTreeMap<PathBuf, usize>>>> = Arc::new(Mutex::new(Some(BTreeMap::new())));
+        let record_for_load = Arc::clone(&recorded);
+        let asset = Asset::reloadable(move || {
+            let bytes = std::fs::read(&reload_path).map_err(|error| LoadError::Resource(error.to_string()))?;
+            let folder = folder.clone();
+            let record_for_beside = Arc::clone(&record_for_load);
+            Asset::from_slice_with_reloadable_images(&bytes, move |name| {
+                let (beside_canon, data) = read_beside(&folder, name).map_err(|error| format!("{name}: {error}"))?;
+                if let Some(map) = record_for_beside.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
+                    map.insert(beside_canon, data.len());
+                }
+                Ok(data)
+            })
+        })
+        .map_err(|error| failed(&error))?;
+
+        let extra = recorded.lock().unwrap_or_else(PoisonError::into_inner).take().unwrap_or_default();
+        self.0.insert(canon, file_len);
+        self.0.extend(extra);
+        Ok(asset)
     }
 
     pub(crate) fn read(&mut self, path: &Path) -> std::io::Result<Vec<u8>> {
@@ -41,6 +61,55 @@ impl Files {
         self.0.insert(path.canonicalize()?, bytes.len());
         Ok(bytes)
     }
+}
+
+/// Reads a file that a model in `folder` names. The engine refuses absolute
+/// paths, `..` and URLs before it asks. A link could still lead outside.
+fn read_beside(folder: &Path, name: &str) -> Result<(PathBuf, Vec<u8>), String> {
+    let folder = folder.canonicalize().map_err(|error| error.to_string())?;
+    let path = folder.join(name).canonicalize().map_err(|error| error.to_string())?;
+
+    if path.starts_with(&folder) {
+        let bytes = std::fs::read(&path).map_err(|error| error.to_string())?;
+        Ok((path, bytes))
+    } else {
+        Err("a link that leads outside the model's folder".to_owned())
+    }
+}
+
+/// Whether `path` is a `.glb` whose JSON chunk names no external buffer or image URIs.
+fn glb_is_self_contained(path: &Path) -> bool {
+    #[derive(Deserialize)]
+    struct Entry {
+        uri: Option<String>,
+    }
+    #[derive(Deserialize)]
+    struct Check {
+        #[serde(default)]
+        buffers: Vec<Entry>,
+        #[serde(default)]
+        images: Vec<Entry>,
+    }
+
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut header = [0_u8; 20];
+    if file.read_exact(&mut header).is_err() {
+        return false;
+    }
+    let length = match header {
+        [b'g', b'l', b'T', b'F', _, _, _, _, _, _, _, _, a, b, c, d, b'J', b'S', b'O', b'N'] => {
+            u32::from_le_bytes([a, b, c, d]) as usize
+        }
+        _ => return false,
+    };
+    let mut json = vec![0_u8; length];
+    if file.read_exact(&mut json).is_err() {
+        return false;
+    }
+    serde_json::from_slice::<Check>(&json)
+        .is_ok_and(|doc| doc.buffers.iter().all(|b| b.uri.is_none()) && doc.images.iter().all(|i| i.uri.is_none()))
 }
 
 impl fmt::Display for Files {

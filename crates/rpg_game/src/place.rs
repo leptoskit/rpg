@@ -1,9 +1,10 @@
 //! A village pack shares one transform between the picture, feet, camera and all detail levels.
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use leptoskit_game::glam::{Quat, Vec2, Vec3};
+use leptoskit_game::leptoskit_3d::gltf::LoadError;
 use leptoskit_game::leptoskit_3d::{Asset, Piece, ProceduralMaterial};
 use leptoskit_game::{Entity, Mesh3d, MeshCollider, Parts3d, Transform3d, TriangleMesh, World};
 use rpg_core::{Detail, Place};
@@ -39,8 +40,7 @@ impl PlaceModel {
         prepare: impl FnOnce(&mut Value) -> Result<T, String>,
     ) -> Result<(Self, T), String> {
         let failed = |e| format!("{}: {e}", path.display());
-        let bytes = std::fs::read(&path).map_err(|e| failed(e.to_string()))?;
-        let (mut doc, start, end) = lod::parse_glb(&bytes).map_err(failed)?;
+        let (mut doc, start, end) = lod::read_glb_json(&path).map_err(failed)?;
         let data = prepare(&mut doc).map_err(failed)?;
         let folder = path.parent().ok_or("no model directory")?;
         // Leave each anchor in the hierarchy so a seed inherits both its pit and board.
@@ -56,13 +56,66 @@ impl PlaceModel {
                 node.as_object_mut().expect("named node").remove("mesh");
             }
         }
-        let mut bin = std::borrow::Cow::Borrowed(&bytes[start..end]);
+        let mut bin = lod::read_glb_bin(&path, start, end).map_err(failed)?;
+        let has_fit = fit.is_some();
+        let square_rim = match fit {
+            Some(Fit::Square(rim)) => Some(rim),
+            _ => None,
+        };
+        let pre_fit_json = if square_rim.is_some() {
+            Some(serde_json::to_vec(&doc).map_err(|e| failed(e.to_string()))?)
+        } else {
+            None
+        };
         if let Some(fit) = fit {
-            seam::fit(&mut doc, bin.to_mut(), fit).map_err(failed)?;
+            seam::fit(&mut doc, &mut bin, fit).map_err(failed)?;
         }
-        let bin = bin.as_ref();
-        let mut tex_cache: HashMap<String, Vec<u8>> = HashMap::new();
-        let asset = Arc::new(lod::load_model_cached(&mut doc, bin, folder, &mut tex_cache).map_err(failed)?);
+        let tex_cache = lod::TexCache::default();
+        let asset = if let Some(rim) = square_rim {
+            let pre_fit_json = pre_fit_json.expect("pre-fit JSON saved for Square");
+            doc["buffers"][0]["uri"] = json!("lod.bin");
+            let fitted_json = serde_json::to_vec(&doc).map_err(|e| failed(e.to_string()))?;
+            let initial = Mutex::new(Some((fitted_json, bin.clone())));
+            let reload_path = path.clone();
+            let reload_folder = folder.to_path_buf();
+            let cache_weak = tex_cache.weak();
+            Arc::new(
+                Asset::reloadable(move || {
+                    if let Some((json_bytes, first_bin)) = initial.lock().unwrap_or_else(PoisonError::into_inner).take()
+                    {
+                        return lod::load_json_bytes_owned(&json_bytes, first_bin, &reload_folder, cache_weak.clone())
+                            .map_err(LoadError::Resource);
+                    }
+                    let mut reload_doc: Value =
+                        serde_json::from_slice(&pre_fit_json).map_err(|e| LoadError::Resource(e.to_string()))?;
+                    let mut reload_bin = lod::read_glb_bin(&reload_path, start, end).map_err(LoadError::Resource)?;
+                    seam::fit(&mut reload_doc, &mut reload_bin, Fit::Square(rim)).map_err(LoadError::Resource)?;
+                    lod::load_model_owned_weak(&mut reload_doc, reload_bin, &reload_folder, cache_weak.clone())
+                        .map_err(LoadError::Resource)
+                })
+                .map_err(|e| failed(e.to_string()))?,
+            )
+        } else if !has_fit {
+            doc["buffers"][0]["uri"] = json!("lod.bin");
+            let doc_json = serde_json::to_vec(&doc).map_err(|e| failed(e.to_string()))?;
+            let initial_bin = Mutex::new(Some(if movable.is_empty() { std::mem::take(&mut bin) } else { bin.clone() }));
+            let reload_path = path.clone();
+            let reload_folder = folder.to_path_buf();
+            let cache_weak = tex_cache.weak();
+            Arc::new(
+                Asset::reloadable(move || {
+                    let reload_bin = match initial_bin.lock().unwrap_or_else(PoisonError::into_inner).take() {
+                        Some(first_bin) => first_bin,
+                        None => lod::read_glb_bin(&reload_path, start, end).map_err(LoadError::Resource)?,
+                    };
+                    lod::load_json_bytes_owned(&doc_json, reload_bin, &reload_folder, cache_weak.clone())
+                        .map_err(LoadError::Resource)
+                })
+                .map_err(|e| failed(e.to_string()))?,
+            )
+        } else {
+            Arc::new(lod::load_model_cached(&mut doc, &bin, folder, &tex_cache).map_err(failed)?)
+        };
         let mut loose = BTreeMap::new();
         if !movable.is_empty() {
             let parts: Vec<_> = asset.parts().collect();
@@ -88,8 +141,23 @@ impl PlaceModel {
                     let mut prop_doc = doc.clone();
                     prop_doc["meshes"] = json!([meshes[mesh]]);
                     lod::prune_unused_materials(&mut prop_doc);
-                    let item =
-                        Arc::new(lod::load_model_cached(&mut prop_doc, bin, folder, &mut tex_cache).map_err(failed)?);
+                    prop_doc["buffers"][0]["uri"] = json!("lod.bin");
+                    let prop_json = serde_json::to_vec(&prop_doc).map_err(|e| failed(e.to_string()))?;
+                    let initial_bin = Mutex::new(Some(bin.clone()));
+                    let reload_path = path.clone();
+                    let reload_folder = folder.to_path_buf();
+                    let cache_weak = tex_cache.weak();
+                    let item = Arc::new(
+                        Asset::reloadable(move || {
+                            let reload_bin = match initial_bin.lock().unwrap_or_else(PoisonError::into_inner).take() {
+                                Some(first_bin) => first_bin,
+                                None => lod::read_glb_bin(&reload_path, start, end).map_err(LoadError::Resource)?,
+                            };
+                            lod::load_json_bytes_owned(&prop_json, reload_bin, &reload_folder, cache_weak.clone())
+                                .map_err(LoadError::Resource)
+                        })
+                        .map_err(|e| failed(e.to_string()))?,
+                    );
                     let shape = TriangleMesh::new(item.pieces()).map_err(|e| failed(format!("{name}: {e}")))?;
                     entry.insert((item, MeshCollider::new(Arc::new(shape)).on_layers(crate::ground::HARD)));
                 }
@@ -129,14 +197,12 @@ pub(crate) const BACKDROP: &[&str] = &[
 
 pub(crate) fn bank(landing: &rpg_look::Place, map: &Map) -> Result<Asset, String> {
     let path = landing.model_path();
-    let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let (mut doc, start, end) = lod::parse_glb(&bytes)?;
-    let mut bin = bytes[start..end].to_vec();
-    drop(bytes);
+    let (mut doc, start, end) = lod::read_glb_json(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut bin = lod::read_glb_bin(&path, start, end).map_err(|e| format!("{}: {e}", path.display()))?;
     seam::fit(&mut doc, &mut bin, Fit::Bank(map))?;
     let keep = seam::BANK.map(str::to_owned).into();
-    let mut tex_cache = HashMap::new();
-    lod::load_pruned_owned(bin, &mut doc, &keep, path.parent().ok_or("no bank folder")?, &mut tex_cache)
+    let tex_cache = lod::TexCache::default();
+    lod::load_pruned_owned(bin, &mut doc, &keep, path.parent().ok_or("no bank folder")?, &tex_cache)
 }
 
 const SQUARE: &str = "square-real/clay-root/shared/square_lod0.glb";

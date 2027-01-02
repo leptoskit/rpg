@@ -78,8 +78,34 @@ pub(crate) fn read_verified(path: &Path, fallback: Option<(&str, &str)>) -> Resu
     Ok(bytes)
 }
 
+/// Streams `path` through SHA-256 and verifies its digest against the nearest manifest without
+/// buffering the entire file in RAM.
+pub(crate) fn verify(path: &Path, fallback: Option<(&str, &str)>) -> Result<(), String> {
+    use std::io::Read as _;
+
+    let expected = expected_sha256(path, fallback)?;
+    let mut file = fs::File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0_u8; 64 * 1024];
+    loop {
+        let read = file.read(&mut buf).map_err(|error| format!("{}: {error}", path.display()))?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buf[..read]);
+    }
+    let actual = format_digest(hasher.finalize());
+    if actual != expected {
+        return Err(format!("{}: SHA-256 mismatch (expected {expected}, got {actual})", path.display()));
+    }
+    Ok(())
+}
+
 fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
+    format_digest(Sha256::digest(bytes))
+}
+
+fn format_digest(digest: impl IntoIterator<Item = u8>) -> String {
     let mut out = String::with_capacity(64);
     for byte in digest {
         let _ = write!(out, "{byte:02x}");
@@ -211,10 +237,13 @@ pub(crate) mod tests {
         let good = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
         fs::write(&manifest, format!("{good}  pack/asset.bin\n")).expect("write manifest");
         assert_eq!(read_verified(&file, None).expect("matching manifest must pass"), b"abc");
+        verify(&file, None).expect("streaming verify must pass");
 
         fs::write(&file, b"abd").expect("tamper file");
         let mismatch = read_verified(&file, None).expect_err("tampered bytes must fail");
         assert!(mismatch.contains("SHA-256 mismatch"), "{mismatch}");
+        let mismatch_stream = verify(&file, None).expect_err("streaming verify must catch tamper");
+        assert!(mismatch_stream.contains("SHA-256 mismatch"), "{mismatch_stream}");
 
         let _ = fs::remove_dir_all(&base);
     }

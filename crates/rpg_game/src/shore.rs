@@ -7,19 +7,20 @@
 //! Each model switches between `lod0`, `lod1`, and `lod2` by the screen-size rule and
 //! `[[detail.exception]]` entries in `content/places/village.toml`.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use leptoskit_game::glam::{Quat, Vec3};
 use leptoskit_game::leptoskit_3d::Asset;
+use leptoskit_game::leptoskit_3d::gltf::LoadError;
 use leptoskit_game::{Entity, Mesh3d, Transform3d, World};
 use rpg_look::read_model;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::ground::Ground;
-use crate::lod::PropDetail;
+use crate::lod::{self, PropDetail};
 use crate::map::Map;
 use crate::people::{UYAI, put, show};
 use crate::play::TICK;
@@ -526,35 +527,22 @@ fn load_lods(folder: &Path, stem: &str) -> Result<[Arc<Asset>; LODS], String> {
 }
 
 /// Builds 5 material-factor variants (`dry` .. `soaked`) of one `stepping_stones_lodN.glb`
-/// in memory, sharing its external `.ktx2` textures through the engine's image cache.
+/// in memory with reloadable meshes and textures, sharing external `.ktx2` images through
+/// the engine's content-addressed image cache.
 fn load_stone_variants(
     folder: &Path,
     file: &str,
     ramps: [(f64, f64); WET_STEPS],
 ) -> Result<[Arc<Asset>; WET_STEPS], String> {
     let path = folder.join(file);
-    let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let json_len = match bytes.get(..20) {
-        Some([b'g', b'l', b'T', b'F', _, _, _, _, _, _, _, _, a, b, c, d, b'J', b'S', b'O', b'N']) => {
-            u32::from_le_bytes([*a, *b, *c, *d]) as usize
-        }
-        _ => return Err(format!("{file}: expected a binary glTF")),
-    };
-    let json_end = 20 + json_len;
-    let base_doc: Value =
-        serde_json::from_slice(bytes.get(20..json_end).ok_or("short JSON")?).map_err(|e| e.to_string())?;
-    let bin_header = json_end.next_multiple_of(4);
-    let bin_len = match bytes.get(bin_header..bin_header + 8) {
-        Some([a, b, c, d, b'B', b'I', b'N', 0]) => u32::from_le_bytes([*a, *b, *c, *d]) as usize,
-        _ => return Err(format!("{file}: missing BIN chunk")),
-    };
-    let bin = bytes.get(bin_header + 8..bin_header + 8 + bin_len).ok_or("short BIN")?;
+    let (base_doc, bin_start, bin_end) = lod::read_glb_json(&path).map_err(|e| format!("{file}: {e}"))?;
+    let bin = lod::read_glb_bin(&path, bin_start, bin_end).map_err(|e| format!("{file}: {e}"))?;
 
     let mut out = Vec::with_capacity(WET_STEPS);
-    let mut tex_cache: HashMap<String, Vec<u8>> = HashMap::new();
+    let tex_cache = lod::TexCache::default();
     for (colour, roughness) in ramps {
         let mut doc = base_doc.clone();
-        doc["buffers"][0]["uri"] = json!("stones.bin");
+        doc["buffers"][0]["uri"] = json!("lod.bin");
         if let Some(materials) = doc["materials"].as_array_mut() {
             for mat in materials {
                 let alpha = mat["pbrMetallicRoughness"]["baseColorFactor"]
@@ -567,17 +555,17 @@ fn load_stone_variants(
             }
         }
         let json_bytes = serde_json::to_vec(&doc).map_err(|e| e.to_string())?;
-        let asset = Asset::from_slice_with(&json_bytes, |name| {
-            if name == "stones.bin" {
-                return Ok(bin.to_vec());
-            }
-            if let Some(cached) = tex_cache.get(name) {
-                return Ok(cached.clone());
-            }
-            let p = folder.join(name);
-            let bytes = std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
-            tex_cache.insert(name.to_owned(), bytes.clone());
-            Ok(bytes)
+        let initial_bin = Mutex::new(Some(bin.clone()));
+        let reload_path = path.clone();
+        let reload_folder = folder.to_path_buf();
+        let cache_weak = tex_cache.weak();
+        let asset = Asset::reloadable(move || {
+            let reload_bin = match initial_bin.lock().unwrap_or_else(PoisonError::into_inner).take() {
+                Some(first_bin) => first_bin,
+                None => lod::read_glb_bin(&reload_path, bin_start, bin_end).map_err(LoadError::Resource)?,
+            };
+            lod::load_json_bytes_owned(&json_bytes, reload_bin, &reload_folder, cache_weak.clone())
+                .map_err(LoadError::Resource)
         })
         .map_err(|e| format!("{file}: {e}"))?;
         out.push(Arc::new(asset));

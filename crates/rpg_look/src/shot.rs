@@ -21,12 +21,14 @@ const MARGIN: u32 = 16;
 fn draw(
     look: &Look,
     models: &[Placed],
-    sky: Option<&Rgba32FImage>,
+    sky: Option<Rgba32FImage>,
     camera: &Camera,
     size: Size,
 ) -> Result<RgbaImage, String> {
     let pixels = if let Some(sky) = sky {
-        water::still(look, models, sky, camera, size)?
+        let mut stills = water::Stills::new(look, models, &sky, camera, size)?;
+        drop(sky);
+        stills.draw(camera, size)?
     } else {
         let mut world = stage::world(look, models, camera, Switches::ALL)?;
         GameRenderer3d::new()
@@ -42,7 +44,7 @@ pub(crate) fn shot(look: &Look, name: &str, size: Size, out: &Path, plain: bool)
     let camera = look.camera(name)?;
     let (models, mut files) = stage::load(look)?;
     let sky = water::sky(look, &mut files)?;
-    let mut image = draw(look, &models, sky.as_ref(), camera, size)?;
+    let mut image = draw(look, &models, sky, camera, size)?;
 
     if !plain {
         stamp(&mut image, look, name)?;
@@ -73,36 +75,56 @@ pub(crate) fn sheet(
     let (models, mut files) = stage::load(look)?;
     let sky = water::sky(look, &mut files)?;
     let round = round.map_or_else(String::new, |round| format!("{round}_"));
+    let cameras: Vec<(&String, &Camera)> =
+        look.file.cameras.iter().filter(|(name, _)| only.is_none_or(|only| only == *name)).collect();
 
-    // Reuse one GPU renderer and uploaded scene across all cameras in the sheet when
-    // water is absent, cutting temporal history cleanly between camera cuts.
-    let mut shared: Option<(GameRenderer3d, World, Entity)> = if sky.is_none() {
-        let mut world = World::new();
-        stage::fill(&mut world, look, &models, Switches::ALL)?;
-        let eye = world.spawn((Transform3d::IDENTITY, Camera3d::default()));
-        let renderer = GameRenderer3d::new().map_err(|error| error.to_string())?;
-        Some((renderer, world, eye))
-    } else {
-        None
+    // Reuse one GPU renderer and uploaded scene across all cameras in the sheet,
+    // including the settled water simulation when the scene has water.
+    enum Shared {
+        Dry(Box<(GameRenderer3d, World, Entity)>),
+        Water(Box<water::Stills>),
+    }
+
+    let mut shared = match (sky, cameras.first()) {
+        (Some(sky), Some((_, first))) => {
+            let stills = water::Stills::new(look, &models, &sky, first, size)?;
+            drop(sky);
+            Some(Shared::Water(Box::new(stills)))
+        }
+        (None, Some(_)) => {
+            let mut world = World::new();
+            stage::fill(&mut world, look, &models, Switches::ALL)?;
+            let eye = world.spawn((Transform3d::IDENTITY, Camera3d::default()));
+            let renderer = GameRenderer3d::new().map_err(|error| error.to_string())?;
+            Some(Shared::Dry(Box::new((renderer, world, eye))))
+        }
+        _ => None,
     };
 
-    for (name, camera) in look.file.cameras.iter().filter(|(name, _)| only.is_none_or(|only| only == *name)) {
+    for (name, camera) in cameras {
         let new = out.join(format!("engine_{round}{name}.png"));
-        let picture = if let Some((renderer, world, eye)) = &mut shared {
-            let (place, lens) = stage::eye(camera);
-            if let Some(transform) = world.get_component_mut::<Transform3d>(*eye) {
-                *transform = place;
+        let picture = match &mut shared {
+            Some(Shared::Dry(dry)) => {
+                let (renderer, world, eye) = &mut **dry;
+                let (place, lens) = stage::eye(camera);
+                if let Some(transform) = world.get_component_mut::<Transform3d>(*eye) {
+                    *transform = place;
+                }
+                if let Some(cam) = world.get_component_mut::<Camera3d>(*eye) {
+                    *cam = lens;
+                }
+                world.insert(CameraCut);
+                let pixels =
+                    renderer.render_frame(world, None, size.width, size.height).map_err(|error| error.to_string())?;
+                RgbaImage::from_raw(size.width, size.height, pixels)
+                    .ok_or_else(|| "the renderer returned half a picture".to_owned())?
             }
-            if let Some(cam) = world.get_component_mut::<Camera3d>(*eye) {
-                *cam = lens;
+            Some(Shared::Water(stills)) => {
+                let pixels = stills.draw(camera, size)?;
+                RgbaImage::from_raw(size.width, size.height, pixels)
+                    .ok_or_else(|| "the renderer returned half a picture".to_owned())?
             }
-            world.insert(CameraCut);
-            let pixels =
-                renderer.render_frame(world, None, size.width, size.height).map_err(|error| error.to_string())?;
-            RgbaImage::from_raw(size.width, size.height, pixels)
-                .ok_or_else(|| "the renderer returned half a picture".to_owned())?
-        } else {
-            draw(look, &models, sky.as_ref(), camera, size)?
+            None => unreachable!("cameras is non-empty when iterating"),
         };
         let mut panels = Vec::new();
 

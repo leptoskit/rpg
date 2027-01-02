@@ -47,7 +47,26 @@ pub(crate) struct NodeIndex {
 }
 
 impl NodeIndex {
+    /// Reads only the JSON chunk of the `.glb` at `path` and resolves every named node's transform.
+    pub(crate) fn from_file(path: &std::path::Path) -> Result<Self, String> {
+        use std::io::Read as _;
+
+        let mut file = std::fs::File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
+        let mut header = [0_u8; 20];
+        file.read_exact(&mut header).map_err(|_| "figures stand only in a .glb".to_owned())?;
+        let length = match header {
+            [b'g', b'l', b'T', b'F', _, _, _, _, _, _, _, _, a, b, c, d, b'J', b'S', b'O', b'N'] => {
+                u32::from_le_bytes([a, b, c, d]) as usize
+            }
+            _ => return Err("figures stand only in a .glb".to_owned()),
+        };
+        let mut json = vec![0_u8; length];
+        file.read_exact(&mut json).map_err(|_| "the .glb is cut short".to_owned())?;
+        Self::from_json(&json)
+    }
+
     /// Reads the JSON chunk of `glb` once and resolves every named node's transform.
+    #[cfg(test)]
     pub(crate) fn from_glb(glb: &[u8]) -> Result<Self, String> {
         // Twelve bytes of header, then a chunk: its length, its kind, and itself.
         let length = match glb.get(..20) {
@@ -57,6 +76,10 @@ impl NodeIndex {
             _ => return Err("figures stand only in a .glb".to_owned()),
         };
         let json = glb.get(20..20 + length).ok_or("the .glb is cut short")?;
+        Self::from_json(json)
+    }
+
+    fn from_json(json: &[u8]) -> Result<Self, String> {
         let file: File = serde_json::from_slice(json).map_err(|error| error.to_string())?;
         let count = file.nodes.len();
         let locals: Vec<Mat4> = file.nodes.iter().map(Node::local).collect();

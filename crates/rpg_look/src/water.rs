@@ -40,33 +40,55 @@ pub(crate) fn sky(look: &Look, files: &mut Files) -> Result<Option<Rgba32FImage>
     Ok(Some(image.into_rgba32f()))
 }
 
-/// Draws `camera` once, after the water has run for as long as `look.json` says.
-pub(crate) fn still(
-    look: &Look,
-    models: &[Placed],
-    sky: &Rgba32FImage,
-    camera: &Camera,
-    size: Size,
-) -> Result<Vec<u8>, String> {
-    let gpu = Gpu::headless().map_err(|error| error.to_string())?;
-    let mut renderer = stage::renderer(&gpu, look, models, camera)?;
-    let mut creek = Creek::new(&gpu, &mut renderer, look, sky)?;
-    let texture = renderer.offscreen(size.width, size.height).map_err(|error| error.to_string())?;
-    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-    let target = RenderTarget::new(&view, texture.format(), size.width, size.height);
+/// Reusable GPU renderer and settled creek for drawing one or more cameras of
+/// the same water scene without rebuilding the device, re-uploading assets, or
+/// re-simulating ripples between cameras.
+pub(crate) struct Stills {
+    renderer: Renderer,
+    creek: Creek,
+}
 
-    loop {
-        if !creek.advance()? {
-            // The last frame is drawn as often as smooth edges take.
-            return renderer
-                .render_to_rgba_with_water(size.width, size.height, &mut creek.water)
-                .map_err(|error| error.to_string());
+impl Stills {
+    /// Uploads the scene and sky once, then advances the water simulation to
+    /// the moment asked for in `look.json`.
+    pub(crate) fn new(
+        look: &Look,
+        models: &[Placed],
+        sky: &Rgba32FImage,
+        camera: &Camera,
+        size: Size,
+    ) -> Result<Self, String> {
+        let gpu = Gpu::headless().map_err(|error| error.to_string())?;
+        let mut renderer = stage::renderer(&gpu, look, models, camera)?;
+        let mut creek = Creek::new(&gpu, &mut renderer, look, sky)?;
+        {
+            let texture = renderer.offscreen(size.width, size.height).map_err(|error| error.to_string())?;
+            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+            let target = RenderTarget::new(&view, texture.format(), size.width, size.height);
+
+            while creek.advance()? {
+                creek.render(&mut renderer, &target)?;
+                // No display holds the frames back, and they would pile up.
+                gpu.device().poll(wgpu::PollType::wait_indefinitely()).map_err(|error| error.to_string())?;
+            }
         }
-
-        creek.render(&mut renderer, &target)?;
-        // No display holds the frames back, and they would pile up.
-        gpu.device().poll(wgpu::PollType::wait_indefinitely()).map_err(|error| error.to_string())?;
+        Ok(Self { renderer, creek })
     }
+
+    /// Draws `camera` at `size` against the settled water state.
+    pub(crate) fn draw(&mut self, camera: &Camera, size: Size) -> Result<Vec<u8>, String> {
+        stage::set_camera(&mut self.renderer, camera);
+        // The last frame is drawn as often as smooth edges take.
+        self.renderer
+            .render_to_rgba_with_water(size.width, size.height, &mut self.creek.water)
+            .map_err(|error| error.to_string())
+    }
+}
+
+/// Draws `camera` once, after the water has run for as long as `look.json` says.
+#[cfg(test)]
+fn still(look: &Look, models: &[Placed], sky: &Rgba32FImage, camera: &Camera, size: Size) -> Result<Vec<u8>, String> {
+    Stills::new(look, models, sky, camera, size)?.draw(camera, size)
 }
 
 /// The engine's water, with what is still to touch it.
@@ -330,6 +352,47 @@ mod tests {
         let mut lost = look("");
         lost.file.water.as_mut().and_then(|water| water.draw.as_mut()).expect("it is there").bed = "mud".to_owned();
         assert!(draw(&lost).expect_err("there is none").contains("no part `mud…`"));
+    }
+
+    /// Reusing one renderer and simulated creek across multiple cameras must match
+    /// independent fresh stills byte for byte (both when the eye moves and when only
+    /// the gaze direction turns). Skipped where there is no GPU.
+    #[test]
+    fn reusing_a_creek_across_cameras_matches_fresh_stills() {
+        if let Err(error) = Gpu::headless() {
+            return println!("skipped: {error}");
+        }
+
+        let sky = Rgba32FImage::from_pixel(8, 4, Rgba([0.6, 0.7, 0.9, 1.0]));
+        let stone = look(r#", "contacts": [{ "seconds": 0.3, "at": [0, 0.5], "radius": 0.1, "speed": -2 }]"#);
+        let models = [floor()];
+        let size = Size { width: 160, height: 90 };
+        let cameras = [
+            camera(),
+            // Different eye position.
+            Camera {
+                eye: [-1.8, 0.9, 2.2],
+                target: [0.2, -0.5, 0.1],
+                fov_degrees: 45.0,
+                target_image: None,
+                cycles_image: None,
+            },
+            // Same eye as the second camera, turned to a different target.
+            Camera {
+                eye: [-1.8, 0.9, 2.2],
+                target: [0.6, -0.5, -0.4],
+                fov_degrees: 45.0,
+                target_image: None,
+                cycles_image: None,
+            },
+        ];
+
+        let mut shared = Stills::new(&stone, &models, &sky, &cameras[0], size).expect("shared stills");
+        for (index, cam) in cameras.iter().enumerate() {
+            let reused = shared.draw(cam, size).expect("reused draws");
+            let fresh = still(&stone, &models, &sky, cam, size).expect("fresh draws");
+            assert!(reused == fresh, "camera {index} differed when reusing renderer and creek");
+        }
     }
 
     #[test]

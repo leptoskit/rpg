@@ -585,6 +585,8 @@ impl Walks {
             .map(|one| one.clip)
             .collect();
         // Keep one character on the original skeleton. Only the renderer changes meshes.
+        // `rpg_look::read_model` returns reloadable assets so L0..L3 drop CPU meshes and
+        // embedded textures after GPU upload while `Body` retains skeleton/clips/morphs.
         let path = |level| art.join(format!("{}_L{level}.glb", self.model));
         let model = rpg_look::read_model(&path(0))?;
         let mut body = Body::new(&model).map_err(|error| format!("{}: {error}", path(0).display()))?;
