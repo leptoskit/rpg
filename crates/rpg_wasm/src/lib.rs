@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use rpg_core::{Content, Recording, Scenario};
+use rpg_core::{Content, Event, Recording, Scenario};
 
 /// Plays a recording to the end. Returns the hash of how the game is then.
 ///
@@ -22,18 +22,47 @@ pub fn hash_after(game: &[u8]) -> Result<u64, String> {
     let content = Content::load(&files).map_err(|problems| problems.to_string())?;
     let mut game = Scenario::parse("scenario.json", &scenario, &content).map_err(|problems| problems.to_string())?;
 
-    game.replay(&content, &recording)?;
+    // Replay directly on `game.state` without recording unused history events.
+    let mut actions = recording.actions.iter().peekable();
+    while game.state.tick < recording.until_tick {
+        let tick = game.state.tick;
+        let action = actions.next_if(|next| next.tick <= tick);
+
+        if let Some(late) = action.filter(|action| action.tick < tick) {
+            return Err(format!("tick {}: \"{}\" should already have been done", late.tick, late.action));
+        }
+
+        let events = game.state.step(&content, action.map_or(&[], |recorded| std::slice::from_ref(&recorded.action)));
+
+        if let Some(Event::Refused { action, why }) = events.first() {
+            return Err(format!("tick {tick}: \"{action}\" was refused: {why}"));
+        }
+    }
+
+    if let Some(left) = actions.next() {
+        return Err(format!("tick {}: \"{}\" comes after the end of the recording", left.tick, left.action));
+    }
 
     u64::from_str_radix(&game.state.hash(), 16).map_err(|error| error.to_string())
 }
 
-/// What the outside can call. It hands the game over one byte at a time, so that
-/// nobody has to touch the memory.
+/// What the outside can call. It hands the game over either via a pre-sized
+/// linear-memory buffer or one byte at a time, without touching raw pointers on
+/// the guest side.
 #[cfg(target_arch = "wasm32")]
 mod outside {
     use std::sync::Mutex;
 
     static GAME: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+
+    /// Resizes the guest buffer to `len` bytes and returns its offset in linear memory.
+    #[expect(unsafe_code, reason = "it has to keep its name. Nothing else here has it")]
+    #[unsafe(no_mangle)]
+    extern "C" fn rpg_alloc(len: u32) -> usize {
+        let mut game = GAME.lock().expect("there is one thread");
+        game.resize(usize::try_from(len).expect("fits in memory"), 0);
+        game.as_ptr() as usize
+    }
 
     /// The next byte of the game.
     #[expect(unsafe_code, reason = "it has to keep its name. Nothing else here has it")]

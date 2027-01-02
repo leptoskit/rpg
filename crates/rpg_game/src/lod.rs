@@ -6,8 +6,10 @@
 //! content-addressed image cache, and only nodes that actually simplify are loaded into
 //! the coarser assets.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fs::{self, File};
+use std::io::{Read as _, Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -44,7 +46,7 @@ struct Node {
 }
 
 struct RawLod {
-    bytes: Vec<u8>,
+    path: PathBuf,
     doc: Value,
     bin_start: usize,
     bin_end: usize,
@@ -116,15 +118,14 @@ impl LevelSet {
         let bounds = world_bounds(lod0_asset, place.to_matrix());
         let lod0_tris = asset_triangle_counts(lod0_asset);
 
-        // Read GLB JSON for each available coarser level first so we know which nodes
-        // strictly simplify before decoding any mesh buffers.
+        // Read only the GLB JSON chunk for each available coarser level first so we know
+        // which nodes strictly simplify without loading all three BIN chunks into RAM at once.
         let mut raw_lods: [Option<RawLod>; 3] = [None, None, None];
         for (idx, path) in lod_paths.iter().enumerate() {
             let Some(path) = path else { continue };
-            let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-            let (doc, bin_start, bin_end) = parse_glb(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+            let (doc, bin_start, bin_end) = read_glb_json(path).map_err(|e| format!("{}: {e}", path.display()))?;
             let tris = glb_triangle_counts(&doc);
-            raw_lods[idx] = Some(RawLod { bytes, doc, bin_start, bin_end, tris });
+            raw_lods[idx] = Some(RawLod { path: path.clone(), doc, bin_start, bin_end, tris });
         }
 
         let mut keep_per_level: [BTreeSet<String>; 3] = Default::default();
@@ -179,16 +180,18 @@ impl LevelSet {
 
         let folder = lod0_path.parent().unwrap_or_else(|| Path::new("."));
         let mut entities = [Some(lod0_entity), None, None, None];
+        let mut tex_cache: HashMap<String, Vec<u8>> = HashMap::new();
 
         for (idx, raw) in raw_lods.into_iter().enumerate() {
             let keep = &keep_per_level[idx];
             if keep.is_empty() {
                 continue;
             }
-            let Some(RawLod { bytes, mut doc, bin_start, bin_end, .. }) = raw else {
+            let Some(RawLod { path, mut doc, bin_start, bin_end, .. }) = raw else {
                 continue;
             };
-            let asset = load_pruned(&bytes, &mut doc, bin_start, bin_end, keep, folder)?;
+            let bin = read_glb_bin(&path, bin_start, bin_end).map_err(|e| format!("{}: {e}", path.display()))?;
+            let asset = load_pruned_owned(bin, &mut doc, keep, folder, &mut tex_cache)?;
             let parts = asset.node_names().fold(Parts3d::default(), |parts, name| parts.with(name, Part3d::HIDDEN));
             let entity = world.spawn((place, Mesh3d::new(Arc::new(asset)), parts));
             entities[idx + 1] = Some(entity);
@@ -257,7 +260,7 @@ impl LevelSet {
             }
         }
         for (node_idx, node) in self.nodes.iter_mut().enumerate() {
-            if hidden.contains(&node.name.as_str()) {
+            if !hidden.is_empty() && hidden.contains(&node.name.as_str()) {
                 continue;
             }
             let distance = eye.clamp(node.min, node.max).distance(eye);
@@ -413,6 +416,54 @@ fn asset_triangle_counts(asset: &Asset) -> BTreeMap<String, usize> {
     counts
 }
 
+/// Reads only the GLB JSON chunk and BIN slice offsets from disk without loading geometry bytes.
+fn read_glb_json(path: &Path) -> Result<(Value, usize, usize), String> {
+    let mut file = File::open(path).map_err(|e| e.to_string())?;
+    let total_len = usize::try_from(file.metadata().map_err(|e| e.to_string())?.len()).map_err(|_| "file too large")?;
+    let mut header = [0_u8; 20];
+    file.read_exact(&mut header).map_err(|_| "needs a binary glTF".to_owned())?;
+    let json_len = match &header {
+        [b'g', b'l', b'T', b'F', _, _, _, _, _, _, _, _, a, b, c, d, b'J', b'S', b'O', b'N'] => {
+            u32::from_le_bytes([*a, *b, *c, *d]) as usize
+        }
+        _ => return Err("needs a binary glTF".into()),
+    };
+    let json_end = 20 + json_len;
+    if json_end > total_len {
+        return Err("short JSON chunk".into());
+    }
+    let mut json_bytes = vec![0_u8; json_len];
+    file.read_exact(&mut json_bytes).map_err(|e| e.to_string())?;
+    let doc: Value = serde_json::from_slice(&json_bytes).map_err(|e| e.to_string())?;
+
+    let bin_header = json_end.next_multiple_of(4);
+    if bin_header + 8 > total_len {
+        return Err("missing BIN chunk".into());
+    }
+    file.seek(SeekFrom::Start(u64::try_from(bin_header).map_err(|_| "offset too large")?))
+        .map_err(|e| e.to_string())?;
+    let mut bin_hdr = [0_u8; 8];
+    file.read_exact(&mut bin_hdr).map_err(|_| "missing BIN chunk".to_owned())?;
+    let bin_len = match &bin_hdr {
+        [a, b, c, d, b'B', b'I', b'N', 0] => u32::from_le_bytes([*a, *b, *c, *d]) as usize,
+        _ => return Err("missing BIN chunk".into()),
+    };
+    let bin_start = bin_header + 8;
+    let bin_end = bin_start + bin_len;
+    if bin_end > total_len {
+        return Err("short BIN chunk".into());
+    }
+    Ok((doc, bin_start, bin_end))
+}
+
+fn read_glb_bin(path: &Path, bin_start: usize, bin_end: usize) -> Result<Vec<u8>, String> {
+    let mut file = File::open(path).map_err(|e| e.to_string())?;
+    file.seek(SeekFrom::Start(u64::try_from(bin_start).map_err(|_| "offset too large")?)).map_err(|e| e.to_string())?;
+    let mut bin = vec![0_u8; bin_end - bin_start];
+    file.read_exact(&mut bin).map_err(|e| e.to_string())?;
+    Ok(bin)
+}
+
 /// Splits a GLB into its JSON document and BIN chunk byte slice range.
 pub(crate) fn parse_glb(bytes: &[u8]) -> Result<(Value, usize, usize), String> {
     let json_len = match bytes.get(..20) {
@@ -467,15 +518,163 @@ fn glb_triangle_counts(doc: &Value) -> BTreeMap<String, usize> {
     counts
 }
 
-/// Prunes unkept nodes and unreferenced meshes from a static GLB document before loading it.
-pub(crate) fn load_pruned(
-    bytes: &[u8],
-    doc: &mut Value,
-    bin_start: usize,
-    bin_end: usize,
-    keep: &BTreeSet<String>,
-    folder: &Path,
-) -> Result<Asset, String> {
+/// Prunes unreferenced `materials`, `textures`, and `images` from a glTF document after
+/// its `meshes` array has been trimmed, avoiding redundant external `.ktx2` reads and decodes.
+pub(crate) fn prune_unused_materials(doc: &mut Value) {
+    let Some(old_materials) = doc["materials"].as_array() else { return };
+    if old_materials.is_empty() {
+        return;
+    }
+
+    // 1. Collect material indices referenced by remaining meshes.
+    let mut mat_remap: BTreeMap<usize, usize> = BTreeMap::new();
+    if let Some(meshes) = doc["meshes"].as_array() {
+        for mesh in meshes {
+            if let Some(primitives) = mesh["primitives"].as_array() {
+                for prim in primitives {
+                    if let Some(idx) = prim["material"].as_u64().and_then(|v| usize::try_from(v).ok())
+                        && idx < old_materials.len()
+                    {
+                        let next = mat_remap.len();
+                        mat_remap.entry(idx).or_insert(next);
+                    }
+                }
+            }
+        }
+    }
+
+    if mat_remap.len() == old_materials.len() {
+        return;
+    }
+
+    let mut new_materials = vec![Value::Null; mat_remap.len()];
+    for (&old_idx, &new_idx) in &mat_remap {
+        new_materials[new_idx] = old_materials[old_idx].clone();
+    }
+    if let Some(meshes) = doc["meshes"].as_array_mut() {
+        for mesh in meshes {
+            if let Some(primitives) = mesh["primitives"].as_array_mut() {
+                for prim in primitives {
+                    if let Some(old_idx) = prim["material"].as_u64().and_then(|v| usize::try_from(v).ok())
+                        && let Some(&new_idx) = mat_remap.get(&old_idx)
+                    {
+                        prim["material"] = json!(new_idx);
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Collect texture indices referenced by kept materials.
+    let mut tex_remap: BTreeMap<usize, usize> = BTreeMap::new();
+    let old_tex_len = doc["textures"].as_array().map_or(0, Vec::len);
+    for mat in &new_materials {
+        collect_texture_indices(mat, old_tex_len, &mut tex_remap);
+    }
+    for mat in &mut new_materials {
+        remap_texture_indices(mat, &tex_remap);
+    }
+    doc["materials"] = Value::Array(new_materials);
+
+    // 3. Compact textures and collect referenced images.
+    if let Some(old_textures) = doc["textures"].as_array()
+        && tex_remap.len() < old_textures.len()
+    {
+        let mut new_textures = vec![Value::Null; tex_remap.len()];
+        for (&old_idx, &new_idx) in &tex_remap {
+            new_textures[new_idx] = old_textures[old_idx].clone();
+        }
+        let old_img_len = doc["images"].as_array().map_or(0, Vec::len);
+        let mut img_remap: BTreeMap<usize, usize> = BTreeMap::new();
+        for tex in &new_textures {
+            for idx in texture_image_sources(tex) {
+                if idx < old_img_len {
+                    let next = img_remap.len();
+                    img_remap.entry(idx).or_insert(next);
+                }
+            }
+        }
+        for tex in &mut new_textures {
+            remap_texture_sources(tex, &img_remap);
+        }
+        doc["textures"] = Value::Array(new_textures);
+
+        if let Some(old_images) = doc["images"].as_array()
+            && img_remap.len() < old_images.len()
+        {
+            let mut new_images = vec![Value::Null; img_remap.len()];
+            for (&old_idx, &new_idx) in &img_remap {
+                new_images[new_idx] = old_images[old_idx].clone();
+            }
+            doc["images"] = Value::Array(new_images);
+        }
+    }
+}
+
+fn collect_texture_indices(val: &Value, max_len: usize, remap: &mut BTreeMap<usize, usize>) {
+    match val {
+        Value::Object(map) => {
+            if let Some(idx) = map.get("index").and_then(Value::as_u64).and_then(|v| usize::try_from(v).ok())
+                && idx < max_len
+            {
+                let next = remap.len();
+                remap.entry(idx).or_insert(next);
+            }
+            for child in map.values() {
+                collect_texture_indices(child, max_len, remap);
+            }
+        }
+        Value::Array(arr) => {
+            for child in arr {
+                collect_texture_indices(child, max_len, remap);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn remap_texture_indices(val: &mut Value, remap: &BTreeMap<usize, usize>) {
+    match val {
+        Value::Object(map) => {
+            if let Some(old_idx) = map.get("index").and_then(Value::as_u64).and_then(|v| usize::try_from(v).ok())
+                && let Some(&new_idx) = remap.get(&old_idx)
+            {
+                map.insert("index".to_owned(), json!(new_idx));
+            }
+            for child in map.values_mut() {
+                remap_texture_indices(child, remap);
+            }
+        }
+        Value::Array(arr) => {
+            for child in arr {
+                remap_texture_indices(child, remap);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn texture_image_sources(tex: &Value) -> impl Iterator<Item = usize> {
+    let direct = tex["source"].as_u64().and_then(|v| usize::try_from(v).ok());
+    let basisu = tex["extensions"]["KHR_texture_basisu"]["source"].as_u64().and_then(|v| usize::try_from(v).ok());
+    direct.into_iter().chain(basisu)
+}
+
+fn remap_texture_sources(tex: &mut Value, remap: &BTreeMap<usize, usize>) {
+    if let Some(old_idx) = tex["source"].as_u64().and_then(|v| usize::try_from(v).ok())
+        && let Some(&new_idx) = remap.get(&old_idx)
+    {
+        tex["source"] = json!(new_idx);
+    }
+    if let Some(old_idx) =
+        tex["extensions"]["KHR_texture_basisu"]["source"].as_u64().and_then(|v| usize::try_from(v).ok())
+        && let Some(&new_idx) = remap.get(&old_idx)
+    {
+        tex["extensions"]["KHR_texture_basisu"]["source"] = json!(new_idx);
+    }
+}
+
+fn prune_flat_nodes(doc: &mut Value, keep: &BTreeSet<String>) {
     let is_flat_static = doc["skins"].as_array().is_none_or(Vec::is_empty)
         && doc["animations"].as_array().is_none_or(Vec::is_empty)
         && doc["nodes"]
@@ -514,20 +713,66 @@ pub(crate) fn load_pruned(
         if let Some(scene) = doc["scenes"].as_array_mut().and_then(|scenes| scenes.first_mut()) {
             scene["nodes"] = Value::Array(scene_indices);
         }
+        prune_unused_materials(doc);
     }
-
-    load_model(doc, &bytes[bin_start..bin_end], folder)
 }
 
-pub(crate) fn load_model(doc: &mut Value, bin: &[u8], folder: &Path) -> Result<Asset, String> {
+/// Prunes unkept nodes, meshes, and unused materials/textures from a static GLB document,
+/// moving the owned BIN buffer directly without copying it.
+pub(crate) fn load_pruned_owned(
+    bin: Vec<u8>,
+    doc: &mut Value,
+    keep: &BTreeSet<String>,
+    folder: &Path,
+    tex_cache: &mut HashMap<String, Vec<u8>>,
+) -> Result<Asset, String> {
+    prune_flat_nodes(doc, keep);
+    load_model_owned(doc, bin, folder, tex_cache)
+}
+
+pub(crate) fn load_model_owned(
+    doc: &mut Value,
+    bin: Vec<u8>,
+    folder: &Path,
+    tex_cache: &mut HashMap<String, Vec<u8>>,
+) -> Result<Asset, String> {
+    doc["buffers"][0]["uri"] = json!("lod.bin");
+    let json_bytes = serde_json::to_vec(doc).map_err(|e| e.to_string())?;
+    let owned_bin = RefCell::new(Some(bin));
+    Asset::from_slice_with(&json_bytes, |name| {
+        if name == "lod.bin" {
+            return owned_bin.borrow_mut().take().ok_or_else(|| "lod.bin requested twice".to_owned());
+        }
+        if let Some(cached) = tex_cache.get(name) {
+            return Ok(cached.clone());
+        }
+        let path = folder.join(name);
+        let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        tex_cache.insert(name.to_owned(), bytes.clone());
+        Ok(bytes)
+    })
+    .map_err(|e| format!("LOD: {e}"))
+}
+
+pub(crate) fn load_model_cached(
+    doc: &mut Value,
+    bin: &[u8],
+    folder: &Path,
+    tex_cache: &mut HashMap<String, Vec<u8>>,
+) -> Result<Asset, String> {
     doc["buffers"][0]["uri"] = json!("lod.bin");
     let json_bytes = serde_json::to_vec(doc).map_err(|e| e.to_string())?;
     Asset::from_slice_with(&json_bytes, |name| {
         if name == "lod.bin" {
             return Ok(bin.to_vec());
         }
+        if let Some(cached) = tex_cache.get(name) {
+            return Ok(cached.clone());
+        }
         let path = folder.join(name);
-        fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
+        let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        tex_cache.insert(name.to_owned(), bytes.clone());
+        Ok(bytes)
     })
     .map_err(|e| format!("LOD: {e}"))
 }
@@ -606,6 +851,41 @@ mod tests {
         assert_eq!(choose_level(rule, 9.5, 1.0, 1, 0.10), 1); // 9.5 >= 10 / 1.1 = 9.09
         assert_eq!(choose_level(rule, 9.0, 1.0, 1, 0.10), 0); // 9.0 < 9.09
         assert_eq!(choose_level(rule, 45.0, 1.0, 0, 0.10), 3);
+    }
+
+    #[test]
+    fn prune_unused_materials_drops_unreferenced_textures_and_images() {
+        let mut doc = json!({
+            "meshes": [
+                {"primitives": [{"material": 2}]}
+            ],
+            "materials": [
+                {"name": "unused0", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}},
+                {"name": "unused1", "normalTexture": {"index": 1}},
+                {"name": "kept", "pbrMetallicRoughness": {"baseColorTexture": {"index": 2}}}
+            ],
+            "textures": [
+                {"source": 0},
+                {"source": 1},
+                {"extensions": {"KHR_texture_basisu": {"source": 2}}}
+            ],
+            "images": [
+                {"uri": "a.ktx2"},
+                {"uri": "b.ktx2"},
+                {"uri": "c.ktx2"}
+            ]
+        });
+
+        prune_unused_materials(&mut doc);
+
+        assert_eq!(doc["meshes"][0]["primitives"][0]["material"], json!(0));
+        assert_eq!(doc["materials"].as_array().map(Vec::len), Some(1));
+        assert_eq!(doc["materials"][0]["name"], json!("kept"));
+        assert_eq!(doc["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"]["index"], json!(0));
+        assert_eq!(doc["textures"].as_array().map(Vec::len), Some(1));
+        assert_eq!(doc["textures"][0]["extensions"]["KHR_texture_basisu"]["source"], json!(0));
+        assert_eq!(doc["images"].as_array().map(Vec::len), Some(1));
+        assert_eq!(doc["images"][0]["uri"], json!("c.ktx2"));
     }
 
     #[test]

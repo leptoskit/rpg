@@ -94,7 +94,7 @@ pub fn earlier(library: &Library, line: &str) -> Result<Vec<Earlier>, String> {
     let mut found: Vec<Earlier> = Vec::new();
 
     for commit in touched.lines() {
-        if let Some(words) = lines_at(folder, commit)?.remove(line) {
+        if let Some(words) = line_at(folder, commit, line)? {
             let is_known = |says: &str, how: &Option<String>| words.says == says && words.how == *how;
             let is_old = now.as_ref().is_none_or(|(says, how)| !is_known(says, how))
                 && !found.iter().any(|earlier| is_known(&earlier.words.says, &earlier.words.how));
@@ -118,6 +118,55 @@ pub fn version(folder: &Path) -> String {
 impl From<&Line> for Words {
     fn from(line: &Line) -> Self {
         Self { who: line.who.clone(), says: line.says.clone(), how: line.how.clone(), by: line.by }
+    }
+}
+
+/// One line as it was at a commit, skipping quest files that don't mention it.
+fn line_at(folder: &Path, commit: &str, target: &str) -> Result<Option<Words>, String> {
+    let files = git(folder, &["ls-tree", "-r", "--name-only", commit, "--", "quests", LINES])?;
+    let read = |file: &str| git(folder, &["show", &format!("{commit}:./{file}")]);
+    let mut authors: Option<Lines> = None;
+
+    for file in files.lines().filter(|file| file.ends_with(".toml") && *file != LINES) {
+        let text = read(file)?;
+        if !text.contains(target) {
+            continue;
+        }
+        let quest: toml::Value = toml::from_str(&text).map_err(|error| format!("{commit}: {file}: {error}"))?;
+        let by_map = match &authors {
+            Some(loaded) => loaded,
+            None => {
+                let loaded = if files.lines().any(|f| f == LINES) {
+                    toml::from_str(&read(LINES)?).unwrap_or_default()
+                } else {
+                    Lines::default()
+                };
+                authors.insert(loaded)
+            }
+        };
+        if let Some(found) = find_line(&quest, target, by_map) {
+            return Ok(Some(found));
+        }
+    }
+
+    Ok(None)
+}
+
+fn find_line(value: &toml::Value, target: &str, authors: &Lines) -> Option<Words> {
+    match value {
+        toml::Value::Array(values) => values.iter().find_map(|value| find_line(value, target, authors)),
+        toml::Value::Table(table) => {
+            if table.get("line").and_then(toml::Value::as_str) == Some(target)
+                && let Some(says) = table.get("says").and_then(toml::Value::as_str)
+            {
+                let who = table.get("who").and_then(toml::Value::as_str).unwrap_or_default().to_owned();
+                let how = table.get("how").and_then(toml::Value::as_str).map(str::to_owned);
+                let by = authors.0.get(target).map(|entry| entry.by);
+                return Some(Words { who, says: says.to_owned(), how, by });
+            }
+            table.values().find_map(|value| find_line(value, target, authors))
+        }
+        _ => None,
     }
 }
 

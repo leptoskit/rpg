@@ -4,10 +4,12 @@
 //! files such as `lines.toml` are skipped in one place. `rpg_core` may not read
 //! files.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
+use std::time::SystemTime;
 
 use rpg_core::{Content, Recording, Scenario};
 use rpg_moment::{Moment, is_short};
@@ -85,6 +87,30 @@ fn sha256_hex(bytes: &[u8]) -> String {
     out
 }
 
+type ManifestStamp = (u64, Option<SystemTime>);
+type ManifestEntry = (ManifestStamp, HashMap<String, String>);
+
+static MANIFEST_CACHE: LazyLock<Mutex<HashMap<PathBuf, ManifestEntry>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn manifest_lookup(manifest: &Path, target: &str) -> Option<String> {
+    let meta = fs::metadata(manifest).ok()?;
+    let stamp: ManifestStamp = (meta.len(), meta.modified().ok());
+    if let Ok(cache) = MANIFEST_CACHE.lock()
+        && let Some((cached_stamp, entries)) = cache.get(manifest)
+        && *cached_stamp == stamp
+    {
+        return entries.get(target).cloned();
+    }
+
+    let text = fs::read_to_string(manifest).ok()?;
+    let entries = parse_manifest(&text);
+    let found = entries.get(target).cloned();
+    if let Ok(mut cache) = MANIFEST_CACHE.lock() {
+        cache.insert(manifest.to_path_buf(), (stamp, entries));
+    }
+    found
+}
+
 fn expected_sha256(path: &Path, fallback: Option<(&str, &str)>) -> Result<String, String> {
     let file_name = path
         .file_name()
@@ -109,10 +135,7 @@ fn expected_sha256(path: &Path, fallback: Option<(&str, &str)>) -> Result<String
             .collect();
         manifests.sort();
         for manifest in manifests {
-            let Ok(text) = fs::read_to_string(&manifest) else {
-                continue;
-            };
-            if let Some(hash) = find_in_manifest(&text, &rel) {
+            if let Some(hash) = manifest_lookup(&manifest, &rel) {
                 return Ok(hash);
             }
         }
@@ -129,13 +152,12 @@ fn expected_sha256(path: &Path, fallback: Option<(&str, &str)>) -> Result<String
 
 fn is_manifest(path: &Path) -> bool {
     path.file_name().and_then(|name| name.to_str()).is_some_and(|name| {
-        name == "SHA256SUMS"
-            || name == "locked.sha256"
-            || (name.starts_with("SHA256SUMS") && name.ends_with(".txt"))
+        name == "SHA256SUMS" || name == "locked.sha256" || (name.starts_with("SHA256SUMS") && name.ends_with(".txt"))
     })
 }
 
-fn find_in_manifest(text: &str, target: &str) -> Option<String> {
+fn parse_manifest(text: &str) -> HashMap<String, String> {
+    let mut entries = HashMap::new();
     for line in text.lines() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -149,11 +171,11 @@ fn find_in_manifest(text: &str, target: &str) -> Option<String> {
             continue;
         };
         let name = name.trim_start_matches('*').trim_start_matches("./");
-        if name == target && hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Some(hash.to_ascii_lowercase());
+        if hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+            entries.entry(name.to_owned()).or_insert_with(|| hash.to_ascii_lowercase());
         }
     }
-    None
+    entries
 }
 
 fn read(path: &Path) -> Result<String, String> {

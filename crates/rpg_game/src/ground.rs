@@ -5,7 +5,7 @@
 //! a flat map.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use leptoskit_game::glam::{Quat, Vec3};
@@ -82,9 +82,9 @@ pub(crate) struct Ground {
     /// What feet stand on.
     floors: Vec<(Transform3d, Arc<TriangleMesh>)>,
     /// How high it is at the corners of the tiles that were asked for.
-    corners: RefCell<BTreeMap<Tile, Option<f32>>>,
+    corners: RefCell<HashMap<Tile, Option<f32>>>,
     /// Whether there is a net in the cells that were asked for.
-    nets: RefCell<BTreeMap<Cell, bool>>,
+    nets: RefCell<HashMap<Cell, bool>>,
     /// World-space AABB enclosing all `NETS` geometry (padded by `SIDE`) so queries outside the
     /// shelter/rack nets skip cell marching and voxel raycasts immediately.
     nets_bounds: Option<(Vec3, Vec3)>,

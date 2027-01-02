@@ -3,9 +3,18 @@
 //! Built directly from the `quests/*.toml` entries in the content map so
 //! `rpg_core` needs no extra public internals.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
+
+const INDEX_CACHE_CAPACITY: usize = 8;
+
+type IndexCacheEntry = ([u8; 32], Arc<StoryIndex>);
+
+static INDEX_CACHE: LazyLock<Mutex<VecDeque<IndexCacheEntry>>> =
+    LazyLock::new(|| Mutex::new(VecDeque::with_capacity(INDEX_CACHE_CAPACITY)));
 
 /// Where a line lives in the quest files.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,6 +86,30 @@ impl StoryIndex {
     ///
     /// Returns an error if a quest TOML file fails to parse.
     pub fn from_files(files: &BTreeMap<String, String>) -> Result<Self, String> {
+        Self::cached_from_files(files).map(|index| (*index).clone())
+    }
+
+    pub(crate) fn cached_from_files(files: &BTreeMap<String, String>) -> Result<Arc<Self>, String> {
+        let key = quest_files_digest(files);
+        if let Ok(cache) = INDEX_CACHE.lock()
+            && let Some((_, index)) = cache.iter().rev().find(|(cached_key, _)| *cached_key == key)
+        {
+            return Ok(Arc::clone(index));
+        }
+
+        let index = Arc::new(Self::parse_files(files)?);
+        if let Ok(mut cache) = INDEX_CACHE.lock()
+            && !cache.iter().any(|(cached_key, _)| *cached_key == key)
+        {
+            if cache.len() >= INDEX_CACHE_CAPACITY {
+                cache.pop_front();
+            }
+            cache.push_back((key, Arc::clone(&index)));
+        }
+        Ok(index)
+    }
+
+    fn parse_files(files: &BTreeMap<String, String>) -> Result<Self, String> {
         let mut index = Self::default();
 
         for (path, text) in files {
@@ -169,6 +202,19 @@ impl StoryIndex {
     pub fn line_ids(&self) -> impl Iterator<Item = &str> {
         self.lines.keys().map(String::as_str)
     }
+}
+
+fn quest_files_digest(files: &BTreeMap<String, String>) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    for (path, text) in files {
+        if path.starts_with("quests/") && path.ends_with(".toml") {
+            hasher.update(path.as_bytes());
+            hasher.update([0]);
+            hasher.update(text.as_bytes());
+            hasher.update([0]);
+        }
+    }
+    hasher.finalize().into()
 }
 
 #[cfg(test)]

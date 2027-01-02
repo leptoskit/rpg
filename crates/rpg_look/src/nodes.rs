@@ -1,6 +1,8 @@
 //! Finds where a named node stands in a GLB. The engine keeps its own copy of
 //! the nodes to itself.
 
+use std::collections::HashMap;
+
 use leptoskit_game::glam::{Mat4, Quat, Vec3};
 use serde::Deserialize;
 
@@ -38,28 +40,64 @@ impl Node {
     }
 }
 
-/// The node called `name`, in the model's space.
-pub(crate) fn place(glb: &[u8], name: &str) -> Result<Mat4, String> {
-    // Twelve bytes of header, then a chunk: its length, its kind, and itself.
-    let length = match glb.get(..20) {
-        Some([b'g', b'l', b'T', b'F', _, _, _, _, _, _, _, _, a, b, c, d, b'J', b'S', b'O', b'N']) => {
-            u32::from_le_bytes([*a, *b, *c, *d]) as usize
-        }
-        _ => return Err("figures stand only in a .glb".to_owned()),
-    };
-    let json = glb.get(20..20 + length).ok_or("the .glb is cut short")?;
-    let file: File = serde_json::from_slice(json).map_err(|error| error.to_string())?;
-    let mut at = file.nodes.iter().position(|node| node.name == name).ok_or_else(|| format!("no node `{name}`"))?;
-    let mut place = file.nodes[at].local();
+/// Pre-parsed world transforms of every named node in a GLB.
+#[derive(Debug)]
+pub(crate) struct NodeIndex {
+    transforms: HashMap<String, Mat4>,
+}
 
-    // A file whose nodes hold one another in a ring would never end.
-    for _ in 0..file.nodes.len() {
-        let Some(parent) = file.nodes.iter().position(|node| node.children.contains(&at)) else { break };
-        place = file.nodes[parent].local() * place;
-        at = parent;
+impl NodeIndex {
+    /// Reads the JSON chunk of `glb` once and resolves every named node's transform.
+    pub(crate) fn from_glb(glb: &[u8]) -> Result<Self, String> {
+        // Twelve bytes of header, then a chunk: its length, its kind, and itself.
+        let length = match glb.get(..20) {
+            Some([b'g', b'l', b'T', b'F', _, _, _, _, _, _, _, _, a, b, c, d, b'J', b'S', b'O', b'N']) => {
+                u32::from_le_bytes([*a, *b, *c, *d]) as usize
+            }
+            _ => return Err("figures stand only in a .glb".to_owned()),
+        };
+        let json = glb.get(20..20 + length).ok_or("the .glb is cut short")?;
+        let file: File = serde_json::from_slice(json).map_err(|error| error.to_string())?;
+        let count = file.nodes.len();
+        let locals: Vec<Mat4> = file.nodes.iter().map(Node::local).collect();
+        let mut parents: Vec<Option<usize>> = vec![None; count];
+        for (parent_idx, node) in file.nodes.iter().enumerate() {
+            for &child in &node.children {
+                if child < count {
+                    parents[child].get_or_insert(parent_idx);
+                }
+            }
+        }
+
+        let mut transforms = HashMap::with_capacity(count);
+        for (idx, node) in file.nodes.iter().enumerate() {
+            if node.name.is_empty() || transforms.contains_key(&node.name) {
+                continue;
+            }
+            let mut at = idx;
+            let mut world = locals[at];
+            // A file whose nodes hold one another in a ring would never end.
+            for _ in 0..count {
+                let Some(parent) = parents[at] else { break };
+                world = locals[parent] * world;
+                at = parent;
+            }
+            transforms.insert(node.name.clone(), world);
+        }
+
+        Ok(Self { transforms })
     }
 
-    Ok(place)
+    /// Where the node called `name` stands, in the model's space.
+    pub(crate) fn get(&self, name: &str) -> Result<Mat4, String> {
+        self.transforms.get(name).copied().ok_or_else(|| format!("no node `{name}`"))
+    }
+}
+
+/// The node called `name`, in the model's space.
+#[cfg(test)]
+pub(crate) fn place(glb: &[u8], name: &str) -> Result<Mat4, String> {
+    NodeIndex::from_glb(glb)?.get(name)
 }
 
 #[cfg(test)]

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use image::imageops::{self, FilterType};
 use image::{ImageFormat, Rgba32FImage, RgbaImage};
-use leptoskit_game::GameRenderer3d;
+use leptoskit_game::{Camera3d, CameraCut, Entity, GameRenderer3d, Transform3d, World};
 
 use crate::Size;
 use crate::files::Files;
@@ -74,9 +74,36 @@ pub(crate) fn sheet(
     let sky = water::sky(look, &mut files)?;
     let round = round.map_or_else(String::new, |round| format!("{round}_"));
 
+    // Reuse one GPU renderer and uploaded scene across all cameras in the sheet when
+    // water is absent, cutting temporal history cleanly between camera cuts.
+    let mut shared: Option<(GameRenderer3d, World, Entity)> = if sky.is_none() {
+        let mut world = World::new();
+        stage::fill(&mut world, look, &models, Switches::ALL)?;
+        let eye = world.spawn((Transform3d::IDENTITY, Camera3d::default()));
+        let renderer = GameRenderer3d::new().map_err(|error| error.to_string())?;
+        Some((renderer, world, eye))
+    } else {
+        None
+    };
+
     for (name, camera) in look.file.cameras.iter().filter(|(name, _)| only.is_none_or(|only| only == *name)) {
         let new = out.join(format!("engine_{round}{name}.png"));
-        let picture = draw(look, &models, sky.as_ref(), camera, size)?;
+        let picture = if let Some((renderer, world, eye)) = &mut shared {
+            let (place, lens) = stage::eye(camera);
+            if let Some(transform) = world.get_component_mut::<Transform3d>(*eye) {
+                *transform = place;
+            }
+            if let Some(cam) = world.get_component_mut::<Camera3d>(*eye) {
+                *cam = lens;
+            }
+            world.insert(CameraCut);
+            let pixels =
+                renderer.render_frame(world, None, size.width, size.height).map_err(|error| error.to_string())?;
+            RgbaImage::from_raw(size.width, size.height, pixels)
+                .ok_or_else(|| "the renderer returned half a picture".to_owned())?
+        } else {
+            draw(look, &models, sky.as_ref(), camera, size)?
+        };
         let mut panels = Vec::new();
 
         for (made_by, image) in

@@ -4,8 +4,9 @@
 //! (`docs/tools.md`, section 4). Until it is sent it waits in
 //! `out/marks/<id>.json`, beside the content folder.
 
-use std::collections::BTreeMap;
-use std::fmt;
+use std::collections::{BTreeMap, HashMap};
+use std::fmt::{self, Write as _};
+use std::io;
 use std::time::Duration;
 
 use rpg_core::Content;
@@ -226,8 +227,12 @@ impl Mark {
         let mut hasher = Sha256::new();
         hasher.update(now.as_nanos().to_le_bytes());
         hasher.update(kind.name());
-        hasher.update(moment.to_json());
-        let id = hasher.finalize().iter().take(8).map(|byte| format!("{byte:02x}")).collect();
+        serde_json::to_writer_pretty(HashWriter(&mut hasher), &moment).expect("a moment is plain data");
+        let digest = hasher.finalize();
+        let mut id = String::with_capacity(16);
+        for byte in &digest[..8] {
+            let _ = write!(id, "{byte:02x}");
+        }
 
         Self {
             version: MARK_VERSION,
@@ -353,25 +358,27 @@ pub fn group(mut marks: Vec<Mark>, moved: &Moved) -> Vec<Group> {
 
     // What the owner has decided comes first, so that a new mark finds it.
     let (placed, free): (Vec<_>, Vec<_>) = marks.into_iter().partition(|mark| moved.contains_key(&mark.id));
-    let mut groups: Vec<(Option<&MarkId>, Group)> = Vec::new();
+    let mut groups: Vec<Group> = Vec::new();
+    let mut placed_groups: HashMap<Option<&MarkId>, usize> = HashMap::new();
 
     for mark in placed {
         let name = moved.get(&mark.id);
 
-        match groups.iter_mut().find(|(known, _)| *known == name) {
-            Some((_, group)) => group.marks.push(mark),
-            None => groups.push((name, Group { marks: vec![mark] })),
+        if let Some(&idx) = placed_groups.get(&name) {
+            groups[idx].marks.push(mark);
+        } else {
+            let idx = groups.len();
+            placed_groups.insert(name, idx);
+            groups.push(Group { marks: vec![mark] });
         }
     }
 
     for mark in free {
-        match groups.iter_mut().find(|(_, group)| group.marks.iter().any(|other| other.is_like(&mark))) {
-            Some((_, group)) => group.marks.push(mark),
-            None => groups.push((None, Group { marks: vec![mark] })),
+        match groups.iter_mut().find(|group| group.marks.iter().any(|other| other.is_like(&mark))) {
+            Some(group) => group.marks.push(mark),
+            None => groups.push(Group { marks: vec![mark] }),
         }
     }
-
-    let mut groups: Vec<Group> = groups.into_iter().map(|(_, group)| group).collect();
 
     for group in &mut groups {
         group.marks.sort_by(|a, b| (a.made, &a.id).cmp(&(b.made, &b.id)));
@@ -423,7 +430,7 @@ impl Group {
 ///
 /// There is no such line, or a quest file can't be read.
 pub fn at_line(line: &str, files: &BTreeMap<String, String>, content: &Content, build: &str) -> Result<Moment, String> {
-    let index = StoryIndex::from_files(files)?;
+    let index = StoryIndex::cached_from_files(files)?;
     let (Some(place), Some(words)) = (index.line(line), content.line(line)) else {
         return Err(format!("there is no line {line}"));
     };
@@ -463,6 +470,19 @@ fn check_version(version: u32) -> Result<(), String> {
 
 fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
     a.iter().zip(b).map(|(a, b)| (a - b).powi(2)).sum::<f64>().sqrt()
+}
+
+struct HashWriter<'a>(&'a mut Sha256);
+
+impl io::Write for HashWriter<'_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0.update(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 #[cfg(test)]

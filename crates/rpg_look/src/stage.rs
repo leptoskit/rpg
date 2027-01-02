@@ -93,8 +93,19 @@ fn pose(asset: &Asset, hold: &Hold) -> Result<Play, String> {
 
 /// Reads the scene's model, its figures, and the files beside them.
 pub(crate) fn load(look: &Look) -> Result<(Vec<Placed>, Files), String> {
+    load_with_nodes(look).map(|(models, files, _)| (models, files))
+}
+
+/// The loaded models, read-file accounting, and pre-parsed scene node index.
+pub(crate) type Loaded = (Vec<Placed>, Files, Result<nodes::NodeIndex, String>);
+
+/// Reads the scene's model, its figures, the files beside them, and a pre-parsed
+/// index of the scene model's named nodes (dropping the raw `.glb` bytes immediately).
+pub(crate) fn load_with_nodes(look: &Look) -> Result<Loaded, String> {
     let mut files = Files::default();
     let (scene, asset) = files.model(&look.model())?;
+    let node_index = nodes::NodeIndex::from_glb(&scene);
+    drop(scene);
     let mut models = vec![Placed { asset: Arc::new(asset), place: Transform3d::IDENTITY, pose: None }];
 
     for figure in &look.file.figures {
@@ -102,14 +113,15 @@ pub(crate) fn load(look: &Look) -> Result<(Vec<Placed>, Files), String> {
         let (_, asset) = files.model(&path)?;
         let pose = figure.hold.as_ref().map(|hold| pose(&asset, hold)).transpose();
         let pose = pose.map_err(|error| format!("{}: {error}", path.display()))?;
-        let (_, turn, at) = nodes::place(&scene, &figure.at)?.to_scale_rotation_translation();
+        let node = node_index.as_ref().map_err(Clone::clone)?.get(&figure.at)?;
+        let (_, turn, at) = node.to_scale_rotation_translation();
         let mut place = Transform3d::IDENTITY;
         place.translation = at + Vec3::from(figure.offset);
         place.rotation = turn * Quat::from_rotation_y(figure.turn_degrees.to_radians());
         models.push(Placed { asset: Arc::new(asset), place, pose });
     }
 
-    Ok((models, files))
+    Ok((models, files, node_index))
 }
 
 /// The scene as the game would hold it, with one camera.

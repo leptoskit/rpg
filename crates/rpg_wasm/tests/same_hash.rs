@@ -7,7 +7,7 @@ use std::process::Command;
 use rpg_core::autoplay::{Player, Style};
 use rpg_core::{Action, Content, Event, Recording, Scenario, ticks};
 use rpg_wasm::hash_after;
-use wasmi::{Engine, Instance, Linker, Module, Store};
+use wasmi::{CompilationMode, Config, Engine, Instance, Linker, Module, Store};
 
 const TARGET: &str = "wasm32-unknown-unknown";
 
@@ -82,17 +82,20 @@ fn build() -> PathBuf {
 }
 
 fn hash_in_wasm(module: &[u8], game: &[u8]) -> u64 {
-    let engine = Engine::default();
+    let mut config = Config::default();
+    config.compilation_mode(CompilationMode::Lazy);
+    let engine = Engine::new(&config);
     let module = Module::new(&engine, module).expect("a good module");
     let mut store = Store::new(&engine, ());
     // It asks the outside for nothing, or this fails.
     let instance: Instance = Linker::new(&engine).instantiate_and_start(&mut store, &module).expect("it starts");
-    let push = instance.get_typed_func::<u32, ()>(&store, "rpg_push").expect("rpg_push");
+    let alloc = instance.get_typed_func::<u32, u32>(&store, "rpg_alloc").expect("rpg_alloc");
+    let memory = instance.get_memory(&store, "memory").expect("memory");
     let hash = instance.get_typed_func::<(), u64>(&store, "rpg_hash").expect("rpg_hash");
 
-    for byte in game {
-        push.call(&mut store, u32::from(*byte)).expect("room for a byte");
-    }
+    let len = u32::try_from(game.len()).expect("game fits in wasm memory");
+    let ptr = alloc.call(&mut store, len).expect("room for game");
+    memory.write(&mut store, ptr as usize, game).expect("write game");
 
     hash.call(&mut store, ()).expect("it plays")
 }
