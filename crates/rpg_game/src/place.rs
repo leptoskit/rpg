@@ -1,5 +1,5 @@
 //! A village pack shares one transform between the picture, feet, camera and all detail levels.
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -61,7 +61,8 @@ impl PlaceModel {
             seam::fit(&mut doc, bin.to_mut(), fit).map_err(failed)?;
         }
         let bin = bin.as_ref();
-        let asset = Arc::new(lod::load_model(&mut doc, bin, folder).map_err(failed)?);
+        let mut tex_cache: HashMap<String, Vec<u8>> = HashMap::new();
+        let asset = Arc::new(lod::load_model_cached(&mut doc, bin, folder, &mut tex_cache).map_err(failed)?);
         let mut loose = BTreeMap::new();
         if !movable.is_empty() {
             let parts: Vec<_> = asset.parts().collect();
@@ -84,8 +85,11 @@ impl PlaceModel {
                 let (scale, rotation, translation) = (place.to_matrix() * matrix).to_scale_rotation_translation();
                 let at = Transform3d { scale, rotation, translation };
                 if let std::collections::btree_map::Entry::Vacant(entry) = shapes.entry(mesh) {
-                    doc["meshes"] = json!([meshes[mesh]]);
-                    let item = Arc::new(lod::load_model(&mut doc, bin, folder).map_err(failed)?);
+                    let mut prop_doc = doc.clone();
+                    prop_doc["meshes"] = json!([meshes[mesh]]);
+                    lod::prune_unused_materials(&mut prop_doc);
+                    let item =
+                        Arc::new(lod::load_model_cached(&mut prop_doc, bin, folder, &mut tex_cache).map_err(failed)?);
                     let shape = TriangleMesh::new(item.pieces()).map_err(|e| failed(format!("{name}: {e}")))?;
                     entry.insert((item, MeshCollider::new(Arc::new(shape)).on_layers(crate::ground::HARD)));
                 }
@@ -128,9 +132,11 @@ pub(crate) fn bank(landing: &rpg_look::Place, map: &Map) -> Result<Asset, String
     let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let (mut doc, start, end) = lod::parse_glb(&bytes)?;
     let mut bin = bytes[start..end].to_vec();
+    drop(bytes);
     seam::fit(&mut doc, &mut bin, Fit::Bank(map))?;
     let keep = seam::BANK.map(str::to_owned).into();
-    lod::load_pruned(&bin, &mut doc, 0, bin.len(), &keep, path.parent().ok_or("no bank folder")?)
+    let mut tex_cache = HashMap::new();
+    lod::load_pruned_owned(bin, &mut doc, &keep, path.parent().ok_or("no bank folder")?, &mut tex_cache)
 }
 
 const SQUARE: &str = "square-real/clay-root/shared/square_lod0.glb";

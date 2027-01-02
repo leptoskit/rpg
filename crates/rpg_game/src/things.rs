@@ -52,6 +52,8 @@ pub(crate) struct Things {
     /// The place, and what its parts are on their way to.
     scenery: Option<Entity>,
     parts: BTreeMap<String, Part3d>,
+    /// Precomputed node names per movable thing id so [`Self::shift`] allocates nothing per frame.
+    movable_nodes: Vec<(&'static str, Vec<String>)>,
 }
 
 impl Things {
@@ -101,6 +103,19 @@ impl Things {
             });
         }
 
+        let place_things = &content.place(state).things;
+        let mut movable_nodes = Vec::with_capacity(MOVES.len());
+        for id in MOVES {
+            if id == "loose_log" {
+                continue;
+            }
+            let Some(thing) = place_things.get(id) else { continue };
+            let own = || thing.node.clone();
+            let nodes: std::collections::BTreeSet<String> =
+                thing.shows.values().flatten().filter_map(|shown| shown.node.clone().or_else(own)).collect();
+            movable_nodes.push((id, nodes.into_iter().collect()));
+        }
+
         let mut parts = Parts3d::default();
         if let Some(mesh) = world.get_component::<Mesh3d>(scenery) {
             for name in mesh.asset.node_names().filter(|name| crate::home::PREVIEW.contains(name)) {
@@ -108,7 +123,7 @@ impl Things {
             }
         }
         world.insert_component(scenery, parts);
-        Ok(Self { loose, scenery: Some(scenery), ..Self::default() })
+        Ok(Self { loose, scenery: Some(scenery), movable_nodes, ..Self::default() })
     }
 
     /// Nodes on the Landing that must stay on level 0 (hidden preview stand-ins and parts moved by rules).
@@ -227,27 +242,32 @@ impl Things {
         let Some(scenery) = self.scenery else { return };
         let things = &rules.content.place(&rules.scenario.state).things;
 
-        for id in MOVES {
-            let Some(thing) = things.get(id) else { continue };
-            if id == "loose_log"
-                && let Some(node) = &thing.node
-            {
-                let state = &rules.scenario.state;
-                let rolled = part(thing.shown(Some("rolled")).first(), map);
-                self.parts.insert(node.clone(), log_pose(rolled, state.things.get(id), state.tick));
-                continue;
+        if let Some(thing) = things.get("loose_log")
+            && let Some(node) = &thing.node
+        {
+            let state = &rules.scenario.state;
+            let rolled = part(thing.shown(Some("rolled")).first(), map);
+            let pose = log_pose(rolled, state.things.get("loose_log"), state.tick);
+            if let Some(slot) = self.parts.get_mut(node) {
+                *slot = pose;
+            } else {
+                self.parts.insert(node.clone(), pose);
             }
-            let shows = rules.view.things.iter().find(|view| view.id == id).map_or(&[][..], |view| &view.shows);
-            let own = || thing.node.clone();
-            // All that any of its states moves, so that it can go back.
-            let nodes: std::collections::BTreeSet<_> =
-                thing.shows.values().flatten().filter_map(|shown| shown.node.clone().or_else(own)).collect();
+        }
+
+        for (id, nodes) in &self.movable_nodes {
+            let Some(thing) = things.get(*id) else { continue };
+            let shows = rules.view.things.iter().find(|view| view.id == *id).map_or(&[][..], |view| &view.shows);
+            let own = thing.node.as_deref();
 
             for node in nodes {
-                let shown = shows.iter().find(|shown| shown.node.clone().or_else(own).as_ref() == Some(&node));
+                let shown = shows.iter().find(|shown| shown.node.as_deref().or(own) == Some(node.as_str()));
                 let to = part(shown, map);
-                let part = self.parts.entry(node).or_insert(to);
-                *part = nearer(*part, to, seconds);
+                if let Some(slot) = self.parts.get_mut(node) {
+                    *slot = nearer(*slot, to, seconds);
+                } else {
+                    self.parts.insert(node.clone(), to);
+                }
             }
         }
 

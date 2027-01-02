@@ -285,6 +285,15 @@ impl Camera {
         let ahead = pivot + self.pace.with_y(0.0) * (AHEAD * 2.2);
         let right_now = room(1.0);
         let left_now = room(-1.0);
+        let cached_room = |side: f32| {
+            if side == 1.0 {
+                right_now
+            } else if side == -1.0 {
+                left_now
+            } else {
+                room(side)
+            }
+        };
         let right_soon = self::room(ground, others, ahead, rotation, 1.0);
         let left_soon = self::room(ground, others, ahead, rotation, -1.0);
         let right_wall_soon = right_soon < 1.9 && !passes(ground, ahead, rotation, 1.0, right_soon);
@@ -313,10 +322,12 @@ impl Camera {
 
         let partner_blocked =
             subject.partner.is_some_and(|head| ground.blocked(self.eye, head - Vec3::Y * FACE).is_some());
-        let current_room = room(self.aside);
+        let old_aside = self.aside;
+        let current_room = cached_room(self.aside);
+        let side_room = cached_room(self.side);
         let aside_rate = if self.exchange.is_some() && partner_blocked {
             11.0
-        } else if current_room < 0.9 && room(self.side) > 1.2 {
+        } else if current_room < 0.9 && side_room > 1.2 {
             16.0
         } else if self.exchange.is_some() || current_room < ENOUGH {
             8.0
@@ -324,12 +335,15 @@ impl Camera {
             5.0
         };
         self.aside = ease(self.aside, self.side, aside_rate);
+        let mut free = if self.aside == old_aside { current_room } else { cached_room(self.aside) };
         // Never collapse inside the boy's body while swinging around a trunk when the target shoulder is open.
-        if room(self.aside) < 0.75 && room(self.side) > 1.1 {
+        if free < 0.75 && side_room > 1.1 {
             for t in [0.35_f32, 0.65, 1.0] {
                 let try_aside = self.aside + (self.side - self.aside) * t;
-                if room(try_aside) >= 0.85 {
+                let try_room = cached_room(try_aside);
+                if try_room >= 0.85 {
                     self.aside = try_aside;
+                    free = try_room;
                     break;
                 }
             }
@@ -338,12 +352,11 @@ impl Camera {
         let back = self.exchange.map_or(fit_back, |ex| ex.distance);
         self.wide = ease(self.wide, wide, 2.0);
 
-        let free = room(self.aside);
         // Where he will be in a moment. A post that is about to come between them is worth moving for now.
         let ahead_near = pivot + self.pace.with_y(0.0) * AHEAD;
         let soon = self::room(ground, others, ahead_near, rotation, self.aside);
         // What is as narrow as a post can go by between it and him while walking. Never during a talk or behind a wall.
-        let beside = [-1.0, 1.0].into_iter().any(|side| room(self.aside + side) > free + 0.5);
+        let beside = [-1.0, 1.0].into_iter().any(|side| cached_room(self.aside + side) > free + 0.5);
         let is_post = passes(ground, from, rotation, self.aside, free);
         let is_narrow = beside || is_post;
         // Give a passing post a moment when walking freely. Never let a post or horizontal rack rail
@@ -495,7 +508,7 @@ impl Camera {
             ground.brush_near_lens(eye, rotation, LENS_CLEAR)
                 || ground.lower_brush_near(eye, rotation, LOWER_BRUSH_RANGE)
         };
-        let blocked_at = |dist: f32, lift: f32, slide: f32| {
+        let blocked_at_with = |dist: f32, lift: f32, slide: f32, known_crowded: Option<bool>| {
             let offset = line(self.aside) * dist + Vec3::new(slide, 0.0, 0.0);
             let eye = from + rotation * offset + Vec3::Y * lift;
             if slide.abs() > 1.0e-3 {
@@ -507,7 +520,9 @@ impl Camera {
                     return true;
                 }
             }
-            if ground.foreground_exceeds(eye, rotation, FOREGROUND_RANGE, FOREGROUND_MAX) {
+            if known_crowded
+                .unwrap_or_else(|| ground.foreground_exceeds(eye, rotation, FOREGROUND_RANGE, FOREGROUND_MAX))
+            {
                 return true;
             }
             if is_filled(ground, others, from + Vec3::Y * lift, rotation, offset) {
@@ -532,13 +547,14 @@ impl Camera {
                     || ground.blocked(eye, boy_forehead).is_some()
             }
         };
+        let blocked_at = |dist: f32, lift: f32, slide: f32| blocked_at_with(dist, lift, slide, None);
 
         // First try keeping the current distance if clear.
-        if !blocked_at(back, 0.0, 0.0) {
-            return (back, 0.0, 0.0);
-        }
         let eye_back = from + rotation * (line(self.aside) * back);
         let crowded_back = ground.foreground_exceeds(eye_back, rotation, FOREGROUND_RANGE, FOREGROUND_MAX);
+        if !crowded_back && !blocked_at_with(back, 0.0, 0.0, Some(false)) {
+            return (back, 0.0, 0.0);
+        }
 
         // If a thin post or hung net crowds the frame at `back`, try sliding sideways first so we keep comfortable distance.
         if crowded_back {
@@ -737,7 +753,7 @@ impl Camera {
         if ground.touches_hard(eye, SWEEP)
             || ground.blocked(pivot, eye).is_some()
             || ground.near_lens(eye, rotation, LENS_CLEAR, SWEEP)
-            || ground.foreground_coverage(eye, rotation, FOREGROUND_RANGE) > FOREGROUND_MAX
+            || ground.foreground_exceeds(eye, rotation, FOREGROUND_RANGE, FOREGROUND_MAX)
             || is_filled(ground, others, pivot, rotation, back)
         {
             return false;
@@ -816,7 +832,7 @@ impl Camera {
                         cost += 200.0;
                     }
                     if ground.near_lens(eye, rotation, LENS_CLEAR, SWEEP)
-                        || ground.foreground_coverage(eye, rotation, FOREGROUND_RANGE) > FOREGROUND_MAX
+                        || ground.foreground_exceeds(eye, rotation, FOREGROUND_RANGE, FOREGROUND_MAX)
                         || is_filled(ground, others, pivot, rotation, back)
                     {
                         cost += 35.0;
@@ -955,8 +971,8 @@ impl Camera {
             let brush_soon = if subject.near.is_some() { 1.0 } else { 3.5 };
             let close_lens = if ground.near_lens_cone(eye, rotation, LENS_CLEAR, SWEEP) { 9.0 } else { 0.0 }
                 + if ground.near_lens_cone(eye_soon, rotation, LENS_CLEAR, SWEEP) { 5.0 } else { 0.0 }
-                + if ground.foreground_coverage(eye, rotation, FOREGROUND_RANGE) > FOREGROUND_MAX { 14.0 } else { 0.0 }
-                + if ground.foreground_coverage(eye_soon, rotation, FOREGROUND_RANGE) > FOREGROUND_MAX {
+                + if ground.foreground_exceeds(eye, rotation, FOREGROUND_RANGE, FOREGROUND_MAX) { 14.0 } else { 0.0 }
+                + if ground.foreground_exceeds(eye_soon, rotation, FOREGROUND_RANGE, FOREGROUND_MAX) {
                     8.0
                 } else {
                     0.0

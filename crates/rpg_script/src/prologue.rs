@@ -4,6 +4,7 @@
 //! holds every line a second time. So a line that changes in a quest changes here
 //! too, and something has to notice when the two disagree.
 
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::Path;
 
@@ -21,6 +22,8 @@ pub(crate) const NAME: &str = "docs/story/prologue.md";
 pub struct Prologue {
     text: String,
     rows: Vec<Row>,
+    /// Index of the first row for each id, plus a second index when duplicated on the page.
+    by_id: HashMap<String, (usize, Option<usize>)>,
 }
 
 /// ``- `Q2-450` · **Dad** · So I have. · (looks down, surprised by his own knees)``
@@ -48,14 +51,25 @@ impl Prologue {
 
     fn parse(text: String) -> Self {
         let mut rows = Vec::new();
+        let mut by_id: HashMap<String, (usize, Option<usize>)> = HashMap::new();
         let mut start = 0;
 
         for (index, line) in text.split_inclusive('\n').enumerate() {
+            let first_idx = rows.len();
             rows.extend(read_rows(index + 1, start, line.trim_end_matches(['\n', '\r'])));
+            for (idx, row) in rows.iter().enumerate().skip(first_idx) {
+                match by_id.get_mut(&row.id) {
+                    Some((_, second @ None)) => *second = Some(idx),
+                    Some(_) => {}
+                    None => {
+                        by_id.insert(row.id.clone(), (idx, None));
+                    }
+                }
+            }
             start += line.len();
         }
 
-        Self { text, rows }
+        Self { text, rows, by_id }
     }
 
     pub(crate) fn text(&self) -> &str {
@@ -64,7 +78,7 @@ impl Prologue {
 
     /// Where a line is on the page, for people.
     pub(crate) fn place(&self, id: &str) -> Option<String> {
-        self.rows.iter().find(|row| row.id == id).map(|row| format!("{NAME}:{}", row.number))
+        self.by_id.get(id).map(|&(idx, _)| format!("{NAME}:{}", self.rows[idx].number))
     }
 
     /// The page with one line changed, as the quests have it now.
@@ -77,14 +91,17 @@ impl Prologue {
     /// The row isn't there, or nobody but a person can write it. It says which
     /// row that is, and what it has to say.
     pub(crate) fn rewrite(&self, content: &Content, old: &Line, new: &Line) -> Result<String, String> {
-        let mut rows = self.rows.iter().filter(|row| row.id == old.id);
-        let Some(row) = rows.next() else {
+        let Some(&(first_idx, second_idx)) = self.by_id.get(&old.id) else {
             return Err(format!("{NAME} has no row for {}, so it can't be changed there too", old.id));
         };
+        let row = &self.rows[first_idx];
         let place = format!("{NAME}:{}", row.number);
 
-        if let Some(again) = rows.next() {
-            return Err(format!("{} is on the page twice, at {place} and {NAME}:{}", old.id, again.number));
+        if let Some(again_idx) = second_idx {
+            return Err(format!(
+                "{} is on the page twice, at {place} and {NAME}:{}",
+                old.id, self.rows[again_idx].number
+            ));
         }
 
         if let Some(problem) = self.problem(content, old) {
@@ -92,17 +109,62 @@ impl Prologue {
         }
 
         let words = words(&new.says, new.how.as_deref());
-        let page = Self::parse([&self.text[..row.at.start], &words, &self.text[row.at.end..]].concat());
-        // Words that look like a part of the row would be read as one.
-        let is_the_same = |(before, after): (&Row, &Row)| {
-            before.id == after.id && (before.id == old.id || (&before.says, &before.how) == (&after.says, &after.how))
+        let is_read_back = if !words.contains(['\n', '\r']) {
+            // Only the single line holding `row.at` changes, so re-parsing just that line
+            // is equivalent to re-parsing the entire document.
+            let line_start = self.text[..row.at.start].rfind('\n').map_or(0, |pos| pos + 1);
+            let line_end = self.text[row.at.end..].find('\n').map_or(self.text.len(), |off| row.at.end + off);
+            let raw_end = if line_end > line_start && self.text.as_bytes()[line_end - 1] == b'\r' {
+                line_end - 1
+            } else {
+                line_end
+            };
+            let mut edited_line =
+                String::with_capacity((raw_end - line_start) - (row.at.end - row.at.start) + words.len());
+            edited_line.push_str(&self.text[line_start..row.at.start]);
+            edited_line.push_str(&words);
+            edited_line.push_str(&self.text[row.at.end..raw_end]);
+
+            let new_line_rows = read_rows(row.number, line_start, &edited_line);
+            let mut start_idx = first_idx;
+            while start_idx > 0 && self.rows[start_idx - 1].number == row.number {
+                start_idx -= 1;
+            }
+            let mut end_idx = first_idx + 1;
+            while end_idx < self.rows.len() && self.rows[end_idx].number == row.number {
+                end_idx += 1;
+            }
+            let old_line_rows = &self.rows[start_idx..end_idx];
+            let name = content.name(&new.who);
+            old_line_rows.len() == new_line_rows.len()
+                && old_line_rows.iter().zip(&new_line_rows).all(|(before, after)| {
+                    if before.id != after.id {
+                        return false;
+                    }
+                    if before.id == old.id {
+                        let is_the_speaker = name.split(' ').any(|word| word.eq_ignore_ascii_case(&after.speaker));
+                        is_the_speaker && after.says == new.says && after.how == new.how
+                    } else {
+                        (&before.says, &before.how) == (&after.says, &after.how)
+                    }
+                })
+        } else {
+            let page = Self::parse([&self.text[..row.at.start], &words, &self.text[row.at.end..]].concat());
+            let is_the_same = |(before, after): (&Row, &Row)| {
+                before.id == after.id
+                    && (before.id == old.id || (&before.says, &before.how) == (&after.says, &after.how))
+            };
+            page.problem(content, new).is_none()
+                && page.rows.len() == self.rows.len()
+                && self.rows.iter().zip(&page.rows).all(is_the_same)
         };
-        let is_read_back = page.problem(content, new).is_none()
-            && page.rows.len() == self.rows.len()
-            && self.rows.iter().zip(&page.rows).all(is_the_same);
 
         if is_read_back {
-            Ok(page.text)
+            let mut out = String::with_capacity(self.text.len() - (row.at.end - row.at.start) + words.len());
+            out.push_str(&self.text[..row.at.start]);
+            out.push_str(&words);
+            out.push_str(&self.text[row.at.end..]);
+            Ok(out)
         } else {
             Err(format!(
                 "{place} can't hold these words, because a part of them would be read as something else: {words}"
@@ -117,9 +179,9 @@ impl Prologue {
 
         // The page is ahead of the quests, so only the quests that are written
         // can be missing something.
-        let quest = |id: &str| id.split_once('-').map(|(quest, _)| quest.to_owned());
-        let is_written = |id: &str| content.lines().any(|line| quest(&line.id) == quest(id));
-        let extra = self.rows.iter().filter(|row| content.line(&row.id).is_none() && is_written(&row.id));
+        let written: HashSet<Option<&str>> = content.lines().map(|line| quest_of(&line.id)).collect();
+        let extra =
+            self.rows.iter().filter(|row| content.line(&row.id).is_none() && written.contains(&quest_of(&row.id)));
         problems.extend(extra.map(|row| format!("{NAME}:{}: no quest has {}", row.number, row.id)));
 
         problems
@@ -129,9 +191,10 @@ impl Prologue {
     #[must_use]
     pub fn problem(&self, content: &Content, line: &Line) -> Option<String> {
         let name = content.name(&line.who);
-        let Some(row) = self.rows.iter().find(|row| row.id == line.id) else {
+        let Some(&(idx, _)) = self.by_id.get(&line.id) else {
             return Some(format!("{NAME} doesn't have {}: {}", line.id, words(&line.says, line.how.as_deref())));
         };
+        let row = &self.rows[idx];
 
         // "Boy" is the boy, and "Nkoyo" is Mma Nkoyo.
         let is_the_speaker = name.split(' ').any(|word| word.eq_ignore_ascii_case(&row.speaker));
@@ -153,6 +216,10 @@ impl Prologue {
 
 /// What is between the parts of a row.
 const BETWEEN: &str = " · ";
+
+fn quest_of(id: &str) -> Option<&str> {
+    id.split_once('-').map(|(quest, _)| quest)
+}
 
 /// The words and the direction, as the page writes them.
 fn words(says: &str, how: Option<&str>) -> String {

@@ -1,12 +1,52 @@
 //! Finds and reads the content folder.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
 
 use rpg_core::{Content, Scenario};
+use sha2::{Digest, Sha256};
 
 use crate::LINES;
+
+const CONTENT_CACHE_CAPACITY: usize = 16;
+
+type ContentCacheEntry = ([u8; 32], Content);
+
+static CONTENT_CACHE: LazyLock<Mutex<VecDeque<ContentCacheEntry>>> =
+    LazyLock::new(|| Mutex::new(VecDeque::with_capacity(CONTENT_CACHE_CAPACITY)));
+
+pub(crate) fn files_digest(files: &BTreeMap<String, String>) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    for (path, text) in files {
+        hasher.update(path.as_bytes());
+        hasher.update([0]);
+        hasher.update(text.as_bytes());
+        hasher.update([0]);
+    }
+    hasher.finalize().into()
+}
+
+pub(crate) fn load_content(files: &BTreeMap<String, String>) -> Result<Content, String> {
+    let key = files_digest(files);
+    if let Ok(cache) = CONTENT_CACHE.lock()
+        && let Some((_, cached)) = cache.iter().rev().find(|(k, _)| *k == key)
+    {
+        return Ok(cached.clone());
+    }
+
+    let content = Content::load(files).map_err(|problems| problems.to_string())?;
+    if let Ok(mut cache) = CONTENT_CACHE.lock()
+        && !cache.iter().any(|(k, _)| *k == key)
+    {
+        if cache.len() >= CONTENT_CACHE_CAPACITY {
+            cache.pop_front();
+        }
+        cache.push_back((key, content.clone()));
+    }
+    Ok(content)
+}
 
 /// Where the scenarios are, inside the content folder.
 const SCENARIOS: &str = "scenarios";
@@ -45,7 +85,7 @@ impl Library {
             files.remove(*file);
         }
 
-        let content = Content::load(&files).map_err(|problems| problems.to_string())?;
+        let content = load_content(&files)?;
 
         Ok(Self { folder, files, content })
     }

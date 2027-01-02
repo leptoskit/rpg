@@ -7,7 +7,7 @@
 //! Each model switches between `lod0`, `lod1`, and `lod2` by the screen-size rule and
 //! `[[detail.exception]]` entries in `content/places/village.toml`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -152,7 +152,8 @@ impl Shore {
             load_stone_variants(&folder, "stepping_stones_lod1.glb", ramps)?,
             load_stone_variants(&folder, "stepping_stones_lod2.glb", ramps)?,
         ];
-        let stones_village = place.things.get("stepping_stones").map_or(rpg_core::Vec3::new(144.6, 152.6, 0.0), |t| t.at);
+        let stones_village =
+            place.things.get("stepping_stones").map_or(rpg_core::Vec3::new(144.6, 152.6, 0.0), |t| t.at);
         let stones_raw = map.point(stones_village);
         let stones_pos = stones_raw.with_y(ground.floor(stones_raw).unwrap_or(0.0));
         // Stones run along local -Z from the first stone toward the shy leaves.
@@ -219,7 +220,11 @@ impl Shore {
         let twig_raw = map.point(rpg_core::Vec3::new(twig_village.x, twig_village.y, 0.0));
         let twig_pos = twig_raw.with_y(ground.floor(twig_raw).unwrap_or(-0.76));
         let twig_entity = world.spawn((
-            Transform3d { translation: twig_pos, rotation: east_rot * Quat::from_rotation_y(0.2), ..Transform3d::IDENTITY },
+            Transform3d {
+                translation: twig_pos,
+                rotation: east_rot * Quat::from_rotation_y(0.2),
+                ..Transform3d::IDENTITY
+            },
             Mesh3d::new(Arc::clone(&twig_assets[0])),
         ));
         show(world, twig_entity, false);
@@ -227,7 +232,11 @@ impl Shore {
         let leaf_raw = map.point(rpg_core::Vec3::new(twig_village.x + 0.09, twig_village.y - 0.05, 0.0));
         let leaf_pos = leaf_raw.with_y(ground.floor(leaf_raw).unwrap_or(twig_pos.y));
         let leaf_entity = world.spawn((
-            Transform3d { translation: leaf_pos, rotation: east_rot * Quat::from_rotation_y(-0.35), ..Transform3d::IDENTITY },
+            Transform3d {
+                translation: leaf_pos,
+                rotation: east_rot * Quat::from_rotation_y(-0.35),
+                ..Transform3d::IDENTITY
+            },
             Mesh3d::new(Arc::clone(&leaf_assets[0])),
         ));
         show(world, leaf_entity, false);
@@ -284,11 +293,7 @@ impl Shore {
 
     fn follow_stones(&mut self, world: &mut World, rules: &Rules, eye: Vec3, fov_y: f32) {
         let state = &rules.scenario.state;
-        let status = state
-            .things
-            .get("stepping_stones")
-            .and_then(|t| t.is.as_deref())
-            .unwrap_or("dry");
+        let status = state.things.get("stepping_stones").and_then(|t| t.is.as_deref()).unwrap_or("dry");
         if status != self.stones_last_state {
             self.stones_last_state.clear();
             self.stones_last_state.push_str(status);
@@ -425,13 +430,7 @@ impl Shore {
     }
 
     fn follow_stick(&mut self, world: &mut World, rules: &Rules, eye: Vec3, fov_y: f32) {
-        let low_wall = rules
-            .scenario
-            .state
-            .things
-            .get("low_wall")
-            .and_then(|t| t.is.as_deref())
-            .unwrap_or("bare");
+        let low_wall = rules.scenario.state.things.get("low_wall").and_then(|t| t.is.as_deref()).unwrap_or("bare");
         let target_worn = match low_wall {
             "bare" => 0.0_f32,
             "marked" => 0.65_f32,
@@ -453,11 +452,7 @@ impl Shore {
 
     fn follow_twig_and_leaf(&mut self, world: &mut World, rules: &Rules, eye: Vec3, fov_y: f32) {
         let state = &rules.scenario.state;
-        let status = state
-            .things
-            .get("tide_twig")
-            .and_then(|t| t.is.as_deref())
-            .unwrap_or("lying");
+        let status = state.things.get("tide_twig").and_then(|t| t.is.as_deref()).unwrap_or("lying");
         let twig_standing = matches!(status, "standing" | "high_and_dry");
         show(world, self.twig_entity, twig_standing);
         if twig_standing {
@@ -472,10 +467,7 @@ impl Shore {
             );
         }
 
-        let uyai_planted = state
-            .cast
-            .get(UYAI)
-            .is_some_and(|u| u.did.get("stand_a_twig_up").copied().unwrap_or(0) > 0);
+        let uyai_planted = state.cast.get(UYAI).is_some_and(|u| u.did.get("stand_a_twig_up").copied().unwrap_or(0) > 0);
         let leaf_visible = uyai_planted && status != "carried_off";
         show(world, self.leaf_entity, leaf_visible);
         if leaf_visible {
@@ -535,7 +527,11 @@ fn load_lods(folder: &Path, stem: &str) -> Result<[Arc<Asset>; LODS], String> {
 
 /// Builds 5 material-factor variants (`dry` .. `soaked`) of one `stepping_stones_lodN.glb`
 /// in memory, sharing its external `.ktx2` textures through the engine's image cache.
-fn load_stone_variants(folder: &Path, file: &str, ramps: [(f64, f64); WET_STEPS]) -> Result<[Arc<Asset>; WET_STEPS], String> {
+fn load_stone_variants(
+    folder: &Path,
+    file: &str,
+    ramps: [(f64, f64); WET_STEPS],
+) -> Result<[Arc<Asset>; WET_STEPS], String> {
     let path = folder.join(file);
     let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let json_len = match bytes.get(..20) {
@@ -555,6 +551,7 @@ fn load_stone_variants(folder: &Path, file: &str, ramps: [(f64, f64); WET_STEPS]
     let bin = bytes.get(bin_header + 8..bin_header + 8 + bin_len).ok_or("short BIN")?;
 
     let mut out = Vec::with_capacity(WET_STEPS);
+    let mut tex_cache: HashMap<String, Vec<u8>> = HashMap::new();
     for (colour, roughness) in ramps {
         let mut doc = base_doc.clone();
         doc["buffers"][0]["uri"] = json!("stones.bin");
@@ -574,8 +571,13 @@ fn load_stone_variants(folder: &Path, file: &str, ramps: [(f64, f64); WET_STEPS]
             if name == "stones.bin" {
                 return Ok(bin.to_vec());
             }
+            if let Some(cached) = tex_cache.get(name) {
+                return Ok(cached.clone());
+            }
             let p = folder.join(name);
-            std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))
+            let bytes = std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+            tex_cache.insert(name.to_owned(), bytes.clone());
+            Ok(bytes)
         })
         .map_err(|e| format!("{file}: {e}"))?;
         out.push(Arc::new(asset));
@@ -641,9 +643,9 @@ mod tests {
 
         // 1. Kick `home_pod` -> skips/rolls and swaps to `split_pod` + `white_fluff`.
         {
-            let pod_at = lib.content.place(&game_app.world().get::<Game>().expect("g").rules.scenario.state).things
-                ["home_pod"]
-                .at;
+            let pod_at =
+                lib.content.place(&game_app.world().get::<Game>().expect("g").rules.scenario.state).things["home_pod"]
+                    .at;
             let game = game_app.world_mut().get_mut::<Game>().expect("g");
             let hero = game.rules.scenario.state.cast.get_mut(rpg_core::HERO).expect("hero");
             hero.at = rpg_core::Vec3::new(pod_at.x - 0.6, pod_at.y - 0.4, 0.0);
@@ -683,14 +685,7 @@ mod tests {
                 "tide_twig".into(),
                 rpg_core::Changed { is: Some("standing".into()), ..rpg_core::Changed::default() },
             );
-            game.rules
-                .scenario
-                .state
-                .cast
-                .get_mut(UYAI)
-                .expect("uyai")
-                .did
-                .insert("stand_a_twig_up".into(), 1);
+            game.rules.scenario.state.cast.get_mut(UYAI).expect("uyai").did.insert("stand_a_twig_up".into(), 1);
         }
         game_app.step_fixed();
         {
@@ -759,10 +754,10 @@ mod tests {
             .state
             .things
             .insert("low_wall".into(), rpg_core::Changed { is: Some("marked".into()), ..rpg_core::Changed::default() });
-        scenario
-            .state
-            .things
-            .insert("tide_twig".into(), rpg_core::Changed { is: Some("standing".into()), ..rpg_core::Changed::default() });
+        scenario.state.things.insert(
+            "tide_twig".into(),
+            rpg_core::Changed { is: Some("standing".into()), ..rpg_core::Changed::default() },
+        );
         scenario.state.cast.get_mut(UYAI).expect("uyai").did.insert("stand_a_twig_up".into(), 1);
 
         let rules = Rules::new(lib.content, scenario, Who::Hands);

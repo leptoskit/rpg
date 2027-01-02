@@ -4,6 +4,7 @@
 //! It never takes anything out. Somebody has to look at what it finds, because
 //! what is left could still say too much.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::process::Command;
 use std::sync::LazyLock;
@@ -77,44 +78,48 @@ const SECRET: &str =
 
 /// What each kind of thing looks like, and what to call it. The part that is
 /// shown is the first group.
-static PATTERNS: LazyLock<Vec<(&str, Regex)>> = LazyLock::new(|| {
-    [
-        ("a link", r"((?:\b[A-Za-z][A-Za-z0-9+.-]*://|\bwww\.)[^\s`<>]*)"),
-        ("an e-mail address", r"([\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,})"),
-        ("a file's place on a computer", r"(?:^|[^\w./-])(~?/[\w.@~+-]+(?:/[^\s`']*)?)"),
-        ("a file's place on a computer", r"(~[\w-]*/\S*|\.\.[/\\]\S*|\$\{?HOME\b\S*|%[A-Za-z]+%\S*)"),
-        ("a file's place on a computer", r"(\b[A-Za-z]:[\\/]\S*|\\\\+[\w.-]+\\\S*)"),
-        ("a file's place on a computer", r"(?:^|[^\w./-])([\w.-]+/(?:[\w. -]+/)*[\w-]+\.[A-Za-z][A-Za-z0-9]{1,5}\b)"),
+static PATTERN_SPECS: LazyLock<Vec<(&'static str, String)>> = LazyLock::new(|| {
+    vec![
+        ("a link", r"((?:\b[A-Za-z][A-Za-z0-9+.-]*://|\bwww\.)[^\s`<>]*)".to_owned()),
+        ("an e-mail address", r"([\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,})".to_owned()),
+        ("a file's place on a computer", r"(?:^|[^\w./-])(~?/[\w.@~+-]+(?:/[^\s`']*)?)".to_owned()),
+        ("a file's place on a computer", r"(~[\w-]*/\S*|\.\.[/\\]\S*|\$\{?HOME\b\S*|%[A-Za-z]+%\S*)".to_owned()),
+        ("a file's place on a computer", r"(\b[A-Za-z]:[\\/]\S*|\\\\+[\w.-]+\\\S*)".to_owned()),
+        (
+            "a file's place on a computer",
+            r"(?:^|[^\w./-])([\w.-]+/(?:[\w. -]+/)*[\w-]+\.[A-Za-z][A-Za-z0-9]{1,5}\b)".to_owned(),
+        ),
         // Right after an option, as in `-I/home`.
-        ("a file's place on a computer", r"(?:^|[^\w-])-{1,2}[A-Za-z][\w-]*?(/[\w.@~+-]+/\S*)"),
+        ("a file's place on a computer", r"(?:^|[^\w-])-{1,2}[A-Za-z][\w-]*?(/[\w.@~+-]+/\S*)".to_owned()),
         // Where people's folders are, without the slash in front.
-        ("a file's place on a computer", r"(?i)(?:^|[^\w./-])((?:[\w.-]+[/\\])*(?:users|home)[/\\][\w.@~+-]+[/\\]\S*)"),
-        ("an address on a network", r"(\b\d{1,3}(?:\.\d{1,3}){3}\b|\b[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}\b|\blocalhost\b)"),
-        ("the name of a computer", r"(\b[\w-]+(?:\.[\w-]+)*\.(?:local|lan|internal|ts\.net)\b)"),
+        (
+            "a file's place on a computer",
+            r"(?i)(?:^|[^\w./-])((?:[\w.-]+[/\\])*(?:users|home)[/\\][\w.@~+-]+[/\\]\S*)".to_owned(),
+        ),
+        (
+            "an address on a network",
+            r"(\b\d{1,3}(?:\.\d{1,3}){3}\b|\b[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}\b|\blocalhost\b)".to_owned(),
+        ),
+        ("the name of a computer", r"(\b[\w-]+(?:\.[\w-]+)*\.(?:local|lan|internal|ts\.net)\b)".to_owned()),
         (
             "a key",
-            r"((?:\b|_)(?:gh[a-z]_\w{16,}|github_pat_\w+|gl[a-z]{2,6}-[\w-]{8,}|[sr]k[-_][\w-]{16,}|xox[a-z]-[\w-]+|A[KS]IA[0-9A-Z]{12,}|AIza[\w-]{20,}|ya29\.[\w-]+|ops_\w{16,}|hf_\w{8,}|npm_\w{16,}|whsec_[\w+/=-]{8,}|eyJ[\w-]{8,}\.[\w-]+)|-----BEGIN [A-Z ]+|AGE-SECRET-KEY-\w+)",
+            r"((?:\b|_)(?:gh[a-z]_\w{16,}|github_pat_\w+|gl[a-z]{2,6}-[\w-]{8,}|[sr]k[-_][\w-]{16,}|xox[a-z]-[\w-]+|A[KS]IA[0-9A-Z]{12,}|AIza[\w-]{20,}|ya29\.[\w-]+|ops_\w{16,}|hf_\w{8,}|npm_\w{16,}|whsec_[\w+/=-]{8,}|eyJ[\w-]{8,}\.[\w-]+)|-----BEGIN [A-Z ]+|AGE-SECRET-KEY-\w+)".to_owned(),
         ),
-        ("a key", r"(?i)(\bbearer\s+[\w.~+/=-]{16,})"),
+        ("a key", r"(?i)(\bbearer\s+[\w.~+/=-]{16,})".to_owned()),
         // `token: 3f9c`, and `DB_PASSWORD=...` whatever it is. An underscore is
         // a part of a word, so the name can go on at both ends.
-        ("a key", &format!(r#"(?i)([\w-]*{SECRET}[\w-]*["']?\s*[:=]\s*\S*\d\S*)"#)),
-        ("a key", &format!(r#"(?i)([\w-]*{SECRET}[\w-]*["']?\s*=\s*[^\s=]\S*)"#)),
-        ("a key", &format!(r#"(?i)((?:\w+[_-]{SECRET}|{SECRET}[_-]\w+)["']?\s*:\s*\S+)"#)),
+        ("a key", format!(r#"(?i)([\w-]*{SECRET}[\w-]*["']?\s*[:=]\s*\S*\d\S*)"#)),
+        ("a key", format!(r#"(?i)([\w-]*{SECRET}[\w-]*["']?\s*=\s*[^\s=]\S*)"#)),
+        ("a key", format!(r#"(?i)((?:\w+[_-]{SECRET}|{SECRET}[_-]\w+)["']?\s*:\s*\S+)"#)),
     ]
-    .into_iter()
-    .map(|(what, pattern)| (what, Regex::new(pattern).expect("a pattern that is tested")))
-    .collect()
 });
 
-/// Long runs of letters and digits. Whether one is a key is for
-/// [`is_random`] to say.
-static RUN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[A-Za-z0-9+]{24,}").expect("a pattern that is tested"));
-
-/// Longer ones, with slashes in them. So have folders, so [`is_mixed`] is
-/// harder on these.
-static RUN_WITH_SLASHES: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"[A-Za-z0-9+/]{40,}").expect("a pattern that is tested"));
+static PATTERNS: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
+    PATTERN_SPECS
+        .iter()
+        .map(|(what, pattern)| (*what, Regex::new(pattern).expect("a pattern that is tested")))
+        .collect()
+});
 
 /// What must not be public, on this computer.
 #[derive(Clone, Debug)]
@@ -173,7 +178,11 @@ impl Private {
     /// The first thing in a text that must not be public, and what it is.
     #[must_use]
     pub fn find(&self, text: &str) -> Option<String> {
-        for (what, pattern) in PATTERNS.iter() {
+        let hints = TextHints::scan(text.as_bytes());
+        for (idx, (what, pattern)) in PATTERNS.iter().enumerate() {
+            if !hints.may_match(idx, text) {
+                continue;
+            }
             let mut from = 0;
 
             while let Some(found) = pattern.captures_at(text, from).and_then(|found| found.get(1)) {
@@ -189,13 +198,27 @@ impl Private {
             }
         }
 
-        let key = RUN.find_iter(text).find(|run| is_random(run.as_str()));
-
-        if let Some(key) = key.or_else(|| RUN_WITH_SLASHES.find_iter(text).find(|run| is_mixed(run.as_str()))) {
-            return Some(format!("what could be a key: {}", key.as_str()));
+        if hints.has_digit && text.len() >= 24 {
+            let key = find_key_run(text, false)
+                .or_else(|| (hints.has_upper && text.len() >= 40).then(|| find_key_run(text, true)).flatten());
+            if let Some(key) = key {
+                return Some(format!("what could be a key: {key}"));
+            }
         }
 
-        let small = text.to_lowercase();
+        if self.names.is_empty() {
+            return None;
+        }
+
+        let small: Cow<'_, str> = if text.is_ascii() {
+            if text.bytes().any(|byte| byte.is_ascii_uppercase()) {
+                Cow::Owned(text.to_ascii_lowercase())
+            } else {
+                Cow::Borrowed(text)
+            }
+        } else {
+            Cow::Owned(text.to_lowercase())
+        };
         let is_name = |name: &&String| {
             small.match_indices(name.as_str()).any(|(at, _)| {
                 let is_letter = |letter: Option<char>| letter.is_some_and(char::is_alphanumeric);
@@ -208,16 +231,157 @@ impl Private {
     }
 }
 
-/// Words don't mix letters and digits for this long, and keys do.
-fn is_random(run: &str) -> bool {
-    run.contains(|letter: char| letter.is_ascii_digit()) && run.contains(|letter: char| letter.is_ascii_alphabetic())
+/// Fast single-pass byte summary of `text` used to skip regexes that cannot possibly match.
+#[expect(clippy::struct_excessive_bools, reason = "compact byte-presence summary")]
+struct TextHints {
+    has_fwd_slash: bool,
+    has_backslash: bool,
+    has_at: bool,
+    has_dot: bool,
+    has_colon: bool,
+    has_eq: bool,
+    has_dollar: bool,
+    has_percent: bool,
+    has_underscore: bool,
+    has_dash: bool,
+    has_digit: bool,
+    has_upper: bool,
+    has_digit_dot_digit: bool,
+    has_hex_colon_hex: bool,
 }
 
-/// Folders are hardly ever named with all three.
-fn is_mixed(run: &str) -> bool {
-    is_random(run)
-        && run.contains(|letter: char| letter.is_ascii_uppercase())
-        && run.contains(|letter: char| letter.is_ascii_lowercase())
+impl TextHints {
+    fn scan(bytes: &[u8]) -> Self {
+        let mut h = Self {
+            has_fwd_slash: false,
+            has_backslash: false,
+            has_at: false,
+            has_dot: false,
+            has_colon: false,
+            has_eq: false,
+            has_dollar: false,
+            has_percent: false,
+            has_underscore: false,
+            has_dash: false,
+            has_digit: false,
+            has_upper: false,
+            has_digit_dot_digit: false,
+            has_hex_colon_hex: false,
+        };
+        for (i, &b) in bytes.iter().enumerate() {
+            match b {
+                b'/' => h.has_fwd_slash = true,
+                b'\\' => h.has_backslash = true,
+                b'@' => h.has_at = true,
+                b'.' => {
+                    h.has_dot = true;
+                    if i > 0 && i + 1 < bytes.len() && bytes[i - 1].is_ascii_digit() && bytes[i + 1].is_ascii_digit() {
+                        h.has_digit_dot_digit = true;
+                    }
+                }
+                b':' => {
+                    h.has_colon = true;
+                    if i > 0
+                        && i + 1 < bytes.len()
+                        && bytes[i - 1].is_ascii_hexdigit()
+                        && bytes[i + 1].is_ascii_hexdigit()
+                    {
+                        h.has_hex_colon_hex = true;
+                    }
+                }
+                b'=' => h.has_eq = true,
+                b'$' => h.has_dollar = true,
+                b'%' => h.has_percent = true,
+                b'_' => h.has_underscore = true,
+                b'-' => h.has_dash = true,
+                b'0'..=b'9' => h.has_digit = true,
+                b'A'..=b'Z' => h.has_upper = true,
+                _ => {}
+            }
+        }
+        h
+    }
+
+    /// Necessary byte/substring preconditions for each entry in [`PATTERNS`].
+    fn may_match(&self, idx: usize, text: &str) -> bool {
+        let has_slash = self.has_fwd_slash || self.has_backslash;
+        match idx {
+            0 => {
+                (self.has_colon && self.has_fwd_slash && text.contains("://"))
+                    || (self.has_dot && text.contains("www."))
+            }
+            1 => self.has_at && self.has_dot,
+            2 => self.has_fwd_slash,
+            3 => has_slash || self.has_dollar || self.has_percent,
+            4 => has_slash,
+            5 => self.has_fwd_slash && self.has_dot,
+            6 => self.has_fwd_slash && self.has_dash,
+            7 => has_slash,
+            8 => self.has_digit_dot_digit || self.has_hex_colon_hex || text.contains("localhost"),
+            9 => {
+                self.has_dot
+                    && (text.contains(".local")
+                        || text.contains(".lan")
+                        || text.contains(".internal")
+                        || text.contains(".ts.net"))
+            }
+            10 => {
+                self.has_underscore
+                    || self.has_dash
+                    || (self.has_upper
+                        && (text.contains("AKIA")
+                            || text.contains("ASIA")
+                            || text.contains("AIza")
+                            || text.contains("eyJ")))
+                    || (self.has_dot && text.contains("ya29."))
+            }
+            11 => contains_ascii_ci(text.as_bytes(), b"bearer"),
+            12 => (self.has_colon || self.has_eq) && self.has_digit,
+            13 => self.has_eq,
+            14 => self.has_colon && (self.has_underscore || self.has_dash),
+            _ => true,
+        }
+    }
+}
+
+fn contains_ascii_ci(haystack: &[u8], needle_lower: &[u8]) -> bool {
+    haystack.windows(needle_lower.len()).any(|window| window.eq_ignore_ascii_case(needle_lower))
+}
+
+/// Direct O(N) byte scanner replacing `RUN` (`[A-Za-z0-9+]{24,}`) and `RUN_WITH_SLASHES` (`[A-Za-z0-9+/]{40,}`).
+fn find_key_run(text: &str, with_slashes: bool) -> Option<&str> {
+    let bytes = text.as_bytes();
+    let min_len = if with_slashes { 40 } else { 24 };
+    let mut i = 0;
+
+    while i < bytes.len() {
+        let b = bytes[i];
+        let in_class = |c: u8| c.is_ascii_alphanumeric() || c == b'+' || (with_slashes && c == b'/');
+        if !in_class(b) {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        let (mut has_digit, mut has_upper, mut has_lower) = (false, false, false);
+        while i < bytes.len() && in_class(bytes[i]) {
+            let c = bytes[i];
+            if c.is_ascii_digit() {
+                has_digit = true;
+            } else if c.is_ascii_uppercase() {
+                has_upper = true;
+            } else if c.is_ascii_lowercase() {
+                has_lower = true;
+            }
+            i += 1;
+        }
+        if i - start >= min_len && has_digit {
+            let matched = if with_slashes { has_upper && has_lower } else { has_upper || has_lower };
+            if matched {
+                return Some(&text[start..i]);
+            }
+        }
+    }
+    None
 }
 
 fn words(text: &str) -> impl Iterator<Item = String> {

@@ -665,13 +665,18 @@ fn labelled(
         None => std::fs::read(path).map_err(|error| failed(&error))?,
     };
     let (mut model, mut body) = read(&file)?;
+    let mut changed = false;
 
     for clip in steps {
         if model.clip_labels(clip).is_empty() {
             let contacts = body.find_contacts(clip).map_err(|error| failed(&error))?;
             file = Asset::label_clip(&file, clip, &contacts).map_err(|error| failed(&error))?;
-            (model, body) = read(&file)?;
+            changed = true;
         }
+    }
+
+    if changed {
+        (model, body) = read(&file)?;
     }
 
     Ok((model, body))

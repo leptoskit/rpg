@@ -55,7 +55,8 @@ impl Draft {
             let text = show(nth + 1, &mark);
 
             allow(&in_mark("what it says"), &text)?;
-            check_record(&mark, private).map_err(|found| in_mark(&found))?;
+            let note_verbatim_checked = !mark.note.chars().any(|c| c != '\n' && c.is_control());
+            check_record(&mark, private, note_verbatim_checked).map_err(|found| in_mark(&found))?;
 
             let text = format!("{text}\n{}\n\n{}", code(&mark.moment.to_short()), record(&mark)?);
 
@@ -213,15 +214,117 @@ fn record(mark: &Mark) -> Result<String, String> {
 
 /// Looks at every piece of text in a record, as it is without the marks that
 /// JSON puts round it.
-fn check_record(mark: &Mark, private: &Private) -> Result<(), String> {
-    let mut value = serde_json::to_value(mark).map_err(|error| error.to_string())?;
+fn check_record(mark: &Mark, private: &Private, note_checked: bool) -> Result<(), String> {
+    let allow = |place: &str, text: &str| match private.find(text) {
+        Some(found) => Err(format!("{place} has {found}")),
+        None => Ok(()),
+    };
+    let field = |key: &str, text: &str| -> Result<(), String> {
+        allow("the record", key)?;
+        allow(&format!("`{key}`"), text)
+    };
 
-    // A commit is long and random, and says nothing.
-    if mark.moment.build.len() <= 40 && mark.moment.build.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        value["moment"]["build"].take();
+    allow("the record", "version")?;
+    field("id", mark.id.as_str())?;
+    field("from", mark.from.name())?;
+    field("kind", mark.kind.name())?;
+    if !mark.note.is_empty() {
+        allow("the record", "note")?;
+        if !note_checked {
+            allow("`note`", &mark.note)?;
+        }
     }
 
-    look("the record", &value, private)
+    allow("the record", "moment")?;
+    let m = &mark.moment;
+    allow("`moment`", "version")?;
+    field("pack", &m.pack)?;
+    field("content", &m.content)?;
+    allow("`moment`", "build")?;
+    // A commit is long and random, and says nothing.
+    if !(m.build.len() <= 40 && m.build.bytes().all(|byte| byte.is_ascii_hexdigit())) {
+        allow("`build`", &m.build)?;
+    }
+
+    allow("`moment`", "at")?;
+    field("quest", &m.at.quest)?;
+    if let Some(scene) = &m.at.scene {
+        field("scene", scene)?;
+    } else {
+        allow("`at`", "scene")?;
+    }
+    if let Some(line) = &m.at.line {
+        field("line", line)?;
+    } else {
+        allow("`at`", "line")?;
+    }
+    allow("`at`", "plus")?;
+
+    if !m.picks.is_empty() {
+        allow("`moment`", "picks")?;
+        for pick in &m.picks {
+            allow("`picks`", pick)?;
+        }
+    }
+    if let Some(before) = &m.before {
+        allow("`moment`", "before")?;
+        look("`before`", before, private)?;
+    }
+    if let Some(since) = &m.since {
+        allow("`moment`", "since")?;
+        let since_val = serde_json::to_value(since).map_err(|error| error.to_string())?;
+        look("`since`", &since_val, private)?;
+    }
+    if let Some(from_start) = &m.from_start {
+        allow("`moment`", "from_start")?;
+        let fs_val = serde_json::to_value(from_start).map_err(|error| error.to_string())?;
+        look("`from_start`", &fs_val, private)?;
+    }
+    if m.camera.is_some() {
+        allow("`moment`", "camera")?;
+        for key in ["eye", "target", "fov_degrees"] {
+            allow("`camera`", key)?;
+        }
+    }
+    if m.region.is_some() {
+        allow("`moment`", "region")?;
+    }
+    if let Some(subject) = &m.subject {
+        field("subject", subject)?;
+    }
+    if let Some(said) = &m.said {
+        allow("`moment`", "said")?;
+        field("words", &said.words)?;
+        if let Some(take) = &said.take {
+            field("take", take)?;
+        }
+    }
+    if let Some(deed) = &m.deed {
+        field("deed", deed)?;
+    }
+    if let Some(picture) = &m.picture {
+        field("picture", picture)?;
+    }
+    if let Some(clip) = &m.clip {
+        field("clip", clip)?;
+    }
+    if let Some(on) = &mark.on {
+        allow("the record", "on")?;
+        let on_val = serde_json::to_value(on).map_err(|error| error.to_string())?;
+        look("`on`", &on_val, private)?;
+    }
+    if let Some(check) = &mark.check {
+        allow("the record", "check")?;
+        field("command", &check.command)?;
+        allow("`check`", "said")?;
+        for line in &check.said {
+            allow("`said`", line)?;
+        }
+    }
+    if mark.made.is_some() {
+        allow("the record", "made")?;
+    }
+    Ok(())
 }
 
 fn look(place: &str, value: &Value, private: &Private) -> Result<(), String> {

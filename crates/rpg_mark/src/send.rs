@@ -1,5 +1,7 @@
 //! What would be sent, and sending it.
 
+use std::collections::{HashMap, HashSet};
+
 use rpg_core::Content;
 use rpg_moment::mark::{Group, MarkId};
 use sha2::{Digest, Sha256};
@@ -121,18 +123,34 @@ pub fn plan(
     private: &Private,
 ) -> Result<Plan, String> {
     let moved = tray.moved()?;
-    let known: Vec<_> = issues.iter().map(|issue| (issue, issue.marks().0)).collect();
-    let mut plan = Plan { unread: Unread::all(issues), ..Plan::default() };
+    let mut known: Vec<(&Issue, Vec<rpg_moment::mark::Mark>)> = Vec::with_capacity(issues.len());
+    let mut unread = Vec::new();
+    let mut mark_issue: HashMap<MarkId, u64> = HashMap::new();
+
+    for issue in issues {
+        let (marks, problems) = issue.marks();
+        let (number, is_open) = (issue.number, issue.is_open());
+        unread.extend(problems.into_iter().map(|why| Unread { issue: number, is_open, why }));
+        for mark in &marks {
+            mark_issue.entry(mark.id.clone()).or_insert(number);
+        }
+        known.push((issue, marks));
+    }
+
+    let mut plan = Plan { unread, ..Plan::default() };
 
     for group in groups {
-        let place = |id: &MarkId| {
-            known.iter().find(|(_, marks)| marks.iter().any(|mark| mark.id == *id)).map(|(issue, _)| issue.number)
-        };
-        let (there, marks): (Vec<_>, Vec<_>) = group.marks.iter().cloned().partition(|mark| place(&mark.id).is_some());
-        let was_sent =
-            |marks: &[rpg_moment::mark::Mark]| marks.iter().any(|mark| there.iter().any(|sent| sent.id == mark.id));
+        let mut there_ids: HashSet<MarkId> = HashSet::new();
+        let mut marks = Vec::new();
 
-        plan.there.extend(there.iter().filter_map(|mark| Some((mark.id.clone(), place(&mark.id)?))));
+        for mark in &group.marks {
+            if let Some(&issue_number) = mark_issue.get(&mark.id) {
+                plan.there.push((mark.id.clone(), issue_number));
+                there_ids.insert(mark.id.clone());
+            } else {
+                marks.push(mark.clone());
+            }
+        }
 
         if marks.is_empty() {
             continue;
@@ -140,6 +158,9 @@ pub fn plan(
 
         // The owner has said what these belong with, so nothing is guessed.
         let is_placed = marks.iter().any(|mark| moved.contains_key(&mark.id));
+        let was_sent = |others: &[rpg_moment::mark::Mark]| {
+            !there_ids.is_empty() && others.iter().any(|mark| there_ids.contains(&mark.id))
+        };
         let is_like = |others: &[rpg_moment::mark::Mark]| {
             !is_placed && marks.iter().any(|mark| others.iter().any(|other| mark.is_like(other)))
         };

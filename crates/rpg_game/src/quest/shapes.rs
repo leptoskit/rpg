@@ -2,6 +2,7 @@
 //! strip of poses in memory, beginning with every key off (the files have
 //! every key on), then one key at a time. glTF interpolates adjacent poses.
 
+use std::cell::RefCell;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -106,8 +107,13 @@ pub(super) fn arms(
 fn finish(folder: &Path, file: &str, mut doc: Value, bin: Vec<u8>) -> Result<Arc<Asset>, String> {
     doc["buffers"][0] = json!({"uri":"poses.bin","byteLength":bin.len()});
     let json = serde_json::to_vec(&doc).map_err(|e| e.to_string())?;
+    let owned_bin = RefCell::new(Some(bin));
     Asset::from_slice_with(&json, |name| {
-        if name == "poses.bin" { Ok(bin.clone()) } else { std::fs::read(folder.join(name)).map_err(|e| e.to_string()) }
+        if name == "poses.bin" {
+            owned_bin.borrow_mut().take().ok_or_else(|| "poses.bin requested twice".to_owned())
+        } else {
+            std::fs::read(folder.join(name)).map_err(|e| e.to_string())
+        }
     })
     .map(Arc::new)
     .map_err(|e| format!("{file}: {e}"))

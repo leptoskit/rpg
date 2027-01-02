@@ -6,13 +6,12 @@ use std::fs::{self, OpenOptions};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-use rpg_core::Content;
 use serde::{Deserialize, Serialize};
 use toml_edit::{Array, DocumentMut, InlineTable, Value};
 
-use crate::library::read_text;
+use crate::library::{load_content, read_text};
 use crate::lines::{self, Author, Entry, LINES, Lines};
-use crate::play::{BEGINNING, find_boredom};
+use crate::play::{BEGINNING, find_new_boredom_for_line_edit};
 use crate::script::{revision, warning};
 use crate::{Library, Prologue, prologue};
 
@@ -80,6 +79,7 @@ struct Found {
     library: Library,
     file: String,
     line: rpg_core::Line,
+    document: DocumentMut,
 }
 
 /// Changes the words of a line, how it is said, or both.
@@ -91,7 +91,7 @@ struct Found {
 ///
 /// It is refused, and no file has changed.
 pub fn set(folder: &Path, edit: &Edit, read: Option<&str>) -> Result<Saved, Refusal> {
-    let Found { library, file, line } = find(folder, &edit.line, read)?;
+    let Found { library, file, line, document } = find(folder, &edit.line, read)?;
     let says = edit.says.as_deref().map_or(Ok(line.says.as_str()), |says| one_line("The words", says))?;
     let how = edit.how.as_deref().map_or(Ok(line.how.as_deref()), |how| one_line("The direction", how).map(Some))?;
     let how = how.filter(|how| !how.is_empty());
@@ -100,10 +100,10 @@ pub fn set(folder: &Path, edit: &Edit, read: Option<&str>) -> Result<Saved, Refu
         return Err(Refusal::Wrong(format!("{} has to say something", line.id)));
     }
 
-    read_open_lines(folder, edit)?;
+    let mut lines = read_open_lines(folder, edit)?;
 
     let before = &library.files[&file];
-    let after = replace(before, &line.id, says, how)
+    let after = replace_in(document, &line.id, says, how)
         .ok_or_else(|| Refusal::Failed(format!("{file}: {} can't be found in it", line.id)))?;
     let new = reword(&line, says, how);
     let mut files = Vec::new();
@@ -118,10 +118,10 @@ pub fn set(folder: &Path, edit: &Edit, read: Option<&str>) -> Result<Saved, Refu
         prologue = page.place(&line.id);
         files.push(New::inside(folder, &file, Some(before), after));
         files.push(New::inside(&folder.join(prologue::ROOT), prologue::NAME, Some(page.text()), rewritten));
+        // The check takes seconds, and somebody can lock a line in that time.
+        lines = read_open_lines(folder, edit)?;
     }
 
-    // The check takes seconds, and somebody can lock a line in that time.
-    let mut lines = read_open_lines(folder, edit)?;
     lines.0.insert(line.id.clone(), Entry { by: edit.by, locked: false, words: lines::hash(&new) });
     files.push(New::inside(folder, LINES, None, lines.to_toml()));
     write(&files)?;
@@ -190,15 +190,21 @@ pub fn unlock(folder: &Path, line: &str) -> Result<(), Refusal> {
 fn find(folder: &Path, id: &str, read: Option<&str>) -> Result<Found, Refusal> {
     let library = Library::open(Some(folder.to_owned())).map_err(Refusal::Failed)?;
     let line = library.content.line(id).cloned().ok_or_else(|| Refusal::Wrong(format!("there is no line {id}")))?;
-    let is_in = |text: &str| text.parse::<DocumentMut>().is_ok_and(|mut quest| find_in(&mut quest, id).is_some());
-    let file = library.quests().find(|(_, text)| is_in(text)).map(|(file, _)| file.to_owned());
-    let file = file.ok_or_else(|| Refusal::Failed(format!("{id} isn't in any quest file")))?;
+    let located = library.quests().find_map(|(file, text)| {
+        if !text.contains(id) {
+            return None;
+        }
+        let mut document = text.parse::<DocumentMut>().ok()?;
+        find_in(&mut document, id)?;
+        Some((file.to_owned(), document))
+    });
+    let (file, document) = located.ok_or_else(|| Refusal::Failed(format!("{id} isn't in any quest file")))?;
 
     if read.is_some_and(|read| read != revision(&library.files[&file])) {
         return Err(stale(&file));
     }
 
-    Ok(Found { library, file, line })
+    Ok(Found { library, file, line, document })
 }
 
 fn stale(file: &str) -> Refusal {
@@ -217,8 +223,7 @@ fn one_line<'a>(what: &str, text: &'a str) -> Result<&'a str, Refusal> {
 }
 
 /// The same file with a line changed. `None` when the line isn't in it.
-fn replace(text: &str, id: &str, says: &str, how: Option<&str>) -> Option<String> {
-    let mut document: DocumentMut = text.parse().ok()?;
+fn replace_in(mut document: DocumentMut, id: &str, says: &str, how: Option<&str>) -> Option<String> {
     let beat = find_in(&mut document, id)?;
 
     put(beat, "says", says);
@@ -285,19 +290,13 @@ fn check(library: &Library, file: &str, text: &str, old: &rpg_core::Line) -> Res
     let mut files: BTreeMap<String, String> = library.files.clone();
     files.insert(file.to_owned(), text.to_owned());
 
-    let content = Content::load(&files).map_err(|problems| Refusal::Broken(problems.to_string()))?;
+    let content = load_content(&files).map_err(Refusal::Broken)?;
     let new = content.line(&old.id).ok_or_else(|| Refusal::Failed(format!("{file}: {} has gone", old.id)))?;
     // A line takes as long as its words do. When that is the same, so is
     // everything after it, and there is no need to play the story again.
     if reword(old, &new.says, new.how.as_deref()) != *new {
         let start = library.read(BEGINNING).map_err(Refusal::Failed)?;
-        let mut problems = find_boredom(&content, &start);
-
-        // It isn't to blame for what was wrong already.
-        if !problems.is_empty() {
-            let before = find_boredom(&library.content, &start);
-            problems.retain(|problem| !before.contains(problem));
-        }
+        let problems = find_new_boredom_for_line_edit(&library.content, &content, &start, &old.id);
 
         if !problems.is_empty() {
             return Err(Refusal::Broken(problems.join("\n")));

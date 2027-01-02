@@ -19,8 +19,8 @@ use crate::{cli, nodes, water};
 pub struct Place {
     look: Look,
     models: Vec<Placed>,
-    /// The model's own file, which names its nodes.
-    file: Vec<u8>,
+    /// Pre-parsed node transforms from the scene's `.glb` (or why the file had none).
+    nodes: Result<nodes::NodeIndex, String>,
 }
 
 impl Place {
@@ -32,9 +32,8 @@ impl Place {
     /// What is wrong with `look.json` or a file it names.
     pub fn read(scene: &str, art: Option<&Path>) -> Result<Self, String> {
         let look = cli::read(scene, art)?;
-        let (models, _) = stage::load(&look)?;
-        let file = std::fs::read(look.model()).map_err(|error| error.to_string())?;
-        Ok(Self { look, models, file })
+        let (models, _, nodes) = stage::load_with_nodes(&look)?;
+        Ok(Self { look, models, nodes })
     }
 
     /// Puts it in a world, with its light and sky, and no camera or water. Gives
@@ -81,7 +80,7 @@ impl Place {
     ///
     /// There is no such node.
     pub fn node(&self, name: &str) -> Result<Mat4, String> {
-        nodes::place(&self.file, name)
+        self.nodes.as_ref().map_err(Clone::clone)?.get(name)
     }
 
     /// One of the cameras in `look.json`.
